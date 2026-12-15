@@ -1,0 +1,33 @@
+# Local secrets and runtime state
+.env
+.env.local
+.env.*.local
+.local/
+
+# Tool and test caches
+.cache/
+.workbuddy/
+.superpowers/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Editors and operating systems
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+
