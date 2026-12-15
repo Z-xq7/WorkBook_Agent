@@ -32,6 +32,22 @@ class LoginResult:
 
 
 @dataclass(frozen=True, slots=True)
+class AccessIdentity:
+    user_id: UUID
+    family_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshSessionSnapshot:
+    id: UUID
+    user_id: UUID
+    family_id: UUID
+    expires_at: datetime
+    rotated_at: datetime | None
+    revoked_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class FailureTimes:
     account: list[datetime]
     source_ip: list[datetime]
@@ -42,11 +58,13 @@ class Clock(Protocol):
 
 
 class AccessTokens(Protocol):
-    def issue(self, user: User) -> AccessCredential: ...
+    def issue(self, user: User, family_id: UUID) -> AccessCredential: ...
 
-    def subject(self, token: str) -> UUID: ...
+    def subject(self, token: str) -> AccessIdentity: ...
 
     def new_refresh(self) -> RefreshCredential: ...
+
+    def refresh_hash(self, raw_token: str) -> str: ...
 
 
 class LoginAttempt(Protocol):
@@ -88,12 +106,47 @@ class LoginAttempt(Protocol):
     ) -> None: ...
 
 
+class RefreshTransaction(Protocol):
+    async def get_refresh_session(self, token_hash: str) -> RefreshSessionSnapshot | None: ...
+
+    async def get_user_by_id(self, user_id: UUID) -> User | None: ...
+
+    async def rotate_session(
+        self,
+        *,
+        old_session_id: UUID,
+        new_session_id: UUID,
+        family_id: UUID,
+        user_id: UUID,
+        token_hash: str,
+        expires_at: datetime,
+        rotated_at: datetime,
+    ) -> None: ...
+
+    async def revoke_family(self, family_id: UUID, revoked_at: datetime, reason: str) -> None: ...
+
+    async def record_event(
+        self,
+        *,
+        event_type: str,
+        trace_id: str,
+        user_id: UUID | None = None,
+        detail: dict[str, object] | None = None,
+    ) -> None: ...
+
+
 class AuthStore(Protocol):
     def login_transaction(
         self, login: str, source_ip: str
     ) -> AbstractAsyncContextManager[LoginAttempt]: ...
 
+    def refresh_transaction(
+        self, token_hash: str
+    ) -> AbstractAsyncContextManager[RefreshTransaction]: ...
+
     async def get_user_by_id(self, user_id: UUID) -> User | None: ...
+
+    async def is_family_active(self, family_id: UUID, user_id: UUID, now: datetime) -> bool: ...
 
 
 class AuthenticationFailure(Exception):
@@ -124,3 +177,8 @@ class MissingAccessToken(Exception):
 class ServiceNotReady(Exception):
     code = "SERVICE_NOT_READY"
     message = "服务暂时不可用"
+
+
+class RefreshInvalid(Exception):
+    code = "AUTH_REFRESH_INVALID"
+    message = "登录状态已失效，请重新登录"

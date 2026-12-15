@@ -11,6 +11,7 @@ from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 
 from app.application.auth_ports import (
     AccessCredential,
+    AccessIdentity,
     Clock,
     ExpiredAccessToken,
     InvalidAccessToken,
@@ -29,7 +30,7 @@ class JwtAccessTokens:
         self._settings = settings
         self._clock = clock
 
-    def issue(self, user: User) -> AccessCredential:
+    def issue(self, user: User, family_id: UUID) -> AccessCredential:
         now = self._clock.now()
         expires_at = now + timedelta(minutes=self._settings.access_token_ttl_minutes)
         token = jwt.encode(
@@ -41,6 +42,7 @@ class JwtAccessTokens:
                 "iat": int(now.timestamp()),
                 "exp": int(expires_at.timestamp()),
                 "jti": str(uuid4()),
+                "fam": str(family_id),
             },
             self._settings.jwt_secret,
             algorithm=self.ALGORITHM,
@@ -50,7 +52,7 @@ class JwtAccessTokens:
             expires_in=self._settings.access_token_ttl_minutes * 60,
         )
 
-    def subject(self, token: str) -> UUID:
+    def subject(self, token: str) -> AccessIdentity:
         try:
             claims = jwt.decode(
                 token,
@@ -70,6 +72,7 @@ class JwtAccessTokens:
                         "iat",
                         "exp",
                         "jti",
+                        "fam",
                     ],
                 },
             )
@@ -92,19 +95,25 @@ class JwtAccessTokens:
         if claims.get("token_type") != "access":
             raise InvalidAccessToken
         try:
-            return UUID(str(claims["sub"]))
+            return AccessIdentity(
+                user_id=UUID(str(claims["sub"])),
+                family_id=UUID(str(claims["fam"])),
+            )
         except (TypeError, ValueError, KeyError) as error:
             raise InvalidAccessToken from error
 
     def new_refresh(self) -> RefreshCredential:
         raw_token = secrets.token_urlsafe(32)
-        token_hash = hmac.new(
-            self._settings.refresh_hmac_secret.encode("utf-8"),
-            raw_token.encode("ascii"),
-            hashlib.sha256,
-        ).hexdigest()
+        token_hash = self.refresh_hash(raw_token)
         return RefreshCredential(
             raw_token=raw_token,
             token_hash=token_hash,
             expires_at=self._clock.now() + timedelta(days=self._settings.refresh_token_ttl_days),
         )
+
+    def refresh_hash(self, raw_token: str) -> str:
+        return hmac.new(
+            self._settings.refresh_hmac_secret.encode("utf-8"),
+            raw_token.encode("ascii"),
+            hashlib.sha256,
+        ).hexdigest()

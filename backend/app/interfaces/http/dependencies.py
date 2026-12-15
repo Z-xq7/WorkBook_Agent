@@ -38,6 +38,16 @@ def get_auth_service(
     )
 
 
+def get_refresh_cookie(request: Request) -> str | None:
+    values: list[str] = []
+    for header in request.headers.getlist("cookie"):
+        for part in header.split(";"):
+            name, separator, value = part.strip().partition("=")
+            if separator and name == "refresh_token":
+                values.append(value)
+    return values[0] if len(values) == 1 else None
+
+
 async def get_current_user(
     request: Request,
     service: Annotated[AuthService, Depends(get_auth_service)],

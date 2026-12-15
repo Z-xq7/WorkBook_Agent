@@ -6,11 +6,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
-from app.application.auth_ports import FailureTimes
+from app.application.auth_ports import FailureTimes, RefreshSessionSnapshot
 from app.domain.accounts import AccountStatus, Role, User
 from app.infrastructure.db import (
     LoginFailureRecord,
@@ -53,6 +53,84 @@ class SqlAlchemyAuthStore:
     async def get_user_by_id(self, user_id: UUID) -> User | None:
         record = await self._session.get(UserRecord, user_id)
         return self._to_user(record)
+
+    @asynccontextmanager
+    async def refresh_transaction(self, token_hash: str) -> AsyncIterator[SqlAlchemyAuthStore]:
+        async with self._session.begin():
+            yield self
+
+    async def get_refresh_session(self, token_hash: str) -> RefreshSessionSnapshot | None:
+        record = await self._session.scalar(
+            select(RefreshSessionRecord)
+            .where(RefreshSessionRecord.token_hash == token_hash)
+            .with_for_update()
+        )
+        if record is None:
+            return None
+        return RefreshSessionSnapshot(
+            id=record.id,
+            user_id=record.user_id,
+            family_id=record.family_id,
+            expires_at=record.expires_at,
+            rotated_at=record.rotated_at,
+            revoked_at=record.revoked_at,
+        )
+
+    async def rotate_session(
+        self,
+        *,
+        old_session_id: UUID,
+        new_session_id: UUID,
+        family_id: UUID,
+        user_id: UUID,
+        token_hash: str,
+        expires_at: datetime,
+        rotated_at: datetime,
+    ) -> None:
+        self._session.add(
+            RefreshSessionRecord(
+                id=new_session_id,
+                user_id=user_id,
+                family_id=family_id,
+                token_hash=token_hash,
+                expires_at=expires_at,
+                parent_session_id=old_session_id,
+                created_at=rotated_at,
+            )
+        )
+        await self._session.flush()
+        await self._session.execute(
+            update(RefreshSessionRecord)
+            .where(RefreshSessionRecord.id == old_session_id)
+            .values(
+                rotated_at=rotated_at,
+                replacement_session_id=new_session_id,
+            )
+        )
+
+    async def revoke_family(self, family_id: UUID, revoked_at: datetime, reason: str) -> None:
+        await self._session.execute(
+            update(RefreshSessionRecord)
+            .where(
+                RefreshSessionRecord.family_id == family_id,
+                RefreshSessionRecord.revoked_at.is_(None),
+            )
+            .values(revoked_at=revoked_at, revocation_reason=reason)
+        )
+
+    async def is_family_active(self, family_id: UUID, user_id: UUID, now: datetime) -> bool:
+        value = await self._session.scalar(
+            select(func.count())
+            .select_from(RefreshSessionRecord)
+            .where(
+                RefreshSessionRecord.family_id == family_id,
+                RefreshSessionRecord.user_id == user_id,
+                RefreshSessionRecord.rotated_at.is_(None),
+                RefreshSessionRecord.revoked_at.is_(None),
+                RefreshSessionRecord.expires_at > now,
+            )
+        )
+        return bool(value)
 
     async def is_locked(self, login: str, source_ip: str, now: datetime) -> bool:
         value = await self._session.scalar(

@@ -14,6 +14,9 @@ from app.application.auth_ports import (
     InvalidAccessToken,
     LoginAttempt,
     LoginResult,
+    RefreshCredential,
+    RefreshInvalid,
+    RefreshSessionSnapshot,
 )
 from app.core.security import PasswordHasher
 from app.domain.accounts import (
@@ -25,7 +28,10 @@ from app.domain.accounts import (
 from app.domain.auth_policy import (
     ACCOUNT_RULE,
     SOURCE_IP_RULE,
+    RefreshSessionState,
+    is_refresh_token_format,
     lock_expiry,
+    refresh_session_problem,
 )
 
 
@@ -95,7 +101,7 @@ class AuthService:
                         user_id=user.id,
                         login=normalized,
                     )
-                    access = self._tokens.issue(user)
+                    access = self._tokens.issue(user, session_id)
                     result = LoginResult(
                         access_token=access.token,
                         expires_in=access.expires_in,
@@ -152,12 +158,117 @@ class AuthService:
 
     async def current_user(self, access_token: str) -> User:
         try:
-            user_id: UUID = self._tokens.subject(access_token)
+            identity = self._tokens.subject(access_token)
         except ExpiredAccessToken:
             raise
         except InvalidAccessToken:
             raise
-        user = await self._store.get_user_by_id(user_id)
+        user = await self._store.get_user_by_id(identity.user_id)
         if user is None or user.status is not AccountStatus.ACTIVE:
             raise InvalidAccessToken
+        if not await self._store.is_family_active(
+            identity.family_id, identity.user_id, self._clock.now()
+        ):
+            raise InvalidAccessToken
         return user
+
+    async def refresh(self, raw_token: str | None, trace_id: str) -> LoginResult:
+        if raw_token is None or not is_refresh_token_format(raw_token):
+            raise RefreshInvalid
+        token_hash = self._tokens.refresh_hash(raw_token)
+        now = self._clock.now()
+        issued: tuple[User, UUID, RefreshCredential] | None = None
+        invalid_reason: str | None = None
+
+        async with self._store.refresh_transaction(token_hash) as transaction:
+            snapshot = await transaction.get_refresh_session(token_hash)
+            if snapshot is None:
+                invalid_reason = "unknown"
+                await transaction.record_event(
+                    event_type="refresh_invalid",
+                    trace_id=trace_id,
+                    detail={"reason": invalid_reason},
+                )
+            else:
+                user = await transaction.get_user_by_id(snapshot.user_id)
+                problem = self._session_problem(
+                    snapshot,
+                    user_active=user is not None and user.status is AccountStatus.ACTIVE,
+                    now=now,
+                )
+                if problem is not None:
+                    invalid_reason = problem
+                    event_type = (
+                        "refresh_reuse_detected" if problem == "reused" else "refresh_invalid"
+                    )
+                    if problem in {"reused", "inactive", "expired"}:
+                        await transaction.revoke_family(snapshot.family_id, now, problem)
+                    await transaction.record_event(
+                        event_type=event_type,
+                        trace_id=trace_id,
+                        user_id=snapshot.user_id,
+                        detail={"reason": problem},
+                    )
+                elif user is not None:
+                    replacement = self._tokens.new_refresh()
+                    new_session_id = uuid4()
+                    await transaction.rotate_session(
+                        old_session_id=snapshot.id,
+                        new_session_id=new_session_id,
+                        family_id=snapshot.family_id,
+                        user_id=snapshot.user_id,
+                        token_hash=replacement.token_hash,
+                        expires_at=replacement.expires_at,
+                        rotated_at=now,
+                    )
+                    await transaction.record_event(
+                        event_type="refresh_succeeded",
+                        trace_id=trace_id,
+                        user_id=snapshot.user_id,
+                    )
+                    issued = (user, snapshot.family_id, replacement)
+
+        if invalid_reason is not None:
+            raise RefreshInvalid
+        assert issued is not None
+        user, family_id, replacement = issued
+        access = self._tokens.issue(user, family_id)
+        return LoginResult(
+            access_token=access.token,
+            expires_in=access.expires_in,
+            refresh_token=replacement.raw_token,
+            refresh_expires_at=replacement.expires_at,
+            user=user,
+        )
+
+    async def logout(self, raw_token: str | None, trace_id: str) -> None:
+        if raw_token is None or not is_refresh_token_format(raw_token):
+            return
+        token_hash = self._tokens.refresh_hash(raw_token)
+        async with self._store.refresh_transaction(token_hash) as transaction:
+            snapshot = await transaction.get_refresh_session(token_hash)
+            if snapshot is None:
+                return
+            await transaction.revoke_family(snapshot.family_id, self._clock.now(), "logout")
+            await transaction.record_event(
+                event_type="logout",
+                trace_id=trace_id,
+                user_id=snapshot.user_id,
+            )
+
+    @staticmethod
+    def _session_problem(
+        snapshot: RefreshSessionSnapshot,
+        *,
+        user_active: bool,
+        now: datetime,
+    ) -> str | None:
+        return refresh_session_problem(
+            RefreshSessionState(
+                expires_at=snapshot.expires_at,
+                rotated_at=snapshot.rotated_at,
+                revoked_at=snapshot.revoked_at,
+            ),
+            user_active=user_active,
+            now=now,
+        )
