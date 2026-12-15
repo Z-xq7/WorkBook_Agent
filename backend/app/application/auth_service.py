@@ -184,11 +184,6 @@ class AuthService:
             snapshot = await transaction.get_refresh_session(token_hash)
             if snapshot is None:
                 invalid_reason = "unknown"
-                await transaction.record_event(
-                    event_type="refresh_invalid",
-                    trace_id=trace_id,
-                    detail={"reason": invalid_reason},
-                )
             else:
                 user = await transaction.get_user_by_id(snapshot.user_id)
                 problem = self._session_problem(

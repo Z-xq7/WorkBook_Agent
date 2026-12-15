@@ -5,7 +5,7 @@
 ## 本地前置条件
 
 - Python 3.11 或更高版本
-- Node.js 18 或更高版本
+- Node.js 20.19+ 或 22.12+
 - PostgreSQL（使用本机安装的二进制，不要求 Docker）
 
 当前阶段只在本机进程和独立 PostgreSQL 数据库中运行，不包含 Docker、SQLite 或 pgvector。开始 RAG 模块前再安装并验证 pgvector，避免现在引入尚不使用的数据库依赖。

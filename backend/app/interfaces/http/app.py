@@ -19,7 +19,7 @@ from app.interfaces.http.errors import (
     error_response,
     install_error_handlers,
 )
-from app.interfaces.http.schemas import HealthResponse
+from app.interfaces.http.schemas import LOGIN_BODY_LIMIT, HealthResponse
 
 
 class SystemClock:
@@ -28,7 +28,6 @@ class SystemClock:
 
 
 TRACE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-AUTH_BODY_LIMIT = 16_384
 
 
 def create_app(
@@ -62,7 +61,7 @@ def create_app(
         response: Response
         if (
             request.url.path == "/api/v1/auth/login"
-            and int(request.headers.get("content-length", "0")) > AUTH_BODY_LIMIT
+            and int(request.headers.get("content-length", "0")) > LOGIN_BODY_LIMIT
         ):
             response = error_response(request, 413, "REQUEST_TOO_LARGE", "请求内容过大")
         else:

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from app.application.auth_ports import (
     AuthenticationFailure,
@@ -19,12 +21,26 @@ from app.interfaces.http.dependencies import (
 )
 from app.interfaces.http.errors import ApiError, error_response
 from app.interfaces.http.schemas import (
+    LOGIN_BODY_LIMIT,
     LoginRequest,
     LoginResponse,
     UserResponse,
 )
 
 router = APIRouter()
+
+
+async def _read_login_request(request: Request) -> LoginRequest:
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > LOGIN_BODY_LIMIT:
+            raise ApiError(413, "REQUEST_TOO_LARGE", "请求内容过大")
+    try:
+        payload = json.loads(body.decode("utf-8"))
+        return LoginRequest.model_validate(payload)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as error:
+        raise ApiError(422, "VALIDATION_ERROR", "请求参数无效") from error
 
 
 def _set_refresh_cookie(response: Response, request: Request, value: str) -> None:
@@ -53,11 +69,11 @@ def _clear_refresh_cookie(response: Response, request: Request) -> None:
 
 @router.post("/auth/login", response_model=LoginResponse)
 async def login(
-    payload: LoginRequest,
     request: Request,
     response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> LoginResponse:
+    payload = await _read_login_request(request)
     source_ip = request.client.host if request.client is not None else "unknown"
     try:
         result = await service.login(

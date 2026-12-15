@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.accounts import User
 
+LOGIN_BODY_LIMIT = 16_384
+
 
 class LoginRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=False)

@@ -25,6 +25,12 @@ export default function globalSetup(): void {
   if (!testDatabaseUrl) {
     throw new Error("TEST_DATABASE_URL is missing from .local/env.local");
   }
+  const database = new URL(
+    testDatabaseUrl.replace(/^postgresql\+asyncpg:/, "postgresql:"),
+  );
+  if (!database.pathname.endsWith("_test")) {
+    throw new Error("E2E setup refuses to seed a database whose name does not end in _test");
+  }
   const environment = { ...process.env, DATABASE_URL: testDatabaseUrl };
   execFileSync(python, ["-m", "alembic", "upgrade", "head"], {
     cwd: resolve(repositoryRoot, "backend"),

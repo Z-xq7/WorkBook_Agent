@@ -180,6 +180,23 @@ async def test_malformed_and_oversized_login_inputs_are_rejected_before_auth(
 
 
 @pytest.mark.asyncio
+async def test_chunked_login_body_cannot_bypass_the_size_limit(auth_client) -> None:
+    client, _, _ = auth_client
+
+    async def chunks():
+        for _ in range(25):
+            yield b"x" * 1024
+
+    response = await client.post(
+        "/api/v1/auth/login",
+        content=chunks(),
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 413
+    assert response.json()["code"] == "REQUEST_TOO_LARGE"
+
+
+@pytest.mark.asyncio
 async def test_access_tokens_require_valid_claims_and_an_active_existing_user(
     auth_client,
 ) -> None:

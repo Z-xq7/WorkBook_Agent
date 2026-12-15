@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import ValidationError, field_validator
+from pydantic import ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".local" / "env.local"
@@ -65,6 +65,12 @@ class Settings(BaseSettings):
         if value != 7:
             raise ValueError("refresh token lifetime is fixed at 7 days")
         return value
+
+    @model_validator(mode="after")
+    def require_secure_cookies_in_production(self) -> Self:
+        if self.app_env == "production" and not self.cookie_secure:
+            raise ValueError("production deployment requires COOKIE_SECURE=true")
+        return self
 
     @property
     def trusted_host_list(self) -> tuple[str, ...]:

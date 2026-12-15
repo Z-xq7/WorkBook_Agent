@@ -92,9 +92,10 @@ def test_real_http_auth_journey(
     port = available_port()
     stdout_path = tmp_path / "uvicorn.stdout.log"
     stderr_path = tmp_path / "uvicorn.stderr.log"
-    with stdout_path.open("w", encoding="utf-8") as stdout_file, stderr_path.open(
-        "w", encoding="utf-8"
-    ) as stderr_file:
+    with (
+        stdout_path.open("w", encoding="utf-8") as stdout_file,
+        stderr_path.open("w", encoding="utf-8") as stderr_file,
+    ):
         process = subprocess.Popen(
             [
                 sys.executable,
@@ -138,9 +139,7 @@ def test_real_http_auth_journey(
                 first_refresh = client.cookies.get("refresh_token")
                 assert first_refresh
 
-                me = client.get(
-                    "/api/v1/me", headers={"Authorization": f"Bearer {first_access}"}
-                )
+                me = client.get("/api/v1/me", headers={"Authorization": f"Bearer {first_access}"})
                 assert me.status_code == 200
                 assert me.json()["role"] == "student"
 

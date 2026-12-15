@@ -62,3 +62,10 @@ def test_settings_rejects_weak_security_secrets(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("JWT_SECRET", "short")
     with pytest.raises(ConfigurationError):
         Settings.load()
+
+
+def test_production_requires_secure_cookies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    with pytest.raises(ConfigurationError):
+        Settings.load()

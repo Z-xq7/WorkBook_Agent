@@ -171,6 +171,22 @@ async def test_invalid_refresh_forms_have_identical_public_errors(session_client
 
 
 @pytest.mark.asyncio
+async def test_random_refresh_tokens_cannot_write_unbounded_security_events(
+    session_client,
+) -> None:
+    client, app, _, _ = session_client
+    for _ in range(20):
+        response = await refresh_with(client, "z" * 43)
+        assert response.status_code == 401
+
+    async with app.state.session_factory() as session:
+        event_count = await session.scalar(
+            text("SELECT count(*) FROM security_events WHERE event_type = 'refresh_invalid'")
+        )
+    assert event_count == 0
+
+
+@pytest.mark.asyncio
 async def test_disabled_account_cannot_refresh(session_client) -> None:
     client, app, _, _ = session_client
     first = await login(client)
