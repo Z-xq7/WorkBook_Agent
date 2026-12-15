@@ -1,15 +1,16 @@
 [CmdletBinding()]
 param(
+    [string]$DatabaseHost = "localhost",
     [ValidateRange(1024, 65535)]
-    [int]$Port = 55432,
+    [int]$Port = 5432,
+    [string]$AdminUser = "postgres",
+    [string]$AdminPassword = $env:PGADMIN_PASSWORD,
     [string]$PostgresBin = $env:PG_BIN
 )
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $localRoot = Join-Path $projectRoot ".local"
-$dataRoot = Join-Path $localRoot "postgres\data"
-$logFile = Join-Path $localRoot "postgres\postgres.log"
 $secretsFile = Join-Path $localRoot "database-secrets.json"
 $envFile = Join-Path $localRoot "env.local"
 
@@ -29,14 +30,14 @@ function Find-PostgresBin {
     if ($service -and $service.PathName -match '^"(.+)\\bin\\') {
         return (Join-Path $Matches[1] "bin")
     }
-    throw "PostgreSQL binaries were not found. Set PG_BIN to the directory containing initdb and pg_ctl."
+    throw "PostgreSQL binaries were not found. Set PG_BIN to the directory containing psql."
 }
 
 function Invoke-Psql([string]$Password, [string]$Sql) {
     $previous = $env:PGPASSWORD
     try {
         $env:PGPASSWORD = $Password
-        $Sql | & $psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $Port -U postgres -d postgres
+        $Sql | & $psql -X -v ON_ERROR_STOP=1 -h $DatabaseHost -p $Port -U $AdminUser -d postgres
         if ($LASTEXITCODE -ne 0) {
             throw "PostgreSQL command failed with exit code $LASTEXITCODE"
         }
@@ -50,7 +51,7 @@ function Read-DatabaseScalar([string]$Password, [string]$Sql) {
     $previous = $env:PGPASSWORD
     try {
         $env:PGPASSWORD = $Password
-        $result = & $psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc $Sql
+        $result = & $psql -X -v ON_ERROR_STOP=1 -h $DatabaseHost -p $Port -U $AdminUser -d postgres -tAc $Sql
         if ($LASTEXITCODE -ne 0) {
             throw "PostgreSQL query failed with exit code $LASTEXITCODE"
         }
@@ -62,46 +63,41 @@ function Read-DatabaseScalar([string]$Password, [string]$Sql) {
 }
 
 $bin = Find-PostgresBin
-$initdb = Join-Path $bin "initdb.exe"
-$pgCtl = Join-Path $bin "pg_ctl.exe"
 $psql = Join-Path $bin "psql.exe"
-foreach ($binary in @($initdb, $pgCtl, $psql)) {
+$createdb = Join-Path $bin "createdb.exe"
+foreach ($binary in @($psql, $createdb)) {
     if (-not (Test-Path -LiteralPath $binary)) {
         throw "Required PostgreSQL binary not found: $binary"
     }
 }
 
-New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $localRoot "postgres") | Out-Null
+if (-not $AdminPassword) {
+    $securePassword = Read-Host "Password for PostgreSQL user $AdminUser" -AsSecureString
+    $credential = New-Object System.Management.Automation.PSCredential($AdminUser, $securePassword)
+    $AdminPassword = $credential.GetNetworkCredential().Password
+}
 
-if (-not (Test-Path -LiteralPath $dataRoot)) {
-    $initialSecrets = [ordered]@{
-        admin = New-RandomSecret
+$serverVersion = Read-DatabaseScalar $AdminPassword "SHOW server_version"
+if (-not $serverVersion) {
+    throw "Could not connect to PostgreSQL at ${DatabaseHost}:$Port"
+}
+
+New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
+if (Test-Path -LiteralPath $secretsFile) {
+    $storedSecrets = Get-Content -LiteralPath $secretsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $secrets = [ordered]@{
+        dev = $storedSecrets.dev
+        test = $storedSecrets.test
+    }
+}
+else {
+    $secrets = [ordered]@{
         dev = New-RandomSecret
         test = New-RandomSecret
     }
-    $adminPasswordFile = Join-Path $localRoot "postgres-admin.pw"
-    [System.IO.File]::WriteAllText($adminPasswordFile, $initialSecrets.admin, [System.Text.Encoding]::ASCII)
-    & $initdb -D $dataRoot -U postgres "--pwfile=$adminPasswordFile" `
-        --auth-host=scram-sha-256 --auth-local=scram-sha-256 --encoding=UTF8 --no-locale
-    if ($LASTEXITCODE -ne 0) {
-        throw "initdb failed with exit code $LASTEXITCODE"
-    }
-    Remove-Item -LiteralPath $adminPasswordFile
-    $initialSecrets | ConvertTo-Json | Set-Content -LiteralPath $secretsFile -Encoding UTF8NoBOM
 }
-
-if (-not (Test-Path -LiteralPath $secretsFile)) {
-    throw "Existing database found without $secretsFile. Refusing to reset or guess credentials."
-}
-$secrets = Get-Content -LiteralPath $secretsFile -Raw -Encoding UTF8 | ConvertFrom-Json
-
-& $pgCtl -D $dataRoot status *> $null
-if ($LASTEXITCODE -ne 0) {
-    & $pgCtl -D $dataRoot -l $logFile -o "-p $Port -h 127.0.0.1" -w start
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not start the project-local PostgreSQL cluster"
-    }
+if (-not $secrets.dev -or -not $secrets.test) {
+    throw "Existing database secret file is incomplete. Refusing to replace application passwords."
 }
 
 $roleSpecs = @(
@@ -109,31 +105,35 @@ $roleSpecs = @(
     @{ Name = "workbook_agent_test"; Database = "workbook_agent_test"; Password = $secrets.test }
 )
 foreach ($spec in $roleSpecs) {
-    $roleExists = Read-DatabaseScalar $secrets.admin "SELECT 1 FROM pg_roles WHERE rolname = '$($spec.Name)'"
+    $roleExists = Read-DatabaseScalar $AdminPassword "SELECT 1 FROM pg_roles WHERE rolname = '$($spec.Name)'"
     if ($roleExists -eq "1") {
-        Invoke-Psql $secrets.admin "ALTER ROLE $($spec.Name) WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$($spec.Password)';"
+        Invoke-Psql $AdminPassword "ALTER ROLE $($spec.Name) WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$($spec.Password)';"
     }
     else {
-        Invoke-Psql $secrets.admin "CREATE ROLE $($spec.Name) WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$($spec.Password)';"
+        Invoke-Psql $AdminPassword "CREATE ROLE $($spec.Name) WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$($spec.Password)';"
     }
-    $databaseExists = Read-DatabaseScalar $secrets.admin "SELECT 1 FROM pg_database WHERE datname = '$($spec.Database)'"
+
+    $databaseExists = Read-DatabaseScalar $AdminPassword "SELECT 1 FROM pg_database WHERE datname = '$($spec.Database)'"
     if ($databaseExists -ne "1") {
-        $env:PGPASSWORD = $secrets.admin
+        $previous = $env:PGPASSWORD
         try {
-            & (Join-Path $bin "createdb.exe") -h 127.0.0.1 -p $Port -U postgres -O $spec.Name $spec.Database
+            $env:PGPASSWORD = $AdminPassword
+            & $createdb -h $DatabaseHost -p $Port -U $AdminUser -O $spec.Name $spec.Database
             if ($LASTEXITCODE -ne 0) {
                 throw "Could not create database $($spec.Database)"
             }
         }
         finally {
-            $env:PGPASSWORD = $null
+            $env:PGPASSWORD = $previous
         }
     }
-    Invoke-Psql $secrets.admin @"
+    Invoke-Psql $AdminPassword @"
 REVOKE ALL ON DATABASE $($spec.Database) FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE $($spec.Database) TO $($spec.Name);
 "@
 }
+
+$secrets | ConvertTo-Json | Set-Content -LiteralPath $secretsFile -Encoding UTF8
 
 $environment = [ordered]@{}
 if (Test-Path -LiteralPath $envFile) {
@@ -144,8 +144,8 @@ if (Test-Path -LiteralPath $envFile) {
     }
 }
 $environment["APP_ENV"] = "development"
-$environment["DATABASE_URL"] = "postgresql+asyncpg://workbook_agent_dev:$($secrets.dev)@127.0.0.1:$Port/workbook_agent_dev"
-$environment["TEST_DATABASE_URL"] = "postgresql+asyncpg://workbook_agent_test:$($secrets.test)@127.0.0.1:$Port/workbook_agent_test"
+$environment["DATABASE_URL"] = "postgresql+asyncpg://workbook_agent_dev:$($secrets.dev)@${DatabaseHost}:$Port/workbook_agent_dev"
+$environment["TEST_DATABASE_URL"] = "postgresql+asyncpg://workbook_agent_test:$($secrets.test)@${DatabaseHost}:$Port/workbook_agent_test"
 $environment["JWT_SECRET"] = if ($environment.Contains("JWT_SECRET")) { $environment["JWT_SECRET"] } else { New-RandomSecret }
 $environment["REFRESH_HMAC_SECRET"] = if ($environment.Contains("REFRESH_HMAC_SECRET")) { $environment["REFRESH_HMAC_SECRET"] } else { New-RandomSecret }
 $environment["ACCESS_TOKEN_TTL_MINUTES"] = "30"
@@ -153,9 +153,9 @@ $environment["REFRESH_TOKEN_TTL_DAYS"] = "7"
 $environment["COOKIE_SECURE"] = "false"
 $environment["TRUSTED_HOSTS"] = "localhost,127.0.0.1,testserver"
 $environment.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } |
-    Set-Content -LiteralPath $envFile -Encoding UTF8NoBOM
+    Set-Content -LiteralPath $envFile -Encoding UTF8
 
-Write-Host "Project-local PostgreSQL is ready at 127.0.0.1:$Port."
-Write-Host "Development and test databases use separate least-privilege roles."
-Write-Host "Local connection values were written only to ignored files under .local/."
-
+Write-Host "Connected to PostgreSQL $serverVersion at ${DatabaseHost}:$Port."
+Write-Host "Development database: workbook_agent_dev"
+Write-Host "Test database:        workbook_agent_test"
+Write-Host "Application credentials were written only to ignored files under .local/."

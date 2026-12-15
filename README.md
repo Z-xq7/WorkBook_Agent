@@ -23,7 +23,13 @@ npm install
 Set-Location ..
 ```
 
-初始化脚本在 `.local/` 下创建项目专用的 PostgreSQL 集群，以及 `workbook_agent_dev`、`workbook_agent_test` 两个数据库。开发库与测试库使用不同角色，均不是超级用户。密码和签名密钥只写入被 Git 忽略的 `.local/`，脚本可重复执行，不会重置数据库。
+初始化脚本默认连接本机已经运行的 PostgreSQL `localhost:5432`，使用管理员账号完成一次性建库准备，并在该实例上创建 `workbook_agent_dev`、`workbook_agent_test` 两个数据库。开发库与测试库使用不同角色，均不是超级用户；应用不会使用 `postgres` 超级用户运行。应用角色密码和签名密钥只写入被 Git 忽略的 `.local/`，管理员密码不会落盘。脚本可重复执行，不会重置数据库。
+
+脚本交互读取 PostgreSQL 管理员密码。自动化环境也可以仅在当前进程临时设置 `PGADMIN_PASSWORD`。连接其他本机实例时可覆盖主机、端口和管理员账号：
+
+```powershell
+.\scripts\bootstrap-local.ps1 -DatabaseHost localhost -Port 5432 -AdminUser postgres
+```
 
 无法自动发现 PostgreSQL 时可显式指定安装目录：
 
