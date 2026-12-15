@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>首页 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  /* 问候区 */
+  .hello { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 22px; }
+  .hello h1 { font-size: 22px; font-weight: 800; }
+  .hello p { color: var(--c-text-3); font-size: 13px; margin-top: 3px; }
+
+  /* 学习计划式进度卡 */
+  .plan { display: flex; align-items: center; gap: 18px; padding: 18px 22px; }
+  .plan + .plan { border-top: 1px solid var(--c-border); }
+  .plan .grow { min-width: 0; }
+  .plan .p-name { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+  .plan .p-desc { font-size: 12.5px; color: var(--c-text-3); margin-top: 2px; }
+  .plan .p-track { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
+  .plan .p-track .bar { flex: 1; max-width: 260px; }
+  .plan .p-num { font-size: 12px; color: var(--c-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* 今日待办 */
+  .todo { display: flex; align-items: center; gap: 14px; padding: 15px 22px; transition: background .15s; cursor: pointer; }
+  .todo + .todo { border-top: 1px solid var(--c-border); }
+  .todo:hover { background: var(--c-hover); }
+  .todo .t-title { font-weight: 600; font-size: 14px; }
+  .todo .t-sub { font-size: 12px; color: var(--c-text-3); margin-top: 2px; }
+  .todo .t-act { flex-shrink: 0; }
+
+  /* 右栏：周历 */
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+  .cal .dow { font-size: 10.5px; color: var(--c-text-3); padding-bottom: 6px; }
+  .cal .day { aspect-ratio: 1; display: grid; place-items: center; font-size: 12.5px; border-radius: 8px; color: var(--c-text-2); position: relative; }
+  .cal .day.done { color: var(--c-primary); font-weight: 700; }
+  .cal .day.done::after { content: ""; position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--c-primary); }
+  .cal .day.today { background: var(--c-primary); color: #fff; font-weight: 700; }
+
+  /* 右栏：三项统计 */
+  .mini-stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .mini-stats > div { padding: 4px 0; }
+  .mini-stats .v { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .mini-stats .v small { font-size: 11px; font-weight: 500; color: var(--c-text-3); }
+  .mini-stats .k { font-size: 11.5px; color: var(--c-text-3); margin-top: 1px; }
+
+  /* 薄弱考点行 */
+  .weak { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
+  .weak + .weak { border-top: 1px dashed var(--c-border); }
+  .weak .w-name { font-size: 13.5px; font-weight: 600; }
+  .weak .w-pct { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body data-page="home">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="hello rise">
+    <div>
+      <h1>早上好，曾同学</h1>
+      <p>今天有 1 组到期复习和 1 项推荐练习，预计 25 分钟</p>
+    </div>
+    <a class="btn primary" href="practice.html">开始今日练习
+      <svg class="arr" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+    </a>
+  </div>
+
+  <div class="cols">
+    <!-- 主列 -->
+    <div class="col" style="gap:18px">
+      <!-- 学习计划 -->
+      <section class="card rise rise-1">
+        <div class="card-pad row spread" style="padding-bottom:6px">
+          <div class="card-title">本周学习计划</div>
+          <a class="more" href="mastery.html">查看学情<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg></a>
+        </div>
+        <a class="plan" href="practice-new.html">
+          <span class="tile indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
+          <div class="grow">
+            <div class="p-name">函数与作用域 · 专项突破</div>
+            <div class="p-desc">系统按最近 7 天作答记录生成，主攻 3 个薄弱考点</div>
+            <div class="p-track"><div class="bar"><i style="width:62%"></i></div><span class="p-num">31 / 50 题</span></div>
+          </div>
+        </a>
+        <a class="plan" href="practice.html">
+          <span class="tile sky"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></span>
+          <div class="grow">
+            <div class="p-name">13 天突破函数与闭包 · 专项练习册</div>
+            <div class="p-desc">预组专题卷，今天该刷 Day 4「带参装饰器」</div>
+            <div class="p-track"><div class="bar"><i style="width:31%"></i></div><span class="p-num">Day 4 / 13</span></div>
+          </div>
+        </a>
+        <a class="plan" href="wrong.html">
+          <span class="tile red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>
+          <div class="grow">
+            <div class="p-name">错题间隔重练</div>
+            <div class="p-desc">按 1 / 3 / 7 / 15 天节奏推进，答错自动回到起点</div>
+            <div class="p-track"><div class="bar red"><i style="width:45%"></i></div><span class="p-num">9 / 20 题</span></div>
+          </div>
+        </a>
+      </section>
+
+      <!-- 今日待办 -->
+      <section class="card rise rise-2">
+        <div class="card-pad" style="padding-bottom:8px">
+          <div class="card-title">今日待办<span class="tag indigo" style="margin-left:2px">3</span></div>
+        </div>
+        <div class="todo" onclick="location.href='wrong.html'">
+          <span class="tile amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+          <div class="grow">
+            <div class="t-title">到期复习 · 8 道错题</div>
+            <div class="t-sub">「列表切片」3 道 ·「文件读写」3 道 ·「异常处理」2 道</div>
+          </div>
+          <a class="btn sm soft t-act" href="wrong.html">去复习</a>
+        </div>
+        <div class="todo" onclick="location.href='practice-new.html'">
+          <span class="tile indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/></svg></span>
+          <div class="grow">
+            <div class="t-title">推荐练习 · 装饰器与闭包</div>
+            <div class="t-sub">掌握度 42%，最近 3 次作答正确率偏低，建议 10 题</div>
+          </div>
+          <a class="btn sm soft t-act" href="practice-new.html">去练习</a>
+        </div>
+        <div class="todo" onclick="location.href='workbook.html'">
+          <span class="tile green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+          <div class="grow">
+            <div class="t-title">第 6 周练习册已生成</div>
+            <div class="t-sub">题目卷 + 答案卷已就绪，可导出打印</div>
+          </div>
+          <a class="btn sm t-act" href="workbook.html">查看</a>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右栏 -->
+    <div class="col" style="gap:18px">
+      <section class="card card-pad rise rise-2">
+        <div class="cal" id="cal"></div>
+        <hr class="hr">
+        <div class="mini-stats">
+          <div><div class="v">8<small> 天</small></div><div class="k">连续学习</div></div>
+          <div><div class="v">126<small> 题</small></div><div class="k">本月完成</div></div>
+          <div><div class="v">78<small>%</small></div><div class="k">本月正确率</div></div>
+        </div>
+      </section>
+
+      <section class="card card-pad rise rise-3">
+        <div class="card-title mb12">学习热力</div>
+        <div class="scroll-x"><div id="heat"></div></div>
+        <div class="row gap6 tiny dim mt8" style="justify-content:flex-end">
+          少<span style="width:10px;height:10px;border-radius:3px;background:var(--c-bg-2)"></span><span style="width:10px;height:10px;border-radius:3px;background:var(--c-primary-soft)"></span><span style="width:10px;height:10px;border-radius:3px;background:#b7b2f7"></span><span style="width:10px;height:10px;border-radius:3px;background:#8d84f0"></span><span style="width:10px;height:10px;border-radius:3px;background:var(--c-primary)"></span>多
+        </div>
+      </section>
+
+      <section class="card card-pad rise rise-4">
+        <div class="row spread mb8">
+          <div class="card-title">薄弱考点</div>
+          <a class="more link" href="practice-new.html" style="font-size:12.5px">针对练习<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg></a>
+        </div>
+        <div class="weak">
+          <div class="grow"><div class="w-name">装饰器与闭包</div><div class="bar mt4" style="max-width:150px"><i style="width:42%"></i></div></div>
+          <span class="w-pct" style="color:var(--c-danger)">42%</span>
+        </div>
+        <div class="weak">
+          <div class="grow"><div class="w-name">列表切片与推导式</div><div class="bar amber mt4" style="max-width:150px"><i style="width:55%"></i></div></div>
+          <span class="w-pct" style="color:var(--c-warn)">55%</span>
+        </div>
+        <div class="weak">
+          <div class="grow"><div class="w-name">文件读写与编码</div><div class="bar amber mt4" style="max-width:150px"><i style="width:61%"></i></div></div>
+          <span class="w-pct" style="color:var(--c-warn)">61%</span>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  // 周历：过去 4 天已学，今天高亮
+  (function () {
+    var dows = ['一', '二', '三', '四', '五', '六', '日'];
+    var html = dows.map(function (d) { return '<div class="dow">' + d + '</div>'; }).join('');
+    for (var i = 0; i < 7; i++) {
+      var cls = i < 4 ? 'day done' : i === 4 ? 'day today' : 'day';
+      var day = 27 + i;
+      html += '<div class="' + cls + '">' + (day > 31 ? day - 31 : day) + '</div>';
+    }
+    document.getElementById('cal').innerHTML = html;
+  })();
+  WB.heatmap(document.getElementById('heat'), 18);
+</script>
+</body>
+</html>

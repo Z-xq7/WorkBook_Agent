@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 助教 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .as-layout { display: grid; grid-template-columns: 248px 1fr; height: calc(100vh - var(--topbar-h)); }
+  @media (max-width: 900px) { .as-layout { grid-template-columns: 1fr; } .as-side { display: none; } }
+
+  /* ---------- 历史会话侧栏 ---------- */
+  .as-side { border-right: 1px solid var(--c-border); background: var(--c-card); display: flex; flex-direction: column; overflow: hidden; }
+  .as-side-head { padding: 16px 14px 10px; }
+  .as-new {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    height: 38px; padding: 0 14px; border-radius: 11px;
+    background: var(--c-primary); color: #fff; font-size: 13.5px; font-weight: 600;
+    transition: background .15s;
+  }
+  .as-new:hover { background: var(--c-primary-hover); }
+  .as-new svg { width: 15px; height: 15px; }
+
+  .as-search { margin-top: 10px; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border-radius: 9px; background: var(--c-bg-2); color: var(--c-text-3); }
+  .as-search svg { width: 13px; height: 13px; }
+  .as-search input { border: none; outline: none; background: none; font-size: 12.5px; width: 100%; }
+
+  .as-hist { flex: 1; overflow-y: auto; padding: 6px 8px 16px; }
+  .as-group { font-size: 11px; color: var(--c-text-3); padding: 10px 8px 4px; letter-spacing: .4px; }
+  .as-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 9px; cursor: pointer;
+    transition: background .13s;
+  }
+  .as-item:hover { background: var(--c-hover); }
+  .as-item.on { background: var(--c-primary-soft); }
+  .as-item .i-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c-primary); flex-shrink: 0; opacity: 0; }
+  .as-item.on .i-dot { opacity: 1; }
+  .as-item .i-t { font-size: 13px; color: var(--c-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .as-item.on .i-t { color: var(--c-primary); font-weight: 600; }
+  .as-item .i-n { font-size: 10.5px; color: var(--c-text-3); flex-shrink: 0; }
+  .as-item .i-del { opacity: 0; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: var(--c-text-3); flex-shrink: 0; transition: all .13s; }
+  .as-item:hover .i-del { opacity: 1; }
+  .as-item .i-del:hover { background: var(--c-danger-soft); color: var(--c-danger); }
+  .as-item .i-del svg { width: 12px; height: 12px; }
+
+  .as-side-foot { padding: 12px 14px; border-top: 1px solid var(--c-border); }
+  .as-quota { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--c-text-3); }
+  .as-quota .q-bar { flex: 1; margin: 0 8px; height: 4px; border-radius: 99px; background: var(--c-bg-2); overflow: hidden; }
+  .as-quota .q-bar i { display: block; height: 100%; background: var(--c-primary); }
+
+  /* ---------- 主区 ---------- */
+  .as-main { display: flex; flex-direction: column; overflow: hidden; }
+  .as-scroll { flex: 1; overflow-y: auto; padding: 0 32px; }
+  .as-inner { max-width: 720px; margin: 0 auto; }
+
+  .as-hero { text-align: center; padding: 46px 0 20px; }
+  .as-hero .as-logo {
+    width: 52px; height: 52px; border-radius: 15px; margin: 0 auto 16px;
+    background: var(--c-primary); color: #fff; display: grid; place-items: center;
+    box-shadow: 0 8px 20px rgba(79, 70, 229, .22);
+  }
+  .as-hero .as-logo svg { width: 26px; height: 26px; }
+  .as-hero h1 { font-size: 22px; font-weight: 800; letter-spacing: .3px; }
+  .as-hero p { color: var(--c-text-3); font-size: 13px; margin-top: 7px; }
+
+  .as-caps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 22px; }
+  .as-cap {
+    display: flex; align-items: center; gap: 9px;
+    padding: 12px 14px; border-radius: var(--r-md); text-align: left;
+    border: 1px solid var(--c-border); background: var(--c-card);
+    transition: all .15s;
+  }
+  .as-cap:hover { border-color: var(--c-primary); transform: translateY(-1px); }
+  .as-cap.on { border-color: var(--c-primary); background: var(--c-primary-softer); }
+  .as-cap .c-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0; }
+  .as-cap .c-ic svg { width: 15px; height: 15px; }
+  .as-cap .c-n { font-size: 13.5px; font-weight: 600; }
+  .as-cap .c-d { font-size: 11.5px; color: var(--c-text-3); margin-top: 1px; }
+
+  .as-suggests { margin-top: 22px; }
+  .as-suggests .s-t { font-size: 11.5px; color: var(--c-text-3); margin-bottom: 8px; letter-spacing: .3px; }
+  .as-suggest {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 11px 15px; border-radius: var(--r-md);
+    border: 1px solid var(--c-border); background: var(--c-card);
+    font-size: 13px; color: var(--c-text-2); cursor: pointer; transition: all .15s; text-align: left;
+  }
+  .as-suggest + .as-suggest { margin-top: 7px; }
+  .as-suggest:hover { border-color: var(--c-primary); color: var(--c-text); transform: translateX(2px); }
+  .as-suggest svg { width: 14px; height: 14px; color: var(--c-text-3); flex-shrink: 0; }
+
+  /* 对话流 */
+  .as-log { display: none; flex-direction: column; gap: 22px; padding: 22px 0 28px; }
+  .as-main.chatting .as-log { display: flex; }
+  .as-main.chatting .as-hero, .as-main.chatting .as-caps, .as-main.chatting .as-suggests { display: none; }
+
+  .m-me { align-self: flex-end; max-width: 74%; background: var(--c-primary); color: #fff; padding: 11px 16px; border-radius: 16px; border-top-right-radius: 5px; font-size: 13.5px; line-height: 1.75; }
+  .m-ai { align-self: flex-start; max-width: 94%; display: flex; gap: 11px; }
+  .m-ai .m-ava { width: 30px; height: 30px; border-radius: 9px; background: var(--c-primary); color: #fff; display: grid; place-items: center; flex-shrink: 0; margin-top: 2px; }
+  .m-ai .m-ava svg { width: 16px; height: 16px; }
+  .m-ai .m-body { font-size: 13.5px; line-height: 1.85; min-width: 0; }
+  .m-ai .m-body p + p { margin-top: 7px; }
+  .m-ai .m-status { font-size: 11.5px; color: var(--c-text-3); margin-bottom: 6px; display: flex; align-items: center; gap: 5px; }
+  .m-ai .m-status svg { width: 12px; height: 12px; }
+  .m-ai code { font-family: var(--font-mono); font-size: .88em; background: var(--c-bg-2); padding: 1.5px 5px; border-radius: 4px; }
+
+  .q-hit {
+    display: flex; align-items: center; gap: 12px;
+    border: 1px solid var(--c-border); border-radius: var(--r-md);
+    padding: 12px 14px; margin-top: 8px; background: var(--c-card);
+    transition: all .15s; cursor: pointer;
+  }
+  .q-hit:hover { border-color: var(--c-primary); box-shadow: var(--sh-1); }
+  .q-hit .h-t { font-size: 13.5px; font-weight: 600; }
+  .q-hit .h-s { font-size: 12px; color: var(--c-text-3); margin-top: 2px; }
+  .q-hits-title { font-size: 11.5px; color: var(--c-text-3); margin-top: 12px; display: flex; align-items: center; gap: 6px; }
+  .q-hits-title svg { width: 12px; height: 12px; }
+
+  .teach-lv { border-left: 2px solid var(--c-primary-soft); padding: 2px 0 2px 13px; margin-top: 8px; }
+  .teach-lv .lv-n { font-size: 11.5px; font-weight: 700; color: var(--c-primary); }
+  .teach-lv .lv-t { font-size: 13px; margin-top: 2px; line-height: 1.8; }
+
+  /* 输入区 */
+  .as-input-wrap { padding: 0 32px 18px; }
+  .as-input-box {
+    max-width: 720px; margin: 0 auto;
+    border: 1px solid var(--c-border-2); border-radius: 18px;
+    background: var(--c-card); box-shadow: var(--sh-2);
+    padding: 13px 14px 9px; transition: border-color .2s, box-shadow .2s;
+  }
+  .as-input-box:focus-within { border-color: var(--c-primary); box-shadow: 0 0 0 3px var(--c-primary-soft), var(--sh-2); }
+  .as-input-box textarea { width: 100%; border: none; outline: none; resize: none; background: none; font-size: 14px; line-height: 1.6; min-height: 24px; max-height: 132px; }
+  .as-input-bar { display: flex; align-items: center; gap: 4px; margin-top: 7px; }
+  .as-tool { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--c-text-3); transition: all .15s; }
+  .as-tool:hover { background: var(--c-hover); color: var(--c-text); }
+  .as-tool svg { width: 16px; height: 16px; }
+  .as-mode { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: var(--r-full); background: var(--c-bg-2); font-size: 12px; color: var(--c-text-2); cursor: pointer; }
+  .as-mode svg { width: 12px; height: 12px; }
+  .as-send { width: 34px; height: 34px; border-radius: 50%; background: var(--c-primary); color: #fff; display: grid; place-items: center; transition: all .15s; }
+  .as-send:hover { background: var(--c-primary-hover); transform: translateY(-1px); }
+  .as-send svg { width: 16px; height: 16px; }
+  .as-disclaimer { max-width: 720px; margin: 9px auto 0; text-align: center; font-size: 11px; color: var(--c-text-3); }
+  .as-typing i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--c-text-3); margin-right: 3px; animation: blink 1s infinite; }
+  .as-typing i:nth-child(2) { animation-delay: .2s; }
+  .as-typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 50% { opacity: .25; } }
+</style>
+</head>
+<body data-page="assistant">
+
+<header class="topbar"></header>
+
+<div class="as-layout">
+  <!-- 历史会话 -->
+  <aside class="as-side">
+    <div class="as-side-head">
+      <button class="as-new" onclick="newChat()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        新建对话
+      </button>
+      <div class="as-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input placeholder="搜索历史对话">
+      </div>
+    </div>
+    <div class="as-hist" id="asHist"></div>
+    <div class="as-side-foot">
+      <div class="as-quota"><span>今日额度</span><span class="q-bar"><i style="width:38%"></i></span><span>38 / 100</span></div>
+    </div>
+  </aside>
+
+  <!-- 主区 -->
+  <main class="as-main" id="asMain">
+    <div class="as-scroll" id="asScroll">
+      <div class="as-inner">
+        <div class="as-hero" id="asHero">
+          <span class="as-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1" fill="currentColor" stroke="none"/><path d="M9 17h6"/></svg></span>
+          <h1>AI 助教</h1>
+          <p>懂你的学情数据，也认识题库里的每一道题。找题、讲题、答疑，直接说就行。</p>
+        </div>
+
+        <div class="as-caps" id="asCaps"></div>
+
+        <div class="as-suggests" id="asSuggests">
+          <div class="s-t">试试这样问</div>
+        </div>
+
+        <div class="as-log" id="asLog"></div>
+      </div>
+    </div>
+
+    <div class="as-input-wrap">
+      <div class="as-input-box">
+        <textarea id="asIn" rows="1" placeholder="今天想学点什么？比如：帮我找 5 道列表切片的题" onkeydown="onKey(event)" oninput="autoGrow(this)"></textarea>
+        <div class="as-input-bar">
+          <button class="as-tool" title="引用题目 / 错题上下文" onclick="WB.toast('可 @ 引用题目或错题（演示）','plus')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+          <span class="as-mode" onclick="WB.toast('模式切换为演示占位','sparkles')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/></svg>学情感知<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          <div class="grow"></div>
+          <button class="as-send" onclick="send()" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 22-7z"/></svg></button>
+        </div>
+      </div>
+      <div class="as-disclaimer">内容由 AI 生成，题目与解析以题库校验结果为准</div>
+    </div>
+  </main>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  var AVA = '<span class="m-ava"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="9" cy="13" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1" fill="currentColor" stroke="none"/><path d="M9 17h6"/></svg></span>';
+  var SEARCH_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>';
+  var ZAP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>';
+
+  /* ---------- 能力入口 ---------- */
+  var CAPS = [
+    { key: 'chat', cls: 'sky', ic: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', n: '自由问答', d: '想到什么问什么' },
+    { key: 'find', cls: 'indigo', ic: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>', n: '帮我找题', d: '按考点 / 难度检索题库' },
+    { key: 'teach', cls: 'green', ic: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>', n: '给我讲题', d: '分层讲，不直接给答案' },
+    { key: 'plan', cls: 'amber', ic: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>', n: '学情诊断', d: '基于你的作答记录分析' }
+  ];
+  var cap = 'chat';
+  document.getElementById('asCaps').innerHTML = CAPS.map(function (c) {
+    return '<button class="as-cap' + (c.key === cap ? ' on' : '') + '" data-cap="' + c.key + '">' +
+      '<span class="c-ic tile ' + c.cls + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + c.ic + '</svg></span>' +
+      '<span class="grow"><span class="c-n">' + c.n + '</span><div class="c-d">' + c.d + '</div></span>' +
+    '</button>';
+  }).join('');
+  document.getElementById('asCaps').addEventListener('click', function (e) {
+    var b = e.target.closest('.as-cap');
+    if (!b) return;
+    document.querySelectorAll('.as-cap').forEach(function (x) { x.classList.remove('on'); });
+    b.classList.add('on');
+    cap = b.dataset.cap;
+    var ph = {
+      chat: '今天想学点什么？',
+      find: '描述你想要的题：考点 / 题型 / 难度都行',
+      teach: '把题目或知识点发给我，分层讲给你听',
+      plan: '问问你的学情，例如：我哪里最弱？'
+    }[cap];
+    document.getElementById('asIn').placeholder = ph + '，比如：帮我找 5 道列表切片的题';
+  });
+
+  /* ---------- 推荐问题 ---------- */
+  var SUGGESTS = [
+    '帮我找几道闭包相关的题练练手',
+    '讲一下 nonlocal 和 global 的区别',
+    '我最近哪块最弱？给个本周复习建议',
+    '把昨天错的那道装饰器的题再讲一遍'
+  ];
+  document.getElementById('asSuggests').insertAdjacentHTML('beforeend', SUGGESTS.map(function (s) {
+    return '<button class="as-suggest" onclick="ask(\'' + s + '\')">' + s +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg></button>';
+  }).join(''));
+
+  /* ---------- 历史会话 ---------- */
+  var HIST = [
+    { g: '今天', items: [
+      { t: '闭包 nonlocal 变量求值时机', n: 4, on: true },
+      { t: '找 5 道列表切片的题', n: 2 }
+    ] },
+    { g: '昨天', items: [
+      { t: '装饰器带参数执行顺序', n: 3 },
+      { t: '本周复习建议', n: 2 }
+    ] },
+    { g: '更早', items: [
+      { t: '文件 with 语句关闭时机', n: 2 },
+      { t: '字典 get 与 setdefault 区别', n: 3 },
+      { t: '生成器 send 方法流程', n: 1 }
+    ] }
+  ];
+  function renderHist() {
+    document.getElementById('asHist').innerHTML = HIST.map(function (g) {
+      return '<div class="as-group">' + g.g + '</div>' + g.items.map(function (it, gi) {
+        return '<div class="as-item' + (it.on ? ' on' : '') + '" data-g="' + g.g + '" data-i="' + gi + '" onclick="openChat(this)">' +
+          '<span class="i-dot"></span>' +
+          '<span class="i-t grow">' + it.t + '</span>' +
+          '<span class="i-n">' + it.n + '</span>' +
+          '<span class="i-del" onclick="delChat(event,this)" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg></span>' +
+        '</div>';
+      }).join('');
+    }).join('');
+  }
+  function openChat(el) {
+    document.querySelectorAll('.as-item').forEach(function (x) { x.classList.remove('on'); });
+    el.classList.add('on');
+    var title = el.querySelector('.i-t').textContent;
+    document.getElementById('asMain').classList.add('chatting');
+    var log = document.getElementById('asLog');
+    log.innerHTML =
+      '<div class="m-me">' + title + '</div>' +
+      '<div class="m-ai">' + AVA + '<div class="grow"><div class="m-body">' + replyFind() + '</div></div></div>';
+    scrollDown();
+  }
+  function delChat(e, el) {
+    e.stopPropagation();
+    var item = el.parentElement;
+    var g = item.dataset.g, i = +item.dataset.i;
+    var grp = null;
+    HIST.forEach(function (x) { if (x.g === g) grp = x; });
+    if (grp) grp.items.splice(i, 1);
+    renderHist();
+    WB.toast('对话已删除', 'trash');
+  }
+  function newChat() {
+    document.querySelectorAll('.as-item').forEach(function (x) { x.classList.remove('on'); });
+    document.getElementById('asMain').classList.remove('chatting');
+    document.getElementById('asLog').innerHTML = '';
+    var input = document.getElementById('asIn');
+    input.value = '';
+    input.focus();
+  }
+
+  /* ---------- 输入与发送 ---------- */
+  function onKey(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }
+  function autoGrow(t) { t.style.height = 'auto'; t.style.height = Math.min(132, t.scrollHeight) + 'px'; }
+  function scrollDown() {
+    var s = document.getElementById('asScroll');
+    setTimeout(function () { s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); }, 30);
+  }
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function ask(text) { document.getElementById('asIn').value = text; send(); }
+
+  function send() {
+    var input = document.getElementById('asIn');
+    var text = input.value.trim();
+    if (!text) return;
+    document.getElementById('asMain').classList.add('chatting');
+    var log = document.getElementById('asLog');
+    log.insertAdjacentHTML('beforeend', '<div class="m-me">' + esc(text) + '</div>');
+    input.value = '';
+    autoGrow(input);
+    scrollDown();
+
+    /* 新会话写入侧栏 */
+    if (!document.querySelector('.as-item.on')) {
+      HIST[0].items.unshift({ t: text.length > 16 ? text.slice(0, 16) + '…' : text, n: 1, on: true });
+      renderHist();
+    }
+
+    var reply = /找|练|搜|来几道|道题/.test(text) ? replyFind()
+      : /讲|区别|讲一|什么是|为什么/.test(text) ? replyTeach()
+      : /弱|建议|学情|复习|诊断/.test(text) ? replyPlan()
+      : replyChat();
+
+    var id = 'm' + Date.now();
+    log.insertAdjacentHTML('beforeend',
+      '<div class="m-ai">' + AVA + '<div class="grow">' +
+        '<div class="m-status" id="' + id + '"><span class="as-typing"><i></i><i></i><i></i></span> 正在检索题库与学情数据…</div>' +
+        '<div class="m-body" id="' + id + 'b" style="display:none"></div>' +
+      '</div></div>');
+    scrollDown();
+    setTimeout(function () {
+      document.getElementById(id).innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--c-success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> 已完成 · 参考了你的掌握度画像';
+      var body = document.getElementById(id + 'b');
+      body.style.display = 'block';
+      body.innerHTML = reply;
+      scrollDown();
+    }, 900);
+  }
+
+  /* ---------- 三种能力回复 ---------- */
+  function replyFind() {
+    return '<p>从你的薄弱考点里筛了 3 道题，难度由浅到深，都来自题库校验通过的题目：</p>' +
+      '<div class="q-hits-title">' + SEARCH_IC + ' RAG 检索 · 相似度均 > 0.86</div>' +
+      '<div class="q-hit" onclick="location.href=\'exercise.html\'">' +
+        '<span class="tile indigo">' + ZAP + '</span>' +
+        '<span class="grow"><span class="h-t">闭包中 nonlocal 变量的求值时机</span><div class="h-s">单选 · 难度 0.52 · 装饰器与闭包（掌握度 42%）</div></span>' +
+        '<span class="btn sm soft">去作答</span></div>' +
+      '<div class="q-hit" onclick="location.href=\'exercise.html\'">' +
+        '<span class="tile indigo">' + ZAP + '</span>' +
+        '<span class="grow"><span class="h-t">带参数装饰器的执行顺序</span><div class="h-s">单选 · 难度 0.61 · 装饰器与闭包</div></span>' +
+        '<span class="btn sm soft">去作答</span></div>' +
+      '<div class="q-hit" onclick="location.href=\'exercise.html\'">' +
+        '<span class="tile amber">' + ZAP + '</span>' +
+        '<span class="grow"><span class="h-t">实现一个带缓存的斐波那契装饰器</span><div class="h-s">编程 · 难度 0.68 · 挑战题，完成可加 2 倍掌握度权重</div></span>' +
+        '<span class="btn sm soft">去作答</span></div>' +
+      '<p style="margin-top:10px">想成组刷的话，<a class="link" href="practice.html">「13 天突破函数与闭包」练习册</a>已经把这类题按天排好了。</p>';
+  }
+
+  function replyTeach() {
+    return '<p>用分层的方式讲 <code>nonlocal</code> 和 <code>global</code> 的区别：</p>' +
+      '<div class="teach-lv"><div class="lv-n">一句话版</div><div class="lv-t"><code>global</code> 声明「我要改模块级变量」，<code>nonlocal</code> 声明「我要改外层函数的局部变量」。作用范围不同。</div></div>' +
+      '<div class="teach-lv"><div class="lv-n">关键点</div><div class="lv-t">在嵌套函数里，Python 按 LEGB 顺序找变量；不写声明直接赋值，会创建一个新的局部变量，而不是改外层的那个——这正是你上次那道闭包题踩的坑。</div></div>' +
+      '<div class="teach-lv"><div class="lv-n">完整解析</div><div class="lv-t"><code>def counter()</code> 里的 <code>count</code> 是外层局部变量，内层 <code>inc()</code> 要修改它必须用 <code>nonlocal count</code>；若 <code>count</code> 定义在模块顶层，则用 <code>global</code>。两者都不影响参数默认值与可变对象的「原位修改」。</div></div>' +
+      '<p style="margin-top:10px">要不要我出 2 道题检验一下？说一声「出题」就行。</p>';
+  }
+
+  function replyPlan() {
+    return '<p>看了你最近 30 天的 126 次作答，结论很明确：</p>' +
+      '<p><b>最弱的是「装饰器与闭包」（42%）</b>，错因集中在「概念不清」；其次是「列表切片与推导式」（55%），错因多为「粗心失误」。</p>' +
+      '<div class="teach-lv"><div class="lv-n">本周建议</div><div class="lv-t">① 先刷 <a class="link" href="practice.html">「13 天突破函数与闭包」</a>前 3 天内容（每天 10 题）；② 到期错题 8 道今天清零；③ 周末做一次「文件与异常」混合自测。预计每天 25 分钟。</div></div>' +
+      '<p style="margin-top:10px"><a class="link" href="practice-new.html">按这个建议直接生成一组练习 →</a></p>';
+  }
+
+  function replyChat() {
+    return '<p>可以的。我目前能做三件事：<b>找题</b>（描述考点或题型，我从题库检索）、<b>讲题</b>（发题目或知识点给我）、<b>看学情</b>（问「我哪里最弱」）。试试上面的推荐问题，或者直接描述你的需求。</p>';
+  }
+
+  renderHist();
+</script>
+</body>
+</html>

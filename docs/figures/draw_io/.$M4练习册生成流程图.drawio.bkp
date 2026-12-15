@@ -1,0 +1,177 @@
+<mxfile host="Electron">
+  <diagram name="练习册生成流程" id="diagram-1">
+    <mxGraphModel dx="1840" dy="1190" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1090" pageHeight="1220" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="start" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;roundedPerimeter=1;" value="开始" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="entry" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="选择练习入口" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="105" as="geometry" />
+        </mxCell>
+        <mxCell id="intype" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="入口类型" vertex="1">
+          <mxGeometry height="86" width="200" x="430" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="range" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="选择出题范围" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="read" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="读取掌握度与错题" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="380" as="geometry" />
+        </mxCell>
+        <mxCell id="task" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="创建生成任务" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="worker" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="Worker领取任务" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="format" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="格式校验通过？" vertex="1">
+          <mxGeometry height="86" width="200" x="430" y="620" as="geometry" />
+        </mxCell>
+        <mxCell id="semdup" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="语义去重？" vertex="1">
+          <mxGeometry height="86" width="200" x="430" y="740" as="geometry" />
+        </mxCell>
+        <mxCell id="answer" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="答案自洽评分？" vertex="1">
+          <mxGeometry height="86" width="200" x="430" y="860" as="geometry" />
+        </mxCell>
+        <mxCell id="store" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="落库并标记私有" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="980" as="geometry" />
+        </mxCell>
+        <mxCell id="sync" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="同步待公共化队列" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="1060" as="geometry" />
+        </mxCell>
+        <mxCell id="endM" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;roundedPerimeter=1;" value="结束" vertex="1">
+          <mxGeometry height="46" width="180" x="440" y="1140" as="geometry" />
+        </mxCell>
+        <mxCell id="strategy" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="选择组卷策略" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="295" as="geometry" />
+        </mxCell>
+        <mxCell id="weight" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="按权重分配题量" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="375" as="geometry" />
+        </mxCell>
+        <mxCell id="difficulty" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="按难度梯度选题" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="455" as="geometry" />
+        </mxCell>
+        <mxCell id="genwb" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="生成练习册保存快照" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="535" as="geometry" />
+        </mxCell>
+        <mxCell id="export" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="导出题目卷与答案卷" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="615" as="geometry" />
+        </mxCell>
+        <mxCell id="auth" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="下载鉴权签名链接" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="695" as="geometry" />
+        </mxCell>
+        <mxCell id="endR" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;roundedPerimeter=1;" value="结束" vertex="1">
+          <mxGeometry height="46" width="180" x="800" y="775" as="geometry" />
+        </mxCell>
+        <mxCell id="preset" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="预置卷从书架选卷" vertex="1">
+          <mxGeometry height="46" width="180" x="80" y="295" as="geometry" />
+        </mxCell>
+        <mxCell id="valid" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="校验有效性并替换" vertex="1">
+          <mxGeometry height="46" width="180" x="80" y="375" as="geometry" />
+        </mxCell>
+        <mxCell id="endL" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="结束" vertex="1">
+          <mxGeometry height="46" width="180" x="80" y="455" as="geometry" />
+        </mxCell>
+        <mxCell id="regen" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="带错误信息重新生成" vertex="1">
+          <mxGeometry height="46" width="180" x="76" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="abandon" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="放弃该题如实报告" vertex="1">
+          <mxGeometry height="46" width="180" x="76" y="880" as="geometry" />
+        </mxCell>
+        <mxCell id="endA" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;roundedPerimeter=1;" value="结束" vertex="1">
+          <mxGeometry height="46" width="180" x="76" y="960" as="geometry" />
+        </mxCell>
+        <mxCell id="w1" edge="1" parent="1" source="start" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="entry" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w2" edge="1" parent="1" source="entry" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="intype" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w3" edge="1" parent="1" source="intype" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0;exitY=0.5;entryX=1;entryY=0.5;rounded=0;curved=0;" target="preset" value="预置卷">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w4" edge="1" parent="1" source="intype" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="range" value="即时生成">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w5" edge="1" parent="1" source="intype" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=1;exitY=0.5;entryX=0;entryY=0.5;rounded=0;curved=0;" target="strategy" value="组卷">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w6" edge="1" parent="1" source="preset" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="valid" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w7" edge="1" parent="1" source="valid" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="endL" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w8" edge="1" parent="1" source="range" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="read" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w9" edge="1" parent="1" source="read" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="task" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w10" edge="1" parent="1" source="task" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="worker" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w11" edge="1" parent="1" source="worker" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="format" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w12" edge="1" parent="1" source="format" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="semdup" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w13" edge="1" parent="1" source="semdup" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="answer" value="未查重">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w14" edge="1" parent="1" source="answer" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="store" value="达标">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w15" edge="1" parent="1" source="store" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="sync" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w16" edge="1" parent="1" source="sync" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="endM" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w17" edge="1" parent="1" source="format" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0;exitY=0.5;entryX=1;entryY=0.5;rounded=0;curved=0;" target="regen" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w18" edge="1" parent="1" source="semdup" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" target="regen" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="wmfgyzLZllKFQ-vVeoNX-1" connectable="0" parent="w18" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;fontFamily=Times New Roman,宋体,serif;fontSize=18;fontColor=#000000;" value="重复" vertex="1">
+          <mxGeometry relative="1" x="-0.3871" y="-1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="w19" edge="1" parent="1" source="answer" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0;exitY=0.5;entryX=1;entryY=0.5;rounded=0;curved=0;" target="regen" value="不达标">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w20" edge="1" parent="1" source="regen" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0;exitY=0.5;entryX=0;entryY=0.5;" target="worker" value="重试">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w21" edge="1" parent="1" source="regen" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="abandon" value="仍失败">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w22" edge="1" parent="1" source="abandon" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="endA" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w23" edge="1" parent="1" source="strategy" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="weight" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w24" edge="1" parent="1" source="weight" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="difficulty" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w25" edge="1" parent="1" source="difficulty" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="genwb" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w26" edge="1" parent="1" source="genwb" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="export" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w27" edge="1" parent="1" source="export" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="auth" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w28" edge="1" parent="1" source="auth" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="endR" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

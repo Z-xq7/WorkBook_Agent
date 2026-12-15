@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>练习 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  /* 快速开始：两条路径 */
+  .start-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+  @media (max-width: 860px) { .start-grid { grid-template-columns: 1fr; } }
+  .start {
+    display: flex; align-items: center; gap: 16px;
+    padding: 20px 22px; border-radius: var(--r-lg);
+    background: var(--c-card); border: 1px solid var(--c-border);
+    cursor: pointer; transition: all .18s;
+  }
+  .start:hover { box-shadow: var(--sh-2); transform: translateY(-2px); border-color: var(--c-border-2); }
+  .start .s-logo { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0; }
+  .start .s-logo svg { width: 22px; height: 22px; }
+  .start .s-name { font-size: 15px; font-weight: 700; }
+  .start .s-desc { font-size: 12.5px; color: var(--c-text-3); margin-top: 3px; }
+  .start .s-go { flex-shrink: 0; }
+
+  /* 练习册卡片墙 */
+  .bk-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  @media (max-width: 1100px) { .bk-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 860px) { .bk-grid { grid-template-columns: repeat(2, 1fr); } }
+  .bk {
+    background: var(--c-card); border: 1px solid var(--c-border);
+    border-radius: var(--r-lg); padding: 18px;
+    display: flex; flex-direction: column; gap: 10px;
+    cursor: pointer; transition: all .18s;
+  }
+  .bk:hover { box-shadow: var(--sh-2); transform: translateY(-2px); border-color: var(--c-border-2); }
+  .bk .b-logo { width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff; }
+  .bk .b-name { font-size: 14.5px; font-weight: 700; }
+  .bk .b-sub { font-size: 12px; color: var(--c-text-3); }
+  .bk .b-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--c-border); }
+  .bk .b-prog { font-size: 11.5px; color: var(--c-text-3); }
+  .bk .b-prog b { color: var(--c-text); font-variant-numeric: tabular-nums; }
+
+  /* 详情弹窗 */
+  .ch-row { display: flex; align-items: center; gap: 12px; padding: 10px 4px; }
+  .ch-row + .ch-row { border-top: 1px dashed var(--c-border); }
+  .ch-row .c-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+  .ch-done .c-dot { background: var(--c-success-soft); color: var(--c-success); }
+  .ch-now .c-dot { background: var(--c-primary); color: #fff; }
+  .ch-todo .c-dot { background: var(--c-bg-2); color: var(--c-text-3); }
+  .ch-row .c-name { font-size: 13.5px; font-weight: 600; }
+  .ch-row .c-meta { font-size: 11.5px; color: var(--c-text-3); }
+  .modal-head-flex { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+  .modal-head-flex .b-logo { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 17px; color: #fff; flex-shrink: 0; }
+</style>
+</head>
+<body data-page="practice">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="page-head rise row spread">
+    <div>
+      <div class="page-title">练习</div>
+      <div class="page-desc">直接开刷预组好的练习册，或者自己定范围让系统现场出题</div>
+    </div>
+  </div>
+
+  <!-- 两条路径 -->
+  <div class="start-grid rise rise-1">
+    <a class="start" href="practice-new.html">
+      <span class="s-logo tile indigo" style="width:46px;height:46px;border-radius:13px">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      </span>
+      <span class="grow">
+        <span class="s-name">自定义练习</span>
+        <span class="s-desc">自己选考点、题型配比、题量与难度，系统现场出题（约 20–40 秒）</span>
+      </span>
+      <span class="btn soft s-go">去配置
+        <svg class="arr" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+      </span>
+    </a>
+    <div class="start" onclick="openBk(0)">
+      <span class="s-logo tile sky" style="width:46px;height:46px;border-radius:13px">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </span>
+      <span class="grow">
+        <span class="s-name">继续专项练习册</span>
+        <span class="s-desc">13 天突破函数与闭包 · 今天该刷 Day 4「带参装饰器」</span>
+      </span>
+      <span class="btn primary s-go">继续
+        <svg class="arr" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+      </span>
+    </div>
+  </div>
+
+  <!-- 练习册墙 -->
+  <section class="rise rise-2">
+    <div class="row spread mb12">
+      <div class="card-title">专项练习册<span class="dim small" style="font-weight:400;margin-left:6px">预组好、离线校验过，拿来直接刷</span></div>
+      <div class="seg" id="bkSeg">
+        <button class="on" onclick="filterBk(this,'all')">全部</button>
+        <button onclick="filterBk(this,'doing')">进行中</button>
+        <button onclick="filterBk(this,'new')">未开始</button>
+        <button onclick="filterBk(this,'done')">已完成</button>
+      </div>
+    </div>
+    <div class="bk-grid" id="bkGrid"></div>
+  </section>
+</div>
+
+<!-- 详情弹窗 -->
+<div class="mask" id="bkMask">
+  <div class="modal" style="width:520px">
+    <div class="modal-head-flex">
+      <span class="b-logo" id="mLogo">函</span>
+      <div class="grow">
+        <div class="modal-title" id="mName"></div>
+        <div class="modal-desc" style="margin-bottom:0" id="mDesc"></div>
+      </div>
+    </div>
+    <div class="row gap16 mb16" id="mStats"></div>
+    <div class="card-title small mb8">章节安排</div>
+    <div style="max-height:300px;overflow:auto" id="mChs"></div>
+    <div class="modal-foot">
+      <button class="btn" onclick="WB.closeModal(this)">关闭</button>
+      <a class="btn primary" href="progress.html" id="mGo">开始练习</a>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  var BOOKLETS = [
+    { name: '13 天突破函数与闭包', icon: '函', color: '#4f46e5', tag: '官方专题', qs: 100, done: 31, days: 13, desc: '概念 → 应用 → 综合三段递进' },
+    { name: '数据结构 50 题精选', icon: '构', color: '#0284c7', tag: '官方专题', qs: 50, done: 12, days: 5, desc: '列表 / 字典 / 集合 / 元组全覆盖' },
+    { name: '文件与异常通关卷', icon: '文', color: '#16a34a', tag: '官方专题', qs: 40, done: 0, days: 4, desc: '读写编码、异常链、上下文管理器' },
+    { name: '面向对象进阶 30 题', icon: '象', color: '#d97706', tag: '进阶', qs: 30, done: 0, days: 3, desc: '继承多态与魔术方法实战' },
+    { name: '期中模拟卷（一）', icon: '卷', color: '#dc2626', tag: '模拟卷', qs: 60, done: 60, days: 1, desc: '覆盖前 6 章 · 限时 90 分钟' },
+    { name: '期中模拟卷（二）', icon: '卷', color: '#dc2626', tag: '模拟卷', qs: 60, done: 0, days: 1, desc: '覆盖前 6 章 · 限时 90 分钟' },
+    { name: '高频易错 100 题', icon: '错', color: '#7c3aed', tag: '官方专题', qs: 100, done: 45, days: 10, desc: '来自全体用户错因 Top100' },
+    { name: '期末冲刺 · 综合复习', icon: '刺', color: '#0d9488', tag: '模拟卷', qs: 80, done: 0, days: 7, desc: '全章节按掌握度加权抽题' }
+  ];
+  var CH_DEMO = ['闭包基础与变量捕获', 'nonlocal 深入', '装饰器入门', '带参装饰器', '装饰器实战', '递归与调用栈', '综合小测'];
+
+  function stateOf(b) { return b.done === 0 ? 'new' : b.done >= b.qs ? 'done' : 'doing'; }
+  function renderBk(filter) {
+    document.getElementById('bkGrid').innerHTML = BOOKLETS.map(function (b, i) {
+      var st = stateOf(b);
+      if (filter !== 'all' && st !== filter) return '';
+      var pct = Math.round(b.done / b.qs * 100);
+      var btn = st === 'done'
+        ? '<button class="btn sm" onclick="event.stopPropagation();WB.toast(\'可重做或查看历史\',\'refresh\')">重做</button>'
+        : st === 'doing'
+          ? '<button class="btn sm soft" onclick="event.stopPropagation();location.href=\'progress.html\'">继续</button>'
+          : '<button class="btn sm" onclick="event.stopPropagation();location.href=\'progress.html\'">开始</button>';
+      return '<div class="bk" onclick="openBk(' + i + ')">' +
+        '<div class="row spread"><span class="b-logo" style="background:' + b.color + '">' + b.icon + '</span><span class="tag">' + b.tag + '</span></div>' +
+        '<div><div class="b-name">' + b.name + '</div><div class="b-sub mt4">' + b.desc + '</div></div>' +
+        '<div class="b-sub">' + b.qs + ' 题 · ' + (b.days > 1 ? b.days + ' 天计划' : '限时卷') + '</div>' +
+        '<div class="b-foot"><span class="b-prog">' + (b.done ? '已完成 <b>' + b.done + '</b>/' + b.qs + '（' + pct + '%）' : '未开始') + '</span>' + btn + '</div>' +
+      '</div>';
+    }).join('') || '<div class="empty" style="grid-column:1/-1">这个分类下暂时没有练习册</div>';
+  }
+  function filterBk(btn, f) {
+    btn.parentElement.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    renderBk(f);
+  }
+  function openBk(i) {
+    var b = BOOKLETS[i];
+    document.getElementById('mLogo').textContent = b.icon;
+    document.getElementById('mLogo').style.background = b.color;
+    document.getElementById('mName').textContent = b.name;
+    document.getElementById('mDesc').textContent = b.desc;
+    var pct = Math.round(b.done / b.qs * 100);
+    document.getElementById('mStats').innerHTML =
+      '<span class="small dim">题量 <b style="color:var(--c-text)">' + b.qs + '</b></span>' +
+      '<span class="small dim">进度 <b style="color:var(--c-text)">' + pct + '%</b></span>' +
+      '<span class="small dim">来源 <b style="color:var(--c-text)">题库精选</b></span>';
+    var perDay = Math.ceil(Math.min(b.qs, 35) / CH_DEMO.length);
+    document.getElementById('mChs').innerHTML = CH_DEMO.map(function (c, idx) {
+      var st = idx < 3 ? 'ch-done' : idx === 3 ? 'ch-now' : 'ch-todo';
+      var mark = idx < 3 ? '✓' : (idx + 1);
+      return '<div class="ch-row"><span class="' + st + '"><span class="c-dot">' + mark + '</span></span>' +
+        '<span class="grow"><span class="c-name">' + c + '</span><div class="c-meta">约 ' + perDay + ' 题 · ' + (idx < 3 ? '已完成' : idx === 3 ? '进行中' : '未解锁') + '</div></span>' +
+        (idx === 3 ? '<span class="tag indigo">当前</span>' : '') +
+      '</div>';
+    }).join('');
+    document.getElementById('mGo').textContent = b.done ? '继续练习' : '开始练习';
+    WB.openModal('bkMask');
+  }
+  renderBk('all');
+</script>
+</body>
+</html>

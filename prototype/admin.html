@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理端 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .admin-layout { display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: start; }
+  .adm-nav { position: sticky; top: 80px; padding: 10px; }
+  .adm-nav a {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 13px; border-radius: 10px;
+    font-size: 13.5px; color: var(--c-text-2); transition: all .13s; cursor: pointer;
+  }
+  .adm-nav a:hover { background: var(--c-hover); color: var(--c-text); }
+  .adm-nav a.on { background: var(--c-primary-soft); color: var(--c-primary); font-weight: 600; }
+  .adm-nav svg { width: 15px; height: 15px; }
+  .adm-nav .cnt { margin-left: auto; font-size: 10.5px; background: var(--c-danger); color: #fff; border-radius: 99px; padding: 1px 6px; font-weight: 700; }
+
+  .stat-card { padding: 18px 20px; }
+  .tab-pane { display: none; }
+  .tab-pane.on { display: block; animation: rise .25s both; }
+
+  .rv-item { padding: 16px 22px; }
+  .rv-item + .rv-item { border-top: 1px solid var(--c-border); }
+  .rv-q { font-size: 13.5px; font-weight: 600; line-height: 1.7; }
+  .rv-meta { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
+
+  .tree { font-size: 13px; }
+  .tree details { margin-left: 18px; }
+  .tree summary { cursor: pointer; padding: 6px 8px; border-radius: 8px; list-style: none; display: flex; align-items: center; gap: 7px; }
+  .tree summary:hover { background: var(--c-hover); }
+  .tree summary::before { content: "›"; color: var(--c-text-3); transition: transform .15s; display: inline-block; }
+  .tree details[open] > summary::before { transform: rotate(90deg); }
+  .tree .leaf { margin-left: 40px; padding: 5px 8px; color: var(--c-text-2); display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+  .tree .leaf:hover { background: var(--c-hover); }
+
+  .cfg-key { font-family: var(--font-mono); font-size: 12.5px; }
+  .rag-hit { padding: 12px 16px; border: 1px solid var(--c-border); border-radius: var(--r-md); }
+  .rag-hit + .rag-hit { margin-top: 10px; }
+</style>
+</head>
+<body data-page="admin">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="page-head rise">
+    <div class="page-title">管理端</div>
+    <div class="page-desc">题库运营 · 质量复核 · 成本用量 · 系统配置（演示账号：admin）</div>
+  </div>
+
+  <div class="admin-layout">
+    <nav class="card adm-nav rise" id="admNav">
+      <a class="on" data-tab="bank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>题库总览</a>
+      <a data-tab="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg>复核队列<span class="cnt">3</span></a>
+      <a data-tab="tree"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>知识体系</a>
+      <a data-tab="rag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>RAG 检索测试</a>
+      <a data-tab="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>模型用量</a>
+      <a data-tab="config"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>配置中心</a>
+      <a data-tab="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>演示数据</a>
+    </nav>
+
+    <div id="admMain">
+      <!-- 题库总览 -->
+      <div class="tab-pane on" data-pane="bank">
+        <div class="grid4 mb16">
+          <div class="card stat-card rise"><div class="stat-num">1,286</div><div class="stat-cap">题库总量</div></div>
+          <div class="card stat-card rise rise-1"><div class="stat-num">942</div><div class="stat-cap">已入库可用</div></div>
+          <div class="card stat-card rise rise-2"><div class="stat-num">341</div><div class="stat-cap">AI 生成待复核</div></div>
+          <div class="card stat-card rise rise-3"><div class="stat-num">96.2<small>%</small></div><div class="stat-cap">一次通过率（7天）</div></div>
+        </div>
+        <section class="card rise rise-2">
+          <div class="card-pad row spread" style="padding-bottom:6px">
+            <div class="card-title">最近入库</div>
+            <div class="seg"><button class="on">全部</button><button onclick="WB.toast('筛选为演示占位','layers')">AI 生成</button><button onclick="WB.toast('筛选为演示占位','layers')">人工录入</button></div>
+          </div>
+          <div class="scroll-x">
+          <table class="table">
+            <thead><tr><th>题干</th><th>考点</th><th>题型</th><th>难度</th><th>来源</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr><td class="b">闭包中 nonlocal 变量的求值时机</td><td class="dim">装饰器与闭包</td><td>单选</td><td>0.52</td><td><span class="tag indigo">AI 生成</span></td><td><span class="tag green">已入库</span></td></tr>
+              <tr><td class="b">列表切片步长为负的边界行为</td><td class="dim">列表切片与推导式</td><td>填空</td><td>0.47</td><td><span class="tag indigo">AI 生成</span></td><td><span class="tag green">已入库</span></td></tr>
+              <tr><td class="b">实现带缓存的斐波那契装饰器</td><td class="dim">装饰器与闭包</td><td>编程</td><td>0.68</td><td><span class="tag">人工录入</span></td><td><span class="tag green">已入库</span></td></tr>
+              <tr><td class="b">字典合并运算符 |= 的语义</td><td class="dim">字典与集合操作</td><td>判断</td><td>0.35</td><td><span class="tag indigo">AI 生成</span></td><td><span class="tag amber">待复核</span></td></tr>
+              <tr><td class="b">readline 与 readlines 的内存差异</td><td class="dim">文件读写与编码</td><td>单选</td><td>0.44</td><td><span class="tag indigo">AI 生成</span></td><td><span class="tag amber">待复核</span></td></tr>
+            </tbody>
+          </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- 复核队列 -->
+      <div class="tab-pane" data-pane="review">
+        <section class="card">
+          <div class="card-pad" style="padding-bottom:6px">
+            <div class="card-title">待复核题目<span class="tag red" style="margin-left:4px">3</span></div>
+            <div class="dim small mt4">AI 生成的题目经自动校验后，抽样进入人工复核，保障题库质量</div>
+          </div>
+          <div id="rvList"></div>
+        </section>
+      </div>
+
+      <!-- 知识体系 -->
+      <div class="tab-pane" data-pane="tree">
+        <section class="card card-pad">
+          <div class="row spread mb12">
+            <div>
+              <div class="card-title">知识体系 · Python 程序设计</div>
+              <div class="dim small mt4">4 章 · 12 节 · 42 考点，出题与检索均基于此树</div>
+            </div>
+            <button class="btn sm" onclick="WB.toast('新增考点为演示占位','plus')">新增考点</button>
+          </div>
+          <div class="tree" id="kpTree"></div>
+        </section>
+      </div>
+
+      <!-- RAG 检索测试 -->
+      <div class="tab-pane" data-pane="rag">
+        <section class="card card-pad">
+          <div class="card-title mb8">RAG 检索测试台</div>
+          <div class="dim small mb16">输入题干或知识点，验证向量检索的召回质量（top-k=5，相似度阈值 0.86）</div>
+          <div class="row gap10 mb16">
+            <input class="input grow" id="ragIn" value="闭包 变量捕获 nonlocal" onkeydown="if(event.key==='Enter')doRag()">
+            <button class="btn primary" onclick="doRag()">检索</button>
+          </div>
+          <div id="ragOut">
+            <div class="empty">输入关键词后点击检索</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 模型用量 -->
+      <div class="tab-pane" data-pane="usage">
+        <div class="grid4 mb16">
+          <div class="card stat-card"><div class="stat-num">38.2<small> 万</small></div><div class="stat-cap">本月 Token 消耗</div></div>
+          <div class="card stat-card"><div class="stat-num">¥12.6</div><div class="stat-cap">本月成本（预估）</div></div>
+          <div class="card stat-card"><div class="stat-num">1,742</div><div class="stat-cap">本月生成调用次数</div></div>
+          <div class="card stat-card"><div class="stat-num">1.8<small> s</small></div><div class="stat-cap">平均响应延迟</div></div>
+        </div>
+        <section class="card card-pad">
+          <div class="card-title mb12">近 14 天调用量</div>
+          <div id="usageBars"></div>
+        </section>
+        <section class="card card-pad mt16">
+          <div class="card-title mb8">成本护栏</div>
+          <div class="row spread small" style="padding:10px 0;border-top:1px dashed var(--c-border)"><span>单日成本上限</span><b>¥5.00</b></div>
+          <div class="row spread small" style="padding:10px 0;border-top:1px dashed var(--c-border)"><span>触发降级（改用便宜模型）</span><b>达到上限 80%</b></div>
+          <div class="row spread small" style="padding:10px 0;border-top:1px dashed var(--c-border)"><span>熔断并告警</span><b>达到上限 100%</b></div>
+        </section>
+      </div>
+
+      <!-- 配置中心 -->
+      <div class="tab-pane" data-pane="config">
+        <section class="card">
+          <div class="card-pad row spread" style="padding-bottom:6px">
+            <div class="card-title">配置中心</div>
+            <button class="btn sm soft" onclick="WB.toast('已发布配置变更（演示）','check')">发布变更</button>
+          </div>
+          <div class="scroll-x">
+          <table class="table">
+            <thead><tr><th>配置项</th><th>当前值</th><th>默认值</th><th>说明</th><th style="text-align:right">操作</th></tr></thead>
+            <tbody>
+              <tr><td class="cfg-key">llm.provider</td><td><b>doubao-pro</b></td><td class="dim">doubao-pro</td><td class="dim">出题主模型</td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('编辑为演示占位','edit')">编辑</button></td></tr>
+              <tr><td class="cfg-key">llm.fallback</td><td><b>qwen-plus</b></td><td class="dim">qwen-plus</td><td class="dim">主模型不可用时降级</td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('编辑为演示占位','edit')">编辑</button></td></tr>
+              <tr><td class="cfg-key">rag.top_k</td><td><b>5</b></td><td class="dim">5</td><td class="dim">向量召回数量</td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('编辑为演示占位','edit')">编辑</button></td></tr>
+              <tr><td class="cfg-key">rag.similarity_threshold</td><td><b>0.86</b></td><td class="dim">0.80</td><td class="dim">相似度阈值（已覆盖默认）</td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('编辑为演示占位','edit')">编辑</button></td></tr>
+              <tr><td class="cfg-key">review.sample_rate</td><td><b>0.2</b></td><td class="dim">0.2</td><td class="dim">人工复核抽样比例</td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('编辑为演示占位','edit')">编辑</button></td></tr>
+              <tr><td class="cfg-key">export.page_size</td><td><b>A4</b></td><td class="dim">A4</td><td class="dim">导出纸张规格</td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('编辑为演示占位','edit')">编辑</button></td></tr>
+            </tbody>
+          </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- 演示数据 -->
+      <div class="tab-pane" data-pane="data">
+        <section class="card card-pad">
+          <div class="card-title mb8">演示数据管理</div>
+          <div class="dim small mb20">答辩演示专用：一键准备或清理演示所需的假数据，不影响真实库结构</div>
+          <div class="col" style="gap:10px;max-width:520px">
+            <div class="pick" style="cursor:default">
+              <span class="tile green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
+              <span class="grow"><span class="b small">灌入演示数据</span><br><span class="dim tiny">30 天作答记录 · 20 道错题 · 1,286 道题库</span></span>
+              <button class="btn sm soft" onclick="WB.toast('演示数据已就绪','checkCircle')">执行</button>
+            </div>
+            <div class="pick" style="cursor:default">
+              <span class="tile amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10"/></svg></span>
+              <span class="grow"><span class="b small">重置演示账号</span><br><span class="dim tiny">恢复曾同学的学情到初始状态</span></span>
+              <button class="btn sm" onclick="WB.toast('已重置（演示）','refresh')">执行</button>
+            </div>
+            <div class="pick" style="cursor:default">
+              <span class="tile red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
+              <span class="grow"><span class="b small" style="color:var(--c-danger)">清空演示数据</span><br><span class="dim tiny">仅删除标记为 demo 的数据</span></span>
+              <button class="btn sm danger-soft" onclick="WB.toast('已清空（演示）','trash')">执行</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  /* Tab 切换 */
+  document.getElementById('admNav').addEventListener('click', function (e) {
+    var a = e.target.closest('a');
+    if (!a) return;
+    document.querySelectorAll('#admNav a').forEach(function (x) { x.classList.remove('on'); });
+    a.classList.add('on');
+    document.querySelectorAll('.tab-pane').forEach(function (p) {
+      p.classList.toggle('on', p.dataset.pane === a.dataset.tab);
+    });
+  });
+
+  /* 复核队列 */
+  var RV = [
+    { q: '下列关于 Python 字典合并运算符 |= 的说法正确的是（ ）', kp: '字典与集合操作', type: '单选题', score: 92, risk: '选项 D 表述略有歧义，建议改写' },
+    { q: 'readline() 与 readlines() 在大文件场景下的内存差异', kp: '文件读写与编码', type: '单选题', score: 88, risk: '无明显问题' },
+    { q: '编写一个统计文本词频并按频率降序输出的函数', kp: '文件读写与编码', type: '编程题', score: 85, risk: '参考答案未覆盖大小写归一化情况' }
+  ];
+  function renderRv() {
+    document.getElementById('rvList').innerHTML = RV.map(function (r, i) {
+      return '<div class="rv-item">' +
+        '<div class="row spread">' +
+          '<div class="grow"><div class="rv-q">' + r.q + '</div>' +
+          '<div class="rv-meta"><span class="tag outline">' + r.kp + '</span><span class="tag outline">' + r.type + '</span>' +
+          '<span class="tag green">自动评分 ' + r.score + '</span><span class="dim tiny">' + r.risk + '</span></div></div>' +
+          '<div class="row gap8" style="flex-shrink:0;margin-left:16px">' +
+            '<button class="btn sm soft" onclick="passRv(this,' + i + ')">通过入库</button>' +
+            '<button class="btn sm danger-soft" onclick="dropRv(this,' + i + ')">废弃</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('') || '<div class="empty">复核队列已清空</div>';
+  }
+  function passRv(btn, i) { RV.splice(i, 1); renderRv(); WB.toast('已通过并入库', 'checkCircle'); }
+  function dropRv(btn, i) { RV.splice(i, 1); renderRv(); WB.toast('已废弃并记录原因', 'trash'); }
+
+  /* 知识体系树 */
+  var TREE = [
+    { g: '函数与作用域', c: ['函数定义与参数', '返回值与副作用', '装饰器与闭包', '递归与调用栈'] },
+    { g: '数据结构', c: ['列表切片与推导式', '字典与集合操作', '元组与解包'] },
+    { g: '文件与异常', c: ['文件读写与编码', '异常处理机制', '上下文管理器'] },
+    { g: '面向对象', c: ['类与实例', '继承与多态', '魔术方法'] }
+  ];
+  document.getElementById('kpTree').innerHTML = TREE.map(function (g, gi) {
+    return '<details' + (gi === 0 ? ' open' : '') + '><summary><b>' + g.g + '</b><span class="dim tiny">' + g.c.length + ' 个考点</span></summary>' +
+      g.c.map(function (c) { return '<div class="leaf">' + c + '<span class="dim tiny" style="margin-left:auto">42 题</span></div>'; }).join('') +
+    '</details>';
+  }).join('');
+
+  /* RAG 检索 */
+  function doRag() {
+    var q = document.getElementById('ragIn').value.trim();
+    if (!q) return;
+    var hits = [
+      { t: '闭包中 nonlocal 变量的求值时机', s: 0.94 },
+      { t: '带参数装饰器的执行顺序', s: 0.91 },
+      { t: '函数作用域 LEGB 规则辨析', s: 0.88 },
+      { t: 'global 与 nonlocal 的区别', s: 0.87 },
+      { t: '匿名函数 lambda 的捕获行为', s: 0.85 }
+    ];
+    document.getElementById('ragOut').innerHTML = hits.map(function (h) {
+      var ok = h.s >= 0.86;
+      return '<div class="rag-hit row gap12">' +
+        '<div class="grow"><div class="b small">' + h.t + '</div><div class="dim tiny mt4">来源：题库 · 装饰器与闭包</div></div>' +
+        '<span class="tag ' + (ok ? 'green' : 'amber') + '">相似度 ' + h.s.toFixed(2) + (ok ? '' : ' · 低于阈值') + '</span>' +
+      '</div>';
+    }).join('');
+    WB.toast('召回 5 条，4 条超过阈值', 'search');
+  }
+
+  /* 用量柱状图 */
+  WB.bars(document.getElementById('usageBars'), [
+    { l: '10/20', v: 98 }, { l: '10/21', v: 112 }, { l: '10/22', v: 87 }, { l: '10/23', v: 134 },
+    { l: '10/24', v: 121 }, { l: '10/25', v: 96 }, { l: '10/26', v: 143 }, { l: '10/27', v: 128 },
+    { l: '10/28', v: 151 }, { l: '10/29', v: 118 }, { l: '10/30', v: 162 }, { l: '10/31', v: 139 },
+    { l: '11/1', v: 155 }, { l: '今天', v: 92, dim: true }
+  ], { h: 150 });
+
+  renderRv();
+</script>
+</body>
+</html>

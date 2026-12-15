@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>个性化练习册（循环结构 · 函数与文件 专项） - 答案卷</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 20mm 16mm;
+    @bottom-center {
+      content: "第 " counter(page) " 页 / 共 " counter(pages) " 页 · AI 生成，仅供练习参考";
+      font-family: "Microsoft YaHei", sans-serif;
+      font-size: 9pt;
+      color: #666666;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", "SimSun", sans-serif;
+    font-size: 11pt;
+    line-height: 1.65;
+    color: #1a1a1a;
+  }
+  h1 {
+    font-size: 17pt;
+    text-align: center;
+    margin: 0 0 2mm 0;
+    font-weight: 600;
+  }
+  .sub-title {
+    text-align: center;
+    font-size: 10pt;
+    color: #555;
+    margin-bottom: 6mm;
+  }
+  .head-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 6mm;
+    font-size: 10.5pt;
+  }
+  .head-table td {
+    border: 1px solid #999;
+    padding: 2mm 3mm;
+  }
+  .head-table .fill { width: 32%; }
+  .sec-title {
+    font-size: 12pt;
+    font-weight: 600;
+    margin: 5mm 0 3mm 0;
+    padding-bottom: 1mm;
+    border-bottom: 1px solid #333;
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .q {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin: 0 0 5mm 0;
+  }
+  .q-head { font-weight: 600; }
+  .q-tag {
+    display: inline-block;
+    font-size: 9pt;
+    color: #555;
+    border: 1px solid #bbb;
+    border-radius: 2mm;
+    padding: 0 2mm;
+    margin-left: 3mm;
+    font-weight: 400;
+  }
+  .stem { margin: 1mm 0; }
+  .options { margin: 1mm 0 1mm 6mm; }
+  .options div { margin: 0.5mm 0; }
+  pre.code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 9.5pt;
+    line-height: 1.5;
+    background: #f4f4f4;
+    border: 1px solid #ddd;
+    padding: 2mm 3mm;
+    margin: 2mm 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .answer-space {
+    height: 14mm;
+    border-bottom: 1px dashed #999;
+    margin: 2mm 0 0 0;
+  }
+  .answer-block {
+    margin: 2mm 0 0 0;
+    padding: 2mm 3mm;
+    background: #fbfbfb;
+    border-left: 3px solid #444;
+    font-size: 10.5pt;
+  }
+  .answer-block .label { font-weight: 600; }
+  .kp { font-size: 9pt; color: #666; margin-top: 1mm; }
+  .foot-note {
+    margin-top: 8mm;
+    text-align: center;
+    font-size: 9pt;
+    color: #666;
+    border-top: 1px solid #ccc;
+    padding-top: 2mm;
+  }
+</style>
+</head>
+<body>
+
+<h1>个性化练习册（循环结构 · 函数与文件 专项）</h1>
+<div class="sub-title">答案卷（含答案与解析） · 共 20 题</div>
+
+<table class="head-table">
+  <tr>
+    <td>课程：Python 程序设计</td>
+    <td class="fill">姓名：____________</td>
+    <td class="fill">日期：____________</td>
+  </tr>
+  <tr>
+    <td colspan="3">难度配比：基础 50% / 提高 35% / 综合 15% · 本卷内容由 AI 生成，AI 生成，仅供练习参考</td>
+  </tr>
+</table>
+
+
+<div class="sec-title">一、单项选择题（共 6 题）</div>
+
+<div class="q">
+  <div class="q-head">第 1 题<span class="q-tag">单选题</span><span class="q-tag">基础</span></div>
+  <div class="stem">以下哪一项是 Python 中合法的变量名？</div>
+  
+  
+  <div class="options">
+    
+    <div>A. 2count</div>
+    
+    <div>B. _count</div>
+    
+    <div>C. class</div>
+    
+    <div>D. a-b</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>B</div>
+    <div><span class="label">解析：</span>变量名不能以数字开头，不能是关键字（class），不能含连字符；_count 以字母或下划线开头，合法。</div>
+    <div class="kp">考点：PY-BAS-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 2 题<span class="q-tag">单选题</span><span class="q-tag">基础</span></div>
+  <div class="stem">执行 print(type(3 / 2)) 的输出结果是？</div>
+  
+  
+  <div class="options">
+    
+    <div>A. &lt;class &#39;int&#39;&gt;</div>
+    
+    <div>B. &lt;class &#39;float&#39;&gt;</div>
+    
+    <div>C. &lt;class &#39;str&#39;&gt;</div>
+    
+    <div>D. &lt;class &#39;complex&#39;&gt;</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>B</div>
+    <div><span class="label">解析：</span>Python 中 / 为真除法，结果恒为 float；// 才是整除。</div>
+    <div class="kp">考点：PY-BAS-02</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 3 题<span class="q-tag">单选题</span><span class="q-tag">基础</span></div>
+  <div class="stem">表达式 [1, 2, 3] + [4] 的结果是？</div>
+  
+  
+  <div class="options">
+    
+    <div>A. [1, 2, 3, 4]</div>
+    
+    <div>B. [5, 2, 3]</div>
+    
+    <div>C. 报错</div>
+    
+    <div>D. [1, 2, 3]</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>A</div>
+    <div><span class="label">解析：</span>列表的 + 是拼接操作，生成新列表 [1, 2, 3, 4]。</div>
+    <div class="kp">考点：PY-DS-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 4 题<span class="q-tag">单选题</span><span class="q-tag">提高</span></div>
+  <div class="stem">关于 break 与 continue，下列说法正确的是？</div>
+  
+  
+  <div class="options">
+    
+    <div>A. break 结束本次循环并进入下一轮</div>
+    
+    <div>B. continue 终止整个循环</div>
+    
+    <div>C. break 终止整个循环，continue 跳过本次循环剩余语句</div>
+    
+    <div>D. 两者作用完全相同</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>C</div>
+    <div><span class="label">解析：</span>break 直接跳出最内层循环；continue 只跳过本次迭代剩余代码，循环继续。</div>
+    <div class="kp">考点：PY-CTRL-02</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 5 题<span class="q-tag">单选题</span><span class="q-tag">提高</span></div>
+  <div class="stem">函数定义 def f(a, b=[]): 中的默认参数 b 会带来什么问题？</div>
+  
+  
+  <div class="options">
+    
+    <div>A. 语法错误</div>
+    
+    <div>B. 可变默认参数在多次调用间共享，可能产生累积副作用</div>
+    
+    <div>C. 每次调用都会重新创建空列表，没有影响</div>
+    
+    <div>D. 参数 b 必须为关键字传入</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>B</div>
+    <div><span class="label">解析：</span>默认参数在函数定义时求值一次，可变对象会被后续调用共享，应使用 None 作为哨兵值。</div>
+    <div class="kp">考点：PY-FUNC-03</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 6 题<span class="q-tag">单选题</span><span class="q-tag">综合</span></div>
+  <div class="stem">关于 Python 的 GIL（全局解释器锁），下列描述最准确的是？</div>
+  
+  
+  <div class="options">
+    
+    <div>A. GIL 保证同一时刻只有一个线程执行字节码，CPU 密集型任务难以靠多线程提速</div>
+    
+    <div>B. GIL 使 Python 完全不能并发</div>
+    
+    <div>C. GIL 只影响 I/O 密集型任务</div>
+    
+    <div>D. GIL 在 Python 3 中已被彻底移除</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>A</div>
+    <div><span class="label">解析：</span>GIL 限制同一进程内字节码的并行执行；I/O 操作会释放 GIL，因此 I/O 密集型仍可从多线程获益，CPU 密集型应改用多进程。</div>
+    <div class="kp">考点：PY-ADV-04</div>
+  </div>
+  
+</div>
+
+
+<div class="sec-title">二、多项选择题（共 3 题）</div>
+
+<div class="q">
+  <div class="q-head">第 7 题<span class="q-tag">多选题</span><span class="q-tag">基础</span></div>
+  <div class="stem">下列哪些是 Python 的可变数据类型？（多选）</div>
+  
+  
+  <div class="options">
+    
+    <div>A. list</div>
+    
+    <div>B. tuple</div>
+    
+    <div>C. dict</div>
+    
+    <div>D. set</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>A、C、D</div>
+    <div><span class="label">解析：</span>list、dict、set 可变；tuple、str、int、float、frozenset 不可变。</div>
+    <div class="kp">考点：PY-DS-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 8 题<span class="q-tag">多选题</span><span class="q-tag">提高</span></div>
+  <div class="stem">哪些方式可以正确地打开并自动关闭文件？（多选）</div>
+  
+  
+  <div class="options">
+    
+    <div>A. with open(&#39;a.txt&#39;) as f: ...</div>
+    
+    <div>B. f = open(&#39;a.txt&#39;); f.close()</div>
+    
+    <div>C. open(&#39;a.txt&#39;).read()</div>
+    
+    <div>D. with open(&#39;a.txt&#39;, encoding=&#39;utf-8&#39;) as f: ...</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>A、B、D</div>
+    <div><span class="label">解析：</span>A、D 使用上下文管理器自动关闭；B 显式 close 也是正确的（但异常路径不安全）；C 未关闭文件句柄。</div>
+    <div class="kp">考点：PY-FILE-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 9 题<span class="q-tag">多选题</span><span class="q-tag">综合</span></div>
+  <div class="stem">关于列表推导式与生成器表达式，下列说法正确的有？（多选）</div>
+  
+  
+  <div class="options">
+    
+    <div>A. 列表推导式立即生成完整列表，占用内存更大</div>
+    
+    <div>B. 生成器表达式惰性求值，适合大数据流</div>
+    
+    <div>C. 生成器表达式可以重复遍历</div>
+    
+    <div>D. (x*x for x in range(3)) 返回生成器对象</div>
+    
+  </div>
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>A、B、D</div>
+    <div><span class="label">解析：</span>生成器是一次性的，遍历结束后即耗尽，不能重复遍历（C 错）。</div>
+    <div class="kp">考点：PY-ADV-02</div>
+  </div>
+  
+</div>
+
+
+<div class="sec-title">三、判断题（共 3 题）</div>
+
+<div class="q">
+  <div class="q-head">第 10 题<span class="q-tag">判断题</span><span class="q-tag">基础</span></div>
+  <div class="stem">在 Python 中，is 用于比较两个对象的值是否相等。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>错误</div>
+    <div><span class="label">解析：</span>is 比较对象身份（id），== 比较值。小整数驻留会让 is 在某些取值上偶然成立，不能用它判等。</div>
+    <div class="kp">考点：PY-BAS-03</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 11 题<span class="q-tag">判断题</span><span class="q-tag">提高</span></div>
+  <div class="stem">字典在 Python 3.7 及以上版本保持插入顺序。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>正确</div>
+    <div><span class="label">解析：</span>自 3.7 起 dict 保证插入顺序（3.6 为 CPython 实现细节）。</div>
+    <div class="kp">考点：PY-DS-02</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 12 题<span class="q-tag">判断题</span><span class="q-tag">综合</span></div>
+  <div class="stem">在函数内部直接对一个全局变量重新赋值，不需要任何声明即可生效。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>错误</div>
+    <div><span class="label">解析：</span>未声明 global 时，赋值会创建一个同名的局部变量，全局变量不变；修改可变对象内容则不受此限制。</div>
+    <div class="kp">考点：PY-FUNC-02</div>
+  </div>
+  
+</div>
+
+
+<div class="sec-title">四、填空题（共 3 题）</div>
+
+<div class="q">
+  <div class="q-head">第 13 题<span class="q-tag">填空题</span><span class="q-tag">基础</span></div>
+  <div class="stem">表达式 len(&#39;Python\n编程&#39;) 的值为 ______。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>第1空：7</div>
+    <div><span class="label">解析：</span>&#39;Python&#39; 6 个字符 + 换行 1 个 + &#39;编程&#39; 2 个字符 = 9？注意 len 统计字符数：6 + 1(\n) + 2 = 9。</div>
+    <div class="kp">考点：PY-STR-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 14 题<span class="q-tag">填空题</span><span class="q-tag">提高</span></div>
+  <div class="stem">要捕获多种异常，应写为 except (ValueError, TypeError) ______ e: 。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>第1空：as</div>
+    <div><span class="label">解析：</span>except 子句中使用 as 将异常对象绑定到变量。</div>
+    <div class="kp">考点：PY-EXC-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 15 题<span class="q-tag">填空题</span><span class="q-tag">综合</span></div>
+  <div class="stem">使用 ______ 装饰器可以将一个方法定义为类方法，其首个参数为 cls。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>第1空：@classmethod / classmethod</div>
+    <div><span class="label">解析：</span>@classmethod 绑定类而非实例，首个参数为 cls。</div>
+    <div class="kp">考点：PY-OOP-02</div>
+  </div>
+  
+</div>
+
+
+<div class="sec-title">五、代码填空题（共 3 题）</div>
+
+<div class="q">
+  <div class="q-head">第 16 题<span class="q-tag">代码填空题</span><span class="q-tag">基础</span></div>
+  <div class="stem">补全代码，使其输出 0 到 9 的平方：</div>
+  
+  <pre class="code">for i in range(10):
+    print(______)</pre>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>第1空：i ** 2 / i*i / i**2</div>
+    <div><span class="label">解析：</span>range(10) 产生 0~9，平方写作 i ** 2（或 i*i）。</div>
+    <div class="kp">考点：PY-CTRL-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 17 题<span class="q-tag">代码填空题</span><span class="q-tag">提高</span></div>
+  <div class="stem">补全代码，用 continue 跳过列表中的负数并打印其余元素的平方：</div>
+  
+  <pre class="code">nums = [3, -1, 4, -2, 5]
+for n in nums:
+    if n &lt; 0:
+        ______
+    print(n ** 2)</pre>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>第1空：continue</div>
+    <div><span class="label">解析：</span>continue 跳过本次循环剩余语句（此处即跳过 print），循环继续。</div>
+    <div class="kp">考点：PY-CTRL-02</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 18 题<span class="q-tag">代码填空题</span><span class="q-tag">综合</span></div>
+  <div class="stem">补全代码，使 with 语句正确读取文件全部内容并自动关闭：</div>
+  
+  <pre class="code">with open(&#39;data.txt&#39;, ______=&#39;utf-8&#39;) as f:
+    content = f.read()</pre>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>第1空：encoding</div>
+    <div><span class="label">解析：</span>open 的 encoding 参数指定文本编码；with 块结束自动关闭文件。</div>
+    <div class="kp">考点：PY-FILE-01</div>
+  </div>
+  
+</div>
+
+
+<div class="sec-title">六、简答题（共 2 题）</div>
+
+<div class="q">
+  <div class="q-head">第 19 题<span class="q-tag">简答题</span><span class="q-tag">提高</span></div>
+  <div class="stem">简述列表（list）与元组（tuple）的主要区别，并各举一个适用场景。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>参考答案要点 —— list 可变、tuple 不可变；tuple 可作为字典键或集合元素，list 不可；list 适合需要增删改的数据集合；tuple 适合固定结构如坐标、函数返回多值</div>
+    <div><span class="label">解析：</span>要点：可变性差异、可哈希性差异、典型场景。</div>
+    <div class="kp">考点：PY-DS-01</div>
+  </div>
+  
+</div>
+
+<div class="q">
+  <div class="q-head">第 20 题<span class="q-tag">简答题</span><span class="q-tag">综合</span></div>
+  <div class="stem">说明浅拷贝与深拷贝的区别，并说明 copy.copy 与 copy.deepcopy 分别对应哪一种。</div>
+  
+  
+  
+  <div class="answer-block">
+    <div><span class="label">答案：</span>参考答案要点 —— 浅拷贝只复制容器本身，内部元素仍为引用共享；深拷贝递归复制所有嵌套对象，完全独立；copy.copy 为浅拷贝，copy.deepcopy 为深拷贝</div>
+    <div><span class="label">解析：</span>要点：复制层级、嵌套对象是否共享、两个 API 的对应关系。</div>
+    <div class="kp">考点：PY-ADV-03</div>
+  </div>
+  
+</div>
+
+
+
+<div class="foot-note">AI 生成，仅供练习参考 · 题目卷与答案卷题号严格对应</div>
+
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .auth-hero { text-align: left; margin-bottom: 26px; }
+  .auth-hero h1 { font-size: 22px; font-weight: 800; letter-spacing: .3px; }
+  .auth-hero p { font-size: 13px; color: var(--c-text-3); margin-top: 5px; }
+  .auth-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--c-border); margin-bottom: 22px; }
+  .auth-tabs button { padding: 0 2px 11px; font-size: 14px; color: var(--c-text-3); position: relative; transition: color .15s; }
+  .auth-tabs button.on { color: var(--c-text); font-weight: 700; }
+  .auth-tabs button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--c-primary); border-radius: 2px; }
+  .auth-foot { margin-top: 18px; text-align: center; font-size: 12px; color: var(--c-text-3); }
+  .auth-try { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 11px 14px; border: 1px dashed var(--c-border-2); border-radius: var(--r-md); font-size: 12.5px; color: var(--c-text-2); transition: all .15s; }
+  .auth-try:hover { border-color: var(--c-primary); color: var(--c-primary); background: var(--c-primary-softer); }
+  .auth-try svg { width: 15px; height: 15px; flex-shrink: 0; }
+  #errTip { display: none; align-items: center; gap: 7px; padding: 9px 12px; border-radius: 9px; background: var(--c-danger-soft); color: var(--c-danger); font-size: 12.5px; margin-bottom: 14px; }
+  #errTip.show { display: flex; }
+  #errTip svg { width: 14px; height: 14px; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card rise">
+    <div class="auth-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
+    <div class="auth-hero">
+      <h1>个性化练习册</h1>
+      <p>Python 程序设计 · 学情驱动的智能出题与复习</p>
+    </div>
+
+    <div class="auth-tabs">
+      <button class="on" id="tabLogin" onclick="switchTab('login')">登录</button>
+      <button id="tabReg" onclick="switchTab('reg')">注册</button>
+    </div>
+
+    <div id="errTip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg><span id="errMsg"></span></div>
+
+    <form onsubmit="return doLogin(event)">
+      <div class="field">
+        <div class="field-label">学号 / 邮箱</div>
+        <input class="input" id="account" placeholder="请输入学号或邮箱" autocomplete="username">
+      </div>
+      <div class="field">
+        <div class="field-label">密码<span class="hint">连续失败 5 次将锁定 10 分钟</span></div>
+        <input class="input" id="pwd" type="password" placeholder="请输入密码" autocomplete="current-password">
+      </div>
+      <button class="btn primary lg block" type="submit">登 录</button>
+    </form>
+
+    <a class="auth-try" href="home.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      <span class="grow">先看看？匿名体验完整功能流程</span>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+    </a>
+
+    <div class="auth-foot">登录即代表同意《用户协议》与《隐私政策》 · 仅面向高校在校生</div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  function switchTab(t) {
+    document.getElementById('tabLogin').classList.toggle('on', t === 'login');
+    document.getElementById('tabReg').classList.toggle('on', t === 'reg');
+    if (t === 'reg') WB.toast('注册为演示占位，点击「登录」直接进入', 'sparkles');
+  }
+  var fails = 0;
+  function doLogin(e) {
+    e.preventDefault();
+    var a = document.getElementById('account').value.trim();
+    var p = document.getElementById('pwd').value.trim();
+    var tip = document.getElementById('errTip');
+    if (!a || !p) {
+      fails++;
+      document.getElementById('errMsg').textContent = fails >= 3
+        ? '账号或密码错误，已连续失败 ' + fails + ' 次（5 次将锁定 10 分钟）'
+        : '请输入账号和密码';
+      tip.classList.add('show');
+      return false;
+    }
+    location.href = 'home.html';
+    return false;
+  }
+</script>
+</body>
+</html>

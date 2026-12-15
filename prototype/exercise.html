@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>作答中 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .q-top { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+  .q-top .bar { flex: 1; }
+  .q-top .qt { font-size: 12.5px; color: var(--c-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .q-card { padding: 26px 28px; }
+  .q-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .q-stem { font-size: 15.5px; line-height: 1.8; font-weight: 600; }
+  .q-stem .code-inline { font-family: var(--font-mono); font-size: .9em; background: var(--c-bg-2); padding: 2px 6px; border-radius: 5px; }
+
+  .opt {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 13px 16px; border: 1px solid var(--c-border-2);
+    border-radius: var(--r-md); cursor: pointer; transition: all .14s;
+  }
+  .opt + .opt { margin-top: 10px; }
+  .opt:hover { border-color: var(--c-primary); }
+  .opt.on { border-color: var(--c-primary); background: var(--c-primary-softer); box-shadow: 0 0 0 1px var(--c-primary) inset; }
+  .opt .o-key {
+    width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+    display: grid; place-items: center;
+    background: var(--c-bg-2); color: var(--c-text-2);
+    font-size: 12px; font-weight: 700; transition: all .14s;
+  }
+  .opt.on .o-key { background: var(--c-primary); color: #fff; }
+  .opt .o-txt { font-size: 14px; line-height: 1.6; padding-top: 1px; }
+
+  .q-foot { display: flex; align-items: center; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--c-border); }
+  .flag-btn.on { color: var(--c-warn); border-color: var(--c-warn); background: var(--c-warn-soft); }
+
+  /* 题号导航 */
+  .qnav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .qnav button {
+    aspect-ratio: 1; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    background: var(--c-bg-2); color: var(--c-text-2); transition: all .13s; position: relative;
+  }
+  .qnav button:hover { box-shadow: 0 0 0 1.5px var(--c-primary) inset; color: var(--c-primary); }
+  .qnav button.cur { background: var(--c-primary); color: #fff; }
+  .qnav button.answered { background: var(--c-primary-soft); color: var(--c-primary); }
+  .qnav button.cur.answered { background: var(--c-primary); color: #fff; }
+  .qnav button.marked::after { content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--c-warn); }
+
+  .side-note { padding: 12px 14px; border-radius: var(--r-md); background: var(--c-info-soft); color: var(--c-info); font-size: 12.5px; line-height: 1.6; display: flex; gap: 9px; }
+  .side-note svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px; }
+  .sticky-side { position: sticky; top: 80px; }
+</style>
+</head>
+<body data-page="exercise">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="q-top rise">
+    <span class="b">装饰器与闭包 · 专项练习</span>
+    <div class="bar"><i id="prog" style="width:7%"></i></div>
+    <span class="qt"><b id="curNum" style="color:var(--c-text)">1</b> / 15</span>
+  </div>
+
+  <div class="cols">
+    <div class="col" style="gap:18px">
+      <section class="card q-card rise rise-1">
+        <div class="q-meta">
+          <span class="tag indigo">单选题</span>
+          <span class="tag outline">装饰器与闭包</span>
+          <span class="tag outline">难度 0.5</span>
+        </div>
+        <div class="q-stem">
+          阅读下面的代码，其输出结果是什么？
+        </div>
+        <div class="code mt12 mb16">def counter():
+    count = 0
+    def inc():
+        nonlocal count
+        count += 1
+        return count
+    return inc
+
+c = counter()
+print(c(), c(), c())</div>
+
+        <div id="opts"></div>
+
+        <div class="q-foot">
+          <button class="btn" id="prevBtn" onclick="prevQ()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="transform:rotate(180deg)"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+            上一题
+          </button>
+          <button class="btn primary" onclick="nextQ()">下一题
+            <svg class="arr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+          </button>
+          <div class="grow"></div>
+          <button class="btn flag-btn" id="flagBtn" onclick="toggleFlag()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></svg>
+            标记疑难
+          </button>
+        </div>
+      </section>
+
+      <div class="dim tiny center">草稿已于 21:43:07 自动保存 · 中途离开可随时继续</div>
+    </div>
+
+    <div class="sticky-side col" style="gap:18px">
+      <section class="card card-pad rise rise-2">
+        <div class="row spread mb12">
+          <div class="card-title">答题卡</div>
+          <span class="dim tiny">已答 <b id="doneNum" style="color:var(--c-primary)">1</b>/15</span>
+        </div>
+        <div class="qnav" id="qnav"></div>
+        <hr class="hr">
+        <div class="col" style="gap:6px">
+          <div class="row gap8 tiny dim"><span style="width:12px;height:12px;border-radius:4px;background:var(--c-primary-soft)"></span>已作答</div>
+          <div class="row gap8 tiny dim"><span style="width:12px;height:12px;border-radius:4px;background:var(--c-bg-2)"></span>未作答</div>
+          <div class="row gap8 tiny dim"><span style="width:5px;height:5px;border-radius:50%;background:var(--c-warn);margin:0 3.5px"></span>已标记疑难</div>
+        </div>
+        <button class="btn primary block mt16" onclick="submitAll()">交卷并判分</button>
+      </section>
+
+      <div class="side-note rise rise-3">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        提交后系统将按「知识点 + 错因」两个维度判分，并生成分层解析。
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  var TOTAL = 15, curQ = 1;
+  var answered = { 1: 'B' };
+  var marked = {};
+
+  var OPTS = [
+    { k: 'A', t: '1 2 3' },
+    { k: 'B', t: '1 1 1' },
+    { k: 'C', t: '0 1 2' },
+    { k: 'D', t: '报错：UnboundLocalError' }
+  ];
+
+  function renderOpts() {
+    document.getElementById('opts').innerHTML = OPTS.map(function (o) {
+      var on = answered[curQ] === o.k ? ' on' : '';
+      return '<div class="opt' + on + '" onclick="choose(\'' + o.k + '\')">' +
+        '<span class="o-key">' + o.k + '</span>' +
+        '<span class="o-txt mono">' + o.t + '</span>' +
+      '</div>';
+    }).join('');
+  }
+  function choose(k) {
+    answered[curQ] = k;
+    renderOpts();
+    renderNav();
+    syncTop();
+  }
+  function renderNav() {
+    var html = '';
+    for (var i = 1; i <= TOTAL; i++) {
+      var cls = '';
+      if (i === curQ) cls += ' cur';
+      if (answered[i]) cls += ' answered';
+      if (marked[i]) cls += ' marked';
+      html += '<button class="' + cls + '" onclick="gotoQ(' + i + ')">' + i + '</button>';
+    }
+    document.getElementById('qnav').innerHTML = html;
+    document.getElementById('doneNum').textContent = Object.keys(answered).length;
+    document.getElementById('flagBtn').classList.toggle('on', !!marked[curQ]);
+  }
+  function syncTop() {
+    document.getElementById('curNum').textContent = curQ;
+    document.getElementById('prog').style.width = Math.round(Object.keys(answered).length / TOTAL * 100) + '%';
+  }
+  function gotoQ(i) {
+    curQ = i;
+    renderOpts(); renderNav(); syncTop();
+  }
+  function prevQ() { if (curQ > 1) gotoQ(curQ - 1); else WB.toast('已经是第一题了', 'info'); }
+  function nextQ() { if (curQ < TOTAL) gotoQ(curQ + 1); else WB.toast('已是最后一题，可交卷', 'flag'); }
+  function toggleFlag() {
+    marked[curQ] = !marked[curQ];
+    renderNav();
+    WB.toast(marked[curQ] ? '已标记，交卷前记得回看' : '已取消标记', 'flag');
+  }
+  function submitAll() {
+    var un = TOTAL - Object.keys(answered).length;
+    if (un > 0) {
+      if (!confirm('还有 ' + un + ' 题未作答，确定交卷吗？')) return;
+    }
+    location.href = 'result.html';
+  }
+  renderOpts(); renderNav(); syncTop();
+</script>
+</body>
+</html>

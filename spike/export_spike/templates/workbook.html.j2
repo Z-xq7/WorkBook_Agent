@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>{{ meta.paper_title }} - {{ "答案卷" if with_answer else "题目卷" }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 20mm 16mm;
+    @bottom-center {
+      content: "第 " counter(page) " 页 / 共 " counter(pages) " 页 · {{ meta.ai_notice }}";
+      font-family: "Microsoft YaHei", sans-serif;
+      font-size: 9pt;
+      color: #666666;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", "SimSun", sans-serif;
+    font-size: 11pt;
+    line-height: 1.65;
+    color: #1a1a1a;
+  }
+  h1 {
+    font-size: 17pt;
+    text-align: center;
+    margin: 0 0 2mm 0;
+    font-weight: 600;
+  }
+  .sub-title {
+    text-align: center;
+    font-size: 10pt;
+    color: #555;
+    margin-bottom: 6mm;
+  }
+  .head-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 6mm;
+    font-size: 10.5pt;
+  }
+  .head-table td {
+    border: 1px solid #999;
+    padding: 2mm 3mm;
+  }
+  .head-table .fill { width: 32%; }
+  .sec-title {
+    font-size: 12pt;
+    font-weight: 600;
+    margin: 5mm 0 3mm 0;
+    padding-bottom: 1mm;
+    border-bottom: 1px solid #333;
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .q {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin: 0 0 5mm 0;
+  }
+  .q-head { font-weight: 600; }
+  .q-tag {
+    display: inline-block;
+    font-size: 9pt;
+    color: #555;
+    border: 1px solid #bbb;
+    border-radius: 2mm;
+    padding: 0 2mm;
+    margin-left: 3mm;
+    font-weight: 400;
+  }
+  .stem { margin: 1mm 0; }
+  .options { margin: 1mm 0 1mm 6mm; }
+  .options div { margin: 0.5mm 0; }
+  pre.code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 9.5pt;
+    line-height: 1.5;
+    background: #f4f4f4;
+    border: 1px solid #ddd;
+    padding: 2mm 3mm;
+    margin: 2mm 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .answer-space {
+    height: 14mm;
+    border-bottom: 1px dashed #999;
+    margin: 2mm 0 0 0;
+  }
+  .answer-block {
+    margin: 2mm 0 0 0;
+    padding: 2mm 3mm;
+    background: #fbfbfb;
+    border-left: 3px solid #444;
+    font-size: 10.5pt;
+  }
+  .answer-block .label { font-weight: 600; }
+  .kp { font-size: 9pt; color: #666; margin-top: 1mm; }
+  .foot-note {
+    margin-top: 8mm;
+    text-align: center;
+    font-size: 9pt;
+    color: #666;
+    border-top: 1px solid #ccc;
+    padding-top: 2mm;
+  }
+</style>
+</head>
+<body>
+
+<h1>{{ meta.paper_title }}</h1>
+<div class="sub-title">{{ "答案卷（含答案与解析）" if with_answer else "题目卷（请在作答区作答）" }} · 共 {{ meta.question_count }} 题</div>
+
+<table class="head-table">
+  <tr>
+    <td>课程：{{ meta.subject_name }}</td>
+    <td class="fill">姓名：{{ meta.student_name or "____________" }}</td>
+    <td class="fill">日期：{{ meta.date or "____________" }}</td>
+  </tr>
+  <tr>
+    <td colspan="3">难度配比：{{ meta.difficulty_mix }} · 本卷内容由 AI 生成，{{ meta.ai_notice }}</td>
+  </tr>
+</table>
+
+{% for group in groups %}
+<div class="sec-title">{{ group.label }}（共 {{ group.questions|length }} 题）</div>
+{% for q in group.questions %}
+<div class="q">
+  <div class="q-head">第 {{ loop.index0 + group.start_index }} 题<span class="q-tag">{{ q.type_label }}</span><span class="q-tag">{{ q.difficulty_label }}</span></div>
+  <div class="stem">{{ q.stem }}</div>
+  {% if q.code %}
+  <pre class="code">{{ q.code }}</pre>
+  {% endif %}
+  {% if q.options %}
+  <div class="options">
+    {% for opt in q.options %}
+    <div>{{ opt.key }}. {{ opt.text }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if with_answer %}
+  <div class="answer-block">
+    <div><span class="label">答案：</span>{{ q.answer_text }}</div>
+    <div><span class="label">解析：</span>{{ q.analysis }}</div>
+    <div class="kp">考点：{{ q.kp_codes | join(" / ") }}</div>
+  </div>
+  {% else %}
+  <div class="answer-space"></div>
+  {% endif %}
+</div>
+{% endfor %}
+{% endfor %}
+
+<div class="foot-note">{{ meta.ai_notice }} · 题目卷与答案卷题号严格对应</div>
+
+</body>
+</html>

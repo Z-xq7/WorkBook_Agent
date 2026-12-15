@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>个人设置 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .set-row { display: flex; align-items: center; gap: 16px; padding: 16px 24px; }
+  .set-row + .set-row { border-top: 1px solid var(--c-border); }
+  .set-row .s-name { font-size: 14px; font-weight: 600; }
+  .set-row .s-desc { font-size: 12px; color: var(--c-text-3); margin-top: 2px; }
+  .scope { font-size: 11px; padding: 2px 7px; border-radius: 99px; margin-left: 8px; font-weight: 500; }
+  .scope.me { background: var(--c-primary-soft); color: var(--c-primary); }
+  .scope.sys { background: var(--c-bg-2); color: var(--c-text-3); }
+  .set-side { position: sticky; top: 80px; }
+  .set-nav a { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; color: var(--c-text-2); transition: all .13s; }
+  .set-nav a:hover { background: var(--c-hover); color: var(--c-text); }
+  .set-nav a.on { background: var(--c-primary-soft); color: var(--c-primary); font-weight: 600; }
+  .set-nav svg { width: 15px; height: 15px; }
+</style>
+</head>
+<body data-page="settings">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="page-head rise">
+    <div class="page-title">个人设置</div>
+    <div class="page-desc">你的配置优先于系统默认值，<span class="tag indigo" style="height:20px">已覆盖</span> 表示该项为你自定义</div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:200px 1fr;gap:24px;align-items:start">
+    <!-- 设置导航 -->
+    <div class="card card-pad set-nav set-side rise" style="padding:10px">
+      <a class="on" href="#sec-profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>账号资料</a>
+      <a href="#sec-study"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>学习偏好</a>
+      <a href="#sec-notify"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>通知提醒</a>
+      <a href="#sec-privacy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>隐私与数据</a>
+    </div>
+
+    <div class="col" style="gap:18px">
+      <!-- 账号资料 -->
+      <section class="card rise rise-1" id="sec-profile">
+        <div class="card-pad" style="padding-bottom:8px"><div class="card-title">账号资料</div></div>
+        <div class="set-row">
+          <div class="avatar" style="width:44px;height:44px;font-size:17px;cursor:default">曾</div>
+          <div class="grow"><div class="s-name">曾同学</div><div class="s-desc">2023013419 · 信息工程学院 软件工程</div></div>
+          <button class="btn sm" onclick="WB.toast('演示环境不可修改','edit')">编辑</button>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">绑定邮箱</div><div class="s-desc">zeng***@nwafu.edu.cn，用于接收练习完成通知</div></div>
+          <button class="btn sm" onclick="WB.toast('已发送验证邮件（演示）','send')">更换</button>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">登录密码</div><div class="s-desc">上次修改于 40 天前</div></div>
+          <button class="btn sm" onclick="WB.toast('演示环境不可修改','edit')">修改</button>
+        </div>
+      </section>
+
+      <!-- 学习偏好 -->
+      <section class="card rise rise-2" id="sec-study">
+        <div class="card-pad" style="padding-bottom:8px"><div class="card-title">学习偏好</div></div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">每日目标题量<span class="scope me">已覆盖</span></div><div class="s-desc">系统默认 20 题，你设置为 30 题</div></div>
+          <div class="stepper">
+            <button onclick="stepGoal(-5)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+            <b id="goal">30</b>
+            <button onclick="stepGoal(5)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">默认难度策略</div><div class="s-desc">发起练习时的初始选项</div></div>
+          <select class="select" style="width:140px" onchange="WB.toast('已保存','check')">
+            <option>自适应</option><option>基础巩固</option><option>拔高冲刺</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">解析呈现方式<span class="scope me">已覆盖</span></div><div class="s-desc">先看分层提示，主动点开完整解析</div></div>
+          <div class="seg">
+            <button>直接显示</button><button class="on" onclick="segSwap(this)">分层引导</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">错题自动收录<span class="scope sys">系统默认</span></div><div class="s-desc">答错的题自动进入错题本并安排间隔重练</div></div>
+          <span class="switch on" onclick="this.classList.toggle('on')"></span>
+        </div>
+      </section>
+
+      <!-- 通知提醒 -->
+      <section class="card rise rise-3" id="sec-notify">
+        <div class="card-pad" style="padding-bottom:8px"><div class="card-title">通知提醒</div></div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">复习到期提醒<span class="scope me">已覆盖</span></div><div class="s-desc">每天 19:00 推送当日到期复习</div></div>
+          <span class="switch on" onclick="this.classList.toggle('on')"></span>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">练习生成完成通知<span class="scope sys">系统默认</span></div><div class="s-desc">异步出题完成后在首页提醒</div></div>
+          <span class="switch on" onclick="this.classList.toggle('on')"></span>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">每周学情周报<span class="scope sys">系统默认</span></div><div class="s-desc">每周日生成掌握度变化摘要</div></div>
+          <span class="switch" onclick="this.classList.toggle('on')"></span>
+        </div>
+      </section>
+
+      <!-- 隐私与数据 -->
+      <section class="card rise rise-4" id="sec-privacy">
+        <div class="card-pad" style="padding-bottom:8px"><div class="card-title">隐私与数据</div></div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name">学情数据导出</div><div class="s-desc">导出你的全部作答记录与掌握度数据（JSON）</div></div>
+          <button class="btn sm" onclick="WB.toast('导出任务已创建（演示）','download')">导出</button>
+        </div>
+        <div class="set-row">
+          <div class="grow"><div class="s-name" style="color:var(--c-danger)">清空学习数据</div><div class="s-desc">删除全部练习记录、错题与掌握度数据，不可恢复</div></div>
+          <button class="btn sm danger-soft" onclick="confirm('演示环境，不会真的删除')">清空</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  var goal = 30;
+  function stepGoal(d) {
+    goal = Math.min(60, Math.max(10, goal + d));
+    document.getElementById('goal').textContent = goal;
+    WB.toast('每日目标已更新为 ' + goal + ' 题', 'check');
+  }
+  function segSwap(btn) {
+    btn.parentElement.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    WB.toast('已保存', 'check');
+  }
+  // 侧导航高亮跟随
+  document.querySelectorAll('.set-nav a').forEach(function (a) {
+    a.addEventListener('click', function () {
+      document.querySelectorAll('.set-nav a').forEach(function (x) { x.classList.remove('on'); });
+      a.classList.add('on');
+    });
+  });
+</script>
+</body>
+</html>

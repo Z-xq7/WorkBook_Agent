@@ -1,0 +1,226 @@
+<mxfile host="Electron">
+  <diagram name="技术路线图" id="diagram-1">
+    <mxGraphModel dx="1088" dy="703" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1080" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="n_sensor" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="个性化练习册系统" vertex="1">
+          <mxGeometry height="56" width="216" x="395" y="197" as="geometry" />
+        </mxCell>
+        <mxCell id="n_probe" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="需求分析" vertex="1">
+          <mxGeometry height="56" width="220" x="393" y="327" as="geometry" />
+        </mxCell>
+        <mxCell id="n_cl_0" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="角色与场景分析" vertex="1">
+          <mxGeometry height="50" width="180" x="103" y="255" as="geometry" />
+        </mxCell>
+        <mxCell id="PRpaAC4CnuVJi__ipxwv-1" edge="1" parent="1" source="n_cl_1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;defaultLabelBackgroundColor=page;" target="n_probe" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n_cl_1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="功能需求分析" vertex="1">
+          <mxGeometry height="50" width="180" x="103" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="n_cl_2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="非功能需求分析" vertex="1">
+          <mxGeometry height="50" width="180" x="103" y="405" as="geometry" />
+        </mxCell>
+        <mxCell id="n_opt" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="UML用例建模" vertex="1">
+          <mxGeometry height="50" width="170" x="715" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="n_cond" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="关键技术研究" vertex="1">
+          <mxGeometry height="60" width="159" x="320.75" y="638" as="geometry" />
+        </mxCell>
+        <mxCell id="n_lin" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="工程实现" vertex="1">
+          <mxGeometry height="60" width="168" x="524.75" y="638" as="geometry" />
+        </mxCell>
+        <mxCell id="n_ll_0" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="RAG检索增强" vertex="1">
+          <mxGeometry height="48" width="165" x="66.25" y="558" as="geometry" />
+        </mxCell>
+        <mxCell id="n_ll_1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="Prompt工程" vertex="1">
+          <mxGeometry height="48" width="165" x="66.25" y="618" as="geometry" />
+        </mxCell>
+        <mxCell id="n_ll_2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="BKT知识追踪" vertex="1">
+          <mxGeometry height="48" width="165" x="66.25" y="678" as="geometry" />
+        </mxCell>
+        <mxCell id="n_ll_3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="向量检索技术" vertex="1">
+          <mxGeometry height="48" width="165" x="66.25" y="738" as="geometry" />
+        </mxCell>
+        <mxCell id="n_rr_0" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="前后端框架" vertex="1">
+          <mxGeometry height="48" width="180" x="759.75" y="584" as="geometry" />
+        </mxCell>
+        <mxCell id="n_rr_1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="ORM数据持久化" vertex="1">
+          <mxGeometry height="48" width="180" x="759.75" y="644" as="geometry" />
+        </mxCell>
+        <mxCell id="n_rr_2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="容器化部署" vertex="1">
+          <mxGeometry height="48" width="180" x="759.75" y="704" as="geometry" />
+        </mxCell>
+        <mxCell id="n_select" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="系统测试验证" vertex="1">
+          <mxGeometry height="54" width="220" x="393" y="805" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="253" as="sourcePoint" />
+            <mxPoint x="500" y="327" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="n_probe" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="rsIHai4MnEPpuJXRk7V6-2" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="500" y="410" as="sourcePoint" />
+            <mxPoint x="500" y="490" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cl_bus" edge="1" parent="1" source="n_probe" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;exitX=0;exitY=0.5;exitDx=0;exitDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="405" y="355" as="sourcePoint" />
+            <mxPoint x="321.86" y="355" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cl_0" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="323" y="280" as="sourcePoint" />
+            <mxPoint x="283" y="280" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cl_1" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="323" y="355" as="sourcePoint" />
+            <mxPoint x="283" y="355" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cl_2" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="323" y="430" as="sourcePoint" />
+            <mxPoint x="283" y="430" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cl_v" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="323" y="280" as="sourcePoint" />
+            <mxPoint x="323" y="430" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_opt" edge="1" parent="1" source="n_probe" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" target="n_opt" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="595" y="355" as="sourcePoint" />
+            <mxPoint x="800" y="355" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m_down" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="502.5" y="540" as="sourcePoint" />
+            <mxPoint x="502.5" y="598" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m_bus" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="395.75" y="598" as="sourcePoint" />
+            <mxPoint x="615.75" y="598" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m_cond" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="395.75" y="598" as="sourcePoint" />
+            <mxPoint x="395.75" y="638" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m_lin" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="615.75" y="598" as="sourcePoint" />
+            <mxPoint x="615.75" y="638" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ll_bus" edge="1" parent="1" source="n_cond" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;exitX=0;exitY=0.5;exitDx=0;exitDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="331.25" y="668" as="sourcePoint" />
+            <mxPoint x="276.25" y="668" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ll_v" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="276.25" y="582" as="sourcePoint" />
+            <mxPoint x="276.25" y="762" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ll_0" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="276.25" y="582" as="sourcePoint" />
+            <mxPoint x="231.25" y="582" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ll_1" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="276.25" y="642" as="sourcePoint" />
+            <mxPoint x="231.25" y="642" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ll_2" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="276.25" y="702" as="sourcePoint" />
+            <mxPoint x="231.25" y="702" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ll_3" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="276.25" y="762" as="sourcePoint" />
+            <mxPoint x="231.25" y="762" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_rr_bus" edge="1" parent="1" source="n_lin" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="720.75" y="669.65" as="sourcePoint" />
+            <mxPoint x="729.43" y="668" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_rr_v" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="729.75" y="608" as="sourcePoint" />
+            <mxPoint x="729.75" y="728" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_rr_0" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="729.75" y="608" as="sourcePoint" />
+            <mxPoint x="759.75" y="608" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_rr_1" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="729.75" y="668" as="sourcePoint" />
+            <mxPoint x="759.75" y="668" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_rr_2" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="729.75" y="728" as="sourcePoint" />
+            <mxPoint x="759.75" y="728" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_j_c" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="395.75" y="698" as="sourcePoint" />
+            <mxPoint x="395.75" y="754.98" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_j_l" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="615.75" y="698" as="sourcePoint" />
+            <mxPoint x="615.75" y="755.46" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_j_bus" edge="1" parent="1" style="html=1;endArrow=none;strokeColor=#000000;strokeWidth=1.2;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="395.75" y="754.47" as="sourcePoint" />
+            <mxPoint x="615.75" y="754.47" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_j_down" edge="1" parent="1" style="html=1;endArrow=classic;endFill=1;endSize=5.5;strokeColor=#000000;strokeWidth=1.3;fontSize=18;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="503" y="755" as="sourcePoint" />
+            <mxPoint x="503" y="805" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rsIHai4MnEPpuJXRk7V6-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=18;fontFamily=Times New Roman,宋体,serif;" value="系统总体设计" vertex="1">
+          <mxGeometry height="56" width="220" x="393" y="484" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

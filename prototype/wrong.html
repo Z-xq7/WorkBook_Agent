@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>错题本 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .wk-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--c-border); padding: 0 22px; }
+  .wk-tabs button { padding: 13px 2px; font-size: 14px; color: var(--c-text-3); position: relative; }
+  .wk-tabs button.on { color: var(--c-text); font-weight: 700; }
+  .wk-tabs button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--c-primary); border-radius: 2px; }
+  .wk-tabs .cnt { font-size: 11px; background: var(--c-bg-2); border-radius: 8px; padding: 1px 6px; margin-left: 4px; }
+
+  .wt { display: flex; gap: 14px; padding: 16px 22px; align-items: flex-start; transition: background .13s; }
+  .wt + .wt { border-top: 1px solid var(--c-border); }
+  .wt:hover { background: var(--c-hover); }
+  .wt .w-title { font-size: 14px; font-weight: 600; }
+  .wt .w-sub { font-size: 12px; color: var(--c-text-3); margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  /* 间隔重练阶段 */
+  .stage { display: inline-flex; align-items: center; gap: 3px; }
+  .stage i { width: 14px; height: 5px; border-radius: 3px; background: var(--c-bg-2); }
+  .stage i.hit { background: var(--c-success); }
+  .stage i.now { background: var(--c-primary); }
+
+  .rev-hero { display: flex; align-items: center; gap: 22px; padding: 22px 26px; }
+  .rev-hero h3 { font-size: 16px; font-weight: 700; }
+  .rev-hero .rh-sub { font-size: 12.5px; color: var(--c-text-3); margin-top: 3px; }
+  .sticky-side { position: sticky; top: 80px; }
+</style>
+</head>
+<body data-page="wrong">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="cols">
+    <div class="col" style="gap:18px">
+      <!-- 到期复习主行动卡 -->
+      <section class="card rev-hero rise">
+        <span class="tile red" style="width:46px;height:46px;border-radius:13px">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        </span>
+        <div class="grow">
+          <h3>今天有 8 道错题到期</h3>
+          <div class="rh-sub">间隔重练第 1/3/7/15 天节奏 · 答错自动回到第 1 天重新推进</div>
+        </div>
+        <button class="btn primary lg" onclick="WB.toast('复习模式为演示占位','clock')">开始复习（约 8 分钟）</button>
+      </section>
+
+      <!-- 错题列表 -->
+      <section class="card rise rise-1">
+        <div class="wk-tabs">
+          <button class="on" onclick="swt(this,'all')">全部<span class="cnt">20</span></button>
+          <button onclick="swt(this,'due')">到期<span class="cnt">8</span></button>
+          <button onclick="swt(this,'new')">新增<span class="cnt">4</span></button>
+          <button onclick="swt(this,'done')">已掌握<span class="cnt">31</span></button>
+          <div class="grow"></div>
+          <button class="link" style="align-self:center" onclick="WB.toast('已导出 Anki 格式（演示）','download')">导出 Anki</button>
+        </div>
+        <div id="wtList"></div>
+      </section>
+    </div>
+
+    <!-- 右栏 -->
+    <div class="sticky-side col" style="gap:18px">
+      <section class="card card-pad rise rise-2">
+        <div class="card-title mb16">复习日历</div>
+        <div id="cal" class="scroll-x"></div>
+        <hr class="hr">
+        <div class="row spread small">
+          <span class="dim">本周已复习</span><b>17 题</b>
+        </div>
+        <div class="row spread small mt4">
+          <span class="dim">连续复习</span><b style="color:#ea580c">5 天</b>
+        </div>
+      </section>
+
+      <section class="card card-pad rise rise-3">
+        <div class="card-title mb12">错因构成</div>
+        <div id="causePie"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  var ITEMS = [
+    { t: '闭包中 nonlocal 变量的求值时机', kp: '装饰器与闭包', cause: '概念不清', stage: 2, due: '今天', variant: 2 },
+    { t: '带参数装饰器的执行顺序', kp: '装饰器与闭包', cause: '概念不清', stage: 1, due: '今天', variant: 1 },
+    { t: '列表切片步长为负时的边界', kp: '列表切片与推导式', cause: '粗心失误', stage: 3, due: '今天', variant: 3 },
+    { t: '__str__ 与 __repr__ 的调用场景', kp: '魔术方法', cause: '语法不熟', stage: 0, due: '今天', variant: 0 },
+    { t: '文件 with 语句的关闭时机', kp: '文件读写与编码', cause: '概念不清', stage: 1, due: '明天', variant: 1 },
+    { t: '字典 get 与 setdefault 的区别', kp: '字典与集合操作', cause: '粗心失误', stage: 4, due: '3 天后', variant: 4 },
+    { t: '异常链 raise ... from 的语义', kp: '异常处理机制', cause: '概念不清', stage: 2, due: '今天', variant: 2 },
+    { t: '生成器 send 方法的执行流程', kp: '迭代器与生成器', cause: '题型不适应', stage: 1, due: '今天', variant: 1 },
+    { t: '浅拷贝与深拷贝的边界情况', kp: '数据结构', cause: '概念不清', stage: 3, due: '今天', variant: 3 },
+    { t: '类变量与实例变量的遮蔽', kp: '类与实例', cause: '概念不清', stage: 2, due: '今天', variant: 2 }
+  ];
+  var STAGE_DAYS = ['1天', '3天', '7天', '15天'];
+
+  function stageHtml(s) {
+    var h = '<span class="stage" title="间隔重练进度：第 ' + (s + 1) + ' / 4 阶段">';
+    for (var i = 0; i < 4; i++) h += '<i class="' + (i < s ? 'hit' : i === s ? 'now' : '') + '"></i>';
+    return h + '</span>';
+  }
+
+  function renderWt(filter) {
+    var list = ITEMS.filter(function (x) {
+      if (filter === 'due') return x.due === '今天';
+      if (filter === 'new') return x.stage === 0;
+      if (filter === 'done') return false;
+      return true;
+    });
+    document.getElementById('wtList').innerHTML = list.map(function (x) {
+      return '<div class="wt">' +
+        '<div class="grow">' +
+          '<div class="w-title">' + x.t + '</div>' +
+          '<div class="w-sub">' +
+            '<span class="tag outline">' + x.kp + '</span>' +
+            '<span class="tag red">' + x.cause + '</span>' +
+            stageHtml(x.stage) +
+            '<span class="dim tiny">' + STAGE_DAYS[x.stage] + '阶段 · ' + x.due + '到期 · 已出 ' + x.variant + ' 道变式</span>' +
+          '</div>' +
+        '</div>' +
+        '<button class="btn sm" onclick="WB.toast(\'开始变式重练（演示）\',\'refresh\')">重练</button>' +
+      '</div>';
+    }).join('') || '<div class="empty">这个分类下暂时没有错题</div>';
+  }
+  function swt(btn, f) {
+    btn.parentElement.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    renderWt(f);
+  }
+
+  /* 复习日历（未来 14 天到期量） */
+  (function () {
+    var due = [8, 3, 0, 5, 2, 0, 1, 6, 4, 0, 2, 3, 1, 0];
+    var max = Math.max.apply(null, due);
+    var html = '<div class="row gap4" style="align-items:flex-end;height:56px">';
+    due.forEach(function (v, i) {
+      var h = Math.max(6, v / max * 52);
+      var bg = i === 0 ? 'var(--c-primary)' : v ? 'var(--c-primary-soft)' : 'var(--c-bg-2)';
+      html += '<div title="+' + i + '天：' + v + ' 题" style="flex:1;height:' + h + 'px;border-radius:4px;background:' + bg + '"></div>';
+    });
+    document.getElementById('cal').innerHTML = html + '</div><div class="row spread tiny dim mt4"><span>今天</span><span>+7天</span><span>+14天</span></div>';
+  })();
+
+  /* 错因构成（横向占比条） */
+  (function () {
+    var data = [
+      { n: '概念不清', v: 46, c: 'var(--c-danger)' },
+      { n: '粗心失误', v: 27, c: 'var(--c-warn)' },
+      { n: '语法不熟', v: 18, c: 'var(--c-primary)' },
+      { n: '题型不适应', v: 9, c: 'var(--c-text-3)' }
+    ];
+    document.getElementById('causePie').innerHTML =
+      '<div class="row" style="height:10px;border-radius:99px;overflow:hidden;gap:2px">' +
+        data.map(function (d) { return '<div style="width:' + d.v + '%;background:' + d.c + '"></div>'; }).join('') +
+      '</div>' +
+      '<div class="col mt12" style="gap:8px">' +
+        data.map(function (d) {
+          return '<div class="row spread small"><span class="row gap8"><span style="width:8px;height:8px;border-radius:3px;background:' + d.c + '"></span>' + d.n + '</span><b>' + d.v + '%</b></div>';
+        }).join('') +
+      '</div>';
+  })();
+
+  renderWt('all');
+</script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<mxfile host="Electron">
+  <diagram name="分层掌握度示意" id="diagram-1">
+    <mxGraphModel dx="1029" dy="666" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1200" pageHeight="600" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t_l" parent="1" style="text;html=1;align=center;fontSize=18;fontStyle=1;fontColor=#222;" value="&lt;span style=&quot;font-weight: normal;&quot;&gt;单一掌握度&lt;/span&gt;" vertex="1">
+          <mxGeometry height="28" width="360" x="60" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t_r" parent="1" style="text;html=1;align=center;fontSize=18;fontStyle=1;fontColor=#222;" value="&lt;span style=&quot;font-weight: normal;&quot;&gt;分层掌握度（知识点×认知层次）&lt;/span&gt;" vertex="1">
+          <mxGeometry height="28" width="520" x="492" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="donut_dark" parent="1" style="shape=partial;whiteSpace=wrap;html=1;strokeColor=#4a4a4a;strokeWidth=1;fillColor=#4a4a4a;startAngle=0;endAngle=198;" value="" vertex="1">
+          <mxGeometry height="300" width="300" x="120" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="donut_light" parent="1" style="shape=partial;whiteSpace=wrap;html=1;strokeColor=#ececec;strokeWidth=1;fillColor=#ececec;startAngle=198;endAngle=360;" value="" vertex="1">
+          <mxGeometry height="300" width="300" x="120" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="donut_hole" parent="1" style="ellipse;html=1;fillColor=#ffffff;strokeColor=none;" value="" vertex="1">
+          <mxGeometry height="200" width="200" x="170" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="donut_val" parent="1" style="text;html=1;align=center;fontSize=34;fontStyle=1;fontColor=#111;" value="&lt;span style=&quot;font-weight: normal;&quot;&gt;0.55&lt;/span&gt;" vertex="1">
+          <mxGeometry height="50" width="120" x="210" y="255" as="geometry" />
+        </mxCell>
+        <mxCell id="kp_l" parent="1" style="text;html=1;align=center;fontSize=15;fontColor=#666;" value="知识点：列表切片" vertex="1">
+          <mxGeometry height="26" width="360" x="60" y="470" as="geometry" />
+        </mxCell>
+        <mxCell id="sep" edge="1" parent="1" style="html=1;endArrow=none;dashed=1;dashPattern=6 6;strokeColor=#999;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="470" y="22" as="sourcePoint" />
+            <mxPoint x="470" y="522" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lab0" parent="1" style="text;html=1;align=right;verticalAlign=middle;fontSize=17;fontColor=#222;" value="记忆" vertex="1">
+          <mxGeometry height="50" width="70" x="492" y="115" as="geometry" />
+        </mxCell>
+        <mxCell id="base0" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ececec;strokeColor=#bbbbbb;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="50" width="380" x="572" y="115" as="geometry" />
+        </mxCell>
+        <mxCell id="fill0" parent="1" style="rounded=0;html=1;fillColor=#4a4a4a;strokeColor=none;" value="" vertex="1">
+          <mxGeometry height="50" width="327" x="572" y="115" as="geometry" />
+        </mxCell>
+        <mxCell id="val0" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=17;fontColor=#222;" value="0.86" vertex="1">
+          <mxGeometry height="50" width="80" x="964" y="115" as="geometry" />
+        </mxCell>
+        <mxCell id="lab1" parent="1" style="text;html=1;align=right;verticalAlign=middle;fontSize=17;fontColor=#222;" value="理解" vertex="1">
+          <mxGeometry height="50" width="70" x="492" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="base1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ececec;strokeColor=#bbbbbb;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="50" width="380" x="572" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="fill1" parent="1" style="rounded=0;html=1;fillColor=#4a4a4a;strokeColor=none;" value="" vertex="1">
+          <mxGeometry height="50" width="296" x="572" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="val1" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=17;fontColor=#222;" value="0.78" vertex="1">
+          <mxGeometry height="50" width="80" x="964" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="lab2" parent="1" style="text;html=1;align=right;verticalAlign=middle;fontSize=17;fontColor=#222;" value="应用" vertex="1">
+          <mxGeometry height="50" width="70" x="492" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="base2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ececec;strokeColor=#bbbbbb;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="50" width="380" x="572" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="fill2" parent="1" style="rounded=0;html=1;fillColor=#4a4a4a;strokeColor=none;" value="" vertex="1">
+          <mxGeometry height="50" width="133" x="572" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="val2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=17;fontColor=#222;" value="0.35" vertex="1">
+          <mxGeometry height="50" width="80" x="964" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="lab3" parent="1" style="text;html=1;align=right;verticalAlign=middle;fontSize=17;fontColor=#222;" value="分析" vertex="1">
+          <mxGeometry height="50" width="70" x="492" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="base3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ececec;strokeColor=#bbbbbb;strokeWidth=1;" value="" vertex="1">
+          <mxGeometry height="50" width="380" x="572" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="fill3" parent="1" style="rounded=0;html=1;fillColor=#4a4a4a;strokeColor=none;" value="" vertex="1">
+          <mxGeometry height="50" width="46" x="572" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="val3" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=17;fontColor=#222;" value="0.12" vertex="1">
+          <mxGeometry height="50" width="80" x="964" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="kp_r" parent="1" style="text;html=1;align=center;fontSize=15;fontColor=#666666;" value="知识点：列表切片" vertex="1">
+          <mxGeometry height="26" width="520" x="492" y="475" as="geometry" />
+        </mxCell>
+        <mxCell id="UfGyxmaUfKnV8Ow_Mf5t-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;" value="" vertex="1">
+          <mxGeometry height="500" width="948" x="78" y="25" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

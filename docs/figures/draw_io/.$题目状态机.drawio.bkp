@@ -1,0 +1,89 @@
+<mxfile host="Electron">
+  <diagram name="第 1 页" id="ZNp8Ds_VXw7s4KymsSEm">
+    <mxGraphModel dx="2279" dy="1474" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3300" pageHeight="2339" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-16" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;strokeWidth=3;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-18" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;strokeWidth=3;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;strokeWidth=3;fontSize=50;" value="" vertex="1">
+          <mxGeometry height="199" width="399" x="830" y="778.5" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-17" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;defaultLabelBackgroundColor=page;strokeWidth=3;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-19" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;strokeWidth=3;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;strokeWidth=3;fontSize=50;" value="" vertex="1">
+          <mxGeometry height="199" width="399" x="1563" y="778.5" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-21" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;defaultLabelBackgroundColor=page;strokeWidth=3;entryX=0.5;entryY=0;entryDx=0;entryDy=0;startSize=5;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-9">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2460.5" y="1223.5672052556815" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-7" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;strokeWidth=3;fontSize=50;" value="" vertex="1">
+          <mxGeometry height="199" width="399" x="2261" y="778.5" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-8" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;strokeWidth=3;fontSize=50;" value="" vertex="1">
+          <mxGeometry height="199" width="399" x="1178" y="1331" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-20" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;strokeWidth=3;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-23" edge="1" parent="1" source="N-LrPGq4XRDAl3w4GzeF-9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;strokeWidth=3;endSize=20;" target="N-LrPGq4XRDAl3w4GzeF-7">
+          <mxGeometry relative="1" x="0.0003" as="geometry">
+            <Array as="points">
+              <mxPoint x="2815.6" y="1430.5" />
+              <mxPoint x="2815.6" y="878" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-9" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;strokeWidth=3;fontSize=50;" value="" vertex="1">
+          <mxGeometry height="199" width="399" x="2261" y="1331" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-10" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="生成中" vertex="1">
+          <mxGeometry height="30" width="181" x="923" y="863" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-11" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="本人可用" vertex="1">
+          <mxGeometry height="30" width="217" x="1654" y="863" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-12" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="共享可用" vertex="1">
+          <mxGeometry height="30" width="224" x="2352" y="863" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-13" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="废弃" vertex="1">
+          <mxGeometry height="30" width="181" x="1280" y="1415.5" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-14" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="停用待复核" vertex="1">
+          <mxGeometry height="30" width="283" x="2319" y="1415.5" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-24" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="校验通过" vertex="1">
+          <mxGeometry height="30" width="243" x="1280" y="826" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-25" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="校验失败" vertex="1">
+          <mxGeometry height="30" width="224" x="1039" y="1097" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-26" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="审核驳回" vertex="1">
+          <mxGeometry height="30" width="214" x="1511" y="1097" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-27" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="复核确认有问题" vertex="1">
+          <mxGeometry height="30" width="364" x="1668" y="1385.5" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-28" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="多次反馈/管理员停用" vertex="1">
+          <mxGeometry height="30" width="248" x="2464" y="1165" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-29" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="复核恢复" vertex="1">
+          <mxGeometry height="30" width="243" x="2810" y="1052" as="geometry" />
+        </mxCell>
+        <mxCell id="N-LrPGq4XRDAl3w4GzeF-30" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=50;" value="人工确认" vertex="1">
+          <mxGeometry height="30" width="256" x="1983" y="826" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

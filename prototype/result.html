@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>判分结果 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .score-hero { display: flex; align-items: center; gap: 26px; padding: 24px 28px; }
+  .score-hero .s-main { flex: 1; }
+  .score-hero h2 { font-size: 17px; font-weight: 700; }
+  .score-hero .s-sub { color: var(--c-text-3); font-size: 12.5px; margin-top: 3px; }
+  .score-chips { display: flex; gap: 20px; margin-top: 14px; }
+  .score-chips .sc .v { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .score-chips .sc .k { font-size: 11.5px; color: var(--c-text-3); }
+
+  .rv { border-top: 1px solid var(--c-border); }
+  .rv-head { display: flex; align-items: center; gap: 12px; padding: 15px 24px; cursor: pointer; }
+  .rv-head:hover { background: var(--c-hover); }
+  .rv-head .rv-no { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; flex-shrink: 0; }
+  .rv-head .ok .rv-no { background: var(--c-success-soft); color: var(--c-success); }
+  .rv-head .bad .rv-no { background: var(--c-danger-soft); color: var(--c-danger); }
+  .rv-head .rv-title { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-head svg.arr { width: 15px; height: 15px; color: var(--c-text-3); transition: transform .18s; flex-shrink: 0; }
+  .rv.open .rv-head svg.arr { transform: rotate(90deg); }
+  .rv-body { display: none; padding: 0 24px 20px 60px; }
+  .rv.open .rv-body { display: block; }
+
+  .cause-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 26px; padding: 0 10px; border-radius: var(--r-full);
+    border: 1px solid var(--c-border-2); font-size: 12px; color: var(--c-text-2);
+    cursor: pointer; transition: all .13s;
+  }
+  .cause-chip:hover { border-color: var(--c-primary); color: var(--c-primary); }
+  .cause-chip.on { background: var(--c-danger-soft); border-color: transparent; color: var(--c-danger); font-weight: 600; }
+
+  .hint-lv { border-left: 2px solid var(--c-border-2); padding: 2px 0 2px 14px; margin-top: 10px; }
+  .hint-lv .lv-name { font-size: 12px; font-weight: 700; color: var(--c-text-3); }
+  .hint-lv .lv-txt { font-size: 13px; margin-top: 3px; line-height: 1.7; }
+
+  .chat { border: 1px solid var(--c-border); border-radius: var(--r-md); overflow: hidden; }
+  .chat-log { max-height: 220px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 88%; padding: 9px 13px; border-radius: 12px; font-size: 13px; line-height: 1.65; }
+  .msg.ai { background: var(--c-bg-2); border-top-left-radius: 4px; align-self: flex-start; }
+  .msg.me { background: var(--c-primary); color: #fff; border-top-right-radius: 4px; align-self: flex-end; }
+  .chat-in { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--c-border); }
+  .chat-in input { flex: 1; border: none; outline: none; background: none; font-size: 13px; }
+  .sticky-side { position: sticky; top: 80px; }
+
+  .cause-bar { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .cause-bar .cb-name { width: 76px; font-size: 12.5px; color: var(--c-text-2); }
+  .cause-bar .bar { flex: 1; }
+  .cause-bar .cb-n { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; width: 20px; text-align: right; }
+</style>
+</head>
+<body data-page="result">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="cols">
+    <div class="col" style="gap:18px">
+
+      <!-- 成绩总览 -->
+      <section class="card score-hero rise">
+        <div id="scoreRing"></div>
+        <div class="s-main">
+          <h2>本次得分 73 分<span class="tag amber" style="margin-left:8px">中等偏上</span></h2>
+          <div class="s-sub">装饰器与闭包 · 15 题 · 用时 22 分 41 秒 · 判分完成</div>
+          <div class="score-chips">
+            <div class="sc"><div class="v" style="color:var(--c-success)">11</div><div class="k">答对</div></div>
+            <div class="sc"><div class="v" style="color:var(--c-danger)">4</div><div class="k">答错</div></div>
+            <div class="sc"><div class="v">+5.2<small style="font-size:11px;color:var(--c-text-3)">%</small></div><div class="k">掌握度提升</div></div>
+          </div>
+        </div>
+        <div class="col" style="gap:8px">
+          <a class="btn primary" href="wrong.html">4 道错题已收录，去复习</a>
+          <a class="btn" href="practice-new.html">再练一组</a>
+        </div>
+      </section>
+
+      <!-- 逐题回顾 -->
+      <section class="card rise rise-1">
+        <div class="card-pad row spread" style="padding-bottom:6px">
+          <div class="card-title">逐题回顾</div>
+          <div class="seg">
+            <button class="on" onclick="filterRv(this,'all')">全部</button>
+            <button onclick="filterRv(this,'bad')">只看错题</button>
+          </div>
+        </div>
+        <div id="rvList"></div>
+      </section>
+    </div>
+
+    <!-- 右栏 -->
+    <div class="sticky-side col" style="gap:18px">
+      <section class="card card-pad rise rise-2">
+        <div class="card-title mb12">错因分布</div>
+        <div class="cause-bar"><span class="cb-name">概念不清</span><div class="bar red"><i style="width:75%"></i></div><span class="cb-n">2</span></div>
+        <div class="cause-bar"><span class="cb-name">粗心失误</span><div class="bar amber"><i style="width:38%"></i></div><span class="cb-n">1</span></div>
+        <div class="cause-bar"><span class="cb-name">语法不熟</span><div class="bar"><i style="width:38%"></i></div><span class="cb-n">1</span></div>
+        <hr class="hr">
+        <div class="dim small" style="line-height:1.7">
+          「概念不清」集中在 <b style="color:var(--c-text)">闭包变量捕获</b>，建议先看分层解析再做变式题。
+        </div>
+      </section>
+
+      <section class="card card-pad rise rise-3">
+        <div class="card-title mb12">下一步建议</div>
+        <div class="col" style="gap:10px">
+          <a class="pick" href="wrong.html" style="cursor:pointer">
+            <span class="tile red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10"/></svg></span>
+            <span class="grow"><span class="b small">错题变式重练</span><br><span class="dim tiny">明天到期，约 8 分钟</span></span>
+          </a>
+          <a class="pick" href="workbook.html" style="cursor:pointer">
+            <span class="tile indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+            <span class="grow"><span class="b small">导出打印版练习册</span><br><span class="dim tiny">题目卷 / 答案卷分离</span></span>
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  WB.ring(document.getElementById('scoreRing'), 73, 108, 'var(--c-primary)', '得分率');
+
+  var REVIEW = [
+    { no: 3, ok: false, title: '闭包中 nonlocal 变量的求值时机', kp: '装饰器与闭包', type: '单选题',
+      your: 'B', right: 'A',
+      causes: ['概念不清', '粗心失误', '语法不熟', '题型不适应'], cause: '概念不清',
+      hints: [
+        { lv: '提示 1 · 方向', txt: '想想 inc 函数里的 count 来自哪里，每次调用 c() 时它会被重置吗？' },
+        { lv: '提示 2 · 关键点', txt: 'nonlocal 让 count 绑定到外层函数作用域，c 多次调用共享同一个 count。' },
+        { lv: '完整解析', txt: 'counter() 只执行一次，count 初始化为 0 后被闭包捕获；c() 连续调用三次使 count 依次变为 1、2、3，故输出 1 2 3。你选择的 B 是把 count 当成了每次调用重新初始化。' }
+      ]
+    },
+    { no: 7, ok: false, title: '带参数装饰器的执行顺序', kp: '装饰器与闭包', type: '单选题', your: 'C', right: 'D',
+      causes: ['概念不清', '粗心失误', '语法不熟', '题型不适应'], cause: '概念不清', hints: [] },
+    { no: 11, ok: false, title: '列表切片步长为负时的边界', kp: '列表切片与推导式', type: '填空题', your: '[5,4,3]', right: '[5,3]',
+      causes: ['概念不清', '粗心失误', '语法不熟', '题型不适应'], cause: '粗心失误', hints: [] },
+    { no: 14, ok: false, title: '__str__ 与 __repr__ 的调用场景', kp: '魔术方法', type: '判断题', your: '对', right: '错',
+      causes: ['概念不清', '粗心失误', '语法不熟', '题型不适应'], cause: '语法不熟', hints: [] }
+  ];
+  for (var i = 0; i < 11; i++) {
+    var okNo = [1,2,4,5,6,8,9,10,12,13,15][i];
+    REVIEW.splice(okNo - 1, 0, { no: okNo, ok: true, title: '（答对）第 ' + okNo + ' 题', kp: '综合', type: '单选题' });
+  }
+  REVIEW.sort(function (a, b) { return a.no - b.no; });
+
+  var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+  var CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>';
+  var ARR = '<svg class="arr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>';
+
+  function renderRv(filter) {
+    var box = document.getElementById('rvList');
+    box.innerHTML = REVIEW.filter(function (r) { return filter !== 'bad' || !r.ok; }).map(function (r, i) {
+      var cls = r.ok ? 'ok' : 'bad';
+      var body = '';
+      if (!r.ok) {
+        var causeChips = r.causes.map(function (c) {
+          return '<span class="cause-chip' + (c === r.cause ? ' on' : '') + '" onclick="setCause(this,' + r.no + ',\'' + c + '\')">' + c + '</span>';
+        }).join('');
+        var hints = r.hints.map(function (h) {
+          return '<div class="hint-lv"><div class="lv-name">' + h.lv + '</div><div class="lv-txt">' + h.txt + '</div></div>';
+        }).join('');
+        if (!hints) hints = '<div class="hint-lv"><div class="lv-name">完整解析</div><div class="lv-txt">解析内容演示占位：你的答案 ' + r.your + '，正确答案 ' + r.right + '。</div></div>';
+        body = '<div class="rv-body">' +
+          '<div class="row gap8 small mb12">你的答案 <b style="color:var(--c-danger)">' + r.your + '</b><span class="dim">·</span>正确答案 <b style="color:var(--c-success)">' + r.right + '</b></div>' +
+          '<div class="field-label">错因标签<span class="hint">点选可修正，系统按修正后的错因安排复习</span></div>' +
+          '<div class="row gap8 wrap mb16">' + causeChips + '</div>' +
+          '<div class="field-label">分层解析</div>' + hints +
+          '<div class="field-label mt16 mb8">没看懂？追问 AI 助教</div>' +
+          '<div class="chat"><div class="chat-log" id="chat' + r.no + '">' +
+            '<div class="msg ai">这道题你错在「' + r.cause + '」，需要我换个角度再讲一遍吗？也可以直接问我具体哪一步没懂。</div>' +
+          '</div>' +
+          '<div class="chat-in"><input placeholder="输入你的问题，如：为什么 count 不会重置？" onkeydown="askAI(event,' + r.no + ')"><button class="btn sm soft" onclick="askAI2(' + r.no + ')">发送</button></div></div>' +
+          '<div class="row spread mt12"><button class="link" style="border:none;background:none;cursor:pointer" onclick="WB.toast(\'已收到反馈，题目将进入人工复核队列\',\'flag\')">题目有问题？反馈</button><a class="link" href="wrong.html">加入今日复习' + ARR + '</a></div>' +
+        '</div>';
+      }
+      return '<div class="rv ' + cls + (i === 0 && !r.ok ? ' open' : '') + '" data-ok="' + r.ok + '">' +
+        '<div class="rv-head ' + cls + '" onclick="this.parentElement.classList.toggle(\'open\')">' +
+          '<span class="rv-no">' + (r.ok ? CHECK : CROSS) + '</span>' +
+          '<span class="rv-title grow">' + r.no + '. ' + r.title + '</span>' +
+          '<span class="tag outline">' + r.type + '</span>' +
+          '<span class="tag ' + (r.ok ? 'green' : 'red') + '">' + r.kp + '</span>' +
+          ARR +
+        '</div>' + body +
+      '</div>';
+    }).join('');
+  }
+  function filterRv(btn, f) {
+    btn.parentElement.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    renderRv(f);
+  }
+  function setCause(el, no, c) {
+    el.parentElement.querySelectorAll('.cause-chip').forEach(function (x) { x.classList.remove('on'); });
+    el.classList.add('on');
+    WB.toast('错因已改为「' + c + '」，复习计划同步更新', 'checkCircle');
+  }
+  function askAI(e, no) {
+    if (e.key !== 'Enter') return;
+    var log = document.getElementById('chat' + no);
+    log.insertAdjacentHTML('beforeend', '<div class="msg me">' + e.target.value.replace(/</g, '&lt;') + '</div>');
+    e.target.value = '';
+    log.scrollTop = 1e6;
+    setTimeout(function () {
+      log.insertAdjacentHTML('beforeend', '<div class="msg ai">好问题。闭包创建时，Python 会把外层函数的局部变量「装进」一个 cell 对象，inc 每次读写的是同一个 cell，所以 count 在多次调用之间是共享的，不会被重置。</div>');
+      log.scrollTop = 1e6;
+    }, 700);
+  }
+  function askAI2(no) {
+    var input = document.querySelector('#chat' + no + ' + .chat-in input, #chat' + no).parentElement.querySelector('.chat-in input');
+    if (input && input.value.trim()) { askAI({ key: 'Enter', target: input }, no); }
+    else WB.toast('先输入一个问题', 'msg');
+  }
+  renderRv('all');
+</script>
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>组卷与导出 · 个性化练习册系统</title>
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  /* 纸张预览 */
+  .paper {
+    background: #fff; color: #26262b;
+    border: 1px solid var(--c-border); border-radius: 4px;
+    box-shadow: var(--sh-2);
+    padding: 40px 44px; max-width: 640px; margin: 0 auto;
+    font-size: 13px; line-height: 1.85;
+  }
+  .paper h3 { text-align: center; font-size: 16px; letter-spacing: 2px; }
+  .paper .p-meta { text-align: center; color: #8a8a92; font-size: 11px; margin: 6px 0 18px; }
+  .paper .p-sec { font-weight: 700; margin: 14px 0 8px; }
+  .paper .p-q { margin-bottom: 12px; }
+  .paper .p-q .opts { color: #55555e; padding-left: 20px; }
+  .paper .p-ans { color: #b3412e; font-weight: 600; }
+  .paper .p-line { border: none; border-top: 1px dashed #d9d9de; margin: 14px 0; }
+  [data-theme="dark"] .paper { background: #f4f4f6; }
+
+  .pv-tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 18px; }
+  .sticky-side { position: sticky; top: 80px; }
+
+  /* 导出进度 */
+  .exp-stage { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; color: var(--c-text-3); }
+  .exp-stage.done { color: var(--c-text); }
+  .exp-stage .es-ic { width: 18px; height: 18px; display: grid; place-items: center; }
+  .exp-stage .es-ic svg { width: 15px; height: 15px; color: var(--c-success); }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body data-page="workbook">
+
+<header class="topbar"></header>
+
+<div class="page">
+  <div class="page-head rise">
+    <div class="page-title">组卷与导出</div>
+    <div class="page-desc">把近期的练习成果装订成册，题目卷与答案卷分离导出，方便打印自测</div>
+  </div>
+
+  <div class="cols">
+    <div class="col" style="gap:18px">
+      <!-- 预览 -->
+      <section class="card card-pad rise rise-1" style="background:var(--c-bg-2)">
+        <div class="pv-tabs">
+          <div class="seg">
+            <button class="on" onclick="switchPaper(this,'q')">题目卷</button>
+            <button onclick="switchPaper(this,'a')">答案卷</button>
+          </div>
+        </div>
+        <div class="paper" id="paper"></div>
+      </section>
+
+      <!-- 历史 -->
+      <section class="card rise rise-2">
+        <div class="card-pad" style="padding-bottom:6px"><div class="card-title">导出历史</div></div>
+        <div class="scroll-x">
+        <table class="table">
+          <thead><tr><th>名称</th><th>题量</th><th>生成时间</th><th>状态</th><th style="text-align:right">操作</th></tr></thead>
+          <tbody id="hisBody">
+            <tr><td class="b">第 6 周练习册</td><td>30 题</td><td class="dim">昨天 21:05</td><td><span class="tag green">已完成</span></td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('开始下载（演示）','download')">下载</button></td></tr>
+            <tr><td class="b">装饰器专项卷</td><td>15 题</td><td class="dim">3 天前</td><td><span class="tag green">已完成</span></td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('开始下载（演示）','download')">下载</button></td></tr>
+            <tr><td class="b">第 5 周练习册</td><td>30 题</td><td class="dim">上周</td><td><span class="tag green">已完成</span></td><td style="text-align:right"><button class="btn sm" onclick="WB.toast('开始下载（演示）','download')">下载</button></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- 配置 -->
+    <div class="sticky-side col" style="gap:18px">
+      <section class="card card-pad rise rise-2">
+        <div class="card-title mb16">组卷配置</div>
+        <div class="field">
+          <div class="field-label">练习册名称</div>
+          <input class="input" id="wbName" value="第 7 周练习册" oninput="renderPaper()">
+        </div>
+        <div class="field">
+          <div class="field-label">内容范围</div>
+          <div class="seg" style="width:100%;display:flex">
+            <button class="on grow" data-range="week" onclick="pickRange(this)">本周新增</button>
+            <button class="grow" data-range="wrong" onclick="pickRange(this)">错题优先</button>
+            <button class="grow" data-range="all" onclick="pickRange(this)">综合复习</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-label">题量<span class="hint">建议 20–40 题</span></div>
+          <div class="row gap12">
+            <div class="stepper">
+              <button onclick="stepQ(-5)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+              <b id="wbNum">30</b>
+              <button onclick="stepQ(5)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+            </div>
+            <span class="dim small" id="wbCheck">题量合适</span>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-label">导出格式</div>
+          <div class="row gap8">
+            <label class="pick on grow" style="justify-content:center" onclick="pickFmt(this)"><span class="b">PDF</span></label>
+            <label class="pick grow" style="justify-content:center" onclick="pickFmt(this)"><span class="b">Word</span></label>
+          </div>
+        </div>
+        <div class="row spread small" style="padding:10px 0;border-top:1px dashed var(--c-border)">
+          <span class="dim">题目卷 / 答案卷分离</span>
+          <span class="switch on" onclick="this.classList.toggle('on');WB.toast('演示项，默认开启','check')"></span>
+        </div>
+        <div class="row spread small" style="padding:10px 0;border-top:1px dashed var(--c-border)">
+          <span class="dim">附考点掌握度分析页</span>
+          <span class="switch on" onclick="this.classList.toggle('on')"></span>
+        </div>
+        <button class="btn primary lg block mt12" onclick="startExport()">生成并导出</button>
+      </section>
+
+      <section class="card card-pad rise rise-3">
+        <div class="card-title mb8">装订说明</div>
+        <div class="dim small" style="line-height:1.8">
+          题目卷不含答案，可打印后限时自测；答案卷含分层解析与错因建议，自批后对照使用。掌握度分析页供复盘参考。
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- 导出进度弹窗 -->
+<div class="mask" id="expMask">
+  <div class="modal" style="width:400px">
+    <div class="modal-title">正在生成练习册</div>
+    <div class="modal-desc">PDF 排版引擎 · 双卷分离</div>
+    <div id="expSteps"></div>
+    <div class="bar mt12"><i id="expBar" style="width:0%"></i></div>
+    <div class="modal-foot">
+      <button class="btn" onclick="WB.closeModal(this)">后台进行</button>
+      <button class="btn primary" id="expDone" style="display:none" onclick="finishExport(this)">完成</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  var range = 'week', fmt = 'PDF', qn = 30;
+
+  var Q_DEMO = [
+    { q: '下列关于闭包的描述，正确的是（ ）', opts: ['A. 闭包会复制外层变量', 'B. 闭包通过 cell 共享外层变量', 'C. 闭包只能读不能写', 'D. 闭包在 Py2 中不存在'], a: 'B', why: '闭包通过 cell 对象引用外层变量，读写共享同一份。' },
+    { q: '写出表达式 [x*x for x in range(6) if x % 2 == 0] 的结果。', a: '[0, 4, 16]', why: '筛选偶数后平方。' },
+    { q: '判断：with open(...) as f 块结束后文件会自动关闭。（ ）', a: '正确', why: '上下文管理器保证 __exit__ 中关闭。' },
+    { q: '实现一个带缓存的斐波那契装饰器，要求递归调用不重复计算。', a: '见解析代码', why: '用字典缓存 + wraps 保留元信息。' }
+  ];
+
+  function renderPaper(mode) {
+    mode = mode || 'q';
+    var name = document.getElementById('wbName').value || '未命名练习册';
+    var html = '<h3>' + name.replace(/</g, '&lt;') + '（' + (mode === 'q' ? '题目卷' : '答案卷') + '）</h3>' +
+      '<div class="p-meta">Python 程序设计 · 共 ' + qn + ' 题 · 建议用时 ' + Math.round(qn * 1.7) + ' 分钟</div>';
+    if (mode === 'q') {
+      html += '<div class="p-sec">一、单项选择</div>';
+      Q_DEMO.slice(0, 2).forEach(function (x, i) {
+        html += '<div class="p-q">' + (i + 1) + '. ' + x.q + '<div class="opts">' + x.opts.join('<br>') + '</div></div>';
+      });
+      html += '<div class="p-sec">二、填空与判断</div><div class="p-q">3. ' + Q_DEMO[2].q + '</div>';
+      html += '<div class="p-sec">三、编程题</div><div class="p-q">4. ' + Q_DEMO[3].q + '<hr class="p-line"><hr class="p-line"></div>';
+      html += '<div class="p-meta" style="margin-top:22px">…… 共 ' + qn + ' 题，此处仅预览版式 ……</div>';
+    } else {
+      html += '<div class="p-sec">参考答案与解析</div>';
+      Q_DEMO.forEach(function (x, i) {
+        html += '<div class="p-q">' + (i + 1) + '. <span class="p-ans">' + x.a + '</span><br><span style="color:#55555e">解析：' + x.why + '</span></div>';
+      });
+      html += '<div class="p-meta" style="margin-top:22px">错因建议：闭包相关题目重点关注「变量捕获时机」。</div>';
+    }
+    document.getElementById('paper').innerHTML = html;
+  }
+  function switchPaper(btn, mode) {
+    btn.parentElement.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    renderPaper(mode);
+  }
+  function pickRange(btn) {
+    btn.parentElement.querySelectorAll('button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    range = btn.dataset.range;
+    renderPaper();
+  }
+  function pickFmt(el) {
+    el.parentElement.querySelectorAll('.pick').forEach(function (x) { x.classList.remove('on'); });
+    el.classList.add('on');
+    fmt = el.textContent.trim();
+  }
+  function stepQ(d) {
+    qn = Math.min(50, Math.max(10, qn + d));
+    document.getElementById('wbNum').textContent = qn;
+    document.getElementById('wbCheck').textContent = qn < 20 ? '题量偏少，覆盖不足' : qn > 40 ? '题量偏多，建议拆分' : '题量合适';
+    document.getElementById('wbCheck').style.color = qn < 20 || qn > 40 ? 'var(--c-warn)' : 'var(--c-success)';
+    renderPaper();
+  }
+
+  var EXP_STAGES = ['收集题目与答案', '渲染题目卷版式', '渲染答案卷版式', '写入掌握度分析页', '导出 ' + 'PDF 文件'];
+  function startExport() {
+    var box = document.getElementById('expSteps');
+    var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+    var SPIN = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="var(--c-primary)" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>';
+    document.getElementById('expDone').style.display = 'none';
+    document.getElementById('expBar').style.width = '0%';
+    WB.openModal('expMask');
+    box.innerHTML = EXP_STAGES.map(function (s, i) {
+      return '<div class="exp-stage" id="es' + i + '"><span class="es-ic"></span>' + s + '</div>';
+    }).join('');
+    var i = 0;
+    (function step() {
+      if (i > 0) {
+        document.getElementById('es' + (i - 1)).classList.add('done');
+        document.querySelector('#es' + (i - 1) + ' .es-ic').innerHTML = CHECK;
+        document.getElementById('expBar').style.width = (i / EXP_STAGES.length * 100) + '%';
+      }
+      if (i >= EXP_STAGES.length) {
+        document.getElementById('expDone').style.display = '';
+        return;
+      }
+      document.querySelector('#es' + i + ' .es-ic').innerHTML = SPIN;
+      i++;
+      setTimeout(step, 550);
+    })();
+  }
+  function finishExport(btn) {
+    WB.closeModal(btn);
+    var name = document.getElementById('wbName').value;
+    document.getElementById('hisBody').insertAdjacentHTML('afterbegin',
+      '<tr><td class="b">' + name.replace(/</g, '&lt;') + '</td><td>' + qn + ' 题</td><td class="dim">刚刚</td><td><span class="tag green">已完成</span></td><td style="text-align:right"><button class="btn sm" onclick="WB.toast(\'开始下载（演示）\',\'download\')">下载</button></td></tr>');
+    WB.toast('导出完成，已加入导出历史', 'checkCircle');
+  }
+  renderPaper('q');
+</script>
+</body>
+</html>

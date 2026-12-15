@@ -1,0 +1,62 @@
+<mxfile host="Electron">
+  <diagram name="作答更新流程" id="diagram-1">
+    <mxGraphModel dx="967" dy="625" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1060" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="event" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="作答事件" vertex="1">
+          <mxGeometry height="46" width="220" x="420" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="贝叶斯前后验修正" vertex="1">
+          <mxGeometry height="46" width="220" x="420" y="155" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="学习增益" vertex="1">
+          <mxGeometry height="46" width="220" x="420" y="240" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="限幅到0.05至0.95" vertex="1">
+          <mxGeometry height="46" width="220" x="420" y="325" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="饱和判断 M≥0.80" vertex="1">
+          <mxGeometry height="86" width="220" x="420" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="write" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="写入掌握度表" vertex="1">
+          <mxGeometry height="46" width="220" x="420" y="605" as="geometry" />
+        </mxCell>
+        <mxCell id="sat" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="标记本层饱和" vertex="1">
+          <mxGeometry height="46" width="220" x="188" y="513" as="geometry" />
+        </mxCell>
+        <mxCell id="cont" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;align=center;verticalAlign=middle;" value="本层继续出题" vertex="1">
+          <mxGeometry height="46" width="220" x="640" y="513" as="geometry" />
+        </mxCell>
+        <mxCell id="u1" edge="1" parent="1" source="event" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="s1" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="u2" edge="1" parent="1" source="s1" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="s2" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="u3" edge="1" parent="1" source="s2" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="s3" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="u4" edge="1" parent="1" source="s3" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="s4" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="u5" edge="1" parent="1" source="s4" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0;exitY=0.5;entryX=0.5;entryY=0;entryDx=0;entryDy=0;rounded=0;curved=0;" target="sat" value="是">
+          <mxGeometry relative="1" x="-0.3635" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="u6" edge="1" parent="1" source="s4" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=1;exitY=0.5;entryX=0.5;entryY=0;entryDx=0;entryDy=0;rounded=0;curved=0;" target="cont" value="否">
+          <mxGeometry relative="1" x="-0.373" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="u7" edge="1" parent="1" source="sat" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=0;entryY=0.5;exitDx=0;exitDy=0;rounded=0;curved=0;" target="write" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="u8" edge="1" parent="1" source="cont" style="html=1;edgeStyle=orthogonalEdgeStyle;strokeColor=#000000;strokeWidth=1;endArrow=classic;endFill=1;fontColor=#000000;fontSize=19;fontFamily=Times New Roman,宋体,serif;exitX=0.5;exitY=1;entryX=1;entryY=0.5;exitDx=0;exitDy=0;rounded=0;curved=0;" target="write" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
