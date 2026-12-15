@@ -15,4 +15,3 @@ def test_database_url() -> str:
     value = os.getenv("TEST_DATABASE_URL")
     assert value, "TEST_DATABASE_URL must be configured for backend integration tests"
     return value
-
