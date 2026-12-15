@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from sqlalchemy import text
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
+
+from app.application.auth_ports import Clock
+from app.core.config import Settings
+from app.core.db import create_engine, create_session_factory
+from app.interfaces.http import auth
+from app.interfaces.http.errors import (
+    ApiError,
+    error_response,
+    install_error_handlers,
+)
+from app.interfaces.http.schemas import HealthResponse
+
+
+class SystemClock:
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+
+TRACE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+AUTH_BODY_LIMIT = 16_384
+
+
+def create_app(
+    settings: Settings,
+    *,
+    clock: Clock | None = None,
+) -> FastAPI:
+    app = FastAPI(
+        title="Personalized Workbook API",
+        version="0.1.0",
+        docs_url="/api/v1/docs",
+        openapi_url="/api/v1/openapi.json",
+    )
+    engine = create_engine(settings)
+    app.state.settings = settings
+    app.state.clock = clock or SystemClock()
+    app.state.engine = engine
+    app.state.session_factory = create_session_factory(engine)
+
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=list(settings.trusted_host_list),
+    )
+
+    @app.middleware("http")
+    async def trace_and_security_headers(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        supplied = request.headers.get("X-Trace-ID", "")
+        request.state.trace_id = supplied if TRACE_PATTERN.fullmatch(supplied) else uuid4().hex
+        response: Response
+        if (
+            request.url.path == "/api/v1/auth/login"
+            and int(request.headers.get("content-length", "0")) > AUTH_BODY_LIMIT
+        ):
+            response = error_response(request, 413, "REQUEST_TOO_LARGE", "请求内容过大")
+        else:
+            response = await call_next(request)
+        response.headers["X-Trace-ID"] = request.state.trace_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    install_error_handlers(app)
+    app.include_router(auth.router, prefix="/api/v1")
+
+    @app.get("/healthz", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        return HealthResponse(status="ok")
+
+    @app.get("/readyz", response_model=HealthResponse)
+    async def ready(request: Request) -> HealthResponse:
+        try:
+            async with app.state.engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+        except Exception as error:
+            raise ApiError(503, "SERVICE_NOT_READY", "服务暂时不可用") from error
+        return HealthResponse(status="ok")
+
+    return app

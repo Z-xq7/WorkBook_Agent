@@ -42,8 +42,7 @@ def normalize_login_name(raw: str) -> str:
     if not normalized or len(normalized) > 254:
         raise InvalidLoginName("登录名长度必须在 1 到 254 个字符之间")
     contains_invalid_character = any(
-        unicodedata.category(character) == "Cc" or character.isspace()
-        for character in normalized
+        unicodedata.category(character) == "Cc" or character.isspace() for character in normalized
     )
     if contains_invalid_character:
         raise InvalidLoginName("登录名不能包含空白或控制字符")

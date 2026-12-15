@@ -109,6 +109,8 @@ class LoginFailureRecord(Base):
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    login_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_ip_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SecurityEventRecord(Base):
