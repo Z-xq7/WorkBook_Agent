@@ -1,12 +1,14 @@
-# Personalized Workbook System
+# 个性化练习册系统
 
-本仓库用于实现“基于大语言模型的个性化练习册系统”。当前开发阶段是账号认证与端到端工程骨架。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围是学生与管理员账号认证，以及 Vue、FastAPI、PostgreSQL 之间的端到端工程骨架。
 
 ## 本地前置条件
 
 - Python 3.11 或更高版本
 - Node.js 18 或更高版本
 - PostgreSQL（使用本机安装的二进制，不要求 Docker）
+
+当前阶段只在本机进程和独立 PostgreSQL 数据库中运行，不包含 Docker、SQLite 或 pgvector。开始 RAG 模块前再安装并验证 pgvector，避免现在引入尚不使用的数据库依赖。
 
 ## 首次准备
 
@@ -16,23 +18,102 @@
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
 .\scripts\bootstrap-local.ps1
+Set-Location frontend
+npm install
+Set-Location ..
 ```
 
-初始化脚本在 `.local/` 下创建项目专用的 PostgreSQL 集群和开发、测试两个数据库。两个数据库使用独立的最小权限角色；密码和签名密钥只写入被 Git 忽略的本地文件。脚本可以重复执行，不会重置已有数据库。
+初始化脚本在 `.local/` 下创建项目专用的 PostgreSQL 集群，以及 `workbook_agent_dev`、`workbook_agent_test` 两个数据库。开发库与测试库使用不同角色，均不是超级用户。密码和签名密钥只写入被 Git 忽略的 `.local/`，脚本可重复执行，不会重置数据库。
 
-如果无法自动发现 PostgreSQL，可显式指定安装目录：
+无法自动发现 PostgreSQL 时可显式指定安装目录：
 
 ```powershell
 .\scripts\bootstrap-local.ps1 -PostgresBin "D:\path\to\PostgreSQL\bin"
 ```
 
-## 后端检查
+## 数据库迁移与账号
+
+数据库迁移不会隐式执行：
 
 ```powershell
 Set-Location backend
-..\.venv\Scripts\python.exe -m pytest
-..\.venv\Scripts\python.exe -m ruff check .
-..\.venv\Scripts\python.exe -m mypy app
+..\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-当前阶段不安装 pgvector，也不创建 Docker 配置；它们将在对应功能进入开发时再引入。
+账号只能通过显式命令创建。不传 `ACCOUNT_PASSWORD` 时，命令使用不回显的密码输入：
+
+```powershell
+..\.venv\Scripts\python.exe -m app.manage create-account --role student --login student@example.com
+..\.venv\Scripts\python.exe -m app.manage create-account --role admin --login admin@example.com
+```
+
+不要把真实密码作为命令行参数传入。初始化脚本和启动脚本都不会自动创建默认账号。
+
+## 启动与停止
+
+先确认已执行数据库迁移并创建至少一个学生或管理员账号，然后从仓库根目录执行：
+
+```powershell
+.\scripts\start-local.ps1
+```
+
+默认地址：
+
+- 前端：`http://127.0.0.1:5173`
+- 后端：`http://127.0.0.1:8000`
+- 存活检查：`GET /healthz`
+- 数据库就绪检查：`GET /readyz`
+
+启动日志和进程记录位于 `.local/logs/` 与 `.local/run/`。脚本会拒绝重复启动，也不会结束占用目标端口的其他程序。停止：
+
+```powershell
+.\scripts\stop-local.ps1
+```
+
+需要测试数据库时可显式使用：
+
+```powershell
+.\scripts\start-local.ps1 -UseTestDatabase -Migrate
+```
+
+`-Migrate` 是显式迁移选项；启动脚本不会重置数据或创建账号。
+
+## 自动化检查
+
+后端测试使用真实 PostgreSQL 测试数据库：
+
+```powershell
+Set-Location backend
+..\.venv\Scripts\python.exe -m pytest -q
+..\.venv\Scripts\ruff.exe check .
+..\.venv\Scripts\mypy.exe app
+```
+
+前端单元测试、类型检查与生产构建：
+
+```powershell
+Set-Location frontend
+npm test -- --run
+npm run type-check
+npm run build
+```
+
+浏览器端到端测试会启动项目专用的测试后端和 Vite，在独立测试数据库中准备两个仅供 E2E 使用的账号，再验证登录、刷新恢复、角色隔离与退出：
+
+```powershell
+Set-Location frontend
+npm run e2e -- --project=chromium
+```
+
+测试结束前先停止手动启动的本地服务，因为 E2E 使用相同的本地端口。若测试被异常中断，可在仓库根目录执行 `.\scripts\stop-local.ps1` 清理脚本记录的进程。
+
+## 当前接口
+
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/logout`
+- `GET /api/v1/me`
+- `GET /healthz`
+- `GET /readyz`
+
+访问令牌有效 30 分钟，只保存在前端内存。刷新令牌有效 7 天，仅通过路径为 `/api/v1/auth` 的 HttpOnly Cookie 发送并在每次刷新时轮换。

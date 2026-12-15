@@ -24,6 +24,9 @@ __pycache__/
 node_modules/
 dist/
 coverage/
+test-results/
+playwright-report/
+blob-report/
 
 # Editors and operating systems
 .idea/

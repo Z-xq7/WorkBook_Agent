@@ -36,7 +36,10 @@ export class HttpClient {
   private bridge: AuthBridge = {};
   private refreshInFlight: Promise<boolean> | null = null;
 
-  constructor(private readonly fetchImpl: FetchLike = fetch) {}
+  constructor(
+    private readonly fetchImpl: FetchLike = (input, init) =>
+      globalThis.fetch(input, init),
+  ) {}
 
   configure(bridge: AuthBridge): void {
     this.bridge = bridge;
@@ -113,7 +116,9 @@ export class HttpClient {
   }
 }
 
-export function createHttpClient(fetchImpl: FetchLike = fetch): HttpClient {
+export function createHttpClient(
+  fetchImpl: FetchLike = (input, init) => globalThis.fetch(input, init),
+): HttpClient {
   return new HttpClient(fetchImpl);
 }
 
