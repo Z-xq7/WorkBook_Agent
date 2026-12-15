@@ -1,0 +1,125 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { ApiError, createHttpClient } from "./http";
+
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+
+describe("http client", () => {
+  it("sends credentials and the in-memory bearer token to same-origin APIs", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(200, { id: "user-1" }),
+    );
+    const client = createHttpClient(fetchImpl);
+    client.configure({ getAccessToken: () => "memory-token" });
+
+    await expect(client.request("/me")).resolves.toEqual({ id: "user-1" });
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("/api/v1/me");
+    expect(init?.credentials).toBe("include");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer memory-token");
+  });
+
+  it("refreshes one time and retries an expired request once", async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(401, { code: "AUTH_TOKEN_EXPIRED", message: "expired", trace_id: "a" }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { id: "user-1" }));
+    const refresh = vi.fn().mockResolvedValue(true);
+    const expired = vi.fn();
+    const client = createHttpClient(fetchImpl);
+    client.configure({
+      getAccessToken: () => "old-token",
+      refreshAccessToken: refresh,
+      onSessionExpired: expired,
+    });
+
+    await expect(client.request("/me")).resolves.toEqual({ id: "user-1" });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it("never loops when the retried request is still unauthorized", async () => {
+    const unauthorized = jsonResponse(401, {
+      code: "AUTH_TOKEN_INVALID",
+      message: "invalid",
+      trace_id: "b",
+    });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(unauthorized.clone())
+      .mockResolvedValueOnce(unauthorized.clone());
+    const refresh = vi.fn().mockResolvedValue(true);
+    const expired = vi.fn();
+    const client = createHttpClient(fetchImpl);
+    client.configure({
+      getAccessToken: () => "token",
+      refreshAccessToken: refresh,
+      onSessionExpired: expired,
+    });
+
+    await expect(client.request("/me")).rejects.toMatchObject({ code: "AUTH_TOKEN_INVALID" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one refresh between simultaneous expired requests", async () => {
+    let resolveRefresh: ((value: boolean) => void) | undefined;
+    const refreshResult = new Promise<boolean>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    const refresh = vi.fn(() => refreshResult);
+    let callCount = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      callCount += 1;
+      if (callCount <= 2) {
+        return jsonResponse(401, {
+          code: "AUTH_TOKEN_EXPIRED",
+          message: "expired",
+          trace_id: "c",
+        });
+      }
+      return jsonResponse(200, { url: String(input), header: new Headers(init?.headers).get("authorization") });
+    });
+    const client = createHttpClient(fetchImpl);
+    client.configure({
+      getAccessToken: () => "access",
+      refreshAccessToken: refresh,
+    });
+
+    const requests = Promise.all([client.request("/one"), client.request("/two")]);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    resolveRefresh?.(true);
+    const results = await requests;
+    expect(results).toHaveLength(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("exposes stable API errors without echoing untrusted response details", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(422, {
+        code: "VALIDATION_ERROR",
+        message: "请求参数无效",
+        trace_id: "trace-1",
+      }),
+    );
+    const client = createHttpClient(fetchImpl);
+
+    const error = await client.request("/auth/login").catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 422,
+      code: "VALIDATION_ERROR",
+      message: "请求参数无效",
+      traceId: "trace-1",
+    });
+  });
+});

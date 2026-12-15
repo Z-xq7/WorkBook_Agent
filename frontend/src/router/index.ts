@@ -1,0 +1,69 @@
+import { createRouter, createWebHistory }
+  from "vue-router";
+import type { RouteRecordRaw, Router, RouterHistory } from "vue-router";
+
+import AppShell from "@/components/AppShell.vue";
+import { useAuthStore, homeForRole } from "@/stores/auth";
+import AdminHomeView from "@/views/AdminHomeView.vue";
+import LoginView from "@/views/LoginView.vue";
+import NotFoundView from "@/views/NotFoundView.vue";
+import StudentHomeView from "@/views/StudentHomeView.vue";
+
+export const routes: RouteRecordRaw[] = [
+  {
+    path: "/login",
+    name: "login",
+    component: LoginView,
+    meta: { public: true },
+  },
+  {
+    path: "/",
+    component: AppShell,
+    meta: { requiresAuth: true },
+    children: [
+      {
+        path: "",
+        name: "home",
+        component: StudentHomeView,
+      },
+      {
+        path: "admin",
+        name: "admin",
+        component: AdminHomeView,
+        meta: { roles: ["admin"] },
+      },
+    ],
+  },
+  {
+    path: "/:pathMatch(.*)*",
+    name: "not-found",
+    component: NotFoundView,
+    meta: { public: true },
+  },
+];
+
+export function createAppRouter(
+  history: RouterHistory = createWebHistory(),
+): Router {
+  const router = createRouter({ history, routes });
+  router.beforeEach(async (to) => {
+    const auth = useAuthStore();
+    await auth.restore();
+
+    if (to.name === "login" && auth.user) {
+      return homeForRole(auth.user.role);
+    }
+    if (to.matched.some((record) => record.meta.requiresAuth) && !auth.user) {
+      return { name: "login" };
+    }
+    const roles = [...to.matched]
+      .reverse()
+      .map((record) => record.meta.roles)
+      .find((value) => Array.isArray(value));
+    if (roles && auth.user && !roles.includes(auth.user.role)) {
+      return homeForRole(auth.user.role);
+    }
+    return true;
+  });
+  return router;
+}

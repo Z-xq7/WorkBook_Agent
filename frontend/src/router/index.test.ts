@@ -1,0 +1,66 @@
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as authApi from "@/api/auth";
+import { useAuthStore } from "@/stores/auth";
+import { createAppRouter } from "./index";
+
+
+vi.mock("@/api/auth", () => ({
+  login: vi.fn(),
+  refresh: vi.fn(),
+  logout: vi.fn(),
+  getMe: vi.fn(),
+}));
+
+
+describe("role routes", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(authApi.refresh).mockRejectedValue(new Error("not signed in"));
+  });
+
+  it("sends unauthenticated visitors to login", async () => {
+    const router = createAppRouter();
+    await router.push("/");
+    expect(router.currentRoute.value.name).toBe("login");
+  });
+
+  it("denies the admin route to a student and returns them home", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/admin");
+    expect(router.currentRoute.value.name).toBe("home");
+  });
+
+  it("admits an administrator and redirects them away from login", async () => {
+    const store = useAuthStore();
+    store.accessToken = "admin-token";
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/admin");
+    expect(router.currentRoute.value.name).toBe("admin");
+    await router.push("/login");
+    expect(router.currentRoute.value.name).toBe("admin");
+  });
+
+  it("shows the fallback page but redirects signed-in users away from login", async () => {
+    const store = useAuthStore();
+    store.accessToken = "admin-token";
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/unknown");
+    expect(router.currentRoute.value.name).toBe("not-found");
+    await router.push("/login");
+    expect(router.currentRoute.value.name).toBe("admin");
+  });
+});

@@ -1,0 +1,461 @@
+:root {
+  color-scheme: light;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: #18312d;
+  background: #f4f0e6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --paper: #f4f0e6;
+  --surface: #fffdf7;
+  --ink: #18312d;
+  --muted: #5d6b63;
+  --line: #d8d2c4;
+  --accent: #0f6b5c;
+  --accent-dark: #0b5045;
+  --accent-soft: #dfece6;
+  --danger: #a33d32;
+  --danger-soft: #f8e6e1;
+  --radius: 18px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+a,
+input {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid #e9a83b;
+  outline-offset: 3px;
+}
+
+.section-label {
+  margin: 0 0 14px;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.login-page {
+  min-height: 100vh;
+  padding: 28px clamp(20px, 5vw, 72px) 48px;
+  background:
+    linear-gradient(90deg, transparent 0 67px, rgba(163, 61, 50, 0.14) 67px 68px, transparent 68px),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 31px,
+      rgba(24, 49, 45, 0.055) 31px 32px
+    ),
+    var(--paper);
+}
+
+.login-brand,
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.wordmark__mark {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px 9px 9px 3px;
+  color: #fff;
+  background: var(--accent);
+  font-family: "STSong", "Songti SC", serif;
+  font-size: 1.08rem;
+}
+
+.login-stage {
+  display: grid;
+  max-width: 1140px;
+  min-height: calc(100vh - 132px);
+  margin: 34px auto 0;
+  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
+  gap: clamp(44px, 7vw, 104px);
+  align-items: center;
+}
+
+.login-intro h1 {
+  max-width: 12em;
+  margin: 0;
+  font-family: "STSong", "Songti SC", serif;
+  font-size: clamp(2.35rem, 4.4vw, 4.5rem);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.045em;
+}
+
+.intro-copy {
+  max-width: 37em;
+  margin: 26px 0 0;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.9;
+}
+
+.study-note {
+  display: grid;
+  max-width: 560px;
+  margin-top: 34px;
+  grid-template-columns: auto 1fr;
+  gap: 12px 16px;
+  align-items: baseline;
+}
+
+.study-note p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.study-note strong {
+  margin-right: 8px;
+  color: var(--ink);
+}
+
+.study-note__number {
+  color: var(--danger);
+  font-family: Georgia, serif;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.login-panel {
+  padding: clamp(28px, 4vw, 48px);
+  border: 1px solid rgba(24, 49, 45, 0.13);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 22px 60px rgba(43, 52, 44, 0.11);
+  animation: panel-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-panel__heading h2 {
+  margin: 0;
+  font-family: "STSong", "Songti SC", serif;
+  font-size: 2rem;
+}
+
+.login-panel__heading p:last-child {
+  margin: 10px 0 28px;
+  color: var(--muted);
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.field label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.field input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid #bfc8c1;
+  border-radius: 10px;
+  color: var(--ink);
+  background: #fff;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.field input:hover {
+  border-color: var(--accent);
+}
+
+.field input:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(15, 107, 92, 0.16);
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.field input:disabled {
+  color: var(--muted);
+  background: #f2f0ea;
+}
+
+.form-notice {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--danger);
+  border-radius: 6px;
+  color: #76291f;
+  background: var(--danger-soft);
+  line-height: 1.55;
+}
+
+.login-submit.el-button {
+  width: 100%;
+  min-height: 48px;
+  border-color: var(--accent);
+  border-radius: 10px;
+  background: var(--accent);
+  font-weight: 700;
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.login-submit.el-button:hover {
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
+  transform: translateY(-1px);
+}
+
+.login-submit.el-button:active {
+  transform: translateY(1px);
+}
+
+.privacy-note {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.app-shell {
+  min-height: 100vh;
+  background: var(--paper);
+}
+
+.app-header {
+  display: flex;
+  min-height: 72px;
+  padding: 0 clamp(20px, 5vw, 72px);
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(255, 253, 247, 0.9);
+}
+
+.account,
+.account__identity {
+  display: flex;
+  align-items: center;
+}
+
+.account {
+  gap: 18px;
+}
+
+.account__identity {
+  gap: 9px;
+  color: var(--muted);
+}
+
+.role-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.text-button {
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 160ms ease;
+}
+
+.text-button:hover {
+  text-decoration-color: currentColor;
+}
+
+.app-main {
+  width: min(1120px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: clamp(56px, 9vw, 112px) 0;
+}
+
+.workspace-view h1,
+.not-found h1 {
+  max-width: 900px;
+  margin: 0;
+  font-family: "STSong", "Songti SC", serif;
+  font-size: clamp(2.25rem, 5vw, 4.8rem);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.workspace-lead,
+.not-found > p:not(.section-label) {
+  max-width: 680px;
+  margin: 24px 0 0;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1.85;
+}
+
+.status-card {
+  max-width: 680px;
+  margin-top: 48px;
+  padding: 28px 30px;
+  border-left: 4px solid var(--accent);
+  background: var(--surface);
+}
+
+.status-card__index {
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.status-card h2 {
+  margin: 10px 0 6px;
+  font-size: 1.25rem;
+}
+
+.status-card p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.not-found {
+  min-height: 100vh;
+  padding: 18vh clamp(24px, 8vw, 120px);
+  background: var(--paper);
+}
+
+.primary-link {
+  display: inline-flex;
+  min-height: 44px;
+  margin-top: 30px;
+  padding: 0 18px;
+  border-radius: 9px;
+  align-items: center;
+  color: #fff;
+  background: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.primary-link:hover {
+  background: var(--accent-dark);
+  transform: translateY(-1px);
+}
+
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 860px) {
+  .login-page {
+    padding: 24px 20px 40px;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        transparent 0 31px,
+        rgba(24, 49, 45, 0.045) 31px 32px
+      ),
+      var(--paper);
+  }
+
+  .login-stage {
+    min-height: auto;
+    margin-top: 42px;
+    grid-template-columns: 1fr;
+    gap: 38px;
+  }
+
+  .study-note {
+    margin-top: 24px;
+  }
+}
+
+@media (max-width: 520px) {
+  .login-intro h1 {
+    font-size: 2.35rem;
+  }
+
+  .intro-copy {
+    margin-top: 18px;
+  }
+
+  .study-note {
+    display: none;
+  }
+
+  .login-panel {
+    padding: 26px 22px;
+  }
+
+  .app-header {
+    padding: 0 16px;
+  }
+
+  .account__identity > span:first-child {
+    display: none;
+  }
+
+  .account {
+    gap: 10px;
+  }
+
+  .app-main {
+    width: min(100% - 32px, 1120px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
