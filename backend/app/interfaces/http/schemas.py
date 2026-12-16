@@ -41,3 +41,4 @@ class ErrorResponse(BaseModel):
     code: str
     message: str
     trace_id: str
+    details: dict[str, object] | None = None

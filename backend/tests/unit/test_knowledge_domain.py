@@ -81,9 +81,10 @@ def test_bloom_levels_require_one_or_two_distinct_values_in_canonical_order() ->
         BloomLevel.APPLY,
     )
     assert canonical_bloom_levels([BloomLevel.ANALYZE]) == (BloomLevel.ANALYZE,)
-    assert canonical_bloom_levels(
-        level for level in ("remember", "apply")
-    ) == (BloomLevel.REMEMBER, BloomLevel.APPLY)
+    assert canonical_bloom_levels(level for level in ("remember", "apply")) == (
+        BloomLevel.REMEMBER,
+        BloomLevel.APPLY,
+    )
 
     for values in ([], ["remember", "remember"], ["remember", "understand", "apply"]):
         with pytest.raises(InvalidKnowledgeValue):

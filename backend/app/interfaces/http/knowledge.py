@@ -1,0 +1,290 @@
+"""知识体系读取与管理员维护接口。"""
+
+from __future__ import annotations
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+
+from app.application.knowledge_ports import KnowledgePointView, KnowledgeTree
+from app.application.knowledge_service import (
+    ChapterChanges,
+    KnowledgePointChanges,
+    KnowledgePointDetail,
+    KnowledgeService,
+    SubjectChanges,
+)
+from app.domain.accounts import Role, User
+from app.interfaces.http.dependencies import (
+    get_current_user,
+    get_knowledge_service,
+    require_admin,
+)
+from app.interfaces.http.errors import ApiError
+from app.interfaces.http.knowledge_schemas import (
+    AuditListResponse,
+    AuditResponse,
+    ChapterCreate,
+    ChapterPatch,
+    ChapterResponse,
+    ChapterTreeNode,
+    KnowledgePointCreate,
+    KnowledgePointDetailResponse,
+    KnowledgePointPatch,
+    KnowledgePointResponse,
+    KnowledgePointTreeNode,
+    KnowledgeTreeResponse,
+    RelationResponse,
+    StrictSchema,
+    SubjectBrief,
+    SubjectCreate,
+    SubjectPatch,
+    SubjectResponse,
+    SubjectTreeNode,
+)
+
+public_router = APIRouter(prefix="/kp", tags=["知识体系"])
+admin_router = APIRouter(prefix="/admin/knowledge", tags=["知识体系管理"])
+
+
+def _tree_response(tree: KnowledgeTree) -> KnowledgeTreeResponse:
+    relations = [RelationResponse.from_view(value) for value in tree.relations]
+    subjects: list[SubjectTreeNode] = []
+    for subject in tree.subjects:
+        chapters: list[ChapterTreeNode] = []
+        for chapter in tree.chapters:
+            if chapter.subject_id != subject.id:
+                continue
+            points: list[KnowledgePointTreeNode] = []
+            for point in tree.knowledge_points:
+                if point.chapter_id != chapter.id:
+                    continue
+                points.append(_point_node(point, relations))
+            chapters.append(
+                ChapterTreeNode(
+                    **ChapterResponse.from_view(chapter).model_dump(),
+                    knowledge_points=points,
+                )
+            )
+        subjects.append(
+            SubjectTreeNode(
+                **SubjectResponse.from_view(subject).model_dump(),
+                chapters=chapters,
+            )
+        )
+    return KnowledgeTreeResponse(subjects=subjects, relations=relations)
+
+
+def _point_node(
+    point: KnowledgePointView, relations: list[RelationResponse]
+) -> KnowledgePointTreeNode:
+    return KnowledgePointTreeNode(
+        **KnowledgePointResponse.from_view(point).model_dump(),
+        prerequisites=[
+            relation for relation in relations if relation.knowledge_point_id == point.id
+        ],
+        dependents=[relation for relation in relations if relation.prerequisite_id == point.id],
+    )
+
+
+def _point_detail_response(
+    detail: KnowledgePointDetail,
+) -> KnowledgePointDetailResponse:
+    relations = [
+        RelationResponse.from_view(value) for value in (*detail.prerequisites, *detail.dependents)
+    ]
+    return KnowledgePointDetailResponse(
+        **KnowledgePointResponse.from_view(detail.point).model_dump(),
+        subject=SubjectBrief(
+            id=detail.subject.id,
+            code=detail.subject.code,
+            name=detail.subject.name,
+        ),
+        chapter={
+            "id": detail.chapter.id,
+            "code": detail.chapter.code,
+            "name": detail.chapter.name,
+        },
+        prerequisites=[
+            relation for relation in relations if relation.knowledge_point_id == detail.point.id
+        ],
+        dependents=[
+            relation for relation in relations if relation.prerequisite_id == detail.point.id
+        ],
+    )
+
+
+def _require_patch_fields(payload: StrictSchema) -> None:
+    if not payload.model_fields_set:
+        raise ApiError(422, "KNOWLEDGE_VALIDATION_FAILED", "至少需要修改一个字段")
+
+
+def _description_change(
+    payload: SubjectPatch | ChapterPatch | KnowledgePointPatch,
+) -> str | None:
+    if "description" not in payload.model_fields_set:
+        return None
+    return "" if payload.description is None else payload.description
+
+
+@public_router.get("/tree", response_model=KnowledgeTreeResponse)
+async def get_tree(
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+    include_inactive: bool = False,
+) -> KnowledgeTreeResponse:
+    if include_inactive and user.role is not Role.ADMIN:
+        raise ApiError(403, "ADMIN_REQUIRED", "当前账号不能查看停用结构")
+    return _tree_response(await service.list_tree(include_inactive=include_inactive))
+
+
+@public_router.get("/{point_id}", response_model=KnowledgePointDetailResponse)
+async def get_knowledge_point(
+    point_id: UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> KnowledgePointDetailResponse:
+    detail = await service.get_knowledge_point(point_id, include_inactive=user.role is Role.ADMIN)
+    return _point_detail_response(detail)
+
+
+@admin_router.post("/subjects", response_model=SubjectResponse, status_code=201)
+async def create_subject(
+    payload: SubjectCreate,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> SubjectResponse:
+    value = await service.create_subject(
+        code=payload.code,
+        name=payload.name,
+        description=payload.description,
+        sort_order=payload.sort_order,
+        actor_id=user.id,
+    )
+    return SubjectResponse.from_view(value)
+
+
+@admin_router.patch("/subjects/{subject_id}", response_model=SubjectResponse)
+async def update_subject(
+    subject_id: UUID,
+    payload: SubjectPatch,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> SubjectResponse:
+    _require_patch_fields(payload)
+    value = await service.update_subject(
+        subject_id,
+        SubjectChanges(
+            code=payload.code,
+            name=payload.name,
+            description=_description_change(payload),
+            sort_order=payload.sort_order,
+            is_active=payload.is_active,
+        ),
+        user.id,
+    )
+    return SubjectResponse.from_view(value)
+
+
+@admin_router.post("/chapters", response_model=ChapterResponse, status_code=201)
+async def create_chapter(
+    payload: ChapterCreate,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> ChapterResponse:
+    value = await service.create_chapter(
+        subject_id=payload.subject_id,
+        code=payload.code,
+        name=payload.name,
+        description=payload.description,
+        sort_order=payload.sort_order,
+        actor_id=user.id,
+    )
+    return ChapterResponse.from_view(value)
+
+
+@admin_router.patch("/chapters/{chapter_id}", response_model=ChapterResponse)
+async def update_chapter(
+    chapter_id: UUID,
+    payload: ChapterPatch,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> ChapterResponse:
+    _require_patch_fields(payload)
+    value = await service.update_chapter(
+        chapter_id,
+        ChapterChanges(
+            code=payload.code,
+            name=payload.name,
+            description=_description_change(payload),
+            sort_order=payload.sort_order,
+            is_active=payload.is_active,
+        ),
+        user.id,
+    )
+    return ChapterResponse.from_view(value)
+
+
+@admin_router.post(
+    "/knowledge-points",
+    response_model=KnowledgePointResponse,
+    status_code=201,
+)
+async def create_knowledge_point(
+    payload: KnowledgePointCreate,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> KnowledgePointResponse:
+    value = await service.create_knowledge_point(
+        subject_id=payload.subject_id,
+        chapter_id=payload.chapter_id,
+        code=payload.code,
+        name=payload.name,
+        description=payload.description,
+        reference_difficulty=payload.reference_difficulty,
+        bloom_levels=tuple(payload.bloom_levels),
+        sort_order=payload.sort_order,
+        actor_id=user.id,
+    )
+    return KnowledgePointResponse.from_view(value)
+
+
+@admin_router.patch(
+    "/knowledge-points/{point_id}",
+    response_model=KnowledgePointResponse,
+)
+async def update_knowledge_point(
+    point_id: UUID,
+    payload: KnowledgePointPatch,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> KnowledgePointResponse:
+    _require_patch_fields(payload)
+    value = await service.update_knowledge_point(
+        point_id,
+        KnowledgePointChanges(
+            code=payload.code,
+            name=payload.name,
+            description=_description_change(payload),
+            reference_difficulty=payload.reference_difficulty,
+            bloom_levels=(
+                tuple(payload.bloom_levels) if payload.bloom_levels is not None else None
+            ),
+            sort_order=payload.sort_order,
+            is_active=payload.is_active,
+        ),
+        user.id,
+    )
+    return KnowledgePointResponse.from_view(value)
+
+
+@admin_router.get("/audit", response_model=AuditListResponse)
+async def list_audit(
+    _user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+    target_type: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> AuditListResponse:
+    values = await service.list_audit(limit=limit, target_type=target_type)
+    return AuditListResponse(items=[AuditResponse.from_view(value) for value in values])

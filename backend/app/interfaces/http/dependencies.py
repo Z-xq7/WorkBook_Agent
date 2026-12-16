@@ -13,9 +13,11 @@ from app.application.auth_ports import (
     MissingAccessToken,
 )
 from app.application.auth_service import AuthService
+from app.application.knowledge_service import KnowledgeService
 from app.core.security import PasswordHasher
-from app.domain.accounts import User
+from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
+from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.token_issuer import JwtAccessTokens
 from app.interfaces.http.errors import ApiError
 
@@ -62,3 +64,18 @@ async def get_current_user(
         raise ApiError(401, error.code, error.message) from error
     except InvalidAccessToken as error:
         raise ApiError(401, error.code, error.message) from error
+
+
+async def require_admin(
+    user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    if user.role is not Role.ADMIN:
+        raise ApiError(403, "ADMIN_REQUIRED", "当前账号没有管理员权限")
+    return user
+
+
+async def get_knowledge_service(
+    request: Request,
+) -> AsyncIterator[KnowledgeService]:
+    async with request.app.state.session_factory() as session:
+        yield KnowledgeService(SqlAlchemyKnowledgeRepository(session))
