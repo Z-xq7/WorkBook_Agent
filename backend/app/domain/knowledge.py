@@ -112,8 +112,11 @@ def validate_description(value: str | None) -> str | None:
 
 
 class OrderedNode(Protocol):
-    code: str
-    sort_order: int
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def sort_order(self) -> int: ...
 
 
 NodeT = TypeVar("NodeT", bound=OrderedNode)

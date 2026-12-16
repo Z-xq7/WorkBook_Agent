@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from app.core.config import Settings
-from app.infrastructure.db import Base
+from app.infrastructure.knowledge_models import KNOWLEDGE_METADATA
 
 config = context.config
 if config.config_file_name is not None:
@@ -16,7 +16,7 @@ if config.config_file_name is not None:
 
 settings = Settings.load()
 config.set_main_option("sqlalchemy.url", settings.database_url)
-target_metadata = Base.metadata
+target_metadata = KNOWLEDGE_METADATA
 
 
 def run_migrations_offline() -> None:
