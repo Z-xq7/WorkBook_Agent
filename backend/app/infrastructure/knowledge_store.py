@@ -2,35 +2,41 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.knowledge_ports import (
+    AddRelation,
     AuditView,
     ChapterView,
     CreateChapter,
     CreateKnowledgePoint,
     CreateSubject,
+    KnowledgeCycleDetected,
     KnowledgeParentInactive,
     KnowledgePointView,
     KnowledgeRecordConflict,
     KnowledgeRecordNotFound,
+    KnowledgeRelationConflict,
     KnowledgeTree,
     RelationView,
     SubjectView,
     UpdateChapter,
     UpdateKnowledgePoint,
+    UpdateRelation,
     UpdateSubject,
 )
 from app.domain.knowledge import (
     BloomLevel,
     Difficulty,
     canonical_bloom_levels,
+    find_cycle,
     normalize_knowledge_code,
     ordered_chapters,
     ordered_knowledge_points,
@@ -38,6 +44,7 @@ from app.domain.knowledge import (
     validate_description,
     validate_name,
     validate_sort_order,
+    validate_strength,
 )
 from app.infrastructure.knowledge_models import (
     AuditLogRecord,
@@ -328,6 +335,148 @@ class SqlAlchemyKnowledgeRepository:
             for record in records
         )
 
+    async def add_relation(self, command: AddRelation) -> RelationView:
+        strength = validate_strength(command.strength)
+        try:
+            async with self._session.begin():
+                await self._lock_graph(command.subject_id)
+                prerequisite = await self._session.get(
+                    KnowledgePointRecord, command.prerequisite_id
+                )
+                dependent = await self._session.get(
+                    KnowledgePointRecord, command.knowledge_point_id
+                )
+                if prerequisite is None or dependent is None:
+                    raise KnowledgeRecordNotFound("前置关系端点不存在")
+                if (
+                    prerequisite.subject_id != command.subject_id
+                    or dependent.subject_id != command.subject_id
+                ):
+                    raise KnowledgeRelationConflict()
+                if prerequisite.id == dependent.id:
+                    raise KnowledgeCycleDetected((prerequisite.code, prerequisite.code))
+                pairs = await self._graph_edges(command.subject_id)
+                if (prerequisite.code, dependent.code) in pairs:
+                    raise KnowledgeRelationConflict("该前置关系已存在")
+                proposed = [
+                    *pairs,
+                    (prerequisite.code, dependent.code),
+                ]
+                cycle = find_cycle(proposed)
+                if cycle is not None:
+                    raise KnowledgeCycleDetected(tuple(cycle))
+
+                record = KnowledgeRelationRecord(
+                    id=uuid4(),
+                    subject_id=command.subject_id,
+                    prerequisite_id=prerequisite.id,
+                    knowledge_point_id=dependent.id,
+                    strength=strength,
+                    created_by=command.actor_id,
+                )
+                self._session.add(record)
+                await self._session.flush()
+                await self._audit(
+                    command.actor_id,
+                    "create",
+                    "relation",
+                    record.id,
+                    None,
+                    self._relation_payload(record, prerequisite.code, dependent.code),
+                )
+                return self._map_relation(record, prerequisite.code, dependent.code)
+        except IntegrityError as error:
+            raise KnowledgeRelationConflict() from error
+
+    async def update_relation(self, command: UpdateRelation) -> RelationView:
+        strength = validate_strength(command.strength)
+        try:
+            async with self._session.begin():
+                initial = await self._session.get(KnowledgeRelationRecord, command.id)
+                if initial is None:
+                    raise KnowledgeRecordNotFound("前置关系不存在")
+                await self._lock_graph(initial.subject_id)
+                record = await self._relation_for_update(command.id)
+                prerequisite = await self._session.get(KnowledgePointRecord, record.prerequisite_id)
+                dependent = await self._session.get(KnowledgePointRecord, record.knowledge_point_id)
+                assert prerequisite is not None and dependent is not None
+                before = self._relation_payload(record, prerequisite.code, dependent.code)
+                record.strength = strength
+                await self._session.flush()
+                await self._audit(
+                    command.actor_id,
+                    "update",
+                    "relation",
+                    record.id,
+                    before,
+                    self._relation_payload(record, prerequisite.code, dependent.code),
+                )
+                return self._map_relation(record, prerequisite.code, dependent.code)
+        except IntegrityError as error:
+            raise KnowledgeRelationConflict() from error
+
+    async def delete_relation(self, relation_id: UUID, actor_id: UUID) -> None:
+        async with self._session.begin():
+            initial = await self._session.get(KnowledgeRelationRecord, relation_id)
+            if initial is None:
+                raise KnowledgeRecordNotFound("前置关系不存在")
+            await self._lock_graph(initial.subject_id)
+            record = await self._relation_for_update(relation_id)
+            prerequisite = await self._session.get(KnowledgePointRecord, record.prerequisite_id)
+            dependent = await self._session.get(KnowledgePointRecord, record.knowledge_point_id)
+            assert prerequisite is not None and dependent is not None
+            before = self._relation_payload(record, prerequisite.code, dependent.code)
+            await self._session.delete(record)
+            await self._audit(
+                actor_id,
+                "delete",
+                "relation",
+                relation_id,
+                before,
+                None,
+            )
+
+    async def _graph_edges(self, subject_id: UUID) -> list[tuple[str, str]]:
+        points = list(
+            await self._session.scalars(
+                select(KnowledgePointRecord).where(KnowledgePointRecord.subject_id == subject_id)
+            )
+        )
+        codes = {point.id: point.code for point in points}
+        relations = list(
+            await self._session.scalars(
+                select(KnowledgeRelationRecord).where(
+                    KnowledgeRelationRecord.subject_id == subject_id
+                )
+            )
+        )
+        pairs = [
+            (
+                codes[relation.prerequisite_id],
+                codes[relation.knowledge_point_id],
+            )
+            for relation in relations
+        ]
+        return pairs
+
+    async def _relation_for_update(self, relation_id: UUID) -> KnowledgeRelationRecord:
+        record = await self._session.scalar(
+            select(KnowledgeRelationRecord)
+            .where(KnowledgeRelationRecord.id == relation_id)
+            .with_for_update()
+        )
+        if record is None:
+            raise KnowledgeRecordNotFound("前置关系不存在")
+        return record
+
+    async def _lock_graph(self, subject_id: UUID) -> None:
+        key = int.from_bytes(
+            hashlib.sha256(f"knowledge-graph:{subject_id}".encode()).digest()[:8],
+            "big",
+            signed=True,
+        )
+        await self._session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
     async def _load_subject(self, subject_id: UUID) -> SubjectRecord:
         record = await self._session.get(SubjectRecord, subject_id)
         if record is None:
@@ -403,6 +552,21 @@ class SqlAlchemyKnowledgeRepository:
         }
 
     @staticmethod
+    def _relation_payload(
+        record: KnowledgeRelationRecord,
+        prerequisite_code: str,
+        knowledge_point_code: str,
+    ) -> dict[str, object]:
+        return {
+            "subject_id": str(record.subject_id),
+            "prerequisite_id": str(record.prerequisite_id),
+            "knowledge_point_id": str(record.knowledge_point_id),
+            "prerequisite_code": prerequisite_code,
+            "knowledge_point_code": knowledge_point_code,
+            "strength": str(record.strength),
+        }
+
+    @staticmethod
     def _map_subject(record: SubjectRecord) -> SubjectView:
         return SubjectView(
             id=record.id,
@@ -444,4 +608,22 @@ class SqlAlchemyKnowledgeRepository:
             is_active=record.is_active,
             created_at=record.created_at,
             updated_at=record.updated_at,
+        )
+
+    @staticmethod
+    def _map_relation(
+        record: KnowledgeRelationRecord,
+        prerequisite_code: str,
+        knowledge_point_code: str,
+    ) -> RelationView:
+        return RelationView(
+            id=record.id,
+            subject_id=record.subject_id,
+            prerequisite_id=record.prerequisite_id,
+            knowledge_point_id=record.knowledge_point_id,
+            prerequisite_code=prerequisite_code,
+            knowledge_point_code=knowledge_point_code,
+            strength=Decimal(record.strength),
+            created_by=record.created_by,
+            created_at=record.created_at,
         )

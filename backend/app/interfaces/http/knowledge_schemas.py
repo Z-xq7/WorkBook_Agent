@@ -75,6 +75,17 @@ class KnowledgePointPatch(StrictSchema):
     is_active: bool | None = None
 
 
+class RelationCreate(StrictSchema):
+    subject_id: UUID
+    prerequisite_id: UUID
+    knowledge_point_id: UUID
+    strength: Decimal = Field(ge=Decimal("0.01"), le=Decimal("1.00"), decimal_places=2)
+
+
+class RelationPatch(StrictSchema):
+    strength: Decimal = Field(ge=Decimal("0.01"), le=Decimal("1.00"), decimal_places=2)
+
+
 class SubjectResponse(BaseModel):
     id: UUID
     code: str

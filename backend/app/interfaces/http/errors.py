@@ -8,9 +8,11 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.application.knowledge_ports import (
+    KnowledgeCycleDetected,
     KnowledgeParentInactive,
     KnowledgeRecordConflict,
     KnowledgeRecordNotFound,
+    KnowledgeRelationConflict,
 )
 from app.domain.knowledge import InvalidKnowledgeValue
 
@@ -86,6 +88,22 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: KnowledgeParentInactive
     ) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(KnowledgeRelationConflict)
+    async def handle_relation_conflict(
+        request: Request, error: KnowledgeRelationConflict
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(KnowledgeCycleDetected)
+    async def handle_cycle(request: Request, error: KnowledgeCycleDetected) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            error.code,
+            error.message,
+            {"cycle": list(error.cycle)},
+        )
 
     @app.exception_handler(KnowledgeRecordNotFound)
     async def handle_knowledge_not_found(

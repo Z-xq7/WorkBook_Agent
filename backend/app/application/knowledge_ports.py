@@ -35,6 +35,23 @@ class KnowledgeParentInactive(Exception):
         self.message = message
 
 
+class KnowledgeRelationConflict(Exception):
+    code = "KNOWLEDGE_RELATION_CONFLICT"
+
+    def __init__(self, message: str = "前置关系已存在或两个端点不在同一课程") -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class KnowledgeCycleDetected(Exception):
+    code = "KNOWLEDGE_CYCLE_DETECTED"
+
+    def __init__(self, cycle: tuple[str, ...]) -> None:
+        super().__init__("前置关系不能形成环")
+        self.message = "前置关系不能形成环"
+        self.cycle = cycle
+
+
 @dataclass(frozen=True, slots=True)
 class SubjectView:
     id: UUID
@@ -176,6 +193,22 @@ class UpdateKnowledgePoint:
     actor_id: UUID
 
 
+@dataclass(frozen=True, slots=True)
+class AddRelation:
+    subject_id: UUID
+    prerequisite_id: UUID
+    knowledge_point_id: UUID
+    strength: Decimal
+    actor_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateRelation:
+    id: UUID
+    strength: Decimal
+    actor_id: UUID
+
+
 class KnowledgeRepository(Protocol):
     async def create_subject(self, command: CreateSubject) -> SubjectView: ...
 
@@ -200,3 +233,9 @@ class KnowledgeRepository(Protocol):
     async def list_audit(
         self, *, limit: int = 50, target_type: str | None = None
     ) -> tuple[AuditView, ...]: ...
+
+    async def add_relation(self, command: AddRelation) -> RelationView: ...
+
+    async def update_relation(self, command: UpdateRelation) -> RelationView: ...
+
+    async def delete_relation(self, relation_id: UUID, actor_id: UUID) -> None: ...

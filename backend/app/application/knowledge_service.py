@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from uuid import UUID
 
 from app.application.knowledge_ports import (
+    AddRelation,
     AuditView,
     ChapterView,
     CreateChapter,
@@ -19,6 +21,7 @@ from app.application.knowledge_ports import (
     SubjectView,
     UpdateChapter,
     UpdateKnowledgePoint,
+    UpdateRelation,
     UpdateSubject,
 )
 from app.domain.knowledge import BloomLevel, Difficulty
@@ -239,3 +242,32 @@ class KnowledgeService:
 
     async def list_audit(self, *, limit: int, target_type: str | None) -> tuple[AuditView, ...]:
         return await self._repository.list_audit(limit=limit, target_type=target_type)
+
+    async def add_relation(
+        self,
+        *,
+        subject_id: UUID,
+        prerequisite_id: UUID,
+        knowledge_point_id: UUID,
+        strength: Decimal,
+        actor_id: UUID,
+    ) -> RelationView:
+        return await self._repository.add_relation(
+            AddRelation(
+                subject_id,
+                prerequisite_id,
+                knowledge_point_id,
+                strength,
+                actor_id,
+            )
+        )
+
+    async def update_relation(
+        self, relation_id: UUID, strength: Decimal, actor_id: UUID
+    ) -> RelationView:
+        return await self._repository.update_relation(
+            UpdateRelation(relation_id, strength, actor_id)
+        )
+
+    async def delete_relation(self, relation_id: UUID, actor_id: UUID) -> None:
+        await self._repository.delete_relation(relation_id, actor_id)

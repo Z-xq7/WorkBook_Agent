@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.application.knowledge_ports import KnowledgePointView, KnowledgeTree
 from app.application.knowledge_service import (
@@ -35,6 +35,8 @@ from app.interfaces.http.knowledge_schemas import (
     KnowledgePointResponse,
     KnowledgePointTreeNode,
     KnowledgeTreeResponse,
+    RelationCreate,
+    RelationPatch,
     RelationResponse,
     StrictSchema,
     SubjectBrief,
@@ -277,6 +279,43 @@ async def update_knowledge_point(
         user.id,
     )
     return KnowledgePointResponse.from_view(value)
+
+
+@admin_router.post("/relations", response_model=RelationResponse, status_code=201)
+async def create_relation(
+    payload: RelationCreate,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> RelationResponse:
+    value = await service.add_relation(
+        subject_id=payload.subject_id,
+        prerequisite_id=payload.prerequisite_id,
+        knowledge_point_id=payload.knowledge_point_id,
+        strength=payload.strength,
+        actor_id=user.id,
+    )
+    return RelationResponse.from_view(value)
+
+
+@admin_router.patch("/relations/{relation_id}", response_model=RelationResponse)
+async def update_relation(
+    relation_id: UUID,
+    payload: RelationPatch,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> RelationResponse:
+    value = await service.update_relation(relation_id, payload.strength, user.id)
+    return RelationResponse.from_view(value)
+
+
+@admin_router.delete("/relations/{relation_id}", status_code=204)
+async def delete_relation(
+    relation_id: UUID,
+    user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+) -> Response:
+    await service.delete_relation(relation_id, user.id)
+    return Response(status_code=204)
 
 
 @admin_router.get("/audit", response_model=AuditListResponse)
