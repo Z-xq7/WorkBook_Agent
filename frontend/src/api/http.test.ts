@@ -122,4 +122,22 @@ describe("http client", () => {
       traceId: "trace-1",
     });
   });
+
+  it("can send an exact raw body with an explicit content type", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(200, { valid: true }),
+    );
+    const client = createHttpClient(fetchImpl);
+
+    await client.request("/admin/knowledge/import?mode=preview", {
+      method: "POST",
+      rawBody: "课程原始内容",
+      headers: { "Content-Type": "text/csv" },
+      skipRefresh: true,
+    });
+
+    const [, init] = fetchImpl.mock.calls[0];
+    expect(init?.body).toBe("课程原始内容");
+    expect(new Headers(init?.headers).get("content-type")).toBe("text/csv");
+  });
 });

@@ -25,8 +25,10 @@ export interface AuthBridge {
 }
 
 export interface RequestOptions {
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
+  rawBody?: BodyInit;
+  headers?: Record<string, string>;
   skipRefresh?: boolean;
 }
 
@@ -67,7 +69,10 @@ export class HttpClient {
     let retried = false;
     while (true) {
       const headers = new Headers({ Accept: "application/json" });
-      if (options.body !== undefined) {
+      for (const [name, value] of Object.entries(options.headers ?? {})) {
+        headers.set(name, value);
+      }
+      if (options.body !== undefined && options.rawBody === undefined) {
         headers.set("Content-Type", "application/json");
       }
       const accessToken = this.bridge.getAccessToken?.();
@@ -79,7 +84,12 @@ export class HttpClient {
         method: options.method ?? "GET",
         headers,
         credentials: "include",
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body:
+          options.rawBody !== undefined
+            ? options.rawBody
+            : options.body === undefined
+              ? undefined
+              : JSON.stringify(options.body),
       });
 
       if (response.status === 401 && !options.skipRefresh && !retried) {

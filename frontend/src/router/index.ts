@@ -5,6 +5,7 @@ import type { RouteRecordRaw, Router, RouterHistory } from "vue-router";
 import AppShell from "@/components/AppShell.vue";
 import { useAuthStore, homeForRole } from "@/stores/auth";
 import AdminHomeView from "@/views/AdminHomeView.vue";
+import KnowledgeManagementView from "@/views/KnowledgeManagementView.vue";
 import LoginView from "@/views/LoginView.vue";
 import NotFoundView from "@/views/NotFoundView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
@@ -30,6 +31,12 @@ export const routes: RouteRecordRaw[] = [
         path: "admin",
         name: "admin",
         component: AdminHomeView,
+        meta: { roles: ["admin"] },
+      },
+      {
+        path: "admin/knowledge",
+        name: "admin-knowledge",
+        component: KnowledgeManagementView,
         meta: { roles: ["admin"] },
       },
     ],
