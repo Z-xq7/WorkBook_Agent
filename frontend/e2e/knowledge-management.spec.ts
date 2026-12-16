@@ -23,9 +23,9 @@ test("administrator maintains a knowledge graph and imports a CSV course", async
   const secondName = "停止循环";
 
   await page.goto("/login");
-  await page.getByLabel("登录名").fill(admin.login);
+  await page.getByLabel("学号 / 邮箱").fill(admin.login);
   await page.getByLabel("密码").fill(admin.password);
-  await page.getByRole("button", { name: "进入学习空间" }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("link", { name: "进入知识体系管理" }).click();
   await expect(page).toHaveURL(/\/admin\/knowledge$/);
@@ -78,6 +78,9 @@ test("administrator maintains a knowledge graph and imports a CSV course", async
   await expect(page.getByRole("alert").filter({ hasText: "前置关系不能形成环" })).toBeVisible();
 
   await page.reload();
+  await page.getByLabel("当前课程").selectOption({
+    label: `${courseName}（${courseCode}）`,
+  });
   await expect(page.locator(".knowledge-tree-panel h2")).toHaveText(courseName);
   await page.locator(".point-button").filter({ hasText: secondName }).click();
   await expect(page.getByLabel("记忆")).toBeChecked();
@@ -124,11 +127,11 @@ test("administrator maintains a knowledge graph and imports a CSV course", async
   await expect(dialog).not.toBeVisible();
   await expect(page.locator(".knowledge-tree-panel h2")).toHaveText(importedName);
 
-  await page.getByRole("button", { name: "退出登录" }).click();
+  await page.getByRole("button", { name: "退出", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await page.getByLabel("登录名").fill(student.login);
+  await page.getByLabel("学号 / 邮箱").fill(student.login);
   await page.getByLabel("密码").fill(student.password);
-  await page.getByRole("button", { name: "进入学习空间" }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("link", { name: "进入知识体系管理" })).toHaveCount(0);
   await page.goto("/admin/knowledge");

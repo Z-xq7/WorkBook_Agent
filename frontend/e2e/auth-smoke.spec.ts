@@ -15,7 +15,7 @@ test("student and administrator complete the local authentication journey", asyn
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "进入学习空间" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "个性化练习册" })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -32,7 +32,7 @@ test("student and administrator complete the local authentication journey", asyn
     (response) =>
       response.url().endsWith("/api/v1/auth/login") && response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "进入学习空间" }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   const loginResponse = await loginResponsePromise;
   expect(loginResponse.status()).toBe(200);
   const accessToken = (await loginResponse.json()).access_token as string;
@@ -58,9 +58,9 @@ test("student and administrator complete the local authentication journey", asyn
 
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("button", { name: "退出登录" }).click();
+  await page.getByRole("button", { name: "退出", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "进入学习空间" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "个性化练习册" })).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL(/\/login$/);
 
@@ -68,7 +68,7 @@ test("student and administrator complete the local authentication journey", asyn
   await expect(page).toHaveURL(/\/login$/);
   await page.locator("#login").fill(admin.login);
   await page.locator("#password").fill(admin.password);
-  await page.getByRole("button", { name: "进入学习空间" }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole("heading", { name: "管理后台已就绪" })).toBeVisible();
 });

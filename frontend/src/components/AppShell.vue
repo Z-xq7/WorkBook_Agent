@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { homeForRole, useAuthStore } from "@/stores/auth";
@@ -7,6 +7,9 @@ import { homeForRole, useAuthStore } from "@/stores/auth";
 const auth = useAuthStore();
 const router = useRouter();
 const leaving = ref(false);
+const homePath = computed(() =>
+  auth.user ? homeForRole(auth.user.role) : "/",
+);
 
 async function logout(): Promise<void> {
   if (leaving.value) {
@@ -22,17 +25,26 @@ async function logout(): Promise<void> {
 <template>
   <div class="app-shell">
     <header class="app-header">
-      <RouterLink class="wordmark" :to="auth.user ? homeForRole(auth.user.role) : '/'">
+      <RouterLink class="wordmark" :to="homePath">
         <span aria-hidden="true" class="wordmark__mark">习</span>
         <span>个性化练习册</span>
       </RouterLink>
+      <nav v-if="auth.user" class="topnav" aria-label="主导航">
+        <RouterLink :to="homePath">
+          {{ auth.user.role === "admin" ? "管理首页" : "学习首页" }}
+        </RouterLink>
+        <RouterLink v-if="auth.user.role === 'admin'" to="/admin/knowledge">
+          知识体系
+        </RouterLink>
+      </nav>
       <div v-if="auth.user" class="account">
+        <span class="avatar" aria-hidden="true">{{ auth.user.login.slice(0, 1).toUpperCase() }}</span>
         <div class="account__identity">
           <span>{{ auth.user.login }}</span>
-          <span class="role-tag">{{ auth.user.role === "admin" ? "管理员" : "学生" }}</span>
+          <span class="tag indigo">{{ auth.user.role === "admin" ? "管理员" : "学生" }}</span>
         </div>
         <button class="text-button" type="button" :disabled="leaving" @click="logout">
-          {{ leaving ? "正在退出…" : "退出登录" }}
+          {{ leaving ? "正在退出…" : "退出" }}
         </button>
       </div>
     </header>
