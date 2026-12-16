@@ -11,6 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.knowledge_import import KnowledgeImportDocument
 from app.application.knowledge_ports import (
     AddRelation,
     AuditView,
@@ -436,6 +437,97 @@ class SqlAlchemyKnowledgeRepository:
                 None,
             )
 
+    async def course_code_exists(self, code: str) -> bool:
+        async with self._session.begin():
+            value = await self._session.scalar(
+                select(SubjectRecord.id).where(SubjectRecord.code == code)
+            )
+        return value is not None
+
+    async def import_course(self, document: KnowledgeImportDocument, actor_id: UUID) -> SubjectView:
+        try:
+            async with self._session.begin():
+                await self._lock_import(document.course_code)
+                existing = await self._session.scalar(
+                    select(SubjectRecord.id).where(SubjectRecord.code == document.course_code)
+                )
+                if existing is not None:
+                    raise KnowledgeRecordConflict("课程编码已存在")
+
+                subject_record = SubjectRecord(
+                    id=uuid4(),
+                    code=document.course_code,
+                    name=document.course_name,
+                    description=document.course_description,
+                    sort_order=0,
+                    is_active=True,
+                )
+                self._session.add(subject_record)
+                await self._session.flush()
+                point_records: dict[str, KnowledgePointRecord] = {}
+                total_points = 0
+                total_chapters = 0
+                for chapter in document.chapters:
+                    chapter_record = ChapterRecord(
+                        id=uuid4(),
+                        subject_id=subject_record.id,
+                        code=chapter.code,
+                        name=chapter.name,
+                        description=chapter.description,
+                        sort_order=chapter.sort_order,
+                        is_active=True,
+                    )
+                    self._session.add(chapter_record)
+                    await self._session.flush()
+                    total_chapters += 1
+                    for point in chapter.knowledge_points:
+                        record = KnowledgePointRecord(
+                            id=uuid4(),
+                            subject_id=subject_record.id,
+                            chapter_id=chapter_record.id,
+                            code=point.code,
+                            name=point.name,
+                            description=point.description,
+                            reference_difficulty=point.reference_difficulty.value,
+                            bloom_levels=[level.value for level in point.bloom_levels],
+                            sort_order=point.sort_order,
+                            is_active=True,
+                        )
+                        self._session.add(record)
+                        point_records[point.code] = record
+                        total_points += 1
+                await self._session.flush()
+
+                for relation in document.relations:
+                    self._session.add(
+                        KnowledgeRelationRecord(
+                            id=uuid4(),
+                            subject_id=subject_record.id,
+                            prerequisite_id=point_records[relation.prerequisite_code].id,
+                            knowledge_point_id=point_records[relation.knowledge_point_code].id,
+                            strength=relation.strength,
+                            created_by=actor_id,
+                        )
+                    )
+                await self._session.flush()
+                await self._audit(
+                    actor_id,
+                    "knowledge_import",
+                    "subject",
+                    subject_record.id,
+                    None,
+                    {
+                        "code": subject_record.code,
+                        "name": subject_record.name,
+                        "chapters": total_chapters,
+                        "knowledge_points": total_points,
+                        "relations": len(document.relations),
+                    },
+                )
+        except IntegrityError as error:
+            raise KnowledgeRecordConflict("导入课程与现有数据冲突") from error
+        return self._map_subject(subject_record)
+
     async def _graph_edges(self, subject_id: UUID) -> list[tuple[str, str]]:
         points = list(
             await self._session.scalars(
@@ -472,6 +564,14 @@ class SqlAlchemyKnowledgeRepository:
     async def _lock_graph(self, subject_id: UUID) -> None:
         key = int.from_bytes(
             hashlib.sha256(f"knowledge-graph:{subject_id}".encode()).digest()[:8],
+            "big",
+            signed=True,
+        )
+        await self._session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+    async def _lock_import(self, course_code: str) -> None:
+        key = int.from_bytes(
+            hashlib.sha256(f"knowledge-import:{course_code}".encode()).digest()[:8],
             "big",
             signed=True,
         )

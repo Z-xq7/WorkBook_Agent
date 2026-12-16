@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from app.application.knowledge_import import KnowledgeImportDocument
 from app.domain.knowledge import BloomLevel, Difficulty
 
 
@@ -239,3 +240,9 @@ class KnowledgeRepository(Protocol):
     async def update_relation(self, command: UpdateRelation) -> RelationView: ...
 
     async def delete_relation(self, relation_id: UUID, actor_id: UUID) -> None: ...
+
+    async def course_code_exists(self, code: str) -> bool: ...
+
+    async def import_course(
+        self, document: KnowledgeImportDocument, actor_id: UUID
+    ) -> SubjectView: ...

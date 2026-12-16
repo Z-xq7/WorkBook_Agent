@@ -6,6 +6,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
+from app.application.knowledge_import import (
+    ImportFormat,
+    ImportIssue,
+    ImportPreview,
+    KnowledgeImportDocument,
+    KnowledgeImportParser,
+)
 from app.application.knowledge_ports import (
     AddRelation,
     AuditView,
@@ -66,8 +73,13 @@ class KnowledgePointDetail:
 
 
 class KnowledgeService:
-    def __init__(self, repository: KnowledgeRepository) -> None:
+    def __init__(
+        self,
+        repository: KnowledgeRepository,
+        import_parser: KnowledgeImportParser,
+    ) -> None:
         self._repository = repository
+        self._import_parser = import_parser
 
     async def list_tree(self, *, include_inactive: bool) -> KnowledgeTree:
         return await self._repository.get_tree(include_inactive=include_inactive)
@@ -271,3 +283,30 @@ class KnowledgeService:
 
     async def delete_relation(self, relation_id: UUID, actor_id: UUID) -> None:
         await self._repository.delete_relation(relation_id, actor_id)
+
+    async def preview_import(
+        self, document: KnowledgeImportDocument, format: ImportFormat
+    ) -> ImportPreview:
+        issues: list[ImportIssue] = []
+        if await self._repository.course_code_exists(document.course_code):
+            issues.append(
+                ImportIssue(
+                    "course.code",
+                    "COURSE_EXISTS",
+                    "课程编码已存在",
+                )
+            )
+        return ImportPreview(
+            valid=not issues,
+            format=format,
+            course_code=document.course_code,
+            course_name=document.course_name,
+            counts=document.counts(),
+            issues=tuple(issues),
+        )
+
+    async def commit_import(self, document: KnowledgeImportDocument, actor_id: UUID) -> SubjectView:
+        return await self._repository.import_course(document, actor_id)
+
+    def parse_import(self, content: bytes, format: ImportFormat) -> KnowledgeImportDocument:
+        return self._import_parser.parse(content, format)

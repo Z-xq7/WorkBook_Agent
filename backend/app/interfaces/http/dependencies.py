@@ -17,6 +17,7 @@ from app.application.knowledge_service import KnowledgeService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
+from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.token_issuer import JwtAccessTokens
 from app.interfaces.http.errors import ApiError
@@ -78,4 +79,4 @@ async def get_knowledge_service(
     request: Request,
 ) -> AsyncIterator[KnowledgeService]:
     async with request.app.state.session_factory() as session:
-        yield KnowledgeService(SqlAlchemyKnowledgeRepository(session))
+        yield KnowledgeService(SqlAlchemyKnowledgeRepository(session), CourseImportParser())

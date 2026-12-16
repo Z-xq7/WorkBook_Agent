@@ -5,8 +5,13 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
+from app.application.knowledge_import import (
+    MAX_IMPORT_BYTES,
+    ImportFormat,
+    KnowledgeImportValidationError,
+)
 from app.application.knowledge_ports import KnowledgePointView, KnowledgeTree
 from app.application.knowledge_service import (
     ChapterChanges,
@@ -29,6 +34,8 @@ from app.interfaces.http.knowledge_schemas import (
     ChapterPatch,
     ChapterResponse,
     ChapterTreeNode,
+    ImportCommitResponse,
+    ImportPreviewResponse,
     KnowledgePointCreate,
     KnowledgePointDetailResponse,
     KnowledgePointPatch,
@@ -48,6 +55,14 @@ from app.interfaces.http.knowledge_schemas import (
 
 public_router = APIRouter(prefix="/kp", tags=["知识体系"])
 admin_router = APIRouter(prefix="/admin/knowledge", tags=["知识体系管理"])
+
+IMPORT_CONTENT_TYPES = {
+    "application/json": ImportFormat.JSON,
+    "application/yaml": ImportFormat.YAML,
+    "application/x-yaml": ImportFormat.YAML,
+    "text/yaml": ImportFormat.YAML,
+    "text/csv": ImportFormat.CSV,
+}
 
 
 def _tree_response(tree: KnowledgeTree) -> KnowledgeTreeResponse:
@@ -316,6 +331,63 @@ async def delete_relation(
 ) -> Response:
     await service.delete_relation(relation_id, user.id)
     return Response(status_code=204)
+
+
+@admin_router.post("/import", response_model=None)
+async def import_knowledge(
+    request: Request,
+    _user: Annotated[User, Depends(require_admin)],
+    service: Annotated[KnowledgeService, Depends(get_knowledge_service)],
+    mode: str = Query(default="preview", pattern="^(preview|commit)$"),
+) -> ImportPreviewResponse | ImportCommitResponse:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
+    format = IMPORT_CONTENT_TYPES.get(content_type)
+    if format is None:
+        raise ApiError(
+            415,
+            "UNSUPPORTED_IMPORT_FORMAT",
+            "仅支持 JSON、YAML 或 CSV 导入文件",
+        )
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_IMPORT_BYTES:
+            raise ApiError(413, "REQUEST_TOO_LARGE", "导入文件不能超过 1 MiB")
+    try:
+        document = service.parse_import(bytes(body), format)
+    except KnowledgeImportValidationError as error:
+        issues = [issue.as_dict() for issue in error.issues]
+        if mode == "commit":
+            raise ApiError(
+                422,
+                error.code,
+                error.message,
+                {"issues": issues},
+            ) from error
+        return ImportPreviewResponse(
+            valid=False,
+            format=format.value,
+            course_code=None,
+            course_name=None,
+            counts={"chapters": 0, "knowledge_points": 0, "relations": 0},
+            issues=issues,
+        )
+    if mode == "preview":
+        preview = await service.preview_import(document, format)
+        return ImportPreviewResponse(
+            valid=preview.valid,
+            format=preview.format.value,
+            course_code=preview.course_code,
+            course_name=preview.course_name,
+            counts=preview.counts,
+            issues=[issue.as_dict() for issue in preview.issues],
+        )
+    subject = await service.commit_import(document, _user.id)
+    return ImportCommitResponse(
+        subject_id=subject.id,
+        code=subject.code,
+        counts=document.counts(),
+    )
 
 
 @admin_router.get("/audit", response_model=AuditListResponse)

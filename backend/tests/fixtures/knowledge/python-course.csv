@@ -1,0 +1,11 @@
+record_type,course_code,course_name,course_description,chapter_code,chapter_name,chapter_description,chapter_sort_order,kp_code,kp_name,kp_description,reference_difficulty,bloom_levels,kp_sort_order,prerequisite_kp_code,strength
+course,python-programming,Python 程序设计,面向高校学生的 Python 入门课程,,,,,,,,,,,,
+chapter,,,,basics,基础语法,变量与表达式,1,,,,,,,,
+chapter,,,,loops,循环结构,重复执行与退出,2,,,,,,,,
+knowledge_point,,,,basics,,,,basics.variables,变量与赋值,理解变量绑定,basic,remember;understand,1,,
+knowledge_point,,,,basics,,,,basics.expressions,表达式求值,掌握运算顺序,intermediate,understand;apply,2,,
+knowledge_point,,,,loops,,,,loops.for,for 循环,遍历序列,basic,understand;apply,1,,
+knowledge_point,,,,loops,,,,loops.break,break 语句,提前退出循环,basic,understand;apply,2,,
+relation,,,,,,,,basics.expressions,,,,,,basics.variables,0.70
+relation,,,,,,,,loops.for,,,,,,basics.variables,0.60
+relation,,,,,,,,loops.break,,,,,,loops.for,0.80

@@ -1,0 +1,49 @@
+course:
+  code: python-programming
+  name: Python 程序设计
+  description: 面向高校学生的 Python 入门课程
+chapters:
+  - code: basics
+    name: 基础语法
+    description: 变量与表达式
+    sort_order: 1
+    knowledge_points:
+      - code: basics.variables
+        name: 变量与赋值
+        description: 理解变量绑定
+        reference_difficulty: basic
+        bloom_levels: [remember, understand]
+        sort_order: 1
+      - code: basics.expressions
+        name: 表达式求值
+        description: 掌握运算顺序
+        reference_difficulty: intermediate
+        bloom_levels: [understand, apply]
+        sort_order: 2
+  - code: loops
+    name: 循环结构
+    description: 重复执行与退出
+    sort_order: 2
+    knowledge_points:
+      - code: loops.for
+        name: for 循环
+        description: 遍历序列
+        reference_difficulty: basic
+        bloom_levels: [understand, apply]
+        sort_order: 1
+      - code: loops.break
+        name: break 语句
+        description: 提前退出循环
+        reference_difficulty: basic
+        bloom_levels: [understand, apply]
+        sort_order: 2
+relations:
+  - prerequisite_code: basics.variables
+    knowledge_point_code: basics.expressions
+    strength: "0.70"
+  - prerequisite_code: basics.variables
+    knowledge_point_code: loops.for
+    strength: "0.60"
+  - prerequisite_code: loops.for
+    knowledge_point_code: loops.break
+    strength: "0.80"

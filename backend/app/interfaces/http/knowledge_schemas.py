@@ -221,4 +221,25 @@ class AuditListResponse(BaseModel):
     items: list[AuditResponse]
 
 
+class ImportIssueResponse(BaseModel):
+    path: str
+    code: str
+    message: str
+
+
+class ImportPreviewResponse(BaseModel):
+    valid: bool
+    format: str
+    course_code: str | None
+    course_name: str | None
+    counts: dict[str, int]
+    issues: list[ImportIssueResponse]
+
+
+class ImportCommitResponse(BaseModel):
+    subject_id: UUID
+    code: str
+    counts: dict[str, int]
+
+
 ImportMode = Literal["preview", "commit"]
