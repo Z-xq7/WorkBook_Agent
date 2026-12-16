@@ -179,6 +179,10 @@ async def test_admin_crud_tree_visibility_audit_and_role_protection(
     )
     assert inactive_child.status_code == 409
     assert inactive_child.json()["code"] == "KNOWLEDGE_PARENT_INACTIVE"
+    hidden_detail = await client.get(
+        f"/api/v1/kp/{point['id']}", headers=student
+    )
+    assert hidden_detail.status_code == 404
     assert (await client.get("/api/v1/kp/tree", headers=student)).json()["subjects"] == []
     hidden = await client.get("/api/v1/kp/tree?include_inactive=true", headers=student)
     assert hidden.status_code == 403

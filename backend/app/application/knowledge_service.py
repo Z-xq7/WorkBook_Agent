@@ -88,8 +88,6 @@ class KnowledgeService:
         self, point_id: UUID, *, include_inactive: bool
     ) -> KnowledgePointDetail:
         point = await self._repository.get_knowledge_point(point_id)
-        if not point.is_active and not include_inactive:
-            raise KnowledgeRecordNotFound("考点不存在或未启用")
         tree = await self._repository.get_tree(include_inactive=True)
         subject = next(
             (value for value in tree.subjects if value.id == point.subject_id),
@@ -101,6 +99,10 @@ class KnowledgeService:
         )
         if subject is None or chapter is None:
             raise KnowledgeRecordNotFound()
+        if not include_inactive and not (
+            point.is_active and subject.is_active and chapter.is_active
+        ):
+            raise KnowledgeRecordNotFound("考点不存在或未启用")
         return KnowledgePointDetail(
             point=point,
             subject=subject,
