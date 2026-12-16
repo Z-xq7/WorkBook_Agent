@@ -113,12 +113,27 @@ npm run e2e -- --project=chromium
 
 测试结束前先停止手动启动的本地服务，因为 E2E 使用相同的本地端口。若测试被异常中断，可在仓库根目录执行 `.\scripts\stop-local.ps1` 清理脚本记录的进程。
 
+## 知识体系管理
+
+管理员登录后可从管理首页进入 `/admin/knowledge`，维护课程、章节、考点和前置关系。考点认知层次固定为“记忆、理解、应用、分析”四层，每个考点选择其中一至两层。
+
+批量导入支持 JSON、YAML 和 CSV，文件不超过 1 MiB。页面会先验证并显示章节、考点、关系数量和逐项错误，只有验证通过后才允许确认导入。三种格式的可运行样例位于：
+
+- `backend/tests/fixtures/knowledge/python-course.json`
+- `backend/tests/fixtures/knowledge/python-course.yaml`
+- `backend/tests/fixtures/knowledge/python-course.csv`
+
+导入始终创建新课程，不覆盖现有课程。CSV 按 `record_type` 区分课程、章节、考点和前置关系，`bloom_levels` 与多值字段使用英文分号分隔。
+
 ## 当前接口
 
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/refresh`
 - `POST /api/v1/auth/logout`
 - `GET /api/v1/me`
+- `GET /api/v1/kp/tree`
+- `GET /api/v1/kp/{考点ID}`
+- `/api/v1/admin/knowledge/*` 知识体系管理、关系与导入接口
 - `GET /healthz`
 - `GET /readyz`
 
