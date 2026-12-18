@@ -153,6 +153,7 @@ class SqlAlchemyDocumentStore:
         subject_id: UUID | None,
         chapter_id: UUID | None,
         status: DocumentStatus | None,
+        title: str | None,
         page: int,
         page_size: int,
     ) -> tuple[tuple[DocumentView, ...], int]:
@@ -163,6 +164,13 @@ class SqlAlchemyDocumentStore:
             conditions.append(KnowledgeDocumentRecord.chapter_id == chapter_id)
         if status is not None:
             conditions.append(KnowledgeDocumentRecord.status == status.value)
+        if title is not None and title.strip():
+            conditions.append(
+                KnowledgeDocumentRecord.title.icontains(
+                    title.strip(),
+                    autoescape=True,
+                )
+            )
         async with self._session.begin():
             total = (
                 await self._session.scalar(

@@ -24,7 +24,7 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../scripts/start-local.ps1 -UseTestDatabase -Migrate -Wait",
+      "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../scripts/start-local.ps1 -UseTestDatabase -UseFakeEmbedding -Migrate -Wait",
     url: "http://127.0.0.1:5173/login",
     timeout: 120_000,
     reuseExistingServer: false,

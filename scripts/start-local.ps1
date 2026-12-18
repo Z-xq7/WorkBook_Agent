@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$UseTestDatabase,
+    [switch]$UseFakeEmbedding,
     [switch]$Migrate,
     [switch]$Wait,
     [ValidateRange(1024, 65535)]
@@ -127,6 +128,13 @@ if ($UseTestDatabase) {
         throw "TEST_DATABASE_URL is missing from $envFile"
     }
     [Environment]::SetEnvironmentVariable("DATABASE_URL", $testUrl, "Process")
+}
+if ($UseFakeEmbedding) {
+    [Environment]::SetEnvironmentVariable(
+        "EMBEDDING_PROVIDER",
+        "deterministic_fake",
+        "Process"
+    )
 }
 if ($Migrate) {
     Push-Location $backendRoot

@@ -483,6 +483,14 @@ async def test_list_filters_pagination_patch_and_disable(
         params={"chapter_id": str(harness.scope.second_chapter)},
     )
     assert by_chapter.json()["total"] == 1
+    by_title = await harness.client.get(
+        f"{BASE}/documents",
+        headers=harness.admin,
+        params={"subject_id": str(harness.scope.subject), "title": "资料 1"},
+    )
+    assert by_title.status_code == 200
+    assert by_title.json()["total"] == 1
+    assert by_title.json()["items"][0]["title"] == "资料 1"
     other_course = await harness.client.get(
         f"{BASE}/documents",
         headers=harness.admin,

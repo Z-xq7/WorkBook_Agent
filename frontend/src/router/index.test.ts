@@ -66,6 +66,21 @@ describe("role routes", () => {
     expect(router.currentRoute.value.name).toBe("admin-knowledge");
   });
 
+  it("protects the knowledge base workspace with the administrator role", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/admin/knowledge-base");
+    expect(router.currentRoute.value.name).toBe("home");
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/admin/knowledge-base");
+    expect(router.currentRoute.value.name).toBe("admin-knowledge-base");
+  });
+
   it("shows the fallback page but redirects signed-in users away from login", async () => {
     const store = useAuthStore();
     store.accessToken = "admin-token";

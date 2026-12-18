@@ -86,6 +86,7 @@ async def list_documents(
     service: Annotated[KnowledgeBaseService, Depends(get_knowledge_base_service)],
     subject_id: UUID | None = None,
     chapter_id: UUID | None = None,
+    title: Annotated[str | None, Query(max_length=200)] = None,
     document_status: Annotated[DocumentStatus | None, Query(alias="status")] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -94,6 +95,7 @@ async def list_documents(
         subject_id=subject_id,
         chapter_id=chapter_id,
         status=document_status,
+        title=title,
         page=page,
         page_size=page_size,
     )

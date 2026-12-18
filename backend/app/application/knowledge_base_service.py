@@ -98,6 +98,7 @@ class KnowledgeBaseService:
         subject_id: UUID | None,
         chapter_id: UUID | None,
         status: DocumentStatus | None,
+        title: str | None,
         page: int,
         page_size: int,
     ) -> tuple[tuple[DocumentView, ...], int]:
@@ -105,6 +106,7 @@ class KnowledgeBaseService:
             subject_id=subject_id,
             chapter_id=chapter_id,
             status=status,
+            title=title,
             page=page,
             page_size=page_size,
         )
