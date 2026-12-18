@@ -7,6 +7,7 @@ from pydantic import ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".local" / "env.local"
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 class ConfigurationError(RuntimeError):
@@ -30,6 +31,7 @@ class Settings(BaseSettings):
     refresh_token_ttl_days: int = 7
     cookie_secure: bool = False
     trusted_hosts: str = "localhost,127.0.0.1,testserver"
+    storage_root: Path = PROJECT_ROOT / ".local" / "storage"
 
     @field_validator("database_url")
     @classmethod
