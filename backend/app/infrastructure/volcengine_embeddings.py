@@ -109,6 +109,12 @@ class VolcengineMultimodalEmbeddingProvider:
             body = response.json()
             if not isinstance(body, dict):
                 raise ValueError("响应必须是对象")
+            response_model = body.get("model")
+            if (
+                response_model is not None
+                and response_model != self._settings.embedding_model
+            ):
+                raise EmbeddingPermanentError("Embedding 响应模型与配置不一致")
             data = body.get("data")
             usage = body.get("usage", {})
             if not isinstance(data, dict) or not isinstance(usage, dict):

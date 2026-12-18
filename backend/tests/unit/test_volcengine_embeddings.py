@@ -162,6 +162,24 @@ async def test_limits_in_flight_requests_to_configured_concurrency() -> None:
 
 
 @pytest.mark.asyncio
+async def test_rejects_a_response_model_that_differs_from_configuration() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "another-embedding-model",
+                "data": {"embedding": [0.1] * 1024},
+                "usage": {"prompt_tokens": 2},
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = VolcengineMultimodalEmbeddingProvider(settings(), client=client)
+        with pytest.raises(EmbeddingPermanentError, match="模型"):
+            await provider.embed_texts(["text"])
+
+
+@pytest.mark.asyncio
 async def test_rejects_missing_api_key_without_exposing_configuration() -> None:
     configured = settings().model_copy(update={"embedding_api_key": None})
     provider = VolcengineMultimodalEmbeddingProvider(configured)
