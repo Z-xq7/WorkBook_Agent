@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -52,6 +51,37 @@ class EmbeddingPermanentError(Exception):
 
 class EmbeddingModelMismatch(Exception):
     code = "EMBEDDING_MODEL_MISMATCH"
+
+
+class DocumentDuplicate(Exception):
+    code = "DOCUMENT_DUPLICATE"
+
+    def __init__(self, message: str = "该课程中已存在相同资料") -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class DocumentNotFound(Exception):
+    code = "DOCUMENT_NOT_FOUND"
+
+
+class DocumentJobActive(Exception):
+    code = "DOCUMENT_JOB_ACTIVE"
+
+
+@dataclass(frozen=True, slots=True)
+class NewDocument:
+    id: UUID
+    subject_id: UUID
+    chapter_id: UUID | None
+    title: str
+    original_filename: str
+    media_type: MediaType
+    file_size: int
+    sha256: str
+    storage_key: str
+    knowledge_point_ids: tuple[UUID, ...]
+    uploaded_by: UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +162,19 @@ class EmbeddingUsage:
     job_id: UUID | None
 
 
+@dataclass(frozen=True, slots=True)
+class RetrievalHit:
+    chunk_id: UUID
+    document_id: UUID
+    document_title: str
+    page: int | None
+    page_end: int | None
+    snippet: str
+    similarity: float
+    knowledge_point_ids: tuple[UUID, ...]
+    metadata: dict[str, object]
+
+
 class EmbeddingProvider(Protocol):
     async def embed_texts(self, texts: list[str]) -> EmbeddingBatch: ...
 
@@ -151,6 +194,12 @@ class ObjectStorage(Protocol):
 
 
 class DocumentStore(Protocol):
+    async def create_document(self, document: NewDocument) -> tuple[DocumentView, JobView]: ...
+
+    async def get_document(self, document_id: UUID) -> DocumentView: ...
+
+    async def list_chunks(self, document_id: UUID) -> tuple[DocumentChunkView, ...]: ...
+
     async def claim_job(self, worker_id: str) -> JobView | None: ...
 
     async def heartbeat(
@@ -168,12 +217,10 @@ class DocumentStore(Protocol):
         vectors: tuple[tuple[float, ...], ...],
         embedding_model: str,
         embedding_dimension: int,
+        usage: EmbeddingUsage,
+        knowledge_point_ids: tuple[UUID, ...],
     ) -> None: ...
 
     async def get_document_for_processing(self, document_id: UUID) -> DocumentView | None: ...
 
     async def record_embedding_usage(self, usage: EmbeddingUsage) -> None: ...
-
-
-EmbeddingProviderFactory = Protocol
-AsyncEmbedding = AsyncIterator[EmbeddingBatch]
