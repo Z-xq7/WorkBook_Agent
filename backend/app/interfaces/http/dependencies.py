@@ -13,10 +13,15 @@ from app.application.auth_ports import (
     MissingAccessToken,
 )
 from app.application.auth_service import AuthService
+from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
+from app.infrastructure.document_parsers import DocumentTextParser
+from app.infrastructure.document_storage import LocalDocumentStorage
+from app.infrastructure.embedding_providers import create_embedding_provider
+from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.token_issuer import JwtAccessTokens
@@ -80,3 +85,22 @@ async def get_knowledge_service(
 ) -> AsyncIterator[KnowledgeService]:
     async with request.app.state.session_factory() as session:
         yield KnowledgeService(SqlAlchemyKnowledgeRepository(session), CourseImportParser())
+
+
+async def get_knowledge_base_service(
+    request: Request,
+) -> AsyncIterator[KnowledgeBaseService]:
+    settings = request.app.state.settings
+    embeddings = create_embedding_provider(settings)
+    try:
+        async with request.app.state.session_factory() as session:
+            yield KnowledgeBaseService(
+                store=SqlAlchemyDocumentStore(session),
+                storage=LocalDocumentStorage(settings.storage_root),
+                parser=DocumentTextParser(),
+                embeddings=embeddings,
+                embedding_model=settings.embedding_model,
+                embedding_dimension=settings.embedding_dimension,
+            )
+    finally:
+        await embeddings.close()

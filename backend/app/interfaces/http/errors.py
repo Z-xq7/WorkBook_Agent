@@ -7,6 +7,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.application.knowledge_base_ports import (
+    DocumentDuplicate,
+    DocumentInvalid,
+    DocumentJobActive,
+    DocumentNotFound,
+    DocumentNotReprocessable,
+    DocumentParseError,
+    DocumentScopeInvalid,
+    DocumentTooLarge,
+    DocumentTypeUnsupported,
+    EmbeddingModelMismatch,
+    EmbeddingPermanentError,
+    EmbeddingTransientError,
+)
 from app.application.knowledge_ports import (
     KnowledgeCycleDetected,
     KnowledgeParentInactive,
@@ -110,6 +124,96 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: KnowledgeRecordNotFound
     ) -> JSONResponse:
         return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(DocumentTooLarge)
+    async def handle_document_too_large(
+        request: Request, error: DocumentTooLarge
+    ) -> JSONResponse:
+        return error_response(request, 413, error.code, error.message)
+
+    @app.exception_handler(DocumentTypeUnsupported)
+    async def handle_document_type_unsupported(
+        request: Request, error: DocumentTypeUnsupported
+    ) -> JSONResponse:
+        return error_response(request, 415, error.code, error.message)
+
+    @app.exception_handler(DocumentInvalid)
+    async def handle_document_invalid(request: Request, error: DocumentInvalid) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(DocumentParseError)
+    async def handle_document_parse_error(
+        request: Request, error: DocumentParseError
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(DocumentScopeInvalid)
+    async def handle_document_scope_invalid(
+        request: Request, error: DocumentScopeInvalid
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(DocumentDuplicate)
+    async def handle_document_duplicate(
+        request: Request, error: DocumentDuplicate
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(DocumentJobActive)
+    async def handle_document_job_active(
+        request: Request, error: DocumentJobActive
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            error.code,
+            str(error) or "资料已有正在执行的处理任务",
+        )
+
+    @app.exception_handler(DocumentNotReprocessable)
+    async def handle_document_not_reprocessable(
+        request: Request, error: DocumentNotReprocessable
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(DocumentNotFound)
+    async def handle_document_not_found(
+        request: Request, error: DocumentNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, str(error) or "资料不存在")
+
+    @app.exception_handler(EmbeddingModelMismatch)
+    async def handle_embedding_model_mismatch(
+        request: Request, error: EmbeddingModelMismatch
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            error.code,
+            "当前 Embedding 模型或维度与知识库索引不一致",
+        )
+
+    @app.exception_handler(EmbeddingTransientError)
+    async def handle_embedding_transient(
+        request: Request, error: EmbeddingTransientError
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            503,
+            error.code,
+            "Embedding 服务暂时不可用，请稍后重试",
+        )
+
+    @app.exception_handler(EmbeddingPermanentError)
+    async def handle_embedding_permanent(
+        request: Request, error: EmbeddingPermanentError
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            502,
+            error.code,
+            "Embedding 请求失败，请检查模型配置",
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:

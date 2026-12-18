@@ -11,13 +11,15 @@ import pymupdf
 from docx import Document
 
 from app.application.knowledge_base_ports import (
+    MAX_DOCUMENT_BYTES,
+    DocumentInvalid,
     DocumentParseError,
+    DocumentTooLarge,
+    DocumentTypeUnsupported,
     MediaType,
     ValidatedUpload,
 )
 from app.domain.knowledge_base import ParsedTextPage
-
-MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 
 
 def _validate_docx(content: bytes) -> None:
@@ -25,35 +27,44 @@ def _validate_docx(content: bytes) -> None:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             names = set(archive.namelist())
     except (zipfile.BadZipFile, OSError) as error:
-        raise DocumentParseError("DOCX 文件已损坏或格式无效") from error
+        raise DocumentTypeUnsupported("DOCX 文件已损坏或格式无效") from error
     if "word/document.xml" not in names or "[Content_Types].xml" not in names:
-        raise DocumentParseError("文件不是有效的 DOCX 文档")
+        raise DocumentTypeUnsupported("文件不是有效的 DOCX 文档")
 
 
 def validate_upload(filename: str, media_type: str, content: bytes) -> ValidatedUpload:
-    del media_type
     if not content:
-        raise DocumentParseError("文件为空")
+        raise DocumentInvalid("文件为空")
     if len(content) > MAX_DOCUMENT_BYTES:
-        raise DocumentParseError("文件不能超过 20 MiB")
+        raise DocumentTooLarge("文件不能超过 20 MiB")
     extension = PurePath(filename).suffix.lower()
     if extension == ".pdf":
         if not content.startswith(b"%PDF-"):
-            raise DocumentParseError("文件不是有效的 PDF")
+            raise DocumentTypeUnsupported("文件不是有效的 PDF")
         media = MediaType.PDF
     elif extension == ".docx":
         _validate_docx(content)
         media = MediaType.DOCX
     elif extension in {".md", ".markdown", ".txt"}:
         if b"\x00" in content:
-            raise DocumentParseError("文本文件包含二进制内容")
+                raise DocumentTypeUnsupported("文本文件包含二进制内容")
         try:
             content.decode("utf-8-sig")
         except UnicodeDecodeError as error:
-            raise DocumentParseError("文本文件必须使用 UTF-8 编码") from error
+                raise DocumentTypeUnsupported("文本文件必须使用 UTF-8 编码") from error
         media = MediaType.MARKDOWN if extension in {".md", ".markdown"} else MediaType.TXT
     else:
-        raise DocumentParseError("仅支持 PDF、DOCX、Markdown 和 TXT 格式")
+        raise DocumentTypeUnsupported("仅支持 PDF、DOCX、Markdown 和 TXT 格式")
+    declared_media_type = media_type.split(";", 1)[0].strip().lower()
+    allowed_media_types = {media.value}
+    if media is MediaType.MARKDOWN:
+        allowed_media_types.add("text/plain")
+    if (
+        declared_media_type
+        and declared_media_type != "application/octet-stream"
+        and declared_media_type not in allowed_media_types
+    ):
+        raise DocumentTypeUnsupported("文件媒体类型与扩展名不一致")
     return ValidatedUpload(
         media=media,
         extension=extension,

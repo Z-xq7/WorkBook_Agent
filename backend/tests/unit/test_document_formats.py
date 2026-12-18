@@ -61,6 +61,7 @@ def test_validates_and_parses_all_supported_formats() -> None:
         ("fake.docx", "application/octet-stream", b"PKnotzip", "DOCX"),
         ("fake.txt", "text/plain", b"abc\x00def", "文本"),
         ("fake.txt", "text/plain", b"\xff\xfe", "UTF-8"),
+        ("notes.txt", "application/pdf", b"abc", "媒体类型"),
         ("notes.exe", "application/octet-stream", b"abc", "格式"),
     ],
 )

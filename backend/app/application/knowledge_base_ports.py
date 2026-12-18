@@ -10,6 +10,8 @@ from uuid import UUID
 
 from app.domain.knowledge_base import DocumentChunkDraft, ParsedTextPage
 
+MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+
 
 class MediaType(StrEnum):
     PDF = "application/pdf"
@@ -37,6 +39,34 @@ class DocumentParseError(Exception):
     code = "DOCUMENT_PARSE_FAILED"
 
     def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class DocumentTooLarge(DocumentParseError):
+    code = "DOCUMENT_TOO_LARGE"
+
+
+class DocumentTypeUnsupported(DocumentParseError):
+    code = "DOCUMENT_TYPE_UNSUPPORTED"
+
+
+class DocumentInvalid(DocumentParseError):
+    code = "DOCUMENT_INVALID"
+
+
+class DocumentScopeInvalid(Exception):
+    code = "DOCUMENT_SCOPE_INVALID"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class DocumentNotReprocessable(Exception):
+    code = "DOCUMENT_NOT_REPROCESSABLE"
+
+    def __init__(self, message: str = "停用资料不能重新处理") -> None:
         super().__init__(message)
         self.message = message
 
@@ -97,6 +127,16 @@ class NewDocument:
     storage_key: str
     knowledge_point_ids: tuple[UUID, ...]
     uploaded_by: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentChanges:
+    title: str | None = None
+    subject_id: UUID | None = None
+    chapter_id: UUID | None = None
+    chapter_id_provided: bool = False
+    knowledge_point_ids: tuple[UUID, ...] | None = None
+    is_active: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,7 +265,34 @@ class DocumentStore(Protocol):
 
     async def get_job(self, job_id: UUID) -> JobView: ...
 
+    async def get_latest_job(self, document_id: UUID) -> JobView | None: ...
+
+    async def list_documents(
+        self,
+        *,
+        subject_id: UUID | None,
+        chapter_id: UUID | None,
+        status: DocumentStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[DocumentView, ...], int]: ...
+
+    async def update_document(
+        self,
+        document_id: UUID,
+        changes: DocumentChanges,
+        actor_id: UUID,
+    ) -> DocumentView: ...
+
     async def list_chunks(self, document_id: UUID) -> tuple[DocumentChunkView, ...]: ...
+
+    async def list_chunks_page(
+        self,
+        document_id: UUID,
+        *,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[DocumentChunkView, ...], int]: ...
 
     async def claim_job(self, worker_id: str) -> JobView | None: ...
 
@@ -255,3 +322,16 @@ class DocumentStore(Protocol):
     async def get_document_for_processing(self, document_id: UUID) -> DocumentView | None: ...
 
     async def record_embedding_usage(self, usage: EmbeddingUsage) -> None: ...
+
+    async def retrieve_chunks(
+        self,
+        *,
+        subject_id: UUID,
+        chapter_id: UUID | None,
+        knowledge_point_ids: tuple[UUID, ...],
+        query_vector: tuple[float, ...],
+        embedding_model: str,
+        embedding_dimension: int,
+        top_k: int,
+        min_similarity: float,
+    ) -> tuple[RetrievalHit, ...]: ...

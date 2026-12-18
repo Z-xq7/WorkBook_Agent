@@ -6,22 +6,27 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.knowledge_base_ports import (
+    DocumentChanges,
     DocumentChunkView,
     DocumentDuplicate,
     DocumentJobActive,
     DocumentNotFound,
+    DocumentNotReprocessable,
+    DocumentScopeInvalid,
     DocumentStatus,
     DocumentView,
+    EmbeddingModelMismatch,
     EmbeddingUsage,
     JobStatus,
     JobView,
     MediaType,
     NewDocument,
+    RetrievalHit,
 )
 from app.domain.knowledge_base import DocumentChunkDraft
 from app.infrastructure.knowledge_base_models import (
@@ -31,7 +36,12 @@ from app.infrastructure.knowledge_base_models import (
     EmbeddingUsageRecord,
     KnowledgeDocumentRecord,
 )
-from app.infrastructure.knowledge_models import AuditLogRecord
+from app.infrastructure.knowledge_models import (
+    AuditLogRecord,
+    ChapterRecord,
+    KnowledgePointRecord,
+    SubjectRecord,
+)
 
 
 class SqlAlchemyDocumentStore:
@@ -41,6 +51,11 @@ class SqlAlchemyDocumentStore:
     async def create_document(self, document: NewDocument) -> tuple[DocumentView, JobView]:
         try:
             async with self._session.begin():
+                await self._validate_scope(
+                    document.subject_id,
+                    document.chapter_id,
+                    document.knowledge_point_ids,
+                )
                 duplicate = await self._session.scalar(
                     select(KnowledgeDocumentRecord.id).where(
                         KnowledgeDocumentRecord.subject_id == document.subject_id,
@@ -119,6 +134,169 @@ class SqlAlchemyDocumentStore:
                 raise DocumentNotFound("处理任务不存在")
             return self._map_job(record)
 
+    async def get_latest_job(self, document_id: UUID) -> JobView | None:
+        async with self._session.begin():
+            record = await self._session.scalar(
+                select(DocumentProcessingJobRecord)
+                .where(DocumentProcessingJobRecord.document_id == document_id)
+                .order_by(
+                    DocumentProcessingJobRecord.created_at.desc(),
+                    DocumentProcessingJobRecord.id.desc(),
+                )
+                .limit(1)
+            )
+            return None if record is None else self._map_job(record)
+
+    async def list_documents(
+        self,
+        *,
+        subject_id: UUID | None,
+        chapter_id: UUID | None,
+        status: DocumentStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[DocumentView, ...], int]:
+        conditions = []
+        if subject_id is not None:
+            conditions.append(KnowledgeDocumentRecord.subject_id == subject_id)
+        if chapter_id is not None:
+            conditions.append(KnowledgeDocumentRecord.chapter_id == chapter_id)
+        if status is not None:
+            conditions.append(KnowledgeDocumentRecord.status == status.value)
+        async with self._session.begin():
+            total = (
+                await self._session.scalar(
+                    select(func.count())
+                    .select_from(KnowledgeDocumentRecord)
+                    .where(*conditions)
+                )
+                or 0
+            )
+            records = list(
+                await self._session.scalars(
+                    select(KnowledgeDocumentRecord)
+                    .where(*conditions)
+                    .order_by(
+                        KnowledgeDocumentRecord.updated_at.desc(),
+                        KnowledgeDocumentRecord.id.desc(),
+                    )
+                    .offset((page - 1) * page_size)
+                    .limit(page_size)
+                )
+            )
+            return tuple(self._map_document(record) for record in records), int(total)
+
+    async def update_document(
+        self,
+        document_id: UUID,
+        changes: DocumentChanges,
+        actor_id: UUID,
+    ) -> DocumentView:
+        async with self._session.begin():
+            document = await self._session.scalar(
+                select(KnowledgeDocumentRecord)
+                .where(KnowledgeDocumentRecord.id == document_id)
+                .with_for_update()
+            )
+            if document is None:
+                raise DocumentNotFound("资料不存在")
+            active_job = await self._session.scalar(
+                select(DocumentProcessingJobRecord.id).where(
+                    DocumentProcessingJobRecord.document_id == document_id,
+                    DocumentProcessingJobRecord.status.in_(["pending", "running"]),
+                )
+            )
+            ownership_changed = (
+                changes.subject_id is not None
+                or changes.chapter_id_provided
+                or changes.knowledge_point_ids is not None
+            )
+            if active_job is not None and (
+                ownership_changed or changes.is_active is False
+            ):
+                raise DocumentJobActive()
+
+            new_subject_id = changes.subject_id or document.subject_id
+            if changes.chapter_id_provided:
+                new_chapter_id = changes.chapter_id
+            elif changes.subject_id is not None and changes.subject_id != document.subject_id:
+                new_chapter_id = None
+            else:
+                new_chapter_id = document.chapter_id
+            existing_point_ids = await self._document_point_ids(document_id)
+            if changes.knowledge_point_ids is not None:
+                new_point_ids = tuple(dict.fromkeys(changes.knowledge_point_ids))
+            elif changes.subject_id is not None and changes.subject_id != document.subject_id:
+                raise DocumentScopeInvalid("变更所属课程时必须同时重新选择考点")
+            else:
+                new_point_ids = existing_point_ids
+            if ownership_changed:
+                await self._validate_scope(
+                    new_subject_id,
+                    new_chapter_id,
+                    new_point_ids,
+                )
+
+            before: dict[str, object] = {
+                "title": document.title,
+                "subject_id": str(document.subject_id),
+                "chapter_id": str(document.chapter_id) if document.chapter_id else None,
+                "status": document.status,
+                "knowledge_point_ids": [str(value) for value in existing_point_ids],
+            }
+            if changes.title is not None:
+                document.title = changes.title.strip()
+            if changes.is_active is False:
+                document.status = DocumentStatus.DISABLED.value
+            elif changes.is_active is True and document.status == DocumentStatus.DISABLED.value:
+                document.status = (
+                    DocumentStatus.READY.value
+                    if document.chunk_count > 0
+                    else DocumentStatus.FAILED.value
+                )
+                if document.status == DocumentStatus.READY.value:
+                    document.processing_error = None
+            if ownership_changed:
+                document.subject_id = new_subject_id
+                document.chapter_id = new_chapter_id
+                await self._replace_chunk_ownership(
+                    document_id,
+                    new_subject_id,
+                    new_chapter_id,
+                    new_point_ids,
+                )
+                latest_job = await self._session.scalar(
+                    select(DocumentProcessingJobRecord)
+                    .where(DocumentProcessingJobRecord.document_id == document_id)
+                    .order_by(
+                        DocumentProcessingJobRecord.created_at.desc(),
+                        DocumentProcessingJobRecord.id.desc(),
+                    )
+                    .limit(1)
+                )
+                if latest_job is not None:
+                    latest_job.payload = {
+                        **latest_job.payload,
+                        "knowledge_point_ids": [str(value) for value in new_point_ids],
+                    }
+            document.updated_at = datetime.now(UTC)
+            await self._audit(
+                actor_id,
+                "document_updated",
+                document_id,
+                before,
+                {
+                    "title": document.title,
+                    "subject_id": str(document.subject_id),
+                    "chapter_id": (
+                        str(document.chapter_id) if document.chapter_id else None
+                    ),
+                    "status": document.status,
+                    "knowledge_point_ids": [str(value) for value in new_point_ids],
+                },
+            )
+            return self._map_document(document)
+
     async def list_chunks(self, document_id: UUID) -> tuple[DocumentChunkView, ...]:
         async with self._session.begin():
             records = list(
@@ -128,32 +306,34 @@ class SqlAlchemyDocumentStore:
                     .order_by(DocumentChunkRecord.sequence)
                 )
             )
-            result: list[DocumentChunkView] = []
-            for record in records:
-                tags = list(
-                    await self._session.scalars(
-                        select(DocumentChunkKnowledgePointRecord.knowledge_point_id).where(
-                            DocumentChunkKnowledgePointRecord.chunk_id == record.id
-                        )
-                    )
+            return await self._chunk_views(records)
+
+    async def list_chunks_page(
+        self,
+        document_id: UUID,
+        *,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[DocumentChunkView, ...], int]:
+        async with self._session.begin():
+            total = (
+                await self._session.scalar(
+                    select(func.count())
+                    .select_from(DocumentChunkRecord)
+                    .where(DocumentChunkRecord.document_id == document_id)
                 )
-                result.append(
-                    DocumentChunkView(
-                        id=record.id,
-                        document_id=record.document_id,
-                        subject_id=record.subject_id,
-                        chapter_id=record.chapter_id,
-                        sequence=record.sequence,
-                        content=record.content,
-                        page_start=record.page_start,
-                        page_end=record.page_end,
-                        metadata=record.metadata_json,
-                        is_quarantined=record.is_quarantined,
-                        quarantine_reason=record.quarantine_reason,
-                        knowledge_point_ids=tuple(tags),
-                    )
+                or 0
+            )
+            records = list(
+                await self._session.scalars(
+                    select(DocumentChunkRecord)
+                    .where(DocumentChunkRecord.document_id == document_id)
+                    .order_by(DocumentChunkRecord.sequence)
+                    .offset((page - 1) * page_size)
+                    .limit(page_size)
                 )
-            return tuple(result)
+            )
+            return await self._chunk_views(records), int(total)
 
     async def claim_job(self, worker_id: str) -> JobView | None:
         async with self._session.begin():
@@ -189,6 +369,8 @@ class SqlAlchemyDocumentStore:
             )
             if document is None:
                 raise DocumentNotFound("资料不存在")
+            if document.status == DocumentStatus.DISABLED.value:
+                raise DocumentNotReprocessable()
             active = await self._session.scalar(
                 select(DocumentProcessingJobRecord.id).where(
                     DocumentProcessingJobRecord.document_id == document_id,
@@ -415,6 +597,108 @@ class SqlAlchemyDocumentStore:
                 )
             )
 
+    async def retrieve_chunks(
+        self,
+        *,
+        subject_id: UUID,
+        chapter_id: UUID | None,
+        knowledge_point_ids: tuple[UUID, ...],
+        query_vector: tuple[float, ...],
+        embedding_model: str,
+        embedding_dimension: int,
+        top_k: int,
+        min_similarity: float,
+    ) -> tuple[RetrievalHit, ...]:
+        async with self._session.begin():
+            mismatch = await self._session.scalar(
+                select(KnowledgeDocumentRecord.id)
+                .where(
+                    KnowledgeDocumentRecord.subject_id == subject_id,
+                    KnowledgeDocumentRecord.status == DocumentStatus.READY.value,
+                    or_(
+                        KnowledgeDocumentRecord.embedding_model.is_(None),
+                        KnowledgeDocumentRecord.embedding_model != embedding_model,
+                        KnowledgeDocumentRecord.embedding_dimension.is_(None),
+                        KnowledgeDocumentRecord.embedding_dimension != embedding_dimension,
+                    ),
+                )
+                .limit(1)
+            )
+            if mismatch is not None:
+                raise EmbeddingModelMismatch()
+
+            distance = DocumentChunkRecord.embedding.cosine_distance(list(query_vector))
+            statement = (
+                select(
+                    DocumentChunkRecord.id.label("chunk_id"),
+                    DocumentChunkRecord.document_id.label("document_id"),
+                    KnowledgeDocumentRecord.title.label("document_title"),
+                    DocumentChunkRecord.page_start.label("page_start"),
+                    DocumentChunkRecord.page_end.label("page_end"),
+                    DocumentChunkRecord.content.label("content"),
+                    DocumentChunkRecord.metadata_json.label("metadata"),
+                    distance.label("distance"),
+                )
+                .join(
+                    KnowledgeDocumentRecord,
+                    KnowledgeDocumentRecord.id == DocumentChunkRecord.document_id,
+                )
+                .where(
+                    KnowledgeDocumentRecord.status == DocumentStatus.READY.value,
+                    KnowledgeDocumentRecord.subject_id == subject_id,
+                    KnowledgeDocumentRecord.embedding_model == embedding_model,
+                    KnowledgeDocumentRecord.embedding_dimension == embedding_dimension,
+                    DocumentChunkRecord.subject_id == subject_id,
+                    DocumentChunkRecord.embedding.is_not(None),
+                    DocumentChunkRecord.is_quarantined.is_(False),
+                    distance <= 1.0 - min_similarity,
+                )
+                .order_by(distance)
+                .limit(top_k)
+            )
+            if chapter_id is not None:
+                statement = statement.where(DocumentChunkRecord.chapter_id == chapter_id)
+            if knowledge_point_ids:
+                statement = statement.where(
+                    exists(
+                        select(DocumentChunkKnowledgePointRecord.chunk_id).where(
+                            DocumentChunkKnowledgePointRecord.chunk_id
+                            == DocumentChunkRecord.id,
+                            DocumentChunkKnowledgePointRecord.knowledge_point_id.in_(
+                                knowledge_point_ids
+                            ),
+                        )
+                    )
+                )
+            rows = (await self._session.execute(statement)).mappings().all()
+            chunk_ids = [row["chunk_id"] for row in rows]
+            tags: dict[UUID, list[UUID]] = {chunk_id: [] for chunk_id in chunk_ids}
+            if chunk_ids:
+                tag_rows = (
+                    await self._session.execute(
+                        select(
+                            DocumentChunkKnowledgePointRecord.chunk_id,
+                            DocumentChunkKnowledgePointRecord.knowledge_point_id,
+                        ).where(DocumentChunkKnowledgePointRecord.chunk_id.in_(chunk_ids))
+                    )
+                ).all()
+                for chunk_id, point_id in tag_rows:
+                    tags[chunk_id].append(point_id)
+            return tuple(
+                RetrievalHit(
+                    chunk_id=row["chunk_id"],
+                    document_id=row["document_id"],
+                    document_title=row["document_title"],
+                    page=row["page_start"],
+                    page_end=row["page_end"],
+                    snippet=row["content"],
+                    similarity=max(-1.0, min(1.0, 1.0 - float(row["distance"]))),
+                    knowledge_point_ids=tuple(tags[row["chunk_id"]]),
+                    metadata=dict(row["metadata"]),
+                )
+                for row in rows
+            )
+
     async def _job_for_worker(self, job_id: UUID, worker_id: str) -> DocumentProcessingJobRecord:
         job = await self._session.scalar(
             select(DocumentProcessingJobRecord)
@@ -428,6 +712,134 @@ class SqlAlchemyDocumentStore:
         if job is None:
             raise DocumentJobActive("任务已不再由当前处理进程持有")
         return job
+
+    async def _validate_scope(
+        self,
+        subject_id: UUID,
+        chapter_id: UUID | None,
+        knowledge_point_ids: tuple[UUID, ...],
+    ) -> tuple[UUID, ...]:
+        subject = await self._session.get(SubjectRecord, subject_id)
+        if subject is None or not subject.is_active:
+            raise DocumentScopeInvalid("所属课程不存在或已停用")
+        if chapter_id is not None:
+            chapter_id_found = await self._session.scalar(
+                select(ChapterRecord.id).where(
+                    ChapterRecord.id == chapter_id,
+                    ChapterRecord.subject_id == subject_id,
+                    ChapterRecord.is_active.is_(True),
+                )
+            )
+            if chapter_id_found is None:
+                raise DocumentScopeInvalid("所选章节不存在、已停用或不属于该课程")
+        unique_points = tuple(dict.fromkeys(knowledge_point_ids))
+        if unique_points:
+            count = (
+                await self._session.scalar(
+                    select(func.count())
+                    .select_from(KnowledgePointRecord)
+                    .where(
+                        KnowledgePointRecord.id.in_(unique_points),
+                        KnowledgePointRecord.subject_id == subject_id,
+                        KnowledgePointRecord.is_active.is_(True),
+                    )
+                )
+                or 0
+            )
+            if int(count) != len(unique_points):
+                raise DocumentScopeInvalid("所选考点不存在、已停用或不属于该课程")
+        return unique_points
+
+    async def _document_point_ids(self, document_id: UUID) -> tuple[UUID, ...]:
+        tagged = list(
+            await self._session.scalars(
+                select(DocumentChunkKnowledgePointRecord.knowledge_point_id)
+                .join(
+                    DocumentChunkRecord,
+                    DocumentChunkRecord.id == DocumentChunkKnowledgePointRecord.chunk_id,
+                )
+                .where(DocumentChunkRecord.document_id == document_id)
+            )
+        )
+        if tagged:
+            return tuple(dict.fromkeys(tagged))
+        latest_job = await self._session.scalar(
+            select(DocumentProcessingJobRecord)
+            .where(DocumentProcessingJobRecord.document_id == document_id)
+            .order_by(
+                DocumentProcessingJobRecord.created_at.desc(),
+                DocumentProcessingJobRecord.id.desc(),
+            )
+            .limit(1)
+        )
+        if latest_job is None:
+            return ()
+        return tuple(
+            UUID(value)
+            for value in self._payload_point_ids(latest_job.payload)
+        )
+
+    async def _replace_chunk_ownership(
+        self,
+        document_id: UUID,
+        subject_id: UUID,
+        chapter_id: UUID | None,
+        knowledge_point_ids: tuple[UUID, ...],
+    ) -> None:
+        chunk_ids_expression = select(DocumentChunkRecord.id).where(
+            DocumentChunkRecord.document_id == document_id
+        )
+        await self._session.execute(
+            delete(DocumentChunkKnowledgePointRecord).where(
+                DocumentChunkKnowledgePointRecord.chunk_id.in_(chunk_ids_expression)
+            )
+        )
+        await self._session.execute(
+            update(DocumentChunkRecord)
+            .where(DocumentChunkRecord.document_id == document_id)
+            .values(subject_id=subject_id, chapter_id=chapter_id)
+        )
+        chunk_ids = list(await self._session.scalars(chunk_ids_expression))
+        for chunk_id in chunk_ids:
+            for point_id in knowledge_point_ids:
+                self._session.add(
+                    DocumentChunkKnowledgePointRecord(
+                        chunk_id=chunk_id,
+                        knowledge_point_id=point_id,
+                        subject_id=subject_id,
+                    )
+                )
+
+    async def _chunk_views(
+        self,
+        records: list[DocumentChunkRecord],
+    ) -> tuple[DocumentChunkView, ...]:
+        result: list[DocumentChunkView] = []
+        for record in records:
+            tags = list(
+                await self._session.scalars(
+                    select(DocumentChunkKnowledgePointRecord.knowledge_point_id).where(
+                        DocumentChunkKnowledgePointRecord.chunk_id == record.id
+                    )
+                )
+            )
+            result.append(
+                DocumentChunkView(
+                    id=record.id,
+                    document_id=record.document_id,
+                    subject_id=record.subject_id,
+                    chapter_id=record.chapter_id,
+                    sequence=record.sequence,
+                    content=record.content,
+                    page_start=record.page_start,
+                    page_end=record.page_end,
+                    metadata=record.metadata_json,
+                    is_quarantined=record.is_quarantined,
+                    quarantine_reason=record.quarantine_reason,
+                    knowledge_point_ids=tuple(tags),
+                )
+            )
+        return tuple(result)
 
     async def _audit(
         self,
