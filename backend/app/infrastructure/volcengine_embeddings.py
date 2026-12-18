@@ -44,11 +44,25 @@ class VolcengineMultimodalEmbeddingProvider:
         tasks = [asyncio.create_task(self._embed_one(text)) for text in texts]
         try:
             results = await asyncio.gather(*tasks)
-        except (Exception, asyncio.CancelledError):
+        except (Exception, asyncio.CancelledError) as error:
             for task in tasks:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            if isinstance(error, (EmbeddingTransientError, EmbeddingPermanentError)):
+                partial_tokens = 0
+                for task in tasks:
+                    if task.done() and not task.cancelled():
+                        try:
+                            partial_tokens += task.result()[1]
+                        except Exception:
+                            continue
+                error.prompt_tokens += partial_tokens
+                error.cost_yuan += (
+                    partial_tokens
+                    / 1_000_000
+                    * self._settings.embedding_input_price_yuan_per_million
+                )
             raise
         vectors = tuple(item[0] for item in results)
         tokens = sum(item[1] for item in results)

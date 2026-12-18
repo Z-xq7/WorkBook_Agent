@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -112,6 +112,13 @@ class SqlAlchemyDocumentStore:
             record = await self._session.get(KnowledgeDocumentRecord, document_id)
             return None if record is None else self._map_document(record)
 
+    async def get_job(self, job_id: UUID) -> JobView:
+        async with self._session.begin():
+            record = await self._session.get(DocumentProcessingJobRecord, job_id)
+            if record is None:
+                raise DocumentNotFound("处理任务不存在")
+            return self._map_job(record)
+
     async def list_chunks(self, document_id: UUID) -> tuple[DocumentChunkView, ...]:
         async with self._session.begin():
             records = list(
@@ -165,6 +172,7 @@ class SqlAlchemyDocumentStore:
             job.attempts += 1
             job.heartbeat_at = now
             job.started_at = job.started_at or now
+            job.error_message = None
             document = await self._session.get(KnowledgeDocumentRecord, job.document_id)
             if document is not None:
                 document.status = DocumentStatus.PROCESSING.value
@@ -172,22 +180,93 @@ class SqlAlchemyDocumentStore:
                 document.updated_at = now
             return self._map_job(job)
 
+    async def create_reprocess_job(self, document_id: UUID, actor_id: UUID) -> JobView:
+        async with self._session.begin():
+            document = await self._session.scalar(
+                select(KnowledgeDocumentRecord)
+                .where(KnowledgeDocumentRecord.id == document_id)
+                .with_for_update()
+            )
+            if document is None:
+                raise DocumentNotFound("资料不存在")
+            active = await self._session.scalar(
+                select(DocumentProcessingJobRecord.id).where(
+                    DocumentProcessingJobRecord.document_id == document_id,
+                    DocumentProcessingJobRecord.status.in_(["pending", "running"]),
+                )
+            )
+            if active is not None:
+                raise DocumentJobActive()
+            previous = await self._session.scalar(
+                select(DocumentProcessingJobRecord)
+                .where(DocumentProcessingJobRecord.document_id == document_id)
+                .order_by(DocumentProcessingJobRecord.created_at.desc())
+                .limit(1)
+            )
+            point_ids = self._payload_point_ids(previous.payload if previous is not None else {})
+            now = datetime.now(UTC)
+            previous_status = document.status
+            job = DocumentProcessingJobRecord(
+                id=uuid4(),
+                document_id=document_id,
+                job_type="reprocess",
+                status=JobStatus.PENDING.value,
+                attempts=0,
+                payload={"knowledge_point_ids": point_ids},
+                created_at=now,
+            )
+            document.status = DocumentStatus.PENDING.value
+            document.processing_error = None
+            document.updated_at = now
+            self._session.add(job)
+            await self._session.flush()
+            await self._audit(
+                actor_id,
+                "document_reprocess_requested",
+                document_id,
+                {"status": previous_status},
+                {"status": document.status, "job_id": str(job.id)},
+            )
+            return self._map_job(job)
+
     async def heartbeat(self, job_id: UUID, worker_id: str, progress: dict[str, object]) -> None:
         async with self._session.begin():
-            updated_id = (
-                await self._session.execute(
-                    update(DocumentProcessingJobRecord)
+            job = await self._job_for_worker(job_id, worker_id)
+            job.heartbeat_at = datetime.now(UTC)
+            job.payload = {**job.payload, **progress}
+
+    async def expire_stale_jobs(self, heartbeat_before: datetime) -> int:
+        async with self._session.begin():
+            jobs = list(
+                await self._session.scalars(
+                    select(DocumentProcessingJobRecord)
                     .where(
-                        DocumentProcessingJobRecord.id == job_id,
-                        DocumentProcessingJobRecord.worker_id == worker_id,
                         DocumentProcessingJobRecord.status == JobStatus.RUNNING.value,
+                        func.coalesce(
+                            DocumentProcessingJobRecord.heartbeat_at,
+                            DocumentProcessingJobRecord.started_at,
+                            DocumentProcessingJobRecord.created_at,
+                        )
+                        < heartbeat_before,
                     )
-                    .values(heartbeat_at=datetime.now(UTC), payload=progress)
-                    .returning(DocumentProcessingJobRecord.id)
+                    .with_for_update(skip_locked=True)
                 )
-            ).scalar_one_or_none()
-            if updated_id is None:
-                raise DocumentJobActive("任务心跳已失效")
+            )
+            now = datetime.now(UTC)
+            message = "处理进程心跳超时，任务已终止"
+            for job in jobs:
+                job.status = JobStatus.FAILED.value
+                job.error_message = message
+                job.finished_at = now
+                document = await self._session.get(KnowledgeDocumentRecord, job.document_id)
+                if document is not None:
+                    document.processing_error = message
+                    document.updated_at = now
+                    if job.job_type == "reprocess" and document.chunk_count > 0:
+                        document.status = DocumentStatus.READY.value
+                    else:
+                        document.status = DocumentStatus.FAILED.value
+            return len(jobs)
 
     async def fail_job(
         self,
@@ -212,7 +291,10 @@ class SqlAlchemyDocumentStore:
                 job.status = JobStatus.FAILED.value
                 job.error_message = message
                 job.finished_at = now
-                document.status = DocumentStatus.FAILED.value
+                if job.job_type == "reprocess" and document.chunk_count > 0:
+                    document.status = DocumentStatus.READY.value
+                else:
+                    document.status = DocumentStatus.FAILED.value
                 document.processing_error = message
             document.updated_at = now
 
@@ -407,3 +489,10 @@ class SqlAlchemyDocumentStore:
             started_at=record.started_at,
             finished_at=record.finished_at,
         )
+
+    @staticmethod
+    def _payload_point_ids(payload: dict[str, object]) -> list[str]:
+        raw = payload.get("knowledge_point_ids")
+        if not isinstance(raw, list):
+            return []
+        return [str(value) for value in raw if isinstance(value, (str, UUID))]

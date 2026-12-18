@@ -83,6 +83,14 @@ function Wait-HttpEndpoint([string]$Url, [int]$Seconds = 45) {
     throw "Timed out waiting for $Url"
 }
 
+function Wait-ProcessAlive($Process, [string]$Name) {
+    Start-Sleep -Milliseconds 800
+    $Process.Refresh()
+    if ($Process.HasExited) {
+        throw "$Name exited during startup. Check the logs under .local/logs/."
+    }
+}
+
 New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $logRoot | Out-Null
 
@@ -153,6 +161,24 @@ try {
     [void]$started.Add($backendRecord)
     Wait-HttpEndpoint "http://127.0.0.1:$BackendPort/readyz"
 
+    $workerOut = Join-Path $logRoot "worker.stdout.log"
+    $workerErr = Join-Path $logRoot "worker.stderr.log"
+    $workerProcess = Start-Process -FilePath $python `
+        -ArgumentList @("-m", "app.worker") `
+        -WorkingDirectory $backendRoot `
+        -RedirectStandardOutput $workerOut `
+        -RedirectStandardError $workerErr `
+        -WindowStyle Hidden `
+        -PassThru
+    Wait-ProcessAlive $workerProcess "Worker"
+    $workerRecord = [pscustomobject]@{
+        name = "worker"
+        pid = $workerProcess.Id
+        start_time_ticks = $workerProcess.StartTime.ToUniversalTime().Ticks
+        command = "python -m app.worker"
+    }
+    [void]$started.Add($workerRecord)
+
     [Environment]::SetEnvironmentVariable(
         "VITE_API_TARGET",
         "http://127.0.0.1:$BackendPort",
@@ -179,6 +205,7 @@ try {
     @{ processes = @($started) } | ConvertTo-Json -Depth 4 |
         Set-Content -LiteralPath $stateFile -Encoding UTF8
     Write-Host "Backend:  http://127.0.0.1:$BackendPort"
+    Write-Host "Worker:   polling in the background"
     Write-Host "Frontend: http://127.0.0.1:$FrontendPort"
     Write-Host "Logs and process IDs are stored under .local/."
 }
@@ -195,8 +222,10 @@ catch {
 if ($Wait) {
     try {
         while ($true) {
-            if (-not (Test-RecordedProcess $started[0]) -or -not (Test-RecordedProcess $started[1])) {
-                throw "A local service exited unexpectedly. Check the logs under .local/logs/."
+            foreach ($record in $started) {
+                if (-not (Test-RecordedProcess $record)) {
+                    throw "Local service '$($record.name)' exited unexpectedly. Check the logs under .local/logs/."
+                }
             }
             Start-Sleep -Seconds 2
         }

@@ -112,23 +112,29 @@ async def test_partial_batch_failure_propagates_typed_error_without_key() -> Non
         text = body["input"][0]["text"]
         seen.append(text)
         if text == "失败文本":
+            await asyncio.sleep(0.02)
             return httpx.Response(
                 400,
                 json={"error": {"message": request.headers["authorization"]}},
             )
         return httpx.Response(
             200,
-            json={"data": {"embedding": [0.1] * 1024}, "usage": {"prompt_tokens": 1}},
+            json={
+                "data": {"embedding": [0.1] * 1024},
+                "usage": {"prompt_tokens": 2},
+            },
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         provider = VolcengineMultimodalEmbeddingProvider(settings(), client=client)
         with pytest.raises(EmbeddingPermanentError) as raised:
-            await provider.embed_texts(["成功文本", "失败文本", "后续文本"])
+            await provider.embed_texts(["成功一", "成功二", "失败文本"])
 
     assert "失败文本" in seen
     assert len(seen) >= 2
     assert "secret-test-key" not in str(raised.value)
+    assert raised.value.prompt_tokens == 4
+    assert raised.value.cost_yuan == pytest.approx(4 / 1_000_000 * 0.5)
 
 
 @pytest.mark.asyncio

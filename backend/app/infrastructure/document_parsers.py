@@ -5,24 +5,19 @@ from __future__ import annotations
 import hashlib
 import io
 import zipfile
-from dataclasses import dataclass
 from pathlib import PurePath
 
 import pymupdf
 from docx import Document
 
-from app.application.knowledge_base_ports import DocumentParseError, MediaType
+from app.application.knowledge_base_ports import (
+    DocumentParseError,
+    MediaType,
+    ValidatedUpload,
+)
 from app.domain.knowledge_base import ParsedTextPage
 
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
-
-
-@dataclass(frozen=True, slots=True)
-class ValidatedUpload:
-    media: MediaType
-    extension: str
-    sha256: str
-    file_size: int
 
 
 def _validate_docx(content: bytes) -> None:
@@ -110,5 +105,8 @@ def parse_document(media: MediaType, content: bytes) -> tuple[ParsedTextPage, ..
 
 
 class DocumentTextParser:
+    def validate(self, filename: str, media_type: str, content: bytes) -> ValidatedUpload:
+        return validate_upload(filename, media_type, content)
+
     def parse(self, media: MediaType, content: bytes) -> tuple[ParsedTextPage, ...]:
         return parse_document(media, content)

@@ -9,12 +9,14 @@ if (-not (Test-Path -LiteralPath $stateFile)) {
 
 $state = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $stopped = 0
+$stoppedNames = @()
 foreach ($record in @($state.processes | Sort-Object name -Descending)) {
     try {
         $process = Get-Process -Id $record.pid -ErrorAction Stop
         if ($process.StartTime.ToUniversalTime().Ticks -eq [long]$record.start_time_ticks) {
             Stop-Process -Id $record.pid -Force -ErrorAction Stop
             $stopped += 1
+            $stoppedNames += $record.name
         }
     }
     catch {
@@ -22,4 +24,9 @@ foreach ($record in @($state.processes | Sort-Object name -Descending)) {
 }
 
 Remove-Item -LiteralPath $stateFile -Force
-Write-Host "Stopped $stopped script-managed local process(es)."
+if ($stopped -gt 0) {
+    Write-Host "Stopped $stopped script-managed local process(es): $($stoppedNames -join ', ')."
+}
+else {
+    Write-Host "No script-managed local process was still running."
+}

@@ -41,11 +41,26 @@ class DocumentParseError(Exception):
         self.message = message
 
 
-class EmbeddingTransientError(Exception):
+class EmbeddingServiceError(Exception):
+    code = "EMBEDDING_FAILURE"
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        prompt_tokens: int = 0,
+        cost_yuan: float = 0.0,
+    ) -> None:
+        super().__init__(message)
+        self.prompt_tokens = prompt_tokens
+        self.cost_yuan = cost_yuan
+
+
+class EmbeddingTransientError(EmbeddingServiceError):
     code = "EMBEDDING_TEMPORARY_FAILURE"
 
 
-class EmbeddingPermanentError(Exception):
+class EmbeddingPermanentError(EmbeddingServiceError):
     code = "EMBEDDING_PERMANENT_FAILURE"
 
 
@@ -82,6 +97,14 @@ class NewDocument:
     storage_key: str
     knowledge_point_ids: tuple[UUID, ...]
     uploaded_by: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedUpload:
+    media: MediaType
+    extension: str
+    sha256: str
+    file_size: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +205,8 @@ class EmbeddingProvider(Protocol):
 
 
 class DocumentParser(Protocol):
+    def validate(self, filename: str, media_type: str, content: bytes) -> ValidatedUpload: ...
+
     def parse(self, media: MediaType, content: bytes) -> tuple[ParsedTextPage, ...]: ...
 
 
@@ -198,9 +223,15 @@ class DocumentStore(Protocol):
 
     async def get_document(self, document_id: UUID) -> DocumentView: ...
 
+    async def get_job(self, job_id: UUID) -> JobView: ...
+
     async def list_chunks(self, document_id: UUID) -> tuple[DocumentChunkView, ...]: ...
 
     async def claim_job(self, worker_id: str) -> JobView | None: ...
+
+    async def create_reprocess_job(self, document_id: UUID, actor_id: UUID) -> JobView: ...
+
+    async def expire_stale_jobs(self, heartbeat_before: datetime) -> int: ...
 
     async def heartbeat(
         self, job_id: UUID, worker_id: str, progress: dict[str, object]
