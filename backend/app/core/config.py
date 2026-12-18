@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import ValidationError, field_validator, model_validator
+from pydantic import SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".local" / "env.local"
@@ -32,6 +32,16 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     trusted_hosts: str = "localhost,127.0.0.1,testserver"
     storage_root: Path = PROJECT_ROOT / ".local" / "storage"
+    embedding_provider: Literal["volcengine_multimodal", "deterministic_fake"] = (
+        "volcengine_multimodal"
+    )
+    embedding_api_base: str = "https://ark.cn-beijing.volces.com/api/v3"
+    embedding_api_key: SecretStr | None = None
+    embedding_model: str = "doubao-embedding-vision-251215"
+    embedding_dimension: int = 1024
+    embedding_timeout_seconds: float = 30.0
+    embedding_max_concurrency: int = 3
+    embedding_input_price_yuan_per_million: float = 0.5
 
     @field_validator("database_url")
     @classmethod
@@ -66,6 +76,34 @@ class Settings(BaseSettings):
     def require_refresh_ttl(cls, value: int) -> int:
         if value != 7:
             raise ValueError("refresh token lifetime is fixed at 7 days")
+        return value
+
+    @field_validator("embedding_dimension")
+    @classmethod
+    def require_embedding_dimension(cls, value: int) -> int:
+        if value != 1024:
+            raise ValueError("Embedding 向量维度固定为 1024")
+        return value
+
+    @field_validator("embedding_max_concurrency")
+    @classmethod
+    def require_embedding_concurrency(cls, value: int) -> int:
+        if not 1 <= value <= 3:
+            raise ValueError("Embedding 并发数必须在 1 到 3 之间")
+        return value
+
+    @field_validator("embedding_timeout_seconds")
+    @classmethod
+    def require_embedding_timeout(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("Embedding 超时时间必须大于 0")
+        return value
+
+    @field_validator("embedding_input_price_yuan_per_million")
+    @classmethod
+    def require_embedding_price(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("Embedding 单价不能为负数")
         return value
 
     @model_validator(mode="after")
