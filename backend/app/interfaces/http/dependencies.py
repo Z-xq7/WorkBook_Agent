@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.auth_ports import (
@@ -72,6 +72,31 @@ async def get_current_user(
         raise ApiError(401, error.code, error.message) from error
     except InvalidAccessToken as error:
         raise ApiError(401, error.code, error.message) from error
+
+
+async def get_stream_current_user(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+) -> User:
+    """在返回流响应前完成鉴权并关闭请求级数据库会话。"""
+
+    scheme, separator, token = (authorization or "").partition(" ")
+    if not separator or scheme.lower() != "bearer" or not token:
+        raise ApiError(401, MissingAccessToken.code, MissingAccessToken.message)
+    clock: Clock = request.app.state.clock
+    async with request.app.state.session_factory() as session:
+        service = AuthService(
+            store=SqlAlchemyAuthStore(session),
+            passwords=PasswordHasher(),
+            tokens=JwtAccessTokens(request.app.state.settings, clock),
+            clock=clock,
+        )
+        try:
+            return await service.current_user(token)
+        except ExpiredAccessToken as error:
+            raise ApiError(401, error.code, error.message) from error
+        except InvalidAccessToken as error:
+            raise ApiError(401, error.code, error.message) from error
 
 
 async def require_admin(

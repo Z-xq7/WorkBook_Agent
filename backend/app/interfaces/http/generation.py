@@ -2,19 +2,34 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
+from fastapi.responses import StreamingResponse
 
 from app.application.generation_ports import CreateGenerationTaskCommand
+from app.application.generation_stream import (
+    GenerationEventCursor,
+    GenerationStreamSnapshot,
+    format_sse,
+)
 from app.application.generation_task_service import GenerationTaskService
 from app.domain.accounts import User
+from app.domain.generation import TaskStatus
 from app.domain.knowledge import Difficulty
+from app.infrastructure.generation_stream_reader import (
+    SqlAlchemyGenerationStreamReader,
+)
 from app.interfaces.http.dependencies import (
     get_current_user,
     get_generation_task_service,
+    get_stream_current_user,
 )
 from app.interfaces.http.errors import ApiError
 from app.interfaces.http.generation_schemas import (
@@ -25,6 +40,13 @@ from app.interfaces.http.generation_schemas import (
 
 router = APIRouter(prefix="/generation-tasks", tags=["题目生成"])
 IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+logger = logging.getLogger(__name__)
+_TERMINAL_STATUSES = {
+    TaskStatus.SUCCEEDED,
+    TaskStatus.PARTIALLY_SUCCEEDED,
+    TaskStatus.FAILED,
+    TaskStatus.CANCELLED,
+}
 
 
 def _require_idempotency_key(value: str | None) -> str:
@@ -90,3 +112,65 @@ async def cancel_generation_task(
 ) -> GenerationTaskResponse:
     task = await service.cancel(task_id, user.id)
     return GenerationTaskResponse.from_view(task)
+
+
+async def generation_event_stream(
+    load_snapshot: Callable[[], Awaitable[GenerationStreamSnapshot]],
+    *,
+    poll_interval: float = 1.0,
+    heartbeat_interval: float = 15.0,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> AsyncIterator[str]:
+    """周期采样任务快照，发送增量事件与 SSE 心跳。"""
+
+    cursor = GenerationEventCursor()
+    loop = asyncio.get_running_loop()
+    next_heartbeat = loop.time() + heartbeat_interval
+    while True:
+        try:
+            snapshot = await load_snapshot()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.error(
+                "generation_stream_read_failed error_type=%s",
+                type(error).__name__,
+            )
+            yield ": stream unavailable\n\n"
+            return
+        events = cursor.advance(snapshot, clock())
+        for event in events:
+            yield format_sse(event)
+        if events:
+            next_heartbeat = loop.time() + heartbeat_interval
+        elif loop.time() >= next_heartbeat:
+            yield ": keep-alive\n\n"
+            next_heartbeat = loop.time() + heartbeat_interval
+        if snapshot.status in _TERMINAL_STATUSES:
+            return
+        await asyncio.sleep(poll_interval)
+
+
+@router.get("/{task_id}/stream")
+async def stream_generation_task(
+    task_id: UUID,
+    request: Request,
+    user: Annotated[User, Depends(get_stream_current_user)],
+) -> StreamingResponse:
+    """返回仅所有者可读取的数据库驱动任务事件流。"""
+
+    reader = SqlAlchemyGenerationStreamReader(request.app.state.session_factory)
+    await reader.read(task_id, user.id)
+
+    async def load() -> GenerationStreamSnapshot:
+        return await reader.read(task_id, user.id)
+
+    return StreamingResponse(
+        generation_event_stream(load),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

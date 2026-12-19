@@ -70,7 +70,10 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path.startswith("/api/"):
+        if (
+            request.url.path.startswith("/api/")
+            and "cache-control" not in response.headers
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 

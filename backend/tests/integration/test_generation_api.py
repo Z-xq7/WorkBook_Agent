@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from app.application.generation_ports import CreateGenerationTaskCommand
+from app.application.generation_stream import GenerationStreamSnapshot
 from app.core.config import Settings
 from app.core.security import PasswordHasher
 from app.domain.generation import TaskStatus
@@ -20,12 +21,16 @@ from app.domain.knowledge import Difficulty
 from app.domain.questions import QuestionType
 from app.infrastructure.db import UserRecord
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
+from app.infrastructure.generation_stream_reader import (
+    SqlAlchemyGenerationStreamReader,
+)
 from app.infrastructure.knowledge_models import (
     ChapterRecord,
     KnowledgePointRecord,
     SubjectRecord,
 )
 from app.interfaces.http.app import create_app
+from app.interfaces.http.generation import generation_event_stream
 
 BACKEND = Path(__file__).resolve().parents[2]
 PASSWORD = "generation api integration password"
@@ -416,3 +421,134 @@ async def test_api_reports_queue_position_when_five_tasks_are_running(
     assert response.status_code == 202
     assert response.json()["queued"] is True
     assert response.json()["queue_position"] == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_requires_owner_and_terminal_task_replays_and_closes(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="generation-stream-terminal",
+        body=payload(harness, question_counts={"single_choice": 1}),
+    )
+    task_id = created.json()["task_id"]
+    cancelled = await harness.client.delete(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.first_student,
+    )
+    assert cancelled.status_code == 200
+
+    denied = await harness.client.get(
+        f"/api/v1/generation-tasks/{task_id}/stream",
+        headers=harness.second_student,
+    )
+    assert denied.status_code == 404
+    assert denied.json()["code"] == "GENERATION_TASK_NOT_FOUND"
+
+    async with harness.client.stream(
+        "GET",
+        f"/api/v1/generation-tasks/{task_id}/stream",
+        headers=harness.first_student,
+    ) as response:
+        body = (await response.aread()).decode("utf-8")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache, no-transform"
+    assert response.headers["x-accel-buffering"] == "no"
+    assert "event: stage_changed" in body
+    assert body.count("event: task_finished") == 1
+    assert '"status":"cancelled"' in body
+
+
+@pytest.mark.asyncio
+async def test_stream_reader_closes_each_short_session_before_returning(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="generation-stream-session",
+        body=payload(harness, question_counts={"single_choice": 1}),
+    )
+    factory = TrackingSessionFactory(harness.app.state.session_factory)
+
+    snapshot = await SqlAlchemyGenerationStreamReader(factory).read(
+        UUID(created.json()["task_id"]),
+        harness.scope.users[0],
+    )
+
+    assert snapshot.task_id == UUID(created.json()["task_id"])
+    assert factory.active == 0
+    assert factory.opened == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_database_failure_after_start_ends_without_leaking_trace() -> None:
+    snapshot = GenerationStreamSnapshot(
+        task_id=uuid4(),
+        exercise_id=uuid4(),
+        status=TaskStatus.RUNNING,
+        stage="generating",
+        target=1,
+        succeeded=0,
+        failed=0,
+        question_ids=(),
+        error_code=None,
+        error_message=None,
+        tokens_in=0,
+        tokens_out=0,
+        cost_yuan=0.0,
+    )
+    calls = 0
+
+    async def load() -> GenerationStreamSnapshot:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return snapshot
+        raise RuntimeError("private-database-detail")
+
+    chunks = [
+        chunk
+        async for chunk in generation_event_stream(
+            load,
+            poll_interval=0,
+            heartbeat_interval=60,
+        )
+    ]
+
+    body = "".join(chunks)
+    assert "event: stage_changed" in body
+    assert body.endswith(": stream unavailable\n\n")
+    assert "private-database-detail" not in body
+    assert "RuntimeError" not in body
+
+
+class _TrackingContext:
+    def __init__(self, inner: object, factory: TrackingSessionFactory) -> None:
+        self._inner = inner
+        self._factory = factory
+
+    async def __aenter__(self):
+        self._factory.active += 1
+        return await self._inner.__aenter__()
+
+    async def __aexit__(self, *args: object) -> object:
+        try:
+            return await self._inner.__aexit__(*args)
+        finally:
+            self._factory.active -= 1
+
+
+class TrackingSessionFactory:
+    def __init__(self, factory: object) -> None:
+        self._factory = factory
+        self.active = 0
+        self.opened = 0
+
+    def __call__(self) -> _TrackingContext:
+        self.opened += 1
+        return _TrackingContext(self._factory(), self)
