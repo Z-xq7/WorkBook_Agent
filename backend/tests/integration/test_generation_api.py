@@ -5,6 +5,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -28,6 +29,10 @@ from app.infrastructure.knowledge_models import (
     ChapterRecord,
     KnowledgePointRecord,
     SubjectRecord,
+)
+from app.infrastructure.question_models import (
+    ExerciseItemRecord,
+    QuestionRecord,
 )
 from app.interfaces.http.app import create_app
 from app.interfaces.http.generation import generation_event_stream
@@ -552,3 +557,175 @@ class TrackingSessionFactory:
     def __call__(self) -> _TrackingContext:
         self.opened += 1
         return _TrackingContext(self._factory(), self)
+
+
+async def seed_exercise_items(
+    harness: GenerationApiHarness,
+    exercise_id: UUID,
+) -> tuple[UUID, UUID]:
+    question_ids = (uuid4(), uuid4())
+    async with harness.app.state.session_factory() as session:
+        for index, question_id in enumerate(question_ids, 1):
+            session.add(
+                QuestionRecord(
+                    id=question_id,
+                    subject_id=harness.scope.subject,
+                    type="single_choice",
+                    stem=f"第 {index} 道题",
+                    normalized_stem_hash=f"{index}" * 64,
+                    options=[
+                        {"key": "A", "text": "选项甲"},
+                        {"key": "B", "text": "选项乙"},
+                        {"key": "C", "text": "选项丙"},
+                        {"key": "D", "text": "选项丁"},
+                    ],
+                    answer={"correct_keys": ["A"]},
+                    analysis="不应提前返回的解析",
+                    error_cause_hint="不应提前返回的错因",
+                    difficulty="basic",
+                    bloom_level="understand",
+                    self_assessed_difficulty="basic",
+                    payload={"disclaimer": "AI 生成，仅供练习参考"},
+                    owner_id=harness.scope.users[0],
+                    visibility="private",
+                    source="ai",
+                    source_model="deepseek-flash",
+                    quality_score=Decimal("4.50"),
+                    quality_detail={"total": 4.5},
+                    status="auto_passed",
+                    version=1,
+                    is_deleted=False,
+                    created_by=harness.scope.users[0],
+                )
+            )
+        await session.flush()
+        for index, question_id in enumerate(question_ids, 1):
+            session.add(
+                ExerciseItemRecord(
+                    id=uuid4(),
+                    exercise_id=exercise_id,
+                    question_id=question_id,
+                    seq=index,
+                    snapshot={
+                        "type": "single_choice",
+                        "stem": f"第 {index} 道题",
+                        "options": [
+                            {"key": "A", "text": "选项甲"},
+                            {"key": "B", "text": "选项乙"},
+                            {"key": "C", "text": "选项丙"},
+                            {"key": "D", "text": "选项丁"},
+                        ],
+                        "answer": {"correct_keys": ["A"]},
+                        "analysis": "不应提前返回的解析",
+                        "error_cause_hint": "不应提前返回的错因",
+                        "difficulty": "basic",
+                        "bloom_level": "understand",
+                        "knowledge_point_codes": ["loops.break"],
+                        "primary_knowledge_point_code": "loops.break",
+                        "quality_score": 4.5,
+                        "quality_detail": {"total": 4.5},
+                        "source_model": "deepseek-flash",
+                        "disclaimer": "AI 生成，仅供练习参考",
+                    },
+                )
+            )
+        await session.commit()
+    return question_ids
+
+
+@pytest.mark.asyncio
+async def test_exercise_detail_returns_only_owner_visible_question_fields(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="exercise-detail-owner",
+        body=payload(harness, question_counts={"single_choice": 2}),
+    )
+    exercise_id = UUID(created.json()["exercise_id"])
+    question_ids = await seed_exercise_items(harness, exercise_id)
+
+    response = await harness.client.get(
+        f"/api/v1/exercises/{exercise_id}",
+        headers=harness.first_student,
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(exercise_id)
+    assert body["subject"] == {
+        "id": str(harness.scope.subject),
+        "code": "python",
+        "name": "Python 程序设计",
+    }
+    assert body["source"] == "generation"
+    assert [item["seq"] for item in body["items"]] == [1, 2]
+    assert [item["question_id"] for item in body["items"]] == [
+        str(question_id) for question_id in question_ids
+    ]
+    assert body["items"][0]["stem"] == "第 1 道题"
+    assert body["items"][0]["options"][0] == {"key": "A", "text": "选项甲"}
+    assert body["items"][0]["primary_knowledge_point_code"] == "loops.break"
+
+
+@pytest.mark.asyncio
+async def test_exercise_detail_hides_answer_analysis_quality_and_model_fields(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="exercise-detail-whitelist",
+        body=payload(harness, question_counts={"single_choice": 2}),
+    )
+    await seed_exercise_items(harness, UUID(created.json()["exercise_id"]))
+
+    response = await harness.client.get(
+        f"/api/v1/exercises/{created.json()['exercise_id']}",
+        headers=harness.first_student,
+    )
+
+    assert response.status_code == 200
+    forbidden = {
+        "answer",
+        "analysis",
+        "error_cause_hint",
+        "quality_score",
+        "quality_detail",
+        "source_model",
+        "embedding",
+        "embedding_model",
+    }
+    assert all(
+        forbidden.isdisjoint(set(item)) for item in response.json()["items"]
+    )
+    assert "不应提前返回" not in response.text
+    assert "deepseek-flash" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_exercise_detail_returns_404_for_other_user_and_missing_id(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="exercise-detail-isolation",
+        body=payload(harness, question_counts={"single_choice": 1}),
+    )
+    await seed_exercise_items(harness, UUID(created.json()["exercise_id"]))
+
+    other = await harness.client.get(
+        f"/api/v1/exercises/{created.json()['exercise_id']}",
+        headers=harness.second_student,
+    )
+    missing = await harness.client.get(
+        f"/api/v1/exercises/{uuid4()}",
+        headers=harness.first_student,
+    )
+
+    assert other.status_code == 404
+    assert other.json()["code"] == "EXERCISE_NOT_FOUND"
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "EXERCISE_NOT_FOUND"

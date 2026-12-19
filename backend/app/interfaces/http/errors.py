@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.application.exercise_ports import ExerciseNotFound
 from app.application.generation_ports import (
     GenerationActiveScopeExists,
     GenerationCountNotSupported,
@@ -273,6 +274,12 @@ def install_error_handlers(app: FastAPI) -> None:
             "GENERATION_TASK_NOT_CANCELLABLE",
             "任务已结束，不能取消",
         )
+
+    @app.exception_handler(ExerciseNotFound)
+    async def handle_exercise_not_found(
+        request: Request, _error: ExerciseNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, "EXERCISE_NOT_FOUND", "练习不存在")
 
     @app.exception_handler(IdempotencyKeyConflict)
     async def handle_idempotency_conflict(

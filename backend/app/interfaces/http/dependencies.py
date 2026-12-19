@@ -13,6 +13,7 @@ from app.application.auth_ports import (
     MissingAccessToken,
 )
 from app.application.auth_service import AuthService
+from app.application.exercise_query import ExerciseQueryService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
@@ -22,6 +23,7 @@ from app.infrastructure.auth_store import SqlAlchemyAuthStore
 from app.infrastructure.document_parsers import DocumentTextParser
 from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.embedding_providers import create_embedding_provider
+from app.infrastructure.exercise_store import SqlAlchemyExerciseStore
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
@@ -143,3 +145,10 @@ async def get_generation_task_service(
             model=settings.llm_model,
             global_limit=settings.llm_global_task_concurrency,
         )
+
+
+async def get_exercise_query_service(
+    request: Request,
+) -> AsyncIterator[ExerciseQueryService]:
+    async with request.app.state.session_factory() as session:
+        yield ExerciseQueryService(SqlAlchemyExerciseStore(session))
