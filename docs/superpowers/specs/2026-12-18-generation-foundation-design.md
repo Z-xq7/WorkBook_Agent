@@ -174,7 +174,7 @@ class LlmProvider(Protocol):
 保存最终题目实体，字段与需求 Schema 对齐：
 
 - 标识与归属：`id`、`subject_id`、`owner_id`、`created_by`。
-- 内容：`type`、`stem`、`options`、`answer`、`analysis`、`error_cause_hint`、`difficulty`、`self_assessed_difficulty`、`bloom_level`、`payload`。
+- 内容：`type`、`stem`、`normalized_stem_hash`（规范化题干 SHA-256，用于精确去重）、`options`、`answer`、`analysis`、`error_cause_hint`、`difficulty`、`self_assessed_difficulty`、`bloom_level`、`payload`。
 - 可信与生命周期：`source`、`source_model`、`quality_score`、`quality_detail`、`status`、`previous_status`、`previous_visibility`、`visibility`、`version`、`is_deleted`。
 - 向量：`embedding vector(1024)`、`embedding_model`、`embedding_dimension`。
 - 时间：`created_at`、`updated_at`。
