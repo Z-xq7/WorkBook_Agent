@@ -2,19 +2,28 @@ export interface ApiErrorPayload {
   code: string;
   message: string;
   trace_id: string;
+  details?: unknown;
 }
 
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly traceId: string;
+  readonly details: Record<string, unknown> | null;
 
-  constructor(status: number, code: string, message: string, traceId = "") {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    traceId = "",
+    details: Record<string, unknown> | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.traceId = traceId;
+    this.details = details;
   }
 }
 
@@ -151,11 +160,18 @@ export class HttpClient {
   private async apiError(response: Response): Promise<ApiError> {
     try {
       const body = (await response.json()) as Partial<ApiErrorPayload>;
+      const details =
+        body.details !== null &&
+        typeof body.details === "object" &&
+        !Array.isArray(body.details)
+          ? (body.details as Record<string, unknown>)
+          : null;
       return new ApiError(
         response.status,
         typeof body.code === "string" ? body.code : "REQUEST_FAILED",
         typeof body.message === "string" ? body.message : "请求未能完成",
         typeof body.trace_id === "string" ? body.trace_id : "",
+        details,
       );
     } catch {
       return new ApiError(response.status, "REQUEST_FAILED", "请求未能完成");

@@ -212,4 +212,25 @@ describe("http client", () => {
       code: "GENERATION_TASK_NOT_FOUND",
     });
   });
+
+  it("keeps stable error details available for safe conflict navigation", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(409, {
+        code: "GENERATION_ACTIVE_SCOPE_EXISTS",
+        message: "已有进行中的练习",
+        trace_id: "conflict",
+        details: { existing_task_id: "task-current" },
+      }),
+    );
+    const client = createHttpClient(fetchImpl);
+
+    const error = await client.request("/generation-tasks").catch(
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toMatchObject({
+      status: 409,
+      details: { existing_task_id: "task-current" },
+    });
+  });
 });
