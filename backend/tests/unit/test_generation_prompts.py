@@ -103,6 +103,15 @@ def test_generation_prompt_states_when_no_evidence_is_available() -> None:
     assert "不要虚构引用来源" in messages[0].content
 
 
+def test_generation_prompt_defines_exact_nested_json_contract() -> None:
+    messages = build_generation_messages(target(), ())
+    contract = messages[1].content
+
+    assert '"options":[{"key":"A","text":"选项内容"},' in contract
+    assert '"answer":{"correct_keys":["A"]}' in contract
+    assert "self_assessed_difficulty 只能填写 basic、intermediate 或 advanced" in contract
+
+
 def test_selfcheck_and_scorecard_prompts_include_question_and_version() -> None:
     value = question()
     selfcheck = build_selfcheck_messages(value)

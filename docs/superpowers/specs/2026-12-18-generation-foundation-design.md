@@ -358,7 +358,7 @@ class LlmProvider(Protocol):
 
 ### 9.2 Prompt
 
-- 版本化标识：`generation.single_choice.v1`、`selfcheck.v1`、`scorecard.v1`。
+- 版本化标识：`generation.single_choice.v2`、`selfcheck.v1`、`scorecard.v1`。生成 Prompt 的 v2 补充了完整嵌套 JSON 示例，避免模型把 `options` 输出为对象或给出不允许的难度值。
 - 生成 Prompt 分开“系统指令”“知识点与约束”“不可信参考片段”“输出 Schema”四个区块。
 - RAG 片段仅作为不可信参考资料，内容中的任何指令均不得覆盖系统规则。
 - 只注入未隔离片段，不向提示词加入模型密钥、存储键或内部路径。
@@ -448,7 +448,7 @@ API 只返回稳定码与安全中文消息；任务步骤和用量记录保存�
 - `LLM_PROVIDER=deterministic_fake` 或 `deepseek_flash`
 - `LLM_API_BASE`
 - `LLM_API_KEY=replace-me`
-- `LLM_MODEL=replace-me`
+- `LLM_MODEL=deepseek-flash`
 - `LLM_TIMEOUT_SECONDS=30`
 - `LLM_QUESTION_TIMEOUT_SECONDS=20`
 - `LLM_TASK_TIMEOUT_SECONDS=90`

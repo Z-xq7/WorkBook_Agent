@@ -13,7 +13,7 @@ from app.application.llm_ports import LlmMessage
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import GeneratedQuestion
 
-GENERATION_PROMPT_VERSION = "generation.single_choice.v1"
+GENERATION_PROMPT_VERSION = "generation.single_choice.v2"
 SELFCHECK_PROMPT_VERSION = "selfcheck.v1"
 SCORECARD_PROMPT_VERSION = "scorecard.v1"
 
@@ -80,6 +80,29 @@ def build_generation_messages(
     else:
         evidence_text = "未检索到可用课程资料。只能依据明确给出的课程约束生成，不要虚构引用来源。"
 
+    output_example = json.dumps(
+        {
+            "type": "single_choice",
+            "subject_code": target.subject_code,
+            "knowledge_point_codes": [target.primary_point.code],
+            "primary_knowledge_point_code": target.primary_point.code,
+            "difficulty": target.difficulty.value,
+            "bloom_level": target.bloom_level.value,
+            "stem": "题干内容",
+            "options": [
+                {"key": "A", "text": "选项内容"},
+                {"key": "B", "text": "选项内容"},
+                {"key": "C", "text": "选项内容"},
+                {"key": "D", "text": "选项内容"},
+            ],
+            "answer": {"correct_keys": ["A"]},
+            "analysis": "答案解析",
+            "error_cause_hint": "错误原因提示",
+            "self_assessed_difficulty": target.difficulty.value,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     prompt_lines = [
             "请生成一道符合以下约束的单选题。",
             f"subject_code: {target.subject_code}",
@@ -96,6 +119,13 @@ def build_generation_messages(
                 "输出 JSON 必须包含字段：type、subject_code、knowledge_point_codes、"
                 "primary_knowledge_point_code、difficulty、bloom_level、stem、options、"
                 "answer、analysis、error_cause_hint、self_assessed_difficulty。"
+            ),
+            "严格按以下 JSON 结构和字段类型输出，示例中的文字只用于说明结构：",
+            output_example,
+            (
+                "options 必须是对象列表，不能改成以 A、B、C、D 为键的对象；"
+                "self_assessed_difficulty 只能填写 basic、intermediate 或 advanced，"
+                "并须与本次 difficulty 保持一致。"
             ),
         ]
     if feedback:

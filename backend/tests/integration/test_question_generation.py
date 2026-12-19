@@ -466,6 +466,7 @@ async def test_pipeline_persists_two_private_questions_atomically_with_usage(
         await session.rollback()
         finished = await store.get_task_for_user(task.id, harness.ids.users[0])
         assert finished.status is TaskStatus.SUCCEEDED
+        assert finished.progress["stage"] == "persisting"
         assert finished.progress["succeeded"] == 2
         assert finished.result is not None
         assert len(finished.result["question_ids"]) == 2

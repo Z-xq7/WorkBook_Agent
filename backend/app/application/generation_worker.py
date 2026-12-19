@@ -237,7 +237,7 @@ async def _heartbeat_loop(
                 await SqlAlchemyGenerationTaskStore(session).heartbeat(
                     task_id,
                     worker_id,
-                    {"stage": "generating"},
+                    {},
                 )
         except GenerationJobLost:
             return

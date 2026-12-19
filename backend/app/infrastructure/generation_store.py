@@ -535,6 +535,7 @@ class SqlAlchemyGenerationTaskStore:
             task = await self._task_for_worker(task_id, worker_id)
             now = datetime.now(UTC)
             task.heartbeat_at = now
+            task.progress = {**task.progress, "stage": stage.value}
             step = await self._step_for_update(task_id, question_index)
             if step is None:
                 step = TaskStepRecord(

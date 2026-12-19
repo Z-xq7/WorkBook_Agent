@@ -822,7 +822,6 @@ class QuestionGenerator:
                 task.id,
                 worker_id,
                 {
-                    "stage": TaskStage.GENERATING.value,
                     "target": target,
                     "succeeded": succeeded,
                     "failed": failed,
