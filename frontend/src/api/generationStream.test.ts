@@ -265,4 +265,27 @@ describe("generation stream controller", () => {
     await expect(running).resolves.toBeNull();
     expect(openStream).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps polling after a transient calibration failure", async () => {
+    const waits: number[] = [];
+    const getTask = vi
+      .fn()
+      .mockResolvedValueOnce(task("running"))
+      .mockRejectedValueOnce(new Error("temporary network failure"))
+      .mockResolvedValueOnce(task("succeeded"));
+    const openStream = vi.fn().mockRejectedValue(new Error("offline"));
+
+    const result = await runGenerationStream(
+      options({
+        getTask,
+        openStream,
+        wait: async (milliseconds) => {
+          waits.push(milliseconds);
+        },
+      }),
+    );
+
+    expect(result?.status).toBe("succeeded");
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 8000, 2000]);
+  });
 });

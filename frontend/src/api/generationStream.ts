@@ -4,7 +4,7 @@ import {
   type GenerationTask,
   type GenerationTaskStatus,
 } from "./generation";
-import { apiClient } from "./http";
+import { ApiError, apiClient } from "./http";
 import { consumeSse, type SseEvent } from "./sse";
 
 export type GenerationStreamMode =
@@ -273,7 +273,22 @@ export async function runGenerationStream(
 
     options.onModeChange("polling");
     while (!aborted()) {
-      const snapshot = await getTask(options.taskId);
+      let snapshot: GenerationTask;
+      try {
+        snapshot = await getTask(options.taskId);
+      } catch (error) {
+        if (
+          aborted() ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return null;
+        }
+        if (error instanceof ApiError && error.status < 500) {
+          throw error;
+        }
+        await wait(2_000, options.signal);
+        continue;
+      }
       options.onSnapshot(snapshot);
       if (isTerminal(snapshot.status)) {
         deliver(eventFromTask(snapshot));

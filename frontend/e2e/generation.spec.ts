@@ -116,6 +116,12 @@ test("student creates, watches and reopens a generated exercise", async ({
     path: "../.local/visual-review/generation-375.png",
     fullPage: true,
   });
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "生成完成" })).toBeVisible();
