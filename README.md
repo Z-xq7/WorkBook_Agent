@@ -163,6 +163,29 @@ Set-Location ..
 
 `app.worker` 已并行运行资料处理与题目生成两个循环，可使用 `python -m app.worker` 单独启动。真实模型验证必须至少完成一次真实任务并核对题目、用量与日志；未配置真实密钥时不得把确定性假适配器的结果表述为真实模型联通。
 
+## 实时生成体验
+
+登录后从顶栏进入 `/generate`，选择课程、章节中的考点、题量和难度即可创建练习。页面创建成功后把 `task_id` 写入地址栏查询参数，刷新页面会自动恢复任务；学生与管理员都可以使用该入口。当前阶段只展示题干、选项和必要元数据，不提供作答、提交或判分，登录用户只能读取自己的练习。
+
+`GET /api/v1/generation-tasks/{任务ID}/stream` 是所有者鉴权的数据库驱动 SSE 接口，不依赖进程内事件总线或新增事件表。接口每秒用独立短会话读取任务快照，推送以下四类事件：
+
+- `stage_changed`：当前生成阶段、目标数、成功数和失败数；
+- `first_question_ready`：第一题通过全部质量闸门并可供本人查看；
+- `question_ready`：后续题目原子落库；
+- `task_finished`：成功、部分成功、失败或取消终态。
+
+事件是幂等快照，不承诺严格只投递一次。前端使用带内存访问令牌的 `fetch` 流读取而非原生 `EventSource`，按题目 ID 去重；连接失败后最多重连 5 次，间隔依次为 1、2、4、8、8 秒，仍失败则每 2 秒调用任务查询接口校准。服务端每 15 秒发送 SSE 注释心跳，终态后关闭连接；刷新或重新连接时从数据库快照恢复已有题目与最终状态。
+
+`GET /api/v1/exercises/{练习ID}` 只返回当前用户的不可变练习快照，按题号升序提供题干、选项、难度、认知层次、主考点和 AI 生成说明。该接口明确不返回答案、解析、错因提示、质量分、来源模型、向量或 Prompt。任务取消后当前模型请求可以自然结束，但不会新增题目；零题任务保留 `abandoned` 状态且不显示伪题目。
+
+Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁止触发真实模型账单：
+
+```powershell
+.\scripts\start-local.ps1 -UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate
+```
+
+`-UseFakeLlm` 会在读取 `.local/env.local` 后把当前进程的 `LLM_PROVIDER` 设为 `deterministic_fake`；不传该开关时保持本地配置。真实生成仍只允许 `deepseek-flash`，不能用假适配器的页面通过结果代替真实联通验证。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -223,6 +246,8 @@ npm run e2e -- --project=chromium
 - `POST /api/v1/generation-tasks` 创建生成任务
 - `GET /api/v1/generation-tasks/{任务ID}` 查询生成任务
 - `DELETE /api/v1/generation-tasks/{任务ID}` 取消生成任务
+- `GET /api/v1/generation-tasks/{任务ID}/stream` 订阅实时生成进度
+- `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
 - `GET /healthz`
 - `GET /readyz`
 
