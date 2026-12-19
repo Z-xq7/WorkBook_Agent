@@ -44,7 +44,7 @@ async def _run_document_worker(
     identity = worker_id or default_worker_id()
     engine = create_engine(settings)
     sessions = create_session_factory(engine)
-    embeddings = create_embedding_provider(settings)
+    embeddings = await asyncio.to_thread(create_embedding_provider, settings)
     storage = LocalDocumentStorage(settings.storage_root)
     parser = DocumentTextParser()
     next_scan = 0.0

@@ -73,8 +73,8 @@ async def run_generation_worker(
     sessions = create_session_factory(engine)
     owned_llm = llm_provider is None
     owned_embeddings = embeddings is None
-    llm = llm_provider or create_llm_provider(settings)
-    embedding_provider = embeddings or create_embedding_provider(settings)
+    llm = llm_provider
+    embedding_provider = embeddings
     next_scan = 0.0
     logger.info("generation_worker_started worker_id=%s", identity)
     try:
@@ -114,6 +114,16 @@ async def run_generation_worker(
                     )
                     if task is not None:
                         claimed = True
+                        if llm is None:
+                            llm = await asyncio.to_thread(
+                                create_llm_provider,
+                                settings,
+                            )
+                        if embedding_provider is None:
+                            embedding_provider = await asyncio.to_thread(
+                                create_embedding_provider,
+                                settings,
+                            )
                         await _process_task(
                             settings=settings,
                             sessions=sessions,
@@ -137,9 +147,9 @@ async def run_generation_worker(
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=poll_interval)
     finally:
-        if owned_llm:
+        if owned_llm and llm is not None:
             await llm.close()
-        if owned_embeddings:
+        if owned_embeddings and embedding_provider is not None:
             await embedding_provider.close()
         await engine.dispose()
         logger.info("generation_worker_stopped worker_id=%s", identity)
