@@ -72,7 +72,7 @@ Expected: FAIL，模块与配置字段尚不存在。
 
 - [ ] **Step 3: 实现端口、真实适配器、假适配器与工厂**
 
-真实适配器每次调用只发送一次 HTTP 请求，不内部重试；用 `SecretStr` 读取密钥，解析 `choices[0].message.content`、`usage`、`model` 和响应 ID。异常使用 `from None` 脱敏。假适配器使用输入摘要生成稳定 JSON，并在测试中可注入错误序列，但不读取生产环境开关。`LLM_PROVIDER` 在开发与测试环境默认 `deterministic_fake`，生产环境若仍为假适配器则启动配置校验失败。
+真实适配器每次调用只发送一次 HTTP 请求，不内部重试；用 `SecretStr` 读取密钥，解析 `choices[0].message.content`、`usage`、`model` 和响应 ID。异常使用 `from None` 脱敏。假适配器使用输入摘要生成稳定 JSON，并在测试中可注入错误序列，但不读取生产环境开关。`LLM_PROVIDER` 只允许 `deepseek_flash` 与 `deterministic_fake`，开发与测试环境默认 `deterministic_fake`，生产环境若仍为假适配器则启动配置校验失败。
 
 - [ ] **Step 4: 验证配置与 Provider 测试**
 

@@ -142,7 +142,7 @@ class LlmProvider(Protocol):
 - 支持 JSON 模式参数 `response_format={"type":"json_object"}`。
 - 解析 `choices[0].message.content`、`usage`、`model`、响应 ID 和耗时。
 - 配置项：
-  - `LLM_PROVIDER=openai_compatible | deterministic_fake`
+  - `LLM_PROVIDER=deepseek_flash | deterministic_fake`
   - `LLM_API_BASE`
   - `LLM_API_KEY`，使用 `SecretStr`
   - `LLM_MODEL`
@@ -152,7 +152,7 @@ class LlmProvider(Protocol):
   - `LLM_MAX_CONCURRENCY=3`
 - 费用仅按本地配置单价估算，不把某个估算值宣称为厂商官方报价。
 
-用户尚未提供真实对话模型名称与密钥。本阶段可以先完成适配器、MockTransport 测试与假适配器；真实联通应等待用户提供配置后再执行，不在自动化测试中调用真实模型。
+用户已确认只使用 `deepseek-flash`，不启用其他对话模型。真实密钥只写入被忽略的 `.local/env.local`；适配器测试使用 MockTransport，完成后再用真实配置做一次最小连通检查。自动化测试仍不调用真实模型。
 
 ### 5.4 确定性假适配器
 
@@ -445,7 +445,7 @@ API 只返回稳定码与安全中文消息；任务步骤和用量记录保存�
 
 `.env.example` 新增无密钥占位项：
 
-- `LLM_PROVIDER=deterministic_fake` 或 `openai_compatible`
+- `LLM_PROVIDER=deterministic_fake` 或 `deepseek_flash`
 - `LLM_API_BASE`
 - `LLM_API_KEY=replace-me`
 - `LLM_MODEL=replace-me`
@@ -516,4 +516,4 @@ API 只返回稳定码与安全中文消息；任务步骤和用量记录保存�
 2. Provider 不隐藏重试，生成管线负责重试并逐次记录用量。
 3. 创建生成任务同时创建 `preparing` 练习会话，遵循概要设计 9.1.1。
 4. 任务取消、超时或部分成功时保留已经接受并落库的题目，不自动回滚或重放模型调用。
-5. 真实 LLM 配置尚未提供；先实现适配器和假适配器，真实联通在配置到位后执行。
+5. 真实 DeepSeek Flash 配置已提供；自动化测试使用假适配器，真实配置只做显式最小联通，不进入默认测试矩阵。
