@@ -42,6 +42,24 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = 30.0
     embedding_max_concurrency: int = 3
     embedding_input_price_yuan_per_million: float = 0.5
+    llm_provider: Literal["deterministic_fake", "deepseek_flash"] = (
+        "deterministic_fake"
+    )
+    llm_api_base: str = "https://api.deepseek.com"
+    llm_api_key: SecretStr | None = None
+    llm_model: str = "deepseek-flash"
+    llm_timeout_seconds: float = 30.0
+    llm_question_timeout_seconds: float = 20.0
+    llm_task_timeout_seconds: float = 90.0
+    llm_heartbeat_timeout_seconds: float = 60.0
+    llm_max_concurrency: int = 3
+    llm_global_task_concurrency: int = 5
+    llm_max_transient_retries: int = 2
+    llm_input_price_yuan_per_million: float = 0.0
+    llm_output_price_yuan_per_million: float = 0.0
+    generation_dedup_threshold: float = 0.85
+    generation_scorecard_threshold: float = 4.0
+    generation_rag_top_k: int = 3
 
     @field_validator("database_url")
     @classmethod
@@ -106,10 +124,91 @@ class Settings(BaseSettings):
             raise ValueError("Embedding 单价不能为负数")
         return value
 
+    @field_validator("llm_api_base")
+    @classmethod
+    def require_llm_https_base(cls, value: str) -> str:
+        clean = value.strip().rstrip("/")
+        if not clean.startswith("https://"):
+            raise ValueError("LLM_API_BASE 必须使用 HTTPS")
+        return clean
+
+    @field_validator("llm_model")
+    @classmethod
+    def require_deepseek_flash(cls, value: str) -> str:
+        if value != "deepseek-flash":
+            raise ValueError("本系统只允许使用 deepseek-flash")
+        return value
+
+    @field_validator("llm_max_concurrency")
+    @classmethod
+    def require_llm_concurrency(cls, value: int) -> int:
+        if not 1 <= value <= 3:
+            raise ValueError("LLM 并发数必须在 1 到 3 之间")
+        return value
+
+    @field_validator(
+        "llm_timeout_seconds",
+        "llm_question_timeout_seconds",
+        "llm_task_timeout_seconds",
+        "llm_heartbeat_timeout_seconds",
+    )
+    @classmethod
+    def require_positive_llm_timeout(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("LLM 超时时间必须大于 0")
+        return value
+
+    @field_validator("llm_global_task_concurrency")
+    @classmethod
+    def require_global_generation_concurrency(cls, value: int) -> int:
+        if not 1 <= value <= 10:
+            raise ValueError("全局生成并发数必须在 1 到 10 之间")
+        return value
+
+    @field_validator("llm_max_transient_retries")
+    @classmethod
+    def require_llm_retry_limit(cls, value: int) -> int:
+        if not 0 <= value <= 2:
+            raise ValueError("LLM 瞬时重试次数必须在 0 到 2 之间")
+        return value
+
+    @field_validator(
+        "llm_input_price_yuan_per_million",
+        "llm_output_price_yuan_per_million",
+    )
+    @classmethod
+    def require_nonnegative_llm_price(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("LLM 单价不能为负数")
+        return value
+
+    @field_validator("generation_dedup_threshold")
+    @classmethod
+    def require_dedup_threshold(cls, value: float) -> float:
+        if not 0 <= value <= 1:
+            raise ValueError("题目去重阈值必须在 0 到 1 之间")
+        return value
+
+    @field_validator("generation_scorecard_threshold")
+    @classmethod
+    def require_scorecard_threshold(cls, value: float) -> float:
+        if not 0 <= value <= 5:
+            raise ValueError("质量评分阈值必须在 0 到 5 之间")
+        return value
+
+    @field_validator("generation_rag_top_k")
+    @classmethod
+    def require_generation_rag_top_k(cls, value: int) -> int:
+        if not 1 <= value <= 10:
+            raise ValueError("生成检索 Top-K 必须在 1 到 10 之间")
+        return value
+
     @model_validator(mode="after")
     def require_secure_cookies_in_production(self) -> Self:
         if self.app_env == "production" and not self.cookie_secure:
             raise ValueError("production deployment requires COOKIE_SECURE=true")
+        if self.app_env == "production" and self.llm_provider == "deterministic_fake":
+            raise ValueError("production deployment cannot use deterministic_fake LLM")
         return self
 
     @property

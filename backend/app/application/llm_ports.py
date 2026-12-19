@@ -1,0 +1,67 @@
+"""题目生成与后续 AI 功能使用的大语言模型端口。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class LlmMessage:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class LlmUsage:
+    input_tokens: int
+    output_tokens: int
+    cached_input_tokens: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class LlmResult:
+    text: str
+    model: str
+    usage: LlmUsage | None
+    latency_ms: int
+    provider_request_id: str | None = None
+
+
+class LlmServiceError(Exception):
+    code = "LLM_FAILURE"
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cached_input_tokens: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+        self.cached_input_tokens = cached_input_tokens
+
+
+class LlmTransientError(LlmServiceError):
+    code = "LLM_TEMPORARY_FAILURE"
+
+
+class LlmPermanentError(LlmServiceError):
+    code = "LLM_PERMANENT_FAILURE"
+
+
+class LlmProvider(Protocol):
+    async def chat(
+        self,
+        *,
+        feature: str,
+        messages: tuple[LlmMessage, ...],
+        temperature: float,
+        response_format: dict[str, object] | None,
+        timeout_seconds: float,
+    ) -> LlmResult: ...
+
+    async def close(self) -> None: ...
