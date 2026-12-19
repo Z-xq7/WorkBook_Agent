@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护，以及课程资料解析、后台向量化和 pgvector 证据检索。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索，以及基于 DeepSeek Flash 的单选题生成任务底座。
 
 ## 本地前置条件
 
@@ -128,6 +128,41 @@ Embedding 配置位于 `.env.example`，真实值只写入被 Git 忽略的 `.lo
 
 自动化测试和 Playwright E2E 始终使用确定性假 Embedding；只有显式运行真实开发环境或连通检查脚本时才访问火山方舟。
 
+## 题目生成与 DeepSeek Flash
+
+当前生成阶段只真实生成单选题，单任务题量为 1 到 5 题；题目 Schema 与数据库结构已按最终六种题型建立。创建任务会在同一事务中创建 `preparing` 练习会话、生成任务和幂等记录，提交后由独立 Worker 执行。全部质量闸门通过后，题目以 `auto_passed + private` 写入私有题库；失败、取消、超时和重启均不会留下半道题或错误练习状态。
+
+LLM 配置只允许以下两种适配器：
+
+- `LLM_PROVIDER=deepseek_flash`：真实 DeepSeek Flash，本系统请求的模型固定为 `deepseek-flash`
+- `LLM_PROVIDER=deterministic_fake`：仅用于自动化测试和离线流程验证；生产环境拒绝启动
+
+`.local/env.local` 中的真实配置项如下，密钥不得写入仓库、文档、日志或提交：
+
+```dotenv
+LLM_PROVIDER=deepseek_flash
+LLM_API_BASE=https://api.deepseek.com
+LLM_API_KEY=在本机填写真实密钥
+LLM_MODEL=deepseek-flash
+```
+
+可调整项位于 `.env.example`，包括单次请求、单题和整任务超时，心跳超时，单进程并发与全局任务并发，瞬时错误重试次数，检索 Top-K、去重与评分阈值，以及 `LLM_INPUT_PRICE_YUAN_PER_MILLION`、`LLM_OUTPUT_PRICE_YUAN_PER_MILLION` 费用估算单价。单价默认值为 `0`，只表示尚未配置价格，不代表模型免费；`model_usages` 始终保存真实 Token 与缓存 Token，配置正式单价后新调用会累计估算费用。
+
+真实联调时先在本地执行迁移，再通过启动脚本启动 API、Worker 和前端：
+
+```powershell
+Set-Location backend
+..\.venv\Scripts\python.exe -m alembic upgrade head
+Set-Location ..
+.\scripts\start-local.ps1
+```
+
+登录后以 `POST /api/v1/generation-tasks` 创建任务，请求头必须提供 16 到 64 位的 `Idempotency-Key`。响应返回 `task_id` 和 `exercise_id`，随后用 `GET /api/v1/generation-tasks/{task_id}` 查询进度与结果。相同用户、幂等键和规范化请求在 24 小时内返回原资源；相同键携带不同请求返回 `409 IDEMPOTENCY_KEY_CONFLICT`；同一用户对同一排序考点集合已有 `preparing/ongoing` 练习时返回 `409 GENERATION_ACTIVE_SCOPE_EXISTS`。
+
+`DELETE /api/v1/generation-tasks/{task_id}` 取消任务。待处理任务直接转 `cancelled`；运行中任务允许当前模型请求自然结束后记录真实用量，但不再落库候选题目。其他用户查询或取消任务统一返回 `404`。终态响应不包含 Prompt、完整模型原始响应、密钥或内部 Worker 详情。
+
+`app.worker` 已并行运行资料处理与题目生成两个循环，可使用 `python -m app.worker` 单独启动。真实模型验证必须至少完成一次真实任务并核对题目、用量与日志；未配置真实密钥时不得把确定性假适配器的结果表述为真实模型联通。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -185,6 +220,9 @@ npm run e2e -- --project=chromium
 - `PATCH /api/v1/admin/knowledge-base/documents/{资料ID}` 修改归属、标题或停用状态
 - `GET /api/v1/admin/knowledge-base/documents/{资料ID}/chunks` 分页查看片段
 - `POST /api/v1/admin/knowledge-base/retrieve-test` 基于 pgvector 的检索测试
+- `POST /api/v1/generation-tasks` 创建生成任务
+- `GET /api/v1/generation-tasks/{任务ID}` 查询生成任务
+- `DELETE /api/v1/generation-tasks/{任务ID}` 取消生成任务
 - `GET /healthz`
 - `GET /readyz`
 
