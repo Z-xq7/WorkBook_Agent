@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from types import FrameType
 
 from app.application.document_processing import DocumentProcessor
+from app.application.generation_worker import run_generation_worker
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
 from app.infrastructure.document_parsers import DocumentTextParser
@@ -30,7 +31,7 @@ def default_worker_id() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
 
 
-async def run_worker(
+async def _run_document_worker(
     settings: Settings,
     stop_event: asyncio.Event | None = None,
     *,
@@ -98,6 +99,40 @@ async def run_worker(
         await embeddings.close()
         await engine.dispose()
         logger.info("worker_stopped worker_id=%s", identity)
+
+
+async def run_worker(
+    settings: Settings,
+    stop_event: asyncio.Event | None = None,
+    *,
+    worker_id: str | None = None,
+    poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
+    scan_interval: float = DEFAULT_SCAN_INTERVAL_SECONDS,
+    heartbeat_timeout: float = DEFAULT_HEARTBEAT_TIMEOUT_SECONDS,
+) -> None:
+    stop = stop_event or asyncio.Event()
+    identity = worker_id or default_worker_id()
+    async with asyncio.TaskGroup() as group:
+        group.create_task(
+            _run_document_worker(
+                settings,
+                stop,
+                worker_id=identity,
+                poll_interval=poll_interval,
+                scan_interval=scan_interval,
+                heartbeat_timeout=heartbeat_timeout,
+            )
+        )
+        group.create_task(
+            run_generation_worker(
+                settings,
+                stop,
+                worker_id=f"generation-{identity}",
+                poll_interval=poll_interval,
+                scan_interval=scan_interval,
+                heartbeat_timeout=heartbeat_timeout,
+            )
+        )
 
 
 def install_stop_handlers(stop_event: asyncio.Event) -> None:
