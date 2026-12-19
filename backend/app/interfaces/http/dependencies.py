@@ -13,6 +13,7 @@ from app.application.auth_ports import (
     MissingAccessToken,
 )
 from app.application.auth_service import AuthService
+from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
 from app.core.security import PasswordHasher
@@ -21,6 +22,7 @@ from app.infrastructure.auth_store import SqlAlchemyAuthStore
 from app.infrastructure.document_parsers import DocumentTextParser
 from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.embedding_providers import create_embedding_provider
+from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
@@ -104,3 +106,15 @@ async def get_knowledge_base_service(
             )
     finally:
         await embeddings.close()
+
+
+async def get_generation_task_service(
+    request: Request,
+) -> AsyncIterator[GenerationTaskService]:
+    settings = request.app.state.settings
+    async with request.app.state.session_factory() as session:
+        yield GenerationTaskService(
+            store=SqlAlchemyGenerationTaskStore(session),
+            model=settings.llm_model,
+            global_limit=settings.llm_global_task_concurrency,
+        )

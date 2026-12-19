@@ -1,0 +1,418 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import asyncpg
+import httpx
+import pytest
+
+from app.application.generation_ports import CreateGenerationTaskCommand
+from app.core.config import Settings
+from app.core.security import PasswordHasher
+from app.domain.generation import TaskStatus
+from app.domain.knowledge import Difficulty
+from app.domain.questions import QuestionType
+from app.infrastructure.db import UserRecord
+from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
+from app.infrastructure.knowledge_models import (
+    ChapterRecord,
+    KnowledgePointRecord,
+    SubjectRecord,
+)
+from app.interfaces.http.app import create_app
+
+BACKEND = Path(__file__).resolve().parents[2]
+PASSWORD = "generation api integration password"
+
+
+def migrate(test_database_url: str) -> None:
+    environment = os.environ.copy()
+    environment["DATABASE_URL"] = test_database_url
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=BACKEND,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@dataclass(frozen=True)
+class ApiScope:
+    users: tuple[UUID, ...]
+    subject: UUID
+    points: tuple[UUID, ...]
+
+
+@dataclass(frozen=True)
+class GenerationApiHarness:
+    client: httpx.AsyncClient
+    app: object
+    scope: ApiScope
+    database_url: str
+    first_student: dict[str, str]
+    second_student: dict[str, str]
+
+
+@pytest.fixture
+async def generation_api(
+    empty_test_database: None,
+    test_database_url: str,
+) -> AsyncIterator[GenerationApiHarness]:
+    migrate(test_database_url)
+    settings = Settings.load().model_copy(update={"database_url": test_database_url})
+    app = create_app(settings)
+    users = tuple(uuid4() for _ in range(7))
+    subject_id, chapter_id = uuid4(), uuid4()
+    point_ids = (uuid4(), uuid4(), uuid4())
+    password_hash = PasswordHasher().hash(PASSWORD)
+    async with app.state.session_factory() as session:
+        session.add_all(
+            [
+                UserRecord(
+                    id=user_id,
+                    login=f"generation-api-{index}@example.com",
+                    password_hash=password_hash,
+                    role="student",
+                    status="active",
+                )
+                for index, user_id in enumerate(users)
+            ]
+        )
+        await session.flush()
+        session.add(
+            SubjectRecord(
+                id=subject_id,
+                code="python",
+                name="Python 程序设计",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        await session.flush()
+        session.add(
+            ChapterRecord(
+                id=chapter_id,
+                subject_id=subject_id,
+                code="loops",
+                name="循环结构",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        await session.flush()
+        session.add_all(
+            [
+                KnowledgePointRecord(
+                    id=point_id,
+                    subject_id=subject_id,
+                    chapter_id=chapter_id,
+                    code=code,
+                    name=f"考点 {index}",
+                    description=None,
+                    reference_difficulty="basic",
+                    bloom_levels=["understand", "apply"],
+                    sort_order=index,
+                    is_active=True,
+                )
+                for index, (point_id, code) in enumerate(
+                    zip(point_ids, ("loops.for", "loops.while", "loops.break"), strict=True)
+                )
+            ]
+        )
+        await session.commit()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        first = await sign_in(client, "generation-api-0@example.com")
+        second = await sign_in(client, "generation-api-1@example.com")
+        yield GenerationApiHarness(
+            client=client,
+            app=app,
+            scope=ApiScope(users=users, subject=subject_id, points=point_ids),
+            database_url=test_database_url,
+            first_student=first,
+            second_student=second,
+        )
+    await app.state.engine.dispose()
+
+
+async def sign_in(client: httpx.AsyncClient, login: str) -> dict[str, str]:
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"login": login, "password": PASSWORD},
+    )
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def payload(harness: GenerationApiHarness, **updates: object) -> dict[str, object]:
+    value: dict[str, object] = {
+        "subject_id": str(harness.scope.subject),
+        "knowledge_point_ids": [str(harness.scope.points[0])],
+        "question_counts": {"single_choice": 2},
+        "difficulty": "auto",
+        "bloom_levels": [],
+    }
+    value.update(updates)
+    return value
+
+
+async def create_via_api(
+    harness: GenerationApiHarness,
+    *,
+    key: str = "generation-request-001",
+    headers: dict[str, str] | None = None,
+    body: dict[str, object] | None = None,
+) -> httpx.Response:
+    return await harness.client.post(
+        "/api/v1/generation-tasks",
+        headers={
+            **(headers or harness.first_student),
+            **({"Idempotency-Key": key} if key else {}),
+        },
+        json=body or payload(harness),
+    )
+
+
+async def fetch_rows(database_url: str, query: str, *arguments: object):
+    connection = await asyncpg.connect(
+        database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    )
+    try:
+        return await connection.fetch(query, *arguments)
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_create_query_cancel_and_owner_isolation(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    assert (
+        await harness.client.post(
+            "/api/v1/generation-tasks",
+            headers={"Idempotency-Key": "generation-request-001"},
+            json=payload(harness),
+        )
+    ).status_code == 401
+
+    created = await create_via_api(harness)
+    assert created.status_code == 202
+    body = created.json()
+    task_id = body["task_id"]
+    exercise_id = body["exercise_id"]
+    assert body["status"] == "pending"
+    assert body["queued"] is False
+    assert body["queue_position"] is None
+
+    queried = await harness.client.get(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.first_student,
+    )
+    assert queried.status_code == 200
+    task = queried.json()
+    assert task["task_id"] == task_id
+    assert task["exercise_id"] == exercise_id
+    assert task["status"] == "pending"
+    assert task["stage"] == "retrieving"
+    assert task["target"] == 2
+    assert task["succeeded"] == 0
+    assert task["failed"] == 0
+    assert task["model"] == "deepseek-flash"
+    assert "worker_id" not in task
+    assert "params" not in task
+
+    hidden = await harness.client.get(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.second_student,
+    )
+    assert hidden.status_code == 404
+    hidden_cancel = await harness.client.delete(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.second_student,
+    )
+    assert hidden_cancel.status_code == 404
+
+    cancelled = await harness.client.delete(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.first_student,
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    repeated = await harness.client.delete(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.first_student,
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == "cancelled"
+
+    exercise = await fetch_rows(
+        harness.database_url,
+        "SELECT status FROM exercises WHERE id = $1",
+        UUID(exercise_id),
+    )
+    assert exercise[0]["status"] == "abandoned"
+
+
+@pytest.mark.asyncio
+async def test_idempotency_validation_conflicts_and_replay(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    missing = await create_via_api(harness, key="")
+    assert missing.status_code == 400
+    assert missing.json()["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+
+    invalid = await create_via_api(harness, key="short")
+    assert invalid.status_code == 400
+    assert invalid.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
+
+    first = await create_via_api(harness)
+    assert first.status_code == 202
+    replay = await create_via_api(harness)
+    assert replay.status_code == 202
+    assert replay.json()["task_id"] == first.json()["task_id"]
+    assert replay.json()["exercise_id"] == first.json()["exercise_id"]
+
+    conflict = await create_via_api(
+        harness,
+        body=payload(harness, question_counts={"single_choice": 1}),
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+
+    same_scope = await create_via_api(
+        harness,
+        key="generation-request-002",
+    )
+    assert same_scope.status_code == 409
+    assert same_scope.json()["code"] == "GENERATION_ACTIVE_SCOPE_EXISTS"
+    assert same_scope.json()["details"]["existing_task_id"] == first.json()["task_id"]
+    assert same_scope.json()["details"]["existing_exercise_id"] == first.json()[
+        "exercise_id"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_rejects_unsupported_types_counts_and_invalid_scope(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    unsupported_type = await create_via_api(
+        harness,
+        key="generation-request-type",
+        body=payload(harness, question_counts={"multiple_choice": 1}),
+    )
+    assert unsupported_type.status_code == 422
+    assert unsupported_type.json()["code"] == "GENERATION_TYPE_NOT_SUPPORTED"
+
+    unsupported_count = await create_via_api(
+        harness,
+        key="generation-request-count",
+        body=payload(harness, question_counts={"single_choice": 6}),
+    )
+    assert unsupported_count.status_code == 422
+    assert unsupported_count.json()["code"] == "GENERATION_COUNT_NOT_SUPPORTED"
+
+    invalid_scope = await create_via_api(
+        harness,
+        key="generation-request-scope",
+        body=payload(harness, subject_id=str(uuid4())),
+    )
+    assert invalid_scope.status_code == 422
+    assert invalid_scope.json()["code"] == "GENERATION_SCOPE_INVALID"
+
+    invalid_bloom = await create_via_api(
+        harness,
+        key="generation-request-bloom",
+        body=payload(harness, bloom_levels=["remember"]),
+    )
+    assert invalid_bloom.status_code == 422
+    assert invalid_bloom.json()["code"] == "GENERATION_SCOPE_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_completed_task_cannot_be_cancelled(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="generation-request-complete",
+    )
+    task_id = UUID(created.json()["task_id"])
+    async with harness.app.state.session_factory() as session:
+        store = SqlAlchemyGenerationTaskStore(session)
+        claimed = await store.claim_task(
+            "worker-api",
+            global_limit=5,
+            timeout_seconds=90,
+        )
+        assert claimed is not None
+        await store.finish_task(
+            task_id,
+            "worker-api",
+            status=TaskStatus.SUCCEEDED,
+            result={"exercise_id": created.json()["exercise_id"]},
+            error_code=None,
+            error_message=None,
+        )
+
+    response = await harness.client.delete(
+        f"/api/v1/generation-tasks/{task_id}",
+        headers=harness.first_student,
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "GENERATION_TASK_NOT_CANCELLABLE"
+
+
+@pytest.mark.asyncio
+async def test_api_reports_queue_position_when_five_tasks_are_running(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    async with harness.app.state.session_factory() as session:
+        store = SqlAlchemyGenerationTaskStore(session)
+        for index, user_id in enumerate(harness.scope.users[2:]):
+            await store.create_task(
+                user_id=user_id,
+                idempotency_key=f"generation-running-{index:03d}",
+                request_hash=f"{index:064x}",
+                command=CreateGenerationTaskCommand(
+                    subject_id=harness.scope.subject,
+                    knowledge_point_ids=(harness.scope.points[0],),
+                    question_counts={QuestionType.SINGLE_CHOICE: 1},
+                    difficulty=Difficulty.BASIC,
+                    bloom_levels=(),
+                ),
+                global_limit=5,
+            )
+        claimed = [
+            await store.claim_task(
+                f"worker-queue-{index}",
+                global_limit=5,
+                timeout_seconds=90,
+            )
+            for index in range(5)
+        ]
+        assert all(task is not None for task in claimed)
+
+    response = await create_via_api(
+        harness,
+        key="generation-request-queued",
+        body=payload(harness, question_counts={"single_choice": 1}),
+    )
+    assert response.status_code == 202
+    assert response.json()["queued"] is True
+    assert response.json()["queue_position"] == 1

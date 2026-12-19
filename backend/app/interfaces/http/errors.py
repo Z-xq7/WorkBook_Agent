@@ -7,6 +7,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.application.generation_ports import (
+    GenerationActiveScopeExists,
+    GenerationCountNotSupported,
+    GenerationScopeInvalid,
+    GenerationTaskNotCancellable,
+    GenerationTaskNotFound,
+    GenerationTypeNotSupported,
+    IdempotencyKeyConflict,
+)
 from app.application.knowledge_base_ports import (
     DocumentDuplicate,
     DocumentInvalid,
@@ -213,6 +222,67 @@ def install_error_handlers(app: FastAPI) -> None:
             502,
             error.code,
             "Embedding 请求失败，请检查模型配置",
+        )
+
+    @app.exception_handler(GenerationScopeInvalid)
+    async def handle_generation_scope(
+        request: Request, error: GenerationScopeInvalid
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(GenerationTypeNotSupported)
+    async def handle_generation_type(
+        request: Request, error: GenerationTypeNotSupported
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(GenerationCountNotSupported)
+    async def handle_generation_count(
+        request: Request, error: GenerationCountNotSupported
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(GenerationActiveScopeExists)
+    async def handle_generation_active_scope(
+        request: Request, error: GenerationActiveScopeExists
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            error.code,
+            "该考点范围已有进行中的练习",
+            {
+                "existing_exercise_id": str(error.existing_exercise_id),
+                "existing_task_id": str(error.existing_task_id),
+            },
+        )
+
+    @app.exception_handler(GenerationTaskNotFound)
+    async def handle_generation_task_not_found(
+        request: Request, _error: GenerationTaskNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, "GENERATION_TASK_NOT_FOUND", "生成任务不存在")
+
+    @app.exception_handler(GenerationTaskNotCancellable)
+    async def handle_generation_task_not_cancellable(
+        request: Request, _error: GenerationTaskNotCancellable
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            "GENERATION_TASK_NOT_CANCELLABLE",
+            "任务已结束，不能取消",
+        )
+
+    @app.exception_handler(IdempotencyKeyConflict)
+    async def handle_idempotency_conflict(
+        request: Request, _error: IdempotencyKeyConflict
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            "IDEMPOTENCY_KEY_CONFLICT",
+            "同一 Idempotency-Key 不能用于不同请求",
         )
 
     @app.exception_handler(StarletteHTTPException)
