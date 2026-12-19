@@ -32,6 +32,10 @@ export interface RequestOptions {
   skipRefresh?: boolean;
 }
 
+export interface StreamOptions {
+  signal?: AbortSignal;
+}
+
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export class HttpClient {
@@ -108,6 +112,39 @@ export class HttpClient {
         return undefined as T;
       }
       return (await response.json()) as T;
+    }
+  }
+
+  async openStream(
+    path: string,
+    options: StreamOptions = {},
+  ): Promise<Response> {
+    let retried = false;
+    while (true) {
+      const headers = new Headers({ Accept: "text/event-stream" });
+      const accessToken = this.bridge.getAccessToken?.();
+      if (accessToken) {
+        headers.set("Authorization", `Bearer ${accessToken}`);
+      }
+      const response = await this.fetchImpl(`/api/v1${path}`, {
+        method: "GET",
+        headers,
+        credentials: "include",
+        signal: options.signal,
+      });
+      if (response.status === 401 && !retried) {
+        if (await this.refreshSession()) {
+          retried = true;
+          continue;
+        }
+      }
+      if (response.status === 401 && retried) {
+        this.bridge.onSessionExpired?.();
+      }
+      if (!response.ok) {
+        throw await this.apiError(response);
+      }
+      return response;
     }
   }
 

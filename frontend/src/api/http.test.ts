@@ -140,4 +140,76 @@ describe("http client", () => {
     expect(init?.body).toBe("课程原始内容");
     expect(new Headers(init?.headers).get("content-type")).toBe("text/csv");
   });
+
+  it("opens an authenticated stream and refreshes once on 401", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("data: ok\n\n"));
+        controller.close();
+      },
+    });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          code: "AUTH_TOKEN_EXPIRED",
+          message: "expired",
+          trace_id: "stream-a",
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+      );
+    const refresh = vi.fn().mockResolvedValue(true);
+    const client = createHttpClient(fetchImpl);
+    client.configure({
+      getAccessToken: () => "stream-token",
+      refreshAccessToken: refresh,
+    });
+
+    const response = await client.openStream(
+      "/generation-tasks/task-1/stream",
+    );
+
+    expect(response.status).toBe(200);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchImpl.mock.calls[1];
+    expect(url).toBe("/api/v1/generation-tasks/task-1/stream");
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      "Bearer stream-token",
+    );
+    expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
+  });
+
+  it("propagates stream abort and maps safe api errors", async () => {
+    const abort = new DOMException("aborted", "AbortError");
+    const abortingFetch = vi.fn<typeof fetch>().mockRejectedValue(abort);
+    const abortedClient = createHttpClient(abortingFetch);
+    const controller = new AbortController();
+
+    await expect(
+      abortedClient.openStream("/generation-tasks/task/stream", {
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(abort);
+    expect(abortingFetch.mock.calls[0][1]?.signal).toBe(controller.signal);
+
+    const failingFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(404, {
+        code: "GENERATION_TASK_NOT_FOUND",
+        message: "生成任务不存在",
+        trace_id: "stream-b",
+      }),
+    );
+    const failingClient = createHttpClient(failingFetch);
+    await expect(
+      failingClient.openStream("/generation-tasks/task/stream"),
+    ).rejects.toMatchObject({
+      status: 404,
+      code: "GENERATION_TASK_NOT_FOUND",
+    });
+  });
 });
