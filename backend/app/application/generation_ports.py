@@ -7,9 +7,9 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-from app.domain.generation import TaskStatus, TaskType
+from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
-from app.domain.questions import QuestionType
+from app.domain.questions import GeneratedQuestion, QuestionType
 
 
 class GenerationScopeInvalid(Exception):
@@ -78,6 +78,22 @@ class GenerationTaskCreated:
     status: TaskStatus
     queued: bool
     queue_position: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationPointContext:
+    id: UUID
+    code: str
+    name: str
+    reference_difficulty: Difficulty
+    bloom_levels: tuple[BloomLevel, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationScopeContext:
+    subject_id: UUID
+    subject_code: str
+    points: tuple[GenerationPointContext, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,3 +183,75 @@ class GenerationTaskStore(Protocol):
         error_code: str | None,
         error_message: str | None,
     ) -> None: ...
+
+
+class QuestionGenerationStore(Protocol):
+    async def load_scope(self, task: GenerationTaskView) -> GenerationScopeContext: ...
+
+    async def exact_stem_exists(
+        self,
+        *,
+        subject_id: UUID,
+        owner_id: UUID,
+        normalized_stem_hash: str,
+    ) -> bool: ...
+
+    async def similar_question_exists(
+        self,
+        *,
+        subject_id: UUID,
+        owner_id: UUID,
+        primary_point_id: UUID,
+        query_vector: tuple[float, ...],
+        embedding_model: str,
+        embedding_dimension: int,
+        threshold: float,
+    ) -> bool: ...
+
+    async def record_step(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        *,
+        question_index: int,
+        stage: TaskStage,
+        status: TaskStepStatus,
+        gate: str | None,
+        attempt: int,
+        detail: dict[str, object],
+    ) -> None: ...
+
+    async def persist_accepted_question(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        *,
+        user_id: UUID,
+        subject_id: UUID,
+        primary_knowledge_point_id: UUID,
+        question_index: int,
+        question: GeneratedQuestion,
+        embedding: tuple[float, ...] | None,
+        embedding_model: str | None,
+        embedding_dimension: int | None,
+        quality_score: float,
+        quality_detail: dict[str, object],
+        source_model: str,
+        attempt: int,
+        step_detail: dict[str, object],
+    ) -> UUID: ...
+
+    async def finalize_task(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        *,
+        status: TaskStatus,
+        result: dict[str, object],
+        error_code: str | None,
+        error_message: str | None,
+    ) -> None: ...
+
+
+class GenerationPipelineStore(GenerationTaskStore, QuestionGenerationStore, Protocol):
+    pass

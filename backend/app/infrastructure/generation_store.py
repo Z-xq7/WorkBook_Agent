@@ -7,14 +7,17 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, text, tuple_, update
+from sqlalchemy import and_, func, or_, select, text, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.application.generation_ports import (
     CreateGenerationTaskCommand,
     GenerationActiveScopeExists,
     GenerationCountNotSupported,
     GenerationJobLost,
+    GenerationPointContext,
+    GenerationScopeContext,
     GenerationScopeInvalid,
     GenerationTaskCreated,
     GenerationTaskNotCancellable,
@@ -24,20 +27,30 @@ from app.application.generation_ports import (
     IdempotencyKeyConflict,
     ModelUsage,
 )
-from app.domain.generation import TaskStatus, TaskType
+from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
-from app.domain.questions import QuestionType
+from app.domain.questions import (
+    GeneratedQuestion,
+    QuestionType,
+    normalize_question_stem,
+)
 from app.infrastructure.generation_models import (
     GenerationTaskRecord,
     IdempotencyRecord,
     ModelUsageRecord,
+    TaskStepRecord,
 )
 from app.infrastructure.knowledge_models import (
     AuditLogRecord,
     KnowledgePointRecord,
     SubjectRecord,
 )
-from app.infrastructure.question_models import ExerciseRecord
+from app.infrastructure.question_models import (
+    ExerciseItemRecord,
+    ExerciseRecord,
+    QuestionKnowledgePointRecord,
+    QuestionRecord,
+)
 
 IDEMPOTENCY_OPERATION = "generation.create"
 IDEMPOTENCY_TTL = timedelta(hours=24)
@@ -409,6 +422,376 @@ class SqlAlchemyGenerationTaskStore:
             task.error_code = error_code
             task.error_message = error_message
             task.finished_at = datetime.now(UTC)
+
+    async def load_scope(self, task: GenerationTaskView) -> GenerationScopeContext:
+        async with self._session.begin():
+            subject_id = UUID(str(task.params["subject_id"]))
+            subject = await self._session.get(SubjectRecord, subject_id)
+            if subject is None:
+                raise GenerationScopeInvalid("任务所属课程不存在")
+            raw_ids = task.params.get("knowledge_point_ids")
+            if not isinstance(raw_ids, list):
+                raise GenerationScopeInvalid("任务缺少考点范围")
+            point_ids = sorted(UUID(str(value)) for value in raw_ids)
+            points = list(
+                await self._session.scalars(
+                    select(KnowledgePointRecord).where(
+                        KnowledgePointRecord.id.in_(point_ids),
+                        KnowledgePointRecord.subject_id == subject_id,
+                    )
+                )
+            )
+            by_id = {point.id: point for point in points}
+            if len(by_id) != len(point_ids):
+                raise GenerationScopeInvalid("任务考点范围已失效")
+            return GenerationScopeContext(
+                subject_id=subject_id,
+                subject_code=subject.code,
+                points=tuple(
+                    GenerationPointContext(
+                        id=point_id,
+                        code=by_id[point_id].code,
+                        name=by_id[point_id].name,
+                        reference_difficulty=Difficulty(
+                            by_id[point_id].reference_difficulty
+                        ),
+                        bloom_levels=tuple(
+                            BloomLevel(level)
+                            for level in by_id[point_id].bloom_levels
+                        ),
+                    )
+                    for point_id in point_ids
+                ),
+            )
+
+    async def exact_stem_exists(
+        self,
+        *,
+        subject_id: UUID,
+        owner_id: UUID,
+        normalized_stem_hash: str,
+    ) -> bool:
+        async with self._session.begin():
+            found = await self._session.scalar(
+                select(QuestionRecord.id)
+                .where(
+                    QuestionRecord.subject_id == subject_id,
+                    QuestionRecord.normalized_stem_hash == normalized_stem_hash,
+                    QuestionRecord.is_deleted.is_(False),
+                    self._visible_candidate_pool(owner_id),
+                )
+                .limit(1)
+            )
+            return found is not None
+
+    async def similar_question_exists(
+        self,
+        *,
+        subject_id: UUID,
+        owner_id: UUID,
+        primary_point_id: UUID,
+        query_vector: tuple[float, ...],
+        embedding_model: str,
+        embedding_dimension: int,
+        threshold: float,
+    ) -> bool:
+        async with self._session.begin():
+            distance = QuestionRecord.embedding.cosine_distance(list(query_vector))
+            found = await self._session.scalar(
+                select(QuestionRecord.id)
+                .join(
+                    QuestionKnowledgePointRecord,
+                    QuestionKnowledgePointRecord.question_id == QuestionRecord.id,
+                )
+                .where(
+                    QuestionRecord.subject_id == subject_id,
+                    QuestionRecord.is_deleted.is_(False),
+                    QuestionRecord.embedding.is_not(None),
+                    QuestionRecord.embedding_model == embedding_model,
+                    QuestionRecord.embedding_dimension == embedding_dimension,
+                    QuestionKnowledgePointRecord.is_primary.is_(True),
+                    QuestionKnowledgePointRecord.knowledge_point_id
+                    == primary_point_id,
+                    distance <= 1.0 - threshold,
+                    self._visible_candidate_pool(owner_id),
+                )
+                .limit(1)
+            )
+            return found is not None
+
+    async def record_step(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        *,
+        question_index: int,
+        stage: TaskStage,
+        status: TaskStepStatus,
+        gate: str | None,
+        attempt: int,
+        detail: dict[str, object],
+    ) -> None:
+        async with self._session.begin():
+            task = await self._task_for_worker(task_id, worker_id)
+            now = datetime.now(UTC)
+            task.heartbeat_at = now
+            step = await self._step_for_update(task_id, question_index)
+            if step is None:
+                step = TaskStepRecord(
+                    id=uuid4(),
+                    task_id=task_id,
+                    question_index=question_index,
+                    stage=stage.value,
+                    status=status.value,
+                    gate=gate,
+                    attempt=attempt,
+                    detail=detail,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self._session.add(step)
+            else:
+                step.stage = stage.value
+                step.status = status.value
+                step.gate = gate
+                step.attempt = attempt
+                step.detail = detail
+                step.updated_at = now
+
+    async def persist_accepted_question(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        *,
+        user_id: UUID,
+        subject_id: UUID,
+        primary_knowledge_point_id: UUID,
+        question_index: int,
+        question: GeneratedQuestion,
+        embedding: tuple[float, ...] | None,
+        embedding_model: str | None,
+        embedding_dimension: int | None,
+        quality_score: float,
+        quality_detail: dict[str, object],
+        source_model: str,
+        attempt: int,
+        step_detail: dict[str, object],
+    ) -> UUID:
+        async with self._session.begin():
+            task = await self._task_for_worker(task_id, worker_id)
+            if task.user_id != user_id:
+                raise GenerationScopeInvalid("生成任务归属不一致")
+            exercise_id = self._exercise_id(task)
+            exercise = await self._session.scalar(
+                select(ExerciseRecord)
+                .where(ExerciseRecord.id == exercise_id)
+                .with_for_update()
+            )
+            if exercise is None or exercise.subject_id != subject_id:
+                raise GenerationScopeInvalid("生成任务缺少有效练习会话")
+            points = list(
+                await self._session.scalars(
+                    select(KnowledgePointRecord).where(
+                        KnowledgePointRecord.subject_id == subject_id,
+                        KnowledgePointRecord.code.in_(question.knowledge_point_codes),
+                    )
+                )
+            )
+            point_by_code = {point.code: point for point in points}
+            if len(point_by_code) != len(question.knowledge_point_codes):
+                raise GenerationScopeInvalid("模型返回了不存在的考点编号")
+            primary_point = point_by_code.get(
+                question.primary_knowledge_point_code
+            )
+            if primary_point is None or primary_point.id != primary_knowledge_point_id:
+                raise GenerationScopeInvalid("模型返回的主考点与目标不一致")
+
+            question_id = uuid4()
+            now = datetime.now(UTC)
+            stem_hash = hashlib.sha256(
+                normalize_question_stem(question.stem).encode("utf-8")
+            ).hexdigest()
+            disclaimer = "AI 生成，仅供练习参考"
+            snapshot: dict[str, object] = {
+                **question.model_dump(mode="json"),
+                "quality_score": quality_score,
+                "quality_detail": quality_detail,
+                "source_model": source_model,
+                "disclaimer": disclaimer,
+            }
+            self._session.add(
+                QuestionRecord(
+                    id=question_id,
+                    subject_id=subject_id,
+                    type=question.type.value,
+                    stem=question.stem,
+                    normalized_stem_hash=stem_hash,
+                    options=[
+                        option.model_dump(mode="json") for option in question.options
+                    ],
+                    answer=question.answer.model_dump(mode="json"),
+                    analysis=question.analysis,
+                    error_cause_hint=question.error_cause_hint,
+                    difficulty=question.difficulty.value,
+                    bloom_level=question.bloom_level.value,
+                    self_assessed_difficulty=question.self_assessed_difficulty.value,
+                    payload={"disclaimer": disclaimer},
+                    owner_id=user_id,
+                    visibility="private",
+                    source="ai",
+                    source_model=source_model,
+                    quality_score=Decimal(str(quality_score)),
+                    quality_detail=quality_detail,
+                    status="auto_passed",
+                    version=1,
+                    embedding=None if embedding is None else list(embedding),
+                    embedding_model=embedding_model if embedding is not None else None,
+                    embedding_dimension=(
+                        embedding_dimension if embedding is not None else None
+                    ),
+                    is_deleted=False,
+                    created_by=user_id,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await self._session.flush()
+            for code in question.knowledge_point_codes:
+                self._session.add(
+                    QuestionKnowledgePointRecord(
+                        question_id=question_id,
+                        knowledge_point_id=point_by_code[code].id,
+                        subject_id=subject_id,
+                        is_primary=code == question.primary_knowledge_point_code,
+                    )
+                )
+            max_seq = (
+                await self._session.scalar(
+                    select(func.coalesce(func.max(ExerciseItemRecord.seq), 0)).where(
+                        ExerciseItemRecord.exercise_id == exercise_id
+                    )
+                )
+                or 0
+            )
+            self._session.add(
+                ExerciseItemRecord(
+                    id=uuid4(),
+                    exercise_id=exercise_id,
+                    question_id=question_id,
+                    snapshot=snapshot,
+                    seq=int(max_seq) + 1,
+                    answer=None,
+                    is_correct=None,
+                    error_cause=None,
+                    duration_ms=None,
+                )
+            )
+            if exercise.status == "preparing":
+                exercise.status = "ongoing"
+            exercise.updated_at = now
+
+            progress = dict(task.progress)
+            previous = progress.get("succeeded", 0)
+            succeeded = (previous if isinstance(previous, int) else 0) + 1
+            progress["succeeded"] = succeeded
+            progress["stage"] = TaskStage.PERSISTING.value
+            task.progress = progress
+            task.heartbeat_at = now
+            result = dict(task.result or {})
+            raw_ids = result.get("question_ids", [])
+            question_ids = list(raw_ids) if isinstance(raw_ids, list) else []
+            question_ids.append(str(question_id))
+            result["question_ids"] = question_ids
+            task.result = result
+
+            step = await self._step_for_update(task_id, question_index)
+            step_detail = {
+                **step_detail,
+                "question_id": str(question_id),
+            }
+            if step is None:
+                self._session.add(
+                    TaskStepRecord(
+                        id=uuid4(),
+                        task_id=task_id,
+                        question_index=question_index,
+                        stage=TaskStage.PERSISTING.value,
+                        status=TaskStepStatus.PASSED.value,
+                        gate=None,
+                        attempt=attempt,
+                        detail=step_detail,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            else:
+                step.stage = TaskStage.PERSISTING.value
+                step.status = TaskStepStatus.PASSED.value
+                step.gate = None
+                step.attempt = attempt
+                step.detail = step_detail
+                step.updated_at = now
+            return question_id
+
+    async def finalize_task(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        *,
+        status: TaskStatus,
+        result: dict[str, object],
+        error_code: str | None,
+        error_message: str | None,
+    ) -> None:
+        async with self._session.begin():
+            task = await self._task_for_worker(task_id, worker_id)
+            now = datetime.now(UTC)
+            task.status = status.value
+            task.result = result
+            task.error_code = error_code
+            task.error_message = error_message
+            task.finished_at = now
+            exercise = await self._session.get(
+                ExerciseRecord, self._exercise_id(task)
+            )
+            if exercise is not None:
+                succeeded = result.get("succeeded", 0)
+                actual = (
+                    succeeded
+                    if isinstance(succeeded, int) and not isinstance(succeeded, bool)
+                    else 0
+                )
+                exercise.total_count = actual
+                exercise.status = "ongoing" if actual > 0 else "abandoned"
+                exercise.updated_at = now
+
+    async def _step_for_update(
+        self,
+        task_id: UUID,
+        question_index: int,
+    ) -> TaskStepRecord | None:
+        return await self._session.scalar(
+            select(TaskStepRecord)
+            .where(
+                TaskStepRecord.task_id == task_id,
+                TaskStepRecord.question_index == question_index,
+            )
+            .with_for_update()
+        )
+
+    @staticmethod
+    def _visible_candidate_pool(owner_id: UUID) -> ColumnElement[bool]:
+        return or_(
+            and_(
+                QuestionRecord.status == "active",
+                QuestionRecord.visibility == "public",
+            ),
+            and_(
+                QuestionRecord.status == "auto_passed",
+                QuestionRecord.visibility == "private",
+                QuestionRecord.owner_id == owner_id,
+            ),
+        )
 
     async def _prepare_command(
         self,

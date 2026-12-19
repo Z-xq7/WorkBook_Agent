@@ -25,6 +25,7 @@ def upgrade() -> None:
         sa.Column("subject_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("type", sa.String(24), nullable=False),
         sa.Column("stem", sa.Text(), nullable=False),
+        sa.Column("normalized_stem_hash", sa.String(64), nullable=False),
         sa.Column(
             "options",
             postgresql.JSONB(astext_type=sa.Text()),
@@ -138,6 +139,11 @@ def upgrade() -> None:
     )
     op.create_index(
         "ix_questions_owner_status", "questions", ["owner_id", "status"]
+    )
+    op.create_index(
+        "ix_questions_normalized_stem",
+        "questions",
+        ["subject_id", "normalized_stem_hash"],
     )
     op.execute(
         "CREATE INDEX ix_questions_embedding_hnsw ON questions "

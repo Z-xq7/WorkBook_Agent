@@ -72,6 +72,7 @@ class QuestionRecord(Base):
         UniqueConstraint("id", "subject_id", name="uq_questions_id_subject"),
         Index("ix_questions_pool", "subject_id", "visibility", "status", "difficulty"),
         Index("ix_questions_owner_status", "owner_id", "status"),
+        Index("ix_questions_normalized_stem", "subject_id", "normalized_stem_hash"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -82,6 +83,7 @@ class QuestionRecord(Base):
     )
     type: Mapped[str] = mapped_column(String(24), nullable=False)
     stem: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_stem_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     options: Mapped[list[dict[str, object]]] = mapped_column(
         JSONB, nullable=False, default=list
     )
