@@ -1617,21 +1617,21 @@ textarea {
   font-size: 11px;
 }
 
-.generation-stage--active {
+.generation-stages .generation-stage--active {
   color: var(--c-primary) !important;
   font-weight: 600;
 }
 
-.generation-stage--active span {
+.generation-stages .generation-stage--active span {
   color: var(--c-primary);
   background: var(--c-primary-soft);
 }
 
-.generation-stage--done {
+.generation-stages .generation-stage--done {
   color: var(--c-text-2) !important;
 }
 
-.generation-stage--done span {
+.generation-stages .generation-stage--done span {
   color: #fff;
   background: var(--c-primary);
 }

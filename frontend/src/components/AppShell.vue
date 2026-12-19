@@ -30,7 +30,11 @@ async function logout(): Promise<void> {
         <span>个性化练习册</span>
       </RouterLink>
       <nav v-if="auth.user" class="topnav" aria-label="主导航">
-        <RouterLink :to="homePath">
+        <RouterLink
+          :to="homePath"
+          active-class=""
+          exact-active-class="router-link-active"
+        >
           {{ auth.user.role === "admin" ? "管理首页" : "学习首页" }}
         </RouterLink>
         <RouterLink to="/generate">智能出题</RouterLink>

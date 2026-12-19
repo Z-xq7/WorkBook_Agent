@@ -2,6 +2,7 @@
 param(
     [switch]$UseTestDatabase,
     [switch]$UseFakeEmbedding,
+    [switch]$UseFakeLlm,
     [switch]$Migrate,
     [switch]$Wait,
     [ValidateRange(1024, 65535)]
@@ -132,6 +133,13 @@ if ($UseTestDatabase) {
 if ($UseFakeEmbedding) {
     [Environment]::SetEnvironmentVariable(
         "EMBEDDING_PROVIDER",
+        "deterministic_fake",
+        "Process"
+    )
+}
+if ($UseFakeLlm) {
+    [Environment]::SetEnvironmentVariable(
+        "LLM_PROVIDER",
         "deterministic_fake",
         "Process"
     )
