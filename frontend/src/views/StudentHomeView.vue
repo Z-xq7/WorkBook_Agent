@@ -9,12 +9,20 @@ const auth = useAuthStore();
     <p class="section-label">学生空间</p>
     <h1 id="home-title">{{ auth.user?.login }}，欢迎回来</h1>
     <p class="workspace-lead">
-      账号和登录状态已经就绪。后续的课程、练习与学习记录会在这个学习空间中逐步接入。
+      从课程考点出发，逐题生成、校验并即时查看属于你的练习。
     </p>
     <div class="status-card">
-      <span class="status-card__index">当前阶段</span>
-      <h2>账号入口已建立</h2>
-      <p>后续开发将从 Python 程序设计的课程结构与知识点开始。</p>
+      <span class="status-card__index">智能出题</span>
+      <h2>选择考点，开始生成个性化练习</h2>
+      <p>系统会先展示首题，再持续保存通过校验的其余题目。</p>
+      <RouterLink class="primary-link status-card__link" to="/generate">
+        开始生成练习
+      </RouterLink>
     </div>
+    <ol class="student-steps" aria-label="生成练习步骤">
+      <li><span>1</span><strong>选择考点</strong><small>确定课程范围、题量与难度</small></li>
+      <li><span>2</span><strong>逐题校验</strong><small>检查结构、去重、答案和评分</small></li>
+      <li><span>3</span><strong>即时查看</strong><small>首题就绪即可先看题干与选项</small></li>
+    </ol>
   </section>
 </template>

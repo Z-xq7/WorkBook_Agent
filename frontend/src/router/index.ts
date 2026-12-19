@@ -9,6 +9,7 @@ import KnowledgeBaseView from "@/views/KnowledgeBaseView.vue";
 import KnowledgeManagementView from "@/views/KnowledgeManagementView.vue";
 import LoginView from "@/views/LoginView.vue";
 import NotFoundView from "@/views/NotFoundView.vue";
+import GenerationView from "@/views/GenerationView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -27,6 +28,11 @@ export const routes: RouteRecordRaw[] = [
         path: "",
         name: "home",
         component: StudentHomeView,
+      },
+      {
+        path: "generate",
+        name: "generate",
+        component: GenerationView,
       },
       {
         path: "admin",

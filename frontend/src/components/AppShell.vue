@@ -33,6 +33,7 @@ async function logout(): Promise<void> {
         <RouterLink :to="homePath">
           {{ auth.user.role === "admin" ? "管理首页" : "学习首页" }}
         </RouterLink>
+        <RouterLink to="/generate">智能出题</RouterLink>
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/knowledge">
           知识体系
         </RouterLink>

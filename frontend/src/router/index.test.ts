@@ -93,4 +93,19 @@ describe("role routes", () => {
     await router.push("/login");
     expect(router.currentRoute.value.name).toBe("admin");
   });
+
+  it("admits students and administrators to the generation workspace", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/generate");
+    expect(router.currentRoute.value.name).toBe("generate");
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/generate");
+    expect(router.currentRoute.value.name).toBe("generate");
+  });
 });
