@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 const admin = {
   login: "e2e.admin@example.com",
@@ -9,7 +10,7 @@ const student = {
   password: "E2E student password 2026",
 };
 
-async function loginStudent(page: import("@playwright/test").Page): Promise<void> {
+async function loginStudent(page: Page): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("学号 / 邮箱").fill(student.login);
   await page.getByLabel("密码").fill(student.password);
@@ -17,14 +18,12 @@ async function loginStudent(page: import("@playwright/test").Page): Promise<void
   await expect(page).toHaveURL(/\/$/);
 }
 
-test("student creates, watches and reopens a generated exercise", async ({
-  page,
-  request,
-}) => {
-  const suffix = Date.now().toString(36);
-  const subjectName = `端到端出题-${suffix}`;
+async function createGenerationScope(request: APIRequestContext): Promise<{
+  subjectId: string;
+  pointName: string;
+}> {
+  const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const pointName = `循环中断-${suffix}`;
-  const pointCode = `loops.break.${suffix}`;
   const adminLogin = await request.post("/api/v1/auth/login", {
     data: admin,
   });
@@ -34,7 +33,11 @@ test("student creates, watches and reopens a generated exercise", async ({
   };
   const subject = await request.post("/api/v1/admin/knowledge/subjects", {
     headers: adminHeaders,
-    data: { code: `e2e-gen-${suffix}`, name: subjectName, sort_order: 0 },
+    data: {
+      code: `e2e-gen-${suffix}`,
+      name: `端到端出题-${suffix}`,
+      sort_order: 0,
+    },
   });
   expect(subject.status()).toBe(201);
   const subjectId = (await subject.json()).id as string;
@@ -55,7 +58,7 @@ test("student creates, watches and reopens a generated exercise", async ({
       data: {
         subject_id: subjectId,
         chapter_id: (await chapter.json()).id,
-        code: pointCode,
+        code: `loops.break.${suffix}`,
         name: pointName,
         reference_difficulty: "basic",
         bloom_levels: ["understand", "apply"],
@@ -64,6 +67,14 @@ test("student creates, watches and reopens a generated exercise", async ({
     },
   );
   expect(point.status()).toBe(201);
+  return { subjectId, pointName };
+}
+
+test("student creates, watches and reopens a generated exercise", async ({
+  page,
+  request,
+}) => {
+  const { subjectId, pointName } = await createGenerationScope(request);
 
   await loginStudent(page);
   await page.goto("/generate");
@@ -130,8 +141,10 @@ test("student creates, watches and reopens a generated exercise", async ({
 
 test("student can cancel a pending generation without leaving a partial exercise", async ({
   page,
+  request,
 }) => {
   await loginStudent(page);
+  const { subjectId, pointName } = await createGenerationScope(request);
   const created = {
     task_id: "task-pending-e2e",
     exercise_id: "exercise-pending-e2e",
@@ -215,7 +228,12 @@ test("student can cancel a pending generation without leaving a partial exercise
 
   await page.goto("/generate");
   await expect(page.locator(".generation-point-option")).not.toHaveCount(0);
-  await page.locator(".generation-point-option input").first().check();
+  await page.getByLabel("课程").selectOption(subjectId);
+  await page
+    .locator(".generation-point-option")
+    .filter({ hasText: pointName })
+    .locator('input[type="checkbox"]')
+    .check();
   await page.getByRole("button", { name: "生成练习" }).click();
   await expect(page).toHaveURL(/task=task-pending-e2e/);
   await expect(page.getByRole("heading", { name: "等待 Worker 领取" })).toBeVisible();

@@ -277,4 +277,21 @@ describe("generation store", () => {
     expect(store.streamMode).toBe("idle");
     expect(generationApi.cancelGenerationTask).toHaveBeenCalledWith("task-1");
   });
+
+  it("ignores an older exercise response after the current task is cleared", async () => {
+    const store = useGenerationStore();
+    let resolveOld: ((value: ExerciseDetail) => void) | undefined;
+    vi.mocked(generationApi.getExercise).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      }),
+    );
+
+    const loading = store.loadExercise("exercise-1");
+    store.clearCurrent();
+    resolveOld?.(exercise);
+    await loading;
+
+    expect(store.exercise).toBeNull();
+  });
 });

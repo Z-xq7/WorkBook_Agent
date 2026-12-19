@@ -298,6 +298,7 @@ export const useGenerationStore = defineStore("generation", {
     },
     stop(): void {
       streamSerial += 1;
+      exerciseSerial += 1;
       activeController?.abort();
       activeController = null;
       this.streamMode = "idle";
