@@ -7,7 +7,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.application.exercise_ports import ExerciseNotFound
+from app.application.exercise_ports import (
+    ExerciseInvalidAnswer,
+    ExerciseNotFound,
+    ExerciseNotSubmitted,
+    ExerciseStateInvalid,
+)
 from app.application.generation_ports import (
     GenerationActiveScopeExists,
     GenerationCountNotSupported,
@@ -39,6 +44,7 @@ from app.application.knowledge_ports import (
     KnowledgeRelationConflict,
 )
 from app.application.review_ports import QuestionNotFound
+from app.domain.grading import UnsupportedGradingType
 from app.domain.knowledge import InvalidKnowledgeValue
 from app.domain.review import (
     QuestionStateInvalid,
@@ -287,6 +293,34 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, _error: ExerciseNotFound
     ) -> JSONResponse:
         return error_response(request, 404, "EXERCISE_NOT_FOUND", "练习不存在")
+
+    @app.exception_handler(ExerciseStateInvalid)
+    async def handle_exercise_state(
+        request: Request, error: ExerciseStateInvalid
+    ) -> JSONResponse:
+        return error_response(request, 409, "EXERCISE_STATE_INVALID", str(error))
+
+    @app.exception_handler(ExerciseNotSubmitted)
+    async def handle_exercise_not_submitted(
+        request: Request, _error: ExerciseNotSubmitted
+    ) -> JSONResponse:
+        return error_response(
+            request, 409, "EXERCISE_NOT_SUBMITTED", "练习尚未提交"
+        )
+
+    @app.exception_handler(ExerciseInvalidAnswer)
+    async def handle_invalid_answer(
+        request: Request, error: ExerciseInvalidAnswer
+    ) -> JSONResponse:
+        return error_response(request, 422, "EXERCISE_INVALID_ANSWER", str(error))
+
+    @app.exception_handler(UnsupportedGradingType)
+    async def handle_unsupported_grading(
+        request: Request, error: UnsupportedGradingType
+    ) -> JSONResponse:
+        return error_response(
+            request, 422, "UNSUPPORTED_GRADING_TYPE", str(error)
+        )
 
     @app.exception_handler(QuestionNotFound)
     async def handle_question_not_found(

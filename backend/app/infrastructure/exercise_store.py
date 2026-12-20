@@ -2,19 +2,34 @@
 
 from __future__ import annotations
 
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.exercise_ports import (
     ExerciseDetailView,
+    ExerciseHistoryItemView,
+    ExerciseHistoryPage,
+    ExerciseInvalidAnswer,
     ExerciseItemView,
     ExerciseNotFound,
+    ExerciseNotSubmitted,
+    ExerciseResultItemView,
+    ExerciseResultView,
+    ExerciseStateInvalid,
     ExerciseSubjectView,
+    SaveDraftCommand,
+    SubmitExerciseCommand,
+    SubmittedAnswerView,
 )
+from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import ChoiceOption, QuestionType
+from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
+from app.infrastructure.generation_models import IdempotencyRecord
 from app.infrastructure.knowledge_models import SubjectRecord
 from app.infrastructure.question_models import ExerciseItemRecord, ExerciseRecord
 
@@ -46,6 +61,15 @@ class SqlAlchemyExerciseStore:
                 .order_by(ExerciseItemRecord.seq)
             )
         )
+        drafts = {
+            draft.exercise_item_id: draft
+            for draft in await self._session.scalars(
+                select(AnswerDraftRecord).where(
+                    AnswerDraftRecord.exercise_id == exercise.id,
+                    AnswerDraftRecord.user_id == user_id,
+                )
+            )
+        }
         return ExerciseDetailView(
             id=exercise.id,
             subject=ExerciseSubjectView(
@@ -58,11 +82,340 @@ class SqlAlchemyExerciseStore:
             total_count=exercise.total_count,
             started_at=exercise.started_at,
             submitted_at=exercise.submitted_at,
-            items=tuple(_map_item(record) for record in records),
+            item_count=len(records),
+            items=tuple(_map_item(record, drafts.get(record.id)) for record in records),
+        )
+
+    async def save_draft(self, command: SaveDraftCommand) -> datetime:
+        async with self._session.begin():
+            exercise = await self._owned_locked(command.exercise_id, command.user_id)
+            if exercise.status != "ongoing":
+                raise ExerciseStateInvalid("当前练习不能保存草稿")
+            item = await self._session.scalar(
+                select(ExerciseItemRecord).where(
+                    ExerciseItemRecord.id == command.item_id,
+                    ExerciseItemRecord.exercise_id == exercise.id,
+                )
+            )
+            if item is None:
+                raise ExerciseInvalidAnswer("练习条目不属于当前练习")
+            now = datetime.now(UTC)
+            draft = await self._session.get(AnswerDraftRecord, item.id)
+            if draft is None:
+                draft = AnswerDraftRecord(
+                    exercise_item_id=item.id,
+                    exercise_id=exercise.id,
+                    user_id=command.user_id,
+                    answer=command.answer.as_dict(),
+                    marked_for_review=command.marked_for_review,
+                    duration_ms=command.duration_ms,
+                    updated_at=now,
+                )
+                self._session.add(draft)
+            else:
+                draft.answer = command.answer.as_dict()
+                draft.marked_for_review = command.marked_for_review
+                draft.duration_ms = command.duration_ms
+                draft.updated_at = now
+            return now
+
+    async def list_history(
+        self,
+        *,
+        user_id: UUID,
+        status: str | None,
+        page: int,
+        size: int,
+    ) -> ExerciseHistoryPage:
+        conditions = [ExerciseRecord.user_id == user_id]
+        if status:
+            conditions.append(ExerciseRecord.status == status)
+        total = int(
+            await self._session.scalar(
+                select(func.count()).select_from(ExerciseRecord).where(*conditions)
+            )
+            or 0
+        )
+        exercises = list(
+            await self._session.scalars(
+                select(ExerciseRecord)
+                .where(*conditions)
+                .order_by(ExerciseRecord.started_at.desc(), ExerciseRecord.id.desc())
+                .offset((page - 1) * size)
+                .limit(size)
+            )
+        )
+        subjects = {
+            subject.id: subject
+            for subject in await self._session.scalars(
+                select(SubjectRecord).where(
+                    SubjectRecord.id.in_([item.subject_id for item in exercises])
+                )
+            )
+        }
+        result: list[ExerciseHistoryItemView] = []
+        for exercise in exercises:
+            item_ids = list(
+                await self._session.scalars(
+                    select(ExerciseItemRecord.id).where(
+                        ExerciseItemRecord.exercise_id == exercise.id
+                    )
+                )
+            )
+            answered = int(
+                await self._session.scalar(
+                    select(func.count())
+                    .select_from(AnswerRecord)
+                    .where(AnswerRecord.exercise_item_id.in_(item_ids))
+                )
+                or 0
+            ) if item_ids else 0
+            if exercise.status == "ongoing" and item_ids:
+                answered = max(
+                    answered,
+                    int(
+                        await self._session.scalar(
+                            select(func.count())
+                            .select_from(AnswerDraftRecord)
+                            .where(
+                                AnswerDraftRecord.exercise_item_id.in_(item_ids),
+                                AnswerDraftRecord.answer != {},
+                            )
+                        )
+                        or 0
+                    ),
+                )
+            subject = subjects.get(exercise.subject_id)
+            if subject is None:
+                raise ExerciseNotFound
+            result.append(
+                ExerciseHistoryItemView(
+                    id=exercise.id,
+                    subject=ExerciseSubjectView(subject.id, subject.code, subject.name),
+                    source=exercise.source,
+                    status=exercise.status,
+                    item_count=len(item_ids),
+                    answered_count=answered,
+                    correct_count=exercise.correct_count,
+                    started_at=exercise.started_at,
+                    submitted_at=exercise.submitted_at,
+                )
+            )
+        return ExerciseHistoryPage(tuple(result), total, page, size)
+
+    async def submit(self, command: SubmitExerciseCommand) -> ExerciseResultView:
+        async with self._session.begin():
+            exercise = await self._owned_locked(command.exercise_id, command.user_id)
+            idempotency = await self._session.scalar(
+                select(IdempotencyRecord)
+                .where(
+                    IdempotencyRecord.user_id == command.user_id,
+                    IdempotencyRecord.operation == "exercise.submit",
+                    IdempotencyRecord.idempotency_key == command.idempotency_key,
+                )
+                .with_for_update()
+            )
+            if idempotency is not None and idempotency.request_hash != command.request_hash:
+                from app.application.generation_ports import IdempotencyKeyConflict
+
+                raise IdempotencyKeyConflict
+            if exercise.status == "submitted":
+                return await self._result_in_tx(exercise)
+            if exercise.status != "ongoing":
+                raise ExerciseStateInvalid("当前练习状态不能提交")
+            items = list(
+                await self._session.scalars(
+                    select(ExerciseItemRecord)
+                    .where(ExerciseItemRecord.exercise_id == exercise.id)
+                    .order_by(ExerciseItemRecord.seq)
+                )
+            )
+            if not items:
+                raise ExerciseStateInvalid("练习没有可提交题目")
+            item_ids = {item.id for item in items}
+            submitted = {value.item_id: value for value in command.answers}
+            if len(submitted) != len(command.answers) or not set(submitted) <= item_ids:
+                raise ExerciseInvalidAnswer("提交答案包含重复或不属于本练习的条目")
+            drafts = {
+                row.exercise_item_id: row
+                for row in await self._session.scalars(
+                    select(AnswerDraftRecord).where(
+                        AnswerDraftRecord.exercise_id == exercise.id,
+                        AnswerDraftRecord.user_id == command.user_id,
+                    )
+                )
+            }
+            now = datetime.now(UTC)
+            correct = 0
+            for item in items:
+                command_item = submitted.get(item.id)
+                draft = drafts.get(item.id)
+                answer = (
+                    command_item.answer
+                    if command_item is not None
+                    else _answer_from_dict(draft.answer)
+                    if draft is not None
+                    else SubmittedAnswerView()
+                )
+                duration = (
+                    command_item.duration_ms
+                    if command_item is not None
+                    else draft.duration_ms if draft is not None else None
+                )
+                snapshot = item.snapshot
+                grade = grade_question(
+                    QuestionType(str(snapshot["type"])),
+                    {"options": snapshot.get("options", [])},
+                    _snapshot_answer(snapshot),
+                    SubmittedAnswer(
+                        keys=answer.keys,
+                        judge_value=answer.judge_value,
+                        blanks=answer.blanks,
+                        text=answer.text,
+                    ),
+                    GradingPolicy(),
+                )
+                correct += int(grade.is_correct)
+                item.answer = answer.as_dict()
+                item.is_correct = grade.is_correct
+                item.duration_ms = duration
+                self._session.add(
+                    AnswerRecord(
+                        id=uuid4(),
+                        user_id=command.user_id,
+                        question_id=item.question_id,
+                        exercise_item_id=item.id,
+                        answer=answer.as_dict(),
+                        is_correct=grade.is_correct,
+                        score=Decimal(str(grade.score)),
+                        error_cause=None,
+                        difficulty=str(snapshot["difficulty"]),
+                        bloom_level=str(snapshot["bloom_level"]),
+                        attribution=None,
+                        is_review=False,
+                        duration_ms=duration,
+                        created_at=now,
+                    )
+                )
+            exercise.status = "submitted"
+            exercise.submitted_at = now
+            exercise.correct_count = correct
+            exercise.total_count = len(items)
+            exercise.updated_at = now
+            self._session.add(
+                IdempotencyRecord(
+                    id=uuid4(),
+                    user_id=command.user_id,
+                    operation="exercise.submit",
+                    idempotency_key=command.idempotency_key,
+                    request_hash=command.request_hash,
+                    resource_type="exercise",
+                    resource_id=exercise.id,
+                    response_snapshot={"exercise_id": str(exercise.id)},
+                    expires_at=now + timedelta(hours=24),
+                )
+            )
+            await self._session.flush()
+            return await self._result_in_tx(exercise)
+
+    async def abandon(self, exercise_id: UUID, user_id: UUID) -> ExerciseDetailView:
+        async with self._session.begin():
+            exercise = await self._owned_locked(exercise_id, user_id)
+            if exercise.status == "submitted":
+                raise ExerciseStateInvalid("已提交练习不能放弃")
+            if exercise.status != "abandoned":
+                exercise.status = "abandoned"
+                exercise.correct_count = None
+                exercise.submitted_at = None
+                exercise.updated_at = datetime.now(UTC)
+        return await self.get_for_user(exercise_id, user_id)
+
+    async def result(self, exercise_id: UUID, user_id: UUID) -> ExerciseResultView:
+        exercise = await self._session.scalar(
+            select(ExerciseRecord).where(
+                ExerciseRecord.id == exercise_id,
+                ExerciseRecord.user_id == user_id,
+            )
+        )
+        if exercise is None:
+            raise ExerciseNotFound
+        if exercise.status != "submitted":
+            raise ExerciseNotSubmitted
+        return await self._result_in_tx(exercise)
+
+    async def _owned_locked(self, exercise_id: UUID, user_id: UUID) -> ExerciseRecord:
+        exercise = await self._session.scalar(
+            select(ExerciseRecord)
+            .where(
+                ExerciseRecord.id == exercise_id,
+                ExerciseRecord.user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if exercise is None:
+            raise ExerciseNotFound
+        return exercise
+
+    async def _result_in_tx(self, exercise: ExerciseRecord) -> ExerciseResultView:
+        subject = await self._session.get(SubjectRecord, exercise.subject_id)
+        if subject is None:
+            raise ExerciseNotFound
+        items = list(
+            await self._session.scalars(
+                select(ExerciseItemRecord)
+                .where(ExerciseItemRecord.exercise_id == exercise.id)
+                .order_by(ExerciseItemRecord.seq)
+            )
+        )
+        records = {
+            row.exercise_item_id: row
+            for row in await self._session.scalars(
+                select(AnswerRecord).where(
+                    AnswerRecord.exercise_item_id.in_([item.id for item in items])
+                )
+            )
+        }
+        result_items: list[ExerciseResultItemView] = []
+        for item in items:
+            record = records.get(item.id)
+            if record is None:
+                raise ExerciseNotSubmitted
+            snapshot = item.snapshot
+            result_items.append(
+                ExerciseResultItemView(
+                    item_id=item.id,
+                    seq=item.seq,
+                    type=QuestionType(str(snapshot["type"])),
+                    stem=str(snapshot["stem"]),
+                    options=tuple(
+                        ChoiceOption.model_validate(value)
+                        for value in _list_value(snapshot.get("options"))
+                    ),
+                    submitted_answer=_answer_from_dict(record.answer),
+                    is_correct=record.is_correct,
+                    score=float(record.score),
+                    correct_answer=dict(_snapshot_answer(snapshot)),
+                    analysis=str(snapshot.get("analysis", "")),
+                    error_cause_hint=str(snapshot.get("error_cause_hint", "")),
+                    duration_ms=record.duration_ms,
+                )
+            )
+        assert exercise.submitted_at is not None
+        return ExerciseResultView(
+            exercise_id=exercise.id,
+            subject=ExerciseSubjectView(subject.id, subject.code, subject.name),
+            correct_count=exercise.correct_count or 0,
+            total=len(items),
+            started_at=exercise.started_at,
+            submitted_at=exercise.submitted_at,
+            items=tuple(result_items),
         )
 
 
-def _map_item(record: ExerciseItemRecord) -> ExerciseItemView:
+def _map_item(
+    record: ExerciseItemRecord,
+    draft: AnswerDraftRecord | None = None,
+) -> ExerciseItemView:
     snapshot = record.snapshot
     raw_options = snapshot.get("options")
     if not isinstance(raw_options, list):
@@ -93,4 +446,31 @@ def _map_item(record: ExerciseItemRecord) -> ExerciseItemView:
             if isinstance(disclaimer, str) and disclaimer
             else "AI 生成，仅供练习参考"
         ),
+        draft_answer=_answer_from_dict(draft.answer) if draft is not None else None,
+        marked_for_review=draft.marked_for_review if draft is not None else False,
+        draft_updated_at=draft.updated_at if draft is not None else None,
+        is_correct=record.is_correct,
+        duration_ms=record.duration_ms,
     )
+
+
+def _answer_from_dict(value: dict[str, object]) -> SubmittedAnswerView:
+    keys = value.get("keys", [])
+    blanks = value.get("blanks", [])
+    judge = value.get("judge_value")
+    text = value.get("text")
+    return SubmittedAnswerView(
+        keys=tuple(str(item) for item in keys) if isinstance(keys, list) else (),
+        judge_value=judge if isinstance(judge, bool) else None,
+        blanks=tuple(str(item) for item in blanks) if isinstance(blanks, list) else (),
+        text=text if isinstance(text, str) else None,
+    )
+
+
+def _snapshot_answer(snapshot: dict[str, object]) -> dict[str, object]:
+    answer = snapshot.get("answer")
+    return dict(answer) if isinstance(answer, dict) else {}
+
+
+def _list_value(value: object) -> list[object]:
+    return list(value) if isinstance(value, (list, tuple)) else []

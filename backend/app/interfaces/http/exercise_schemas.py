@@ -5,9 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.application.exercise_ports import ExerciseDetailView
+from app.application.exercise_ports import (
+    ExerciseDetailView,
+    ExerciseHistoryPage,
+    ExerciseResultView,
+    SubmittedAnswerView,
+)
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import QuestionType
 
@@ -35,6 +40,11 @@ class ExerciseItemResponse(BaseModel):
     knowledge_point_codes: list[str]
     primary_knowledge_point_code: str
     disclaimer: str
+    draft_answer: SubmittedAnswerModel | None = None
+    marked_for_review: bool = False
+    draft_updated_at: datetime | None = None
+    is_correct: bool | None = None
+    duration_ms: int | None = None
 
 
 class ExerciseDetailResponse(BaseModel):
@@ -45,6 +55,7 @@ class ExerciseDetailResponse(BaseModel):
     total_count: int
     started_at: datetime
     submitted_at: datetime | None
+    item_count: int
     items: list[ExerciseItemResponse]
 
     @classmethod
@@ -61,6 +72,7 @@ class ExerciseDetailResponse(BaseModel):
             total_count=value.total_count,
             started_at=value.started_at,
             submitted_at=value.submitted_at,
+            item_count=value.item_count,
             items=[
                 ExerciseItemResponse(
                     id=item.id,
@@ -77,7 +89,171 @@ class ExerciseDetailResponse(BaseModel):
                     knowledge_point_codes=list(item.knowledge_point_codes),
                     primary_knowledge_point_code=item.primary_knowledge_point_code,
                     disclaimer=item.disclaimer,
+                    draft_answer=(
+                        SubmittedAnswerModel.from_view(item.draft_answer)
+                        if item.draft_answer is not None
+                        else None
+                    ),
+                    marked_for_review=item.marked_for_review,
+                    draft_updated_at=item.draft_updated_at,
+                    is_correct=item.is_correct,
+                    duration_ms=item.duration_ms,
                 )
                 for item in value.items
             ],
         )
+
+
+class SubmittedAnswerModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    keys: list[str] = Field(default_factory=list, max_length=20)
+    judge_value: bool | None = None
+    blanks: list[str] = Field(default_factory=list, max_length=20)
+    text: str | None = Field(default=None, max_length=5000)
+
+    @classmethod
+    def from_view(cls, value: SubmittedAnswerView) -> SubmittedAnswerModel:
+        return cls(
+            keys=list(value.keys),
+            judge_value=value.judge_value,
+            blanks=list(value.blanks),
+            text=value.text,
+        )
+
+
+class DraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_id: UUID
+    answer: SubmittedAnswerModel
+    marked_for_review: bool = False
+    duration_ms: int | None = Field(default=None, ge=0)
+
+
+class SubmitAnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_id: UUID
+    answer: SubmittedAnswerModel
+    duration_ms: int | None = Field(default=None, ge=0)
+
+
+class SubmitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answers: list[SubmitAnswerRequest] = Field(default_factory=list, max_length=100)
+
+
+class DraftResponse(BaseModel):
+    saved_at: datetime
+
+
+class HistoryItemResponse(BaseModel):
+    id: UUID
+    subject: ExerciseSubjectResponse
+    source: str
+    status: str
+    item_count: int
+    answered_count: int
+    correct_count: int | None
+    started_at: datetime
+    submitted_at: datetime | None
+
+
+class HistoryResponse(BaseModel):
+    items: list[HistoryItemResponse]
+    total: int
+    page: int
+    size: int
+
+    @classmethod
+    def from_page(cls, value: ExerciseHistoryPage) -> HistoryResponse:
+        return cls(
+            items=[
+                HistoryItemResponse(
+                    id=item.id,
+                    subject=ExerciseSubjectResponse(
+                        id=item.subject.id,
+                        code=item.subject.code,
+                        name=item.subject.name,
+                    ),
+                    source=item.source,
+                    status=item.status,
+                    item_count=item.item_count,
+                    answered_count=item.answered_count,
+                    correct_count=item.correct_count,
+                    started_at=item.started_at,
+                    submitted_at=item.submitted_at,
+                )
+                for item in value.items
+            ],
+            total=value.total,
+            page=value.page,
+            size=value.size,
+        )
+
+
+class ResultItemResponse(BaseModel):
+    item_id: UUID
+    seq: int
+    type: QuestionType
+    stem: str
+    options: list[ExerciseOptionResponse]
+    submitted_answer: SubmittedAnswerModel
+    is_correct: bool
+    score: float
+    correct_answer: dict[str, object]
+    analysis: str
+    error_cause_hint: str
+    duration_ms: int | None
+
+
+class ResultResponse(BaseModel):
+    exercise_id: UUID
+    subject: ExerciseSubjectResponse
+    correct_count: int
+    total: int
+    started_at: datetime
+    submitted_at: datetime
+    items: list[ResultItemResponse]
+
+    @classmethod
+    def from_view(cls, value: ExerciseResultView) -> ResultResponse:
+        return cls(
+            exercise_id=value.exercise_id,
+            subject=ExerciseSubjectResponse(
+                id=value.subject.id,
+                code=value.subject.code,
+                name=value.subject.name,
+            ),
+            correct_count=value.correct_count,
+            total=value.total,
+            started_at=value.started_at,
+            submitted_at=value.submitted_at,
+            items=[
+                ResultItemResponse(
+                    item_id=item.item_id,
+                    seq=item.seq,
+                    type=item.type,
+                    stem=item.stem,
+                    options=[
+                        ExerciseOptionResponse(key=option.key, text=option.text)
+                        for option in item.options
+                    ],
+                    submitted_answer=SubmittedAnswerModel(
+                        keys=list(item.submitted_answer.keys),
+                        judge_value=item.submitted_answer.judge_value,
+                        blanks=list(item.submitted_answer.blanks),
+                        text=item.submitted_answer.text,
+                    ),
+                    is_correct=item.is_correct,
+                    score=item.score,
+                    correct_answer=item.correct_answer,
+                    analysis=item.analysis,
+                    error_cause_hint=item.error_cause_hint,
+                    duration_ms=item.duration_ms,
+                )
+                for item in value.items
+            ],
+        )
+
+
+ExerciseItemResponse.model_rebuild()

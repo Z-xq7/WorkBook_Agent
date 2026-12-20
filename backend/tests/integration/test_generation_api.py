@@ -32,6 +32,7 @@ from app.infrastructure.knowledge_models import (
 )
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
+    ExerciseRecord,
     QuestionRecord,
 )
 from app.interfaces.http.app import create_app
@@ -729,3 +730,108 @@ async def test_exercise_detail_returns_404_for_other_user_and_missing_id(
     assert other.json()["code"] == "EXERCISE_NOT_FOUND"
     assert missing.status_code == 404
     assert missing.json()["code"] == "EXERCISE_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_draft_submit_idempotency_result_and_real_item_denominator(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="exercise-attempt-submit",
+        body=payload(harness, question_counts={"single_choice": 2}),
+    )
+    exercise_id = UUID(created.json()["exercise_id"])
+    await seed_exercise_items(harness, exercise_id)
+    async with harness.app.state.session_factory() as session:
+        exercise = await session.get(ExerciseRecord, exercise_id)
+        assert exercise is not None
+        exercise.status = "ongoing"
+        exercise.total_count = 99
+        await session.commit()
+
+    detail = await harness.client.get(
+        f"/api/v1/exercises/{exercise_id}",
+        headers=harness.first_student,
+    )
+    assert detail.status_code == 200
+    items = detail.json()["items"]
+    assert detail.json()["item_count"] == 2
+    first_id = items[0]["id"]
+    payload_answer = {
+        "keys": ["A"],
+        "judge_value": None,
+        "blanks": [],
+        "text": None,
+    }
+    draft = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/draft",
+        headers=harness.first_student,
+        json={
+            "item_id": first_id,
+            "answer": payload_answer,
+            "marked_for_review": True,
+            "duration_ms": 1200,
+        },
+    )
+    assert draft.status_code == 200
+    refreshed = await harness.client.get(
+        f"/api/v1/exercises/{exercise_id}",
+        headers=harness.first_student,
+    )
+    assert refreshed.json()["items"][0]["marked_for_review"] is True
+    assert refreshed.json()["items"][0]["draft_answer"]["keys"] == ["A"]
+
+    submit_headers = {
+        **harness.first_student,
+        "Idempotency-Key": "exercise-submit-key-0001",
+    }
+    body = {
+        "answers": [
+            {
+                "item_id": first_id,
+                "answer": payload_answer,
+                "duration_ms": 1300,
+            }
+        ]
+    }
+    submitted = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/submit",
+        headers=submit_headers,
+        json=body,
+    )
+    assert submitted.status_code == 200, submitted.text
+    result = submitted.json()
+    assert result["correct_count"] == 1
+    assert result["total"] == 2
+
+    replay = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/submit",
+        headers=submit_headers,
+        json=body,
+    )
+    assert replay.status_code == 200
+    assert replay.json()["correct_count"] == 1
+    changed = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/submit",
+        headers=submit_headers,
+        json={"answers": []},
+    )
+    assert changed.status_code == 409
+    assert changed.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+
+    stored = await harness.client.get(
+        f"/api/v1/exercises/{exercise_id}/result",
+        headers=harness.first_student,
+    )
+    assert stored.status_code == 200
+    assert stored.json()["total"] == 2
+    assert stored.json()["items"][1]["submitted_answer"]["keys"] == []
+
+    history = await harness.client.get(
+        "/api/v1/exercises?status=submitted",
+        headers=harness.first_student,
+    )
+    assert history.status_code == 200
+    assert history.json()["items"][0]["item_count"] == 2
