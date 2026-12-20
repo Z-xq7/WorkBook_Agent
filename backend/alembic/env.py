@@ -12,6 +12,7 @@ from app.infrastructure.attempt_models import ATTEMPT_METADATA
 from app.infrastructure.generation_models import GENERATION_METADATA
 from app.infrastructure.knowledge_base_models import KNOWLEDGE_BASE_METADATA
 from app.infrastructure.knowledge_models import KNOWLEDGE_METADATA
+from app.infrastructure.mastery_models import MASTERY_METADATA
 from app.infrastructure.question_models import QUESTION_METADATA
 
 config = context.config
@@ -25,6 +26,7 @@ assert KNOWLEDGE_BASE_METADATA is target_metadata
 assert GENERATION_METADATA is target_metadata
 assert QUESTION_METADATA is target_metadata
 assert ATTEMPT_METADATA is target_metadata
+assert MASTERY_METADATA is target_metadata
 
 
 def run_migrations_offline() -> None:
