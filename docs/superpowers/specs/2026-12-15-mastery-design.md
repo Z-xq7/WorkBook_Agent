@@ -4,13 +4,13 @@
 
 ## 1. 目标
 
-在学生完成客观题整卷提交后，按“主考点 × 题目 Bloom 层次”更新掌握度，保存更新前后值、公式参数快照和历史，并提供学生掌握度总览与考点历史页面。
+在学生完成客观题整卷提交后，按“该题关联的全部知识点 × 题目 Bloom 层次”更新掌握度，保存更新前后值、公式参数快照和历史，并提供学生掌握度总览与考点历史页面。
 
 本阶段交付：
 
 - `masteries` 与 `mastery_history` 持久化；
 - 可独立测试、可回放的纯 BKT 简化算法和滑窗辅助值；
-- 多焦点题只更新唯一主考点，不重复更新其他关联考点；
+- 多焦点题的每个关联知识点都参与更新，一次作答会有多条掌握度变化；
 - 提交事务内的原子掌握度更新；
 - 掌握度总览、历史 API 与 `/mastery` 页面；
 - 提交结果中返回本次掌握度变化。
@@ -21,8 +21,8 @@
 
 ## 3. 核心不变量
 
-- 每道题只按 `question_kp.is_primary=true` 的唯一主考点和 `answer_records.bloom_level` 更新一个目标单元。
-- 同一 `answer_record_id` 最多产生一条 `mastery_history`，练习幂等重放不会重复更新。
+- 每道题按 `question_kp` 中该题关联的全部知识点和 `answer_records.bloom_level` 更新多个目标单元；主考点标记只保留题目语义，不缩小掌握度更新范围。
+- 同一 `(answer_record_id, knowledge_point_id, bloom_level)` 最多产生一条 `mastery_history`，练习幂等重放不会重复更新。
 - `answer_records`、`masteries`、`mastery_history` 与练习终态在同一数据库事务中提交；任一失败整次提交回滚。
 - 掌握度只能由作答记录更新，不提供学生或管理员直接改值接口。
 - 单元位置由 `(user_id, knowledge_point_id, bloom_level)` 唯一确定，BKT 值限定 `[0.05, 0.95]`，滑窗正确率限定 `[0,1]`。
@@ -67,7 +67,7 @@ p_new = p_obs
 
 ### 4.3 滑窗
 
-更新后读取该用户、主考点、Bloom 层最近 `window_n` 条正式 `answer_records`（包含本次，`created_at DESC,id DESC`），按最新项 `i=0` 计算：
+更新后读取该用户、目标知识点、Bloom 层最近 `window_n` 条正式作答记录（通过 `question_kp` 关联该知识点的全部题目，包含本次，按 `created_at DESC,id DESC`），按最新项 `i=0` 计算：
 
 ```text
 window_rate = Σ(decay^i * correct_i) / Σ(decay^i)
@@ -109,7 +109,7 @@ WHERE id=... AND version=:current_version
 - `window_rate numeric(4,3)`
 - `params_snapshot jsonb NOT NULL`
 - `created_at timestamptz NOT NULL`
-- 唯一 `answer_record_id`，索引 `(user_id,knowledge_point_id,bloom_level,created_at DESC)`
+- 唯一 `(answer_record_id, knowledge_point_id, bloom_level)`，索引 `(user_id,knowledge_point_id,bloom_level,created_at DESC)`
 
 降级只删除两张掌握度表，不修改 `answer_records`、题目或 pgvector。迁移前已存在的历史答案不回填；后续新增提交原子更新，未来管理端重算可从历史记录完整回放。
 
@@ -118,14 +118,14 @@ WHERE id=... AND version=:current_version
 在 `exercise_store.submit` 的现有事务内：
 
 1. 写入每条 `answer_records` 并 `flush` 获得标识；
-2. 根据 `question_kp` 的唯一主考点映射 `(kp_id, bloom_level)`；
-3. 调用 `SqlAlchemyMasteryStore.apply_answer(record, question_type)`；
-4. 更新 BKT 值、滑窗和版本，写一条 `mastery_history`；
+2. 按 `question_kp` 读取该题关联的全部知识点及 Bloom 层次；
+3. 按知识点稳定顺序，对每个关联知识点调用 `SqlAlchemyMasteryStore.apply_answer(record, kp_id, question_type)`；
+4. 分别更新 BKT 值、滑窗和版本，为每个关联知识点写一条 `mastery_history`；
 5. 所有题完成后写练习终态与幂等记录。
 
 同一份练习中同一考点/层次的连续题目按 `seq` 串行更新；整卷中第一次更新读取初值，第二次读取第一条更新后的值。
 
-`ExerciseResultView` 增加 `mastery_changes`：每题成功更新对应一条，包含主考点 ID/编号/名称、Bloom 层、更新前后值。幂等重放从 `mastery_history` 关联原 `answer_records` 返回相同变化，不再次计算。
+`ExerciseResultView` 增加 `mastery_changes`：每题按关联知识点产生多条，包含知识点 ID/编号/名称、Bloom 层、更新前后值。幂等重放从 `mastery_history` 关联原 `answer_records` 返回相同变化，不再次计算。
 
 ## 7. 接口
 
@@ -169,7 +169,7 @@ WHERE id=... AND version=:current_version
 }
 ```
 
-未作答层次返回初值 0.30、版本 0、无更新时间；考点 `overall` 是允许层次等权平均。`answered_count` 按正式 `answer_records` 关联主考点与 Bloom 计数，草稿与放弃练习不计入。
+未作答层次返回初值 0.30、版本 0、无更新时间；考点 `overall` 是允许层次等权平均。`answered_count` 按正式 `answer_records` 通过全部关联知识点与 Bloom 计数，同一作答会计入其关联的每个考点；草稿与放弃练习不计入。
 
 ### 7.2 考点历史
 
@@ -216,7 +216,7 @@ WHERE id=... AND version=:current_version
 
 - 非登录用户 401；
 - 历史考点不存在 404；
-- 主考点映射缺失或参数非法属于数据完整性错误，回滚整次提交，不写入部分答案；
+- 题目关联知识点映射为空或参数非法属于数据完整性错误，回滚整次提交，不写入部分答案；
 - 掌握度并发版本冲突最多重试 3 次，仍失败则整次提交失败并能安全幂等重试；
 - 页面总览失败显示可重试错误，不展示旧用户数据。
 
@@ -228,7 +228,7 @@ WHERE id=... AND version=:current_version
 - 各题型 guess、三档难度权重、多题连续手算；
 - 滑窗最近 5 条、衰减顺序、空历史；
 - 0.8、0.6、0.4 阈值边界；
-- 多关联考点只更新主考点；同一卷同 kp/层连续两次串行更新；
+- 多关联考点的每个知识点都更新；同一卷同 kp/层连续两次串行更新；
 - 提交事务成功同时写答案、掌握度和历史；任何步失败整体回滚；
 - 幂等/并发提交不重复历史，版本冲突重试成功，三次冲突报可控错误；
 - 总览未作答初值、已答过滤、overall 等权、历史排序分页与用户隔离；
