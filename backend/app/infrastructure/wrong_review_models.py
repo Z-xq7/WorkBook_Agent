@@ -67,7 +67,6 @@ class WrongQuestionRecord(Base):
 class ReviewPlanRecord(Base):
     __tablename__ = "review_plans"
     __table_args__ = (
-        UniqueConstraint("wrong_question_id", "round", name="uq_review_wrong_round"),
         CheckConstraint("round >= 1", name="ck_review_round"),
         CheckConstraint("status IN ('pending','completed','cancelled')", name="ck_review_status"),
         Index("ix_review_today", "user_id", "status", "due_date"),

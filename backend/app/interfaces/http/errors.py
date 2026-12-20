@@ -52,6 +52,7 @@ from app.domain.review import (
     ReviewConflict,
     ReviewPatchInvalid,
 )
+from app.domain.review_schedule import ReviewPlanNotAvailable
 
 logger = logging.getLogger(__name__)
 
@@ -371,6 +372,17 @@ def install_error_handlers(app: FastAPI) -> None:
             422,
             "QUESTION_VALIDATION_FAILED",
             "题目内容未通过校验",
+        )
+
+    @app.exception_handler(ReviewPlanNotAvailable)
+    async def handle_review_plan_not_available(
+        request: Request, error: ReviewPlanNotAvailable
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            "REVIEW_PLAN_NOT_AVAILABLE",
+            str(error) or "复习计划已不可用",
         )
 
     @app.exception_handler(IdempotencyKeyConflict)

@@ -11,13 +11,23 @@ const auth = useAuthStore();
     <p class="workspace-lead">
       从课程考点出发，逐题生成、校验并即时查看属于你的练习。
     </p>
-    <div class="status-card">
-      <span class="status-card__index">智能出题</span>
-      <h2>选择考点，开始生成个性化练习</h2>
-      <p>系统会先展示首题，再持续保存通过校验的其余题目。</p>
-      <RouterLink class="primary-link status-card__link" to="/generate">
-        开始生成练习
-      </RouterLink>
+    <div class="student-entry-grid">
+      <section class="status-card">
+        <span class="status-card__index">智能出题</span>
+        <h2>选择考点，开始生成个性化练习</h2>
+        <p>系统会先展示首题，再持续保存通过校验的其余题目。</p>
+        <RouterLink class="primary-link status-card__link" to="/generate">
+          开始生成练习
+        </RouterLink>
+      </section>
+      <section class="status-card status-card--review">
+        <span class="status-card__index">错题复习</span>
+        <h2>按间隔节奏巩固尚未掌握的题目</h2>
+        <p>查看错题本与到期复习，逐题核对解析、掌握度变化和下一轮日期。</p>
+        <RouterLink class="secondary-action status-card__link" to="/wrong">
+          进入错题复习
+        </RouterLink>
+      </section>
     </div>
     <ol class="student-steps" aria-label="生成练习步骤">
       <li><span>1</span><strong>选择考点</strong><small>确定课程范围、题量与难度</small></li>

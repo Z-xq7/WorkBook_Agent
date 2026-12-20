@@ -1,66 +1,868 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { ApiError } from "@/api/http";
-import { finishReview, listWrong, removeWrong, setFavorite, todayReviews, type ReviewItem, type WrongQuestion } from "@/api/wrongReview";
+import { computed, onMounted, ref } from "vue";
 
-const tab = ref<"wrong" | "today">("wrong");
+import { ApiError } from "@/api/http";
+import {
+  finishReview,
+  listWrong,
+  removeWrong,
+  setFavorite,
+  todayReviews,
+  updateWrongCause,
+  type ErrorCause,
+  type ReviewItem,
+  type ReviewResult,
+  type SubmittedAnswer,
+  type WrongQuestion,
+  type WrongQuestionQuery,
+  type WrongStatus,
+} from "@/api/wrongReview";
+
+type Tab = "wrong" | "today";
+interface WrongFilters {
+  status: WrongStatus;
+  errorCause: ErrorCause | "";
+  favorite: "" | "favorite" | "unfavorite";
+  from: string;
+  to: string;
+  search: string;
+}
+
+const pageSize = 20;
+const tab = ref<Tab>("wrong");
 const wrong = ref<WrongQuestion[]>([]);
+const wrongTotal = ref(0);
+const wrongPage = ref(1);
 const reviews = ref<ReviewItem[]>([]);
+const todayCount = ref<number | null>(null);
+const loading = ref(false);
 const error = ref("");
 const notice = ref("");
-const selected = ref<Record<string, string[]>>({});
-const started = ref<Record<string, number>>({});
-const keys = ref<Record<string, string>>({});
-const statusLabels: Record<string, string> = { active: "待复习", mastered: "已掌握", removed: "已移除" };
+const busy = ref<Record<string, boolean>>({});
+const submitting = ref<Record<string, boolean>>({});
+const answers = ref<Record<string, SubmittedAnswer>>({});
+const startedAt = ref<Record<string, number>>({});
+const idempotencyKeys = ref<Record<string, string>>({});
+const results = ref<Record<string, ReviewResult>>({});
+const cardErrors = ref<Record<string, string>>({});
+const filters = ref<WrongFilters>({
+  status: "active",
+  errorCause: "",
+  favorite: "",
+  from: "",
+  to: "",
+  search: "",
+});
+let loadSequence = 0;
+
+const totalPages = computed(() => Math.max(1, Math.ceil(wrongTotal.value / pageSize)));
+const hasWrongFilters = computed(() =>
+  Boolean(
+    filters.value.status !== "active" ||
+      filters.value.errorCause ||
+      filters.value.favorite ||
+      filters.value.from ||
+      filters.value.to ||
+      filters.value.search.trim(),
+  ),
+);
+const statusLabels: Record<WrongStatus, string> = {
+  active: "待复习",
+  mastered: "已掌握",
+  removed: "已移除",
+};
+const causeLabels: Record<ErrorCause, string> = {
+  concept: "概念不清",
+  review: "审题失误",
+  calculation: "计算或语法错误",
+  method: "方法未掌握",
+};
+const typeLabels: Record<string, string> = {
+  single_choice: "单选题",
+  multiple_choice: "多选题",
+  judge: "判断题",
+  fill_blank: "填空题",
+  code_fill: "代码填空题",
+};
+const bloomLabels: Record<string, string> = {
+  remember: "记忆",
+  understand: "理解",
+  apply: "应用",
+  analyze: "分析",
+};
+
+function errorMessage(reason: unknown, fallback: string): string {
+  return reason instanceof ApiError ? reason.message : fallback;
+}
+
+function queryForPage(): WrongQuestionQuery {
+  const query: WrongQuestionQuery = {
+    page: wrongPage.value,
+    size: pageSize,
+    status: filters.value.status,
+  };
+  if (filters.value.errorCause) query.error_cause = filters.value.errorCause;
+  if (filters.value.favorite === "favorite") query.favorite = true;
+  if (filters.value.favorite === "unfavorite") query.favorite = false;
+  if (filters.value.from) query.from = filters.value.from;
+  if (filters.value.to) query.to = filters.value.to;
+  const search = filters.value.search.trim();
+  if (search) query.search = search;
+  return query;
+}
+
+function prepareReview(item: ReviewItem): void {
+  answers.value[item.plan_id] ??= {
+    keys: [],
+    judge_value: null,
+    blanks:
+      item.type === "fill_blank" || item.type === "code_fill"
+        ? Array.from({ length: item.blank_count || 1 }, () => "")
+        : [],
+    text: null,
+  };
+}
+
 async function load(): Promise<void> {
+  const sequence = ++loadSequence;
   error.value = "";
+  loading.value = true;
   try {
-    if (tab.value === "wrong") wrong.value = (await listWrong()).items;
-    else reviews.value = (await todayReviews()).items;
-  } catch (reason) { error.value = reason instanceof ApiError ? reason.message : "加载失败"; }
+    if (tab.value === "wrong") {
+      const [pageResult, todayResult] = await Promise.allSettled([
+        listWrong(queryForPage()),
+        todayReviews(),
+      ]);
+      if (sequence !== loadSequence) return;
+      if (pageResult.status === "rejected") {
+        throw pageResult.reason;
+      }
+      wrong.value = pageResult.value.items;
+      wrongTotal.value = pageResult.value.total;
+      if (todayResult.status === "fulfilled") {
+        todayCount.value = todayResult.value.items.length;
+      } else {
+        todayCount.value = null;
+        error.value = "今日复习数量暂不可用，错题本仍可正常浏览";
+      }
+    } else {
+      const today = await todayReviews();
+      if (sequence !== loadSequence) return;
+      reviews.value = today.items;
+      todayCount.value = today.items.length;
+      reviews.value.forEach(prepareReview);
+    }
+  } catch (reason) {
+    if (sequence === loadSequence) {
+      error.value = errorMessage(reason, "错题复习加载失败");
+    }
+  } finally {
+    if (sequence === loadSequence) loading.value = false;
+  }
 }
-async function favorite(item: WrongQuestion): Promise<void> { await setFavorite(item.id, !item.is_favorite); await load(); }
-async function remove(item: WrongQuestion): Promise<void> {
-  if (!window.confirm("确定从错题本移除吗？此操作不影响掌握度。")) return;
-  await removeWrong(item.id); notice.value = "已从错题本移除"; await load();
-}
-function choose(planId: string, key: string): void {
-  if (!started.value[planId]) started.value[planId] = Date.now();
-  selected.value[planId] = [key];
-}
-async function submitReview(item: ReviewItem): Promise<void> {
-  const answer = selected.value[item.plan_id] ?? [];
-  if (!answer.length) { error.value = "请先选择答案"; return; }
-  keys.value[item.plan_id] ??= crypto.randomUUID().replaceAll("-", "");
-  const result = await finishReview(item.plan_id, keys.value[item.plan_id], { keys: answer }, Date.now() - (started.value[item.plan_id] ?? Date.now()));
-  notice.value = result.is_correct ? `回答正确 · ${result.wrong_status === "mastered" ? "已移出错题本" : `下次复习 ${result.next_due_date}`}` : `回答错误 · 下次复习 ${result.next_due_date}`;
+
+async function switchTab(next: Tab): Promise<void> {
+  if (tab.value === next) return;
+  tab.value = next;
+  notice.value = "";
+  error.value = "";
   await load();
 }
-async function switchTab(next: "wrong" | "today"): Promise<void> { tab.value = next; notice.value = ""; await load(); }
-onMounted(() => { void load(); });
+
+async function applyFilters(): Promise<void> {
+  wrongPage.value = 1;
+  notice.value = "";
+  await load();
+}
+
+async function resetFilters(): Promise<void> {
+  filters.value = {
+    status: "active",
+    errorCause: "",
+    favorite: "",
+    from: "",
+    to: "",
+    search: "",
+  };
+  wrongPage.value = 1;
+  await load();
+}
+
+async function changePage(next: number): Promise<void> {
+  if (next < 1 || next > totalPages.value || next === wrongPage.value) return;
+  wrongPage.value = next;
+  await load();
+}
+
+async function updateFavorite(item: WrongQuestion): Promise<void> {
+  if (busy.value[item.id]) return;
+  busy.value[item.id] = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    const result = await setFavorite(item.id, !item.is_favorite);
+    item.is_favorite = result.is_favorite;
+    notice.value = result.is_favorite ? "已收藏该错题" : "已取消收藏";
+  } catch (reason) {
+    error.value = errorMessage(reason, "收藏状态保存失败");
+  } finally {
+    busy.value[item.id] = false;
+  }
+}
+
+async function changeCause(item: WrongQuestion, event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const next = (select.value || null) as ErrorCause | null;
+  if (busy.value[item.id] || next === item.error_cause) return;
+  busy.value[item.id] = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    const result = await updateWrongCause(item.id, next);
+    item.error_cause = result.error_cause;
+    notice.value = "错因标签已更新";
+  } catch (reason) {
+    select.value = item.error_cause ?? "";
+    error.value = errorMessage(reason, "错因标签保存失败");
+  } finally {
+    busy.value[item.id] = false;
+  }
+}
+
+async function removeItem(item: WrongQuestion): Promise<void> {
+  if (busy.value[item.id]) return;
+  if (!window.confirm("确定从错题本移除吗？此操作不影响掌握度。")) return;
+  busy.value[item.id] = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await removeWrong(item.id);
+    notice.value = "已从错题本移除";
+    if (wrong.value.length === 1 && wrongPage.value > 1) {
+      wrongPage.value -= 1;
+    }
+    await load();
+  } catch (reason) {
+    error.value = errorMessage(reason, "移出错题本失败");
+  } finally {
+    busy.value[item.id] = false;
+  }
+}
+
+function answerFor(item: ReviewItem): SubmittedAnswer {
+  prepareReview(item);
+  return answers.value[item.plan_id]!;
+}
+
+function rotateIdempotencyKey(planId: string): void {
+  delete idempotencyKeys.value[planId];
+  delete cardErrors.value[planId];
+}
+
+function markStarted(item: ReviewItem): void {
+  startedAt.value[item.plan_id] ??= Date.now();
+  rotateIdempotencyKey(item.plan_id);
+}
+
+function toggleChoice(item: ReviewItem, key: string): void {
+  if (submitting.value[item.plan_id] || results.value[item.plan_id]) return;
+  const answer = answerFor(item);
+  answer.keys =
+    item.type === "multiple_choice"
+      ? answer.keys.includes(key)
+        ? answer.keys.filter((value) => value !== key)
+        : [...answer.keys, key].sort()
+      : [key];
+  markStarted(item);
+}
+
+function chooseJudge(item: ReviewItem, value: boolean): void {
+  if (submitting.value[item.plan_id] || results.value[item.plan_id]) return;
+  answerFor(item).judge_value = value;
+  markStarted(item);
+}
+
+function setBlank(item: ReviewItem, index: number, value: string): void {
+  if (submitting.value[item.plan_id] || results.value[item.plan_id]) return;
+  const answer = answerFor(item);
+  const blanks = Array.from(
+    { length: item.blank_count || 1 },
+    (_, position) => answer.blanks[position] ?? "",
+  );
+  blanks[index] = value;
+  answer.blanks = blanks;
+  markStarted(item);
+}
+
+function answerProblem(item: ReviewItem): string {
+  const answer = answerFor(item);
+  if (item.type === "judge") {
+    return answer.judge_value === null ? "请选择判断结果" : "";
+  }
+  if (item.type === "single_choice" || item.type === "multiple_choice") {
+    return answer.keys.length ? "" : "请先选择答案";
+  }
+  if (item.type === "fill_blank" || item.type === "code_fill") {
+    return answer.blanks.length === item.blank_count &&
+      answer.blanks.every((value) => value.trim())
+      ? ""
+      : "请填写全部空格";
+  }
+  return "当前题型暂不支持复习作答";
+}
+
+function newIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID().replaceAll("-", "");
+  }
+  return `${Date.now()}${Math.random()}`.replaceAll(".", "").slice(0, 32);
+}
+
+async function submitReview(item: ReviewItem): Promise<void> {
+  if (submitting.value[item.plan_id] || results.value[item.plan_id]) return;
+  const problem = answerProblem(item);
+  if (problem) {
+    cardErrors.value[item.plan_id] = problem;
+    return;
+  }
+  cardErrors.value[item.plan_id] = "";
+  submitting.value[item.plan_id] = true;
+  const key =
+    idempotencyKeys.value[item.plan_id] ??
+    (idempotencyKeys.value[item.plan_id] = newIdempotencyKey());
+  const answer = answerFor(item);
+  const payload: SubmittedAnswer = {
+    keys: [...answer.keys],
+    judge_value: answer.judge_value,
+    blanks: answer.blanks.map((value) => value.trim()),
+    text: null,
+  };
+  try {
+    results.value[item.plan_id] = await finishReview(
+      item.plan_id,
+      key,
+      payload,
+      Math.max(0, Date.now() - (startedAt.value[item.plan_id] ?? Date.now())),
+    );
+  } catch (reason) {
+    cardErrors.value[item.plan_id] = errorMessage(reason, "复习结果提交失败");
+  } finally {
+    submitting.value[item.plan_id] = false;
+  }
+}
+
+function dismissReview(planId: string): void {
+  reviews.value = reviews.value.filter((item) => item.plan_id !== planId);
+  delete answers.value[planId];
+  delete startedAt.value[planId];
+  delete idempotencyKeys.value[planId];
+  delete results.value[planId];
+  delete cardErrors.value[planId];
+  todayCount.value = reviews.value.length;
+}
+
+function formatCorrectAnswer(answer: Record<string, unknown>): string {
+  const keys = answer.correct_keys;
+  if (Array.isArray(keys) && keys.length) {
+    return keys.map(String).join("、");
+  }
+  if (typeof answer.judge_value === "boolean") {
+    return answer.judge_value ? "正确" : "错误";
+  }
+  const blanks = answer.blank_answers;
+  if (Array.isArray(blanks) && blanks.length) {
+    return blanks
+      .map((group, index) => {
+        const values = Array.isArray(group) ? group.map(String) : [String(group)];
+        return `第 ${index + 1} 空：${values.join(" / ")}`;
+      })
+      .join("；");
+  }
+  const points = answer.reference_points;
+  if (Array.isArray(points) && points.length) {
+    return points.map(String).join("；");
+  }
+  return "暂无";
+}
+
+function formatSubmittedAnswer(answer: SubmittedAnswer): string {
+  if (answer.judge_value !== null) {
+    return answer.judge_value ? "正确" : "错误";
+  }
+  if (answer.keys.length) return answer.keys.join("、");
+  if (answer.blanks.some((value) => value.trim())) {
+    return answer.blanks
+      .map((value, index) => `第 ${index + 1} 空：${value || "未填写"}`)
+      .join("；");
+  }
+  if (answer.text?.trim()) return answer.text;
+  return "未作答";
+}
+
+function formatDate(value: string): string {
+  const parts = value.split("-");
+  if (parts.length !== 3) return value;
+  return `${Number(parts[0])}年${Number(parts[1])}月${Number(parts[2])}日`;
+}
+
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function percent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+onMounted(() => {
+  void load();
+});
 </script>
 
 <template>
-  <section class="exercise-workspace">
-    <p class="section-label">错题与间隔复习</p><h1>错题复习</h1>
-    <div class="review-tabs" role="tablist"><button type="button" role="tab" :aria-selected="tab === 'wrong'" :class="{ active: tab === 'wrong' }" @click="switchTab('wrong')">错题本</button><button type="button" role="tab" :aria-selected="tab === 'today'" :class="{ active: tab === 'today' }" @click="switchTab('today')">今日复习</button></div>
-    <p v-if="error" class="form-notice" role="alert">{{ error }}</p><p v-if="notice" class="review-notice" role="status">{{ notice }}</p>
-    <template v-if="tab === 'wrong'">
-      <article v-for="item in wrong" :key="item.id" class="kb-card wrong-card" :class="{ 'wrong-card--unavailable': !item.question_available }">
-        <header><span class="tag red">错 {{ item.wrong_count }} 次</span><span v-if="!item.question_available" class="tag">题目已下架</span><span class="tag indigo">{{ statusLabels[item.status] ?? item.status }}</span></header>
-        <h2>{{ item.stem }}</h2><p v-for="option in item.options" :key="option.key">{{ option.key }}. {{ option.text }}</p>
-        <p>正确答案：{{ JSON.stringify(item.correct_answer) }} · 解析：{{ item.analysis }}</p>
-        <footer><button class="secondary-action" type="button" @click="favorite(item)">{{ item.is_favorite ? "取消收藏" : "收藏" }}</button><button class="quiet-button quiet-button--danger" type="button" @click="remove(item)">移出错题本</button></footer>
+  <section class="exercise-workspace wrong-review-workspace" aria-labelledby="wrong-review-title">
+    <div class="workspace-title-row">
+      <div>
+        <p class="section-label">错题与间隔复习</p>
+        <h1 id="wrong-review-title">错题复习</h1>
+        <p class="workspace-lead">
+          按 1、3、7、15 天节奏推进；复习答错会回到第 1 天，连续两次答对后标记为已掌握。
+        </p>
+      </div>
+    </div>
+
+    <section class="wrong-review-hero" aria-label="今日复习概览">
+      <div class="wrong-review-hero__count" aria-hidden="true">
+        <strong>{{ todayCount ?? "…" }}</strong>
+        <span>今日到期</span>
+      </div>
+      <div class="wrong-review-hero__copy">
+        <p class="section-label">今日安排</p>
+        <h2>
+          {{ todayCount === 0 ? "今天的复习已经完成" : "先复习到期错题，再继续新练习" }}
+        </h2>
+        <p>
+          每题提交后会立即显示对错、标准答案、解析与掌握度变化，并给出下一轮日期。
+        </p>
+      </div>
+      <button class="primary-action" type="button" @click="switchTab('today')">
+        {{ todayCount ? `开始复习（${todayCount} 题）` : "查看今日复习" }}
+      </button>
+    </section>
+
+    <div class="review-tabs wrong-review-tabs" role="tablist" aria-label="错题复习工作区">
+      <button
+        id="wrong-tab"
+        type="button"
+        role="tab"
+        aria-controls="wrong-panel"
+        :aria-selected="tab === 'wrong'"
+        :class="{ active: tab === 'wrong' }"
+        @click="switchTab('wrong')"
+      >
+        错题本<span>{{ wrongTotal }}</span>
+      </button>
+      <button
+        id="today-review-tab"
+        type="button"
+        role="tab"
+        aria-controls="today-review-panel"
+        :aria-selected="tab === 'today'"
+        :class="{ active: tab === 'today' }"
+        @click="switchTab('today')"
+      >
+        今日复习<span>{{ todayCount ?? 0 }}</span>
+      </button>
+    </div>
+
+    <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
+    <p v-if="notice" class="review-notice" role="status">{{ notice }}</p>
+    <p v-if="loading" class="loading-line" role="status">正在加载错题数据…</p>
+
+    <section
+      v-if="tab === 'wrong'"
+      id="wrong-panel"
+      role="tabpanel"
+      aria-labelledby="wrong-tab"
+      class="wrong-review-panel"
+    >
+      <form class="kb-card wrong-filters" @submit.prevent="applyFilters">
+        <label class="knowledge-field wrong-filter-search">
+          <span>搜索题目</span>
+          <input
+            v-model="filters.search"
+            type="search"
+            maxlength="100"
+            aria-label="搜索错题"
+            placeholder="输入题干关键词"
+          />
+        </label>
+        <label class="knowledge-field">
+          <span>错题状态</span>
+          <select v-model="filters.status" aria-label="错题状态">
+            <option value="active">待复习</option>
+            <option value="mastered">已掌握</option>
+            <option value="removed">已移除</option>
+          </select>
+        </label>
+        <label class="knowledge-field">
+          <span>错因</span>
+          <select v-model="filters.errorCause" aria-label="错因筛选">
+            <option value="">全部错因</option>
+            <option v-for="(label, value) in causeLabels" :key="value" :value="value">
+              {{ label }}
+            </option>
+          </select>
+        </label>
+        <label class="knowledge-field">
+          <span>收藏</span>
+          <select v-model="filters.favorite" aria-label="收藏筛选">
+            <option value="">全部</option>
+            <option value="favorite">仅看收藏</option>
+            <option value="unfavorite">未收藏</option>
+          </select>
+        </label>
+        <label class="knowledge-field">
+          <span>开始日期</span>
+          <input v-model="filters.from" type="date" aria-label="开始日期" />
+        </label>
+        <label class="knowledge-field">
+          <span>结束日期</span>
+          <input v-model="filters.to" type="date" aria-label="结束日期" />
+        </label>
+        <div class="wrong-filter-actions">
+          <button class="primary-action" type="submit" :disabled="loading">筛选错题</button>
+          <button
+            class="secondary-action"
+            type="button"
+            :disabled="loading || !hasWrongFilters"
+            @click="resetFilters"
+          >
+            重置条件
+          </button>
+        </div>
+      </form>
+
+      <p class="wrong-result-count" role="status">
+        共找到 <strong>{{ wrongTotal }}</strong> 道错题
+      </p>
+
+      <div v-if="wrong.length" class="wrong-list">
+        <article
+          v-for="item in wrong"
+          :key="item.id"
+          class="kb-card wrong-card"
+          :class="{ 'wrong-card--unavailable': !item.question_available }"
+        >
+          <header class="wrong-card__head">
+            <div class="wrong-card__tags">
+              <span class="tag red">错 {{ item.wrong_count }} 次</span>
+              <span class="tag indigo">{{ statusLabels[item.status] }}</span>
+              <span v-if="item.is_favorite" class="tag amber">已收藏</span>
+              <span v-if="!item.question_available" class="tag">题目已下架</span>
+            </div>
+            <time :datetime="item.last_wrong_at">
+              最近答错 {{ formatTimestamp(item.last_wrong_at) }}
+            </time>
+          </header>
+
+          <h2>{{ item.stem }}</h2>
+          <div class="wrong-card__meta">
+            <span v-for="code in item.knowledge_point_codes" :key="code" class="tag">
+              {{ code }}
+            </span>
+            <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
+          </div>
+
+          <div class="wrong-card__actions">
+            <label class="wrong-cause-field">
+              <span>错因标签</span>
+              <select
+                aria-label="修改错因"
+                :value="item.error_cause ?? ''"
+                :disabled="Boolean(busy[item.id])"
+                @change="changeCause(item, $event)"
+              >
+                <option value="">未标记</option>
+                <option v-for="(label, value) in causeLabels" :key="value" :value="value">
+                  {{ label }}
+                </option>
+              </select>
+            </label>
+            <button
+              class="secondary-action"
+              type="button"
+              :disabled="Boolean(busy[item.id])"
+              @click="updateFavorite(item)"
+            >
+              {{ item.is_favorite ? "取消收藏" : "收藏" }}
+            </button>
+            <button
+              class="quiet-button quiet-button--danger"
+              type="button"
+              :disabled="Boolean(busy[item.id])"
+              @click="removeItem(item)"
+            >
+              移出错题本
+            </button>
+          </div>
+
+          <details class="wrong-snapshot">
+            <summary>查看选项、最近作答与解析</summary>
+            <div class="wrong-snapshot__body">
+              <ol v-if="item.options.length" class="wrong-options">
+                <li v-for="option in item.options" :key="option.key">
+                  <strong>{{ option.key }}</strong>
+                  <span>{{ option.text }}</span>
+                </li>
+              </ol>
+              <dl class="wrong-answer-grid">
+                <div>
+                  <dt>最近提交</dt>
+                  <dd>{{ formatSubmittedAnswer(item.last_submitted_answer) }}</dd>
+                </div>
+                <div>
+                  <dt>正确答案</dt>
+                  <dd>{{ formatCorrectAnswer(item.correct_answer) }}</dd>
+                </div>
+              </dl>
+              <div class="wrong-analysis">
+                <span>解析</span>
+                <p>{{ item.analysis || "暂无解析" }}</p>
+              </div>
+            </div>
+          </details>
+        </article>
+      </div>
+
+      <div v-else-if="!loading" class="kb-card wrong-empty">
+        <span class="wrong-empty__mark" aria-hidden="true">✓</span>
+        <h2>{{ hasWrongFilters ? "当前条件下没有错题" : "这里暂时没有待复习错题" }}</h2>
+        <p>
+          {{
+            hasWrongFilters
+              ? "可以调整筛选条件，或切换到其他错题状态继续查看。"
+              : "正式练习中答错的题会自动进入错题本，并按间隔安排复习。"
+          }}
+        </p>
+        <button v-if="hasWrongFilters" class="secondary-action" type="button" @click="resetFilters">
+          清除筛选条件
+        </button>
+      </div>
+
+      <div v-if="wrongTotal > pageSize" class="pagination" aria-label="错题分页">
+        <span>第 {{ wrongPage }} / {{ totalPages }} 页 · 共 {{ wrongTotal }} 道</span>
+        <div class="inline-actions">
+          <button
+            class="secondary-action"
+            type="button"
+            :disabled="wrongPage <= 1 || loading"
+            @click="changePage(wrongPage - 1)"
+          >
+            上一页
+          </button>
+          <button
+            class="secondary-action"
+            type="button"
+            :disabled="wrongPage >= totalPages || loading"
+            @click="changePage(wrongPage + 1)"
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section
+      v-else
+      id="today-review-panel"
+      role="tabpanel"
+      aria-labelledby="today-review-tab"
+      class="wrong-review-panel today-review-list"
+    >
+      <article
+        v-for="item in reviews"
+        :key="item.plan_id"
+        class="kb-card wrong-card today-review-card"
+        :class="{ 'today-review-card--done': Boolean(results[item.plan_id]) }"
+      >
+        <header class="wrong-card__head">
+          <div class="wrong-card__tags">
+            <span class="tag indigo">第 {{ item.round }} 轮</span>
+            <span class="tag">{{ typeLabels[item.type] ?? item.type }}</span>
+            <span v-for="code in item.knowledge_point_codes" :key="code" class="tag">
+              {{ code }}
+            </span>
+          </div>
+          <time :datetime="item.due_date">到期 {{ formatDate(item.due_date) }}</time>
+        </header>
+
+        <h2>{{ item.stem }}</h2>
+
+        <fieldset v-if="item.type === 'judge'" class="exercise-options">
+          <legend class="visually-hidden">选择判断结果</legend>
+          <label
+            class="exercise-option"
+            :class="{ selected: answerFor(item).judge_value === true }"
+          >
+            <input
+              type="radio"
+              :name="`review-judge-${item.plan_id}`"
+              :checked="answerFor(item).judge_value === true"
+              :disabled="Boolean(results[item.plan_id])"
+              @change="chooseJudge(item, true)"
+            />
+            <span><strong>正确</strong></span>
+          </label>
+          <label
+            class="exercise-option"
+            :class="{ selected: answerFor(item).judge_value === false }"
+          >
+            <input
+              type="radio"
+              :name="`review-judge-${item.plan_id}`"
+              :checked="answerFor(item).judge_value === false"
+              :disabled="Boolean(results[item.plan_id])"
+              @change="chooseJudge(item, false)"
+            />
+            <span><strong>错误</strong></span>
+          </label>
+        </fieldset>
+
+        <fieldset v-else-if="item.options.length" class="exercise-options">
+          <legend class="visually-hidden">选择答案</legend>
+          <label
+            v-for="option in item.options"
+            :key="option.key"
+            class="exercise-option"
+            :class="{ selected: answerFor(item).keys.includes(option.key) }"
+          >
+            <input
+              :type="item.type === 'multiple_choice' ? 'checkbox' : 'radio'"
+              :name="`review-choice-${item.plan_id}`"
+              :checked="answerFor(item).keys.includes(option.key)"
+              :disabled="Boolean(results[item.plan_id])"
+              @change="toggleChoice(item, option.key)"
+            />
+            <span><strong>{{ option.key }}</strong>{{ option.text }}</span>
+          </label>
+        </fieldset>
+
+        <fieldset
+          v-else-if="item.type === 'fill_blank' || item.type === 'code_fill'"
+          class="exercise-blank wrong-review-blanks"
+        >
+          <legend class="visually-hidden">填写答案</legend>
+          <label v-for="index in item.blank_count || 1" :key="index">
+            第 {{ index }} 空
+            <input
+              type="text"
+              :aria-label="`第 ${index} 空`"
+              :value="answerFor(item).blanks[index - 1] ?? ''"
+              :disabled="Boolean(results[item.plan_id])"
+              autocomplete="off"
+              @input="setBlank(item, index - 1, ($event.target as HTMLInputElement).value)"
+            />
+          </label>
+        </fieldset>
+
+        <p v-else class="helper-copy">当前题型暂不支持在线复习作答。</p>
+
+        <p v-if="cardErrors[item.plan_id]" class="form-notice" role="alert">
+          {{ cardErrors[item.plan_id] }}
+        </p>
+
+        <div
+          v-if="results[item.plan_id]"
+          class="review-result"
+          :class="{ 'review-result--wrong': !results[item.plan_id]!.is_correct }"
+          role="status"
+        >
+          <header>
+            <div>
+              <p class="section-label">本次复习结果</p>
+              <h3>{{ results[item.plan_id]!.is_correct ? "回答正确" : "回答错误" }}</h3>
+            </div>
+            <span class="review-result__score">{{ percent(results[item.plan_id]!.score) }}</span>
+          </header>
+
+          <dl class="wrong-answer-grid">
+            <div>
+              <dt>正确答案：</dt>
+              <dd>{{ formatCorrectAnswer(results[item.plan_id]!.correct_answer) }}</dd>
+            </div>
+            <div>
+              <dt>下一轮安排</dt>
+              <dd>
+                {{
+                  results[item.plan_id]!.wrong_status === "mastered"
+                    ? "已掌握，已移出错题本"
+                    : `下一轮复习：${results[item.plan_id]!.next_due_date}`
+                }}
+              </dd>
+            </div>
+          </dl>
+
+          <div class="wrong-analysis">
+            <span>解析</span>
+            <p>{{ results[item.plan_id]!.analysis || "暂无解析" }}</p>
+          </div>
+
+          <section class="review-mastery">
+            <h4>掌握度变化</h4>
+            <div class="review-mastery__grid">
+              <div
+                v-for="change in results[item.plan_id]!.mastery_changes"
+                :key="`${change.knowledge_point_id}-${change.bloom_level}`"
+              >
+                <strong>{{ change.knowledge_point_name }}</strong>
+                <span>
+                  {{ bloomLabels[change.bloom_level] ?? change.bloom_level }} ·
+                  {{ percent(change.before_value) }} → {{ percent(change.after_value) }}
+                </span>
+                <small>滑窗正确率 {{ percent(change.window_rate) }}</small>
+              </div>
+            </div>
+          </section>
+
+          <button
+            class="secondary-action"
+            type="button"
+            @click="dismissReview(item.plan_id)"
+          >
+            完成并收起
+          </button>
+        </div>
+
+        <footer v-else class="wrong-review-card__foot">
+          <p class="helper-copy">
+            提交前不展示标准答案；确认作答后结果会保留在当前题卡中。
+          </p>
+          <button
+            class="primary-action"
+            type="button"
+            :disabled="Boolean(submitting[item.plan_id])"
+            @click="submitReview(item)"
+          >
+            {{ submitting[item.plan_id] ? "正在提交…" : "提交复习" }}
+          </button>
+        </footer>
       </article>
-      <p v-if="wrong.length === 0" class="helper-copy">还没有错题，继续保持。</p>
-    </template>
-    <template v-else>
-      <article v-for="item in reviews" :key="item.plan_id" class="kb-card wrong-card">
-        <p class="section-label">第 {{ item.round }} 轮 · 到期 {{ item.due_date }}</p><h2>{{ item.stem }}</h2>
-        <fieldset class="exercise-options"><legend class="visually-hidden">选择答案</legend><label v-for="option in item.options" :key="option.key" class="exercise-option" :class="{ selected: selected[item.plan_id]?.includes(option.key) }"><input type="radio" :name="`review-${item.plan_id}`" @change="choose(item.plan_id, option.key)" /><span><strong>{{ option.key }}</strong> {{ option.text }}</span></label></fieldset>
-        <button class="primary-action" type="button" @click="submitReview(item)">提交复习</button>
-      </article>
-      <p v-if="reviews.length === 0" class="helper-copy">今天没有到期复习。</p>
-    </template>
+
+      <div v-if="!reviews.length && !loading" class="kb-card wrong-empty">
+        <span class="wrong-empty__mark" aria-hidden="true">✓</span>
+        <h2>今天没有到期复习</h2>
+        <p>完成今日安排后，下一轮计划会按答题结果自动生成。</p>
+      </div>
+    </section>
   </section>
 </template>

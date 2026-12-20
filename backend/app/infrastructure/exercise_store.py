@@ -27,6 +27,7 @@ from app.application.exercise_ports import (
     SubmitExerciseCommand,
     SubmittedAnswerView,
 )
+from app.core.beijing_time import beijing_today
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import ChoiceOption, QuestionType
@@ -333,7 +334,7 @@ class SqlAlchemyExerciseStore:
                     await wrong_review_store.record_wrong_answer(
                         answer_record,
                         item,
-                        now.date(),
+                        beijing_today(),
                     )
                 point_ids = list(
                     await self._session.scalars(

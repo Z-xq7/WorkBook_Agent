@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import UTC, datetime
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.beijing_time import beijing_today
 from app.domain.accounts import User
 from app.domain.grading import SubmittedAnswer
 from app.infrastructure.wrong_review_store import WrongReviewStore
@@ -34,15 +35,37 @@ class FinishRequest(BaseModel):
     duration_ms: int | None = Field(default=None, ge=0)
 
 
+class ErrorCauseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    error_cause: Literal["concept", "review", "calculation", "method"] | None
+
+
 @router.get("/wrong-questions")
 async def wrong_questions(
     user: Annotated[User, Depends(get_current_user)],
     store: Annotated[WrongReviewStore, Depends(get_wrong_review_store)],
     knowledge_point_id: UUID | None = None,
+    status: Literal["active", "mastered", "removed"] = "active",
+    error_cause: Literal["concept", "review", "calculation", "method"] | None = None,
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    favorite: bool | None = None,
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
 ) -> dict[str, object]:
-    return await store.list_wrong(user.id, page, size, knowledge_point_id)
+    return await store.list_wrong(
+        user.id,
+        page,
+        size,
+        knowledge_point_id,
+        status=status,
+        error_cause=error_cause,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        favorite=favorite,
+    )
 
 
 @router.put("/wrong-questions/{wrong_id}/favorite")
@@ -70,12 +93,25 @@ async def remove(
         raise ApiError(404, "WRONG_QUESTION_NOT_FOUND", "错题不存在") from error
 
 
+@router.patch("/wrong-questions/{wrong_id}")
+async def error_cause(
+    wrong_id: UUID,
+    payload: ErrorCauseRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    store: Annotated[WrongReviewStore, Depends(get_wrong_review_store)],
+) -> dict[str, object]:
+    try:
+        return await store.set_error_cause(wrong_id, user.id, payload.error_cause)
+    except LookupError as error:
+        raise ApiError(404, "WRONG_QUESTION_NOT_FOUND", "错题不存在") from error
+
+
 @router.get("/review/today")
 async def today(
     user: Annotated[User, Depends(get_current_user)],
     store: Annotated[WrongReviewStore, Depends(get_wrong_review_store)],
 ) -> dict[str, object]:
-    return await store.today(user.id, datetime.now(UTC).date())
+    return await store.today(user.id, beijing_today())
 
 
 @router.post("/review/{plan_id}/finish")
@@ -117,7 +153,7 @@ async def finish(
             duration_ms=payload.duration_ms,
             idempotency_key=idempotency_key,
             request_hash=digest,
-            today=datetime.now(UTC).date(),
+            today=beijing_today(),
         )
     except LookupError as error:
         raise ApiError(404, "REVIEW_PLAN_NOT_FOUND", "复习计划不存在") from error

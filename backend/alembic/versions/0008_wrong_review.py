@@ -1,8 +1,10 @@
 """错题本与间隔复习。"""
 
 from __future__ import annotations
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
 from alembic import op
 
 revision = "0008_wrong_review"

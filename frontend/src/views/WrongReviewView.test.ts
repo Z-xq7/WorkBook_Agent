@@ -1,0 +1,327 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@/api/http";
+import type {
+  ReviewItem,
+  ReviewResult,
+  WrongQuestion,
+} from "@/api/wrongReview";
+import WrongReviewView from "./WrongReviewView.vue";
+
+vi.mock("@/api/wrongReview", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/api/wrongReview")>();
+  return {
+    ...original,
+    listWrong: vi.fn(),
+    setFavorite: vi.fn(),
+    removeWrong: vi.fn(),
+    updateWrongCause: vi.fn(),
+    todayReviews: vi.fn(),
+    finishReview: vi.fn(),
+  };
+});
+
+import {
+  finishReview,
+  listWrong,
+  removeWrong,
+  setFavorite,
+  todayReviews,
+  updateWrongCause,
+} from "@/api/wrongReview";
+
+const wrongItem: WrongQuestion = {
+  id: "wrong-1",
+  question_id: "question-1",
+  stem: "闭包中的自由变量在何时绑定？",
+  options: [
+    { key: "A", text: "函数定义时" },
+    { key: "B", text: "函数调用时" },
+    { key: "C", text: "模块导入时" },
+    { key: "D", text: "程序退出时" },
+  ],
+  correct_answer: { correct_keys: ["B"] },
+  analysis: "闭包捕获的是变量本身，而不是定义时的值。",
+  last_submitted_answer: {
+    keys: ["A"],
+    judge_value: null,
+    blanks: [],
+    text: null,
+  },
+  knowledge_point_codes: ["loops.break"],
+  wrong_count: 2,
+  error_cause: "concept",
+  interval_round: 0,
+  consecutive_correct: 0,
+  status: "active",
+  is_favorite: false,
+  question_available: true,
+  last_wrong_at: "2026-12-15T09:30:00+00:00",
+};
+
+const multipleReview: ReviewItem = {
+  plan_id: "plan-multiple",
+  round: 1,
+  due_date: "2026-12-15",
+  wrong_id: "wrong-1",
+  question_id: "question-1",
+  type: "multiple_choice",
+  stem: "下列哪些表达式会短路求值？",
+  options: [
+    { key: "A", text: "A and B" },
+    { key: "B", text: "A or B" },
+    { key: "C", text: "A + B" },
+    { key: "D", text: "A * B" },
+  ],
+  blank_count: 1,
+  difficulty: "basic",
+  bloom_level: "understand",
+  knowledge_point_codes: ["loops.break"],
+};
+
+const reviewResult: ReviewResult = {
+  plan_id: "plan-multiple",
+  exercise_id: "exercise-review-1",
+  is_correct: true,
+  score: 1,
+  analysis: "逻辑运算符按左到右求值，并可能跳过右侧表达式。",
+  correct_answer: { correct_keys: ["A", "B"] },
+  mastery_changes: [
+    {
+      knowledge_point_id: "point-1",
+      knowledge_point_code: "loops.break",
+      knowledge_point_name: "break 语句",
+      bloom_level: "understand",
+      before_value: 0.3,
+      after_value: 0.654,
+      window_rate: 1,
+    },
+  ],
+  wrong_status: "active",
+  next_due_date: "2026-12-18",
+  next_plan_id: "plan-next",
+};
+
+function mockWrongPage(total = 1) {
+  vi.mocked(listWrong).mockResolvedValue({
+    items: [wrongItem],
+    total,
+    page: 1,
+    size: 20,
+  });
+}
+
+describe("错题复习页面", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockWrongPage();
+    vi.mocked(todayReviews).mockResolvedValue({ items: [] });
+    vi.mocked(setFavorite).mockResolvedValue({
+      id: "wrong-1",
+      is_favorite: true,
+    });
+    vi.mocked(removeWrong).mockResolvedValue({
+      id: "wrong-1",
+      status: "removed",
+    });
+    vi.mocked(updateWrongCause).mockResolvedValue({
+      id: "wrong-1",
+      error_cause: "method",
+    });
+  });
+
+  it("按筛选条件查询并支持分页", async () => {
+    mockWrongPage(41);
+    const wrapper = mount(WrongReviewView);
+    await flushPromises();
+
+    await wrapper.get('input[aria-label="搜索错题"]').setValue("闭包");
+    await wrapper.get('select[aria-label="错题状态"]').setValue("mastered");
+    await wrapper.get('select[aria-label="错因筛选"]').setValue("calculation");
+    await wrapper.get('select[aria-label="收藏筛选"]').setValue("favorite");
+    await wrapper.get('input[aria-label="开始日期"]').setValue("2026-12-01");
+    await wrapper.get('input[aria-label="结束日期"]').setValue("2026-12-15");
+    await wrapper.get("form.wrong-filters").trigger("submit");
+
+    expect(listWrong).toHaveBeenLastCalledWith({
+      page: 1,
+      size: 20,
+      status: "mastered",
+      error_cause: "calculation",
+      from: "2026-12-01",
+      to: "2026-12-15",
+      search: "闭包",
+      favorite: true,
+    });
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [],
+      total: 41,
+      page: 2,
+      size: 20,
+    });
+    const next = wrapper.findAll("button").find((button) => button.text() === "下一页");
+    await next!.trigger("click");
+    expect(listWrong).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+  });
+
+  it("提交多选后保留结果、阻止双击并在作答变化后轮换幂等键", async () => {
+    vi.mocked(todayReviews).mockResolvedValue({ items: [multipleReview] });
+    let rejectFirst: ((reason: unknown) => void) | undefined;
+    vi.mocked(finishReview)
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockResolvedValueOnce(reviewResult);
+    const wrapper = mount(WrongReviewView);
+    await flushPromises();
+    await wrapper.get("#today-review-tab").trigger("click");
+    await flushPromises();
+
+    const checkboxes = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]');
+    await checkboxes[0]!.setValue(true);
+    const submit = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "提交复习")!;
+    await submit.trigger("click");
+    await submit.trigger("click");
+    expect(finishReview).toHaveBeenCalledTimes(1);
+    expect((submit.element as HTMLButtonElement).disabled).toBe(true);
+
+    rejectFirst?.(new ApiError(503, "EMBEDDING_TRANSIENT_ERROR", "服务暂时不可用"));
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("服务暂时不可用");
+
+    await checkboxes[1]!.setValue(true);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "提交复习")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(finishReview).toHaveBeenCalledTimes(2);
+    const firstKey = vi.mocked(finishReview).mock.calls[0]![1];
+    const secondKey = vi.mocked(finishReview).mock.calls[1]![1];
+    expect(secondKey).not.toBe(firstKey);
+    expect(vi.mocked(finishReview).mock.calls[1]![2]).toEqual({
+      keys: ["A", "B"],
+      judge_value: null,
+      blanks: [],
+      text: null,
+    });
+    expect(wrapper.text()).toContain("回答正确");
+    expect(wrapper.text()).toContain("正确答案：A、B");
+    expect(wrapper.text()).toContain("逻辑运算符按左到右求值");
+    expect(wrapper.text()).toContain("掌握度变化");
+    expect(wrapper.text()).toContain("下一轮复习：2026-12-18");
+    expect(wrapper.text()).toContain(multipleReview.stem);
+  });
+
+  it("判断题与填空题按题型渲染并提交各自答案", async () => {
+    const judgeReview: ReviewItem = {
+      ...multipleReview,
+      plan_id: "plan-judge",
+      type: "judge",
+      stem: "while 循环条件为真时会持续执行循环体。",
+      options: [
+        { key: "正确", text: "" },
+        { key: "错误", text: "" },
+      ],
+      blank_count: 1,
+    };
+    const fillReview: ReviewItem = {
+      ...multipleReview,
+      plan_id: "plan-fill",
+      type: "fill_blank",
+      stem: "range(1, 5) 生成的第 1 个数是____，最后 1 个数是____。",
+      options: [],
+      blank_count: 2,
+    };
+    vi.mocked(todayReviews).mockResolvedValue({
+      items: [judgeReview, fillReview],
+    });
+    vi.mocked(finishReview).mockImplementation(async (planId) => ({
+      ...reviewResult,
+      plan_id: planId,
+    }));
+    const wrapper = mount(WrongReviewView);
+    await flushPromises();
+    await wrapper.get("#today-review-tab").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findAll('input[type="radio"]')).toHaveLength(2);
+    const blanks = wrapper.findAll<HTMLInputElement>('input[aria-label^="第"]');
+    expect(blanks).toHaveLength(2);
+    await wrapper.findAll<HTMLInputElement>('input[type="radio"]')[0]!.setValue(true);
+    const submitButtons = wrapper
+      .findAll("button")
+      .filter((button) => button.text() === "提交复习");
+    await submitButtons[0]!.trigger("click");
+    await flushPromises();
+    expect(vi.mocked(finishReview).mock.calls[0]![2]).toMatchObject({
+      keys: [],
+      judge_value: true,
+    });
+
+    await blanks[0]!.setValue("1");
+    await blanks[1]!.setValue("4");
+    await submitButtons[1]!.trigger("click");
+    await flushPromises();
+    expect(vi.mocked(finishReview).mock.calls[1]![2]).toMatchObject({
+      blanks: ["1", "4"],
+    });
+  });
+
+  it("收藏、修改错因与移除失败时显示错误且下架题置灰", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [{ ...wrongItem, question_available: false }],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(setFavorite).mockRejectedValue(
+      new ApiError(503, "REQUEST_FAILED", "收藏保存失败"),
+    );
+    vi.mocked(updateWrongCause).mockRejectedValue(
+      new ApiError(503, "REQUEST_FAILED", "错因保存失败"),
+    );
+    vi.mocked(removeWrong).mockRejectedValue(
+      new ApiError(503, "REQUEST_FAILED", "移除失败"),
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const wrapper = mount(WrongReviewView);
+    await flushPromises();
+
+    expect(wrapper.get("article").classes()).toContain("wrong-card--unavailable");
+    expect(wrapper.text()).toContain("题目已下架");
+    await wrapper.findAll("button").find((button) => button.text() === "收藏")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("收藏保存失败");
+
+    await wrapper.get('select[aria-label="修改错因"]').setValue("method");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("错因保存失败");
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "移出错题本")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("移除失败");
+  });
+
+  it("今日复习数量加载失败时仍可浏览错题本", async () => {
+    vi.mocked(todayReviews).mockRejectedValue(
+      new ApiError(503, "REQUEST_FAILED", "今日复习暂时不可用"),
+    );
+    const wrapper = mount(WrongReviewView);
+    await flushPromises();
+
+    expect(wrapper.findAll(".wrong-card")[0]!.text()).toContain(wrongItem.stem);
+    expect(wrapper.get('[role="alert"]').text()).toContain("今日复习数量暂不可用");
+  });
+});

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.exercise_ports import MasteryChangeView
@@ -48,6 +49,17 @@ class SqlAlchemyMasteryStore:
         point = await self._session.get(KnowledgePointRecord, knowledge_point_id)
         if point is None:
             raise ValueError("知识点不存在")
+        lock_key = int.from_bytes(
+            hashlib.sha256(
+                f"{record.user_id}:{knowledge_point_id}:{record.bloom_level}".encode()
+            ).digest()[:8],
+            "big",
+            signed=True,
+        )
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": lock_key},
+        )
         mastery = await self._session.scalar(
             select(MasteryRecord)
             .where(
@@ -67,6 +79,8 @@ class SqlAlchemyMasteryStore:
             ),
             settings,
         )
+        before = round(update.before, 3)
+        after = round(update.after, 3)
         now = datetime.now(UTC)
         if mastery is None:
             mastery = MasteryRecord(
@@ -74,14 +88,14 @@ class SqlAlchemyMasteryStore:
                 user_id=record.user_id,
                 knowledge_point_id=knowledge_point_id,
                 bloom_level=record.bloom_level,
-                value=Decimal(str(update.after)),
+                value=Decimal(str(after)),
                 window_rate=Decimal("0"),
                 version=1,
                 updated_at=now,
             )
             self._session.add(mastery)
         else:
-            mastery.value = Decimal(str(update.after))
+            mastery.value = Decimal(str(after))
             mastery.version += 1
             mastery.updated_at = now
         await self._session.flush()
@@ -98,8 +112,8 @@ class SqlAlchemyMasteryStore:
                 knowledge_point_id=knowledge_point_id,
                 bloom_level=record.bloom_level,
                 answer_record_id=record.id,
-                before_value=Decimal(str(update.before)),
-                after_value=Decimal(str(update.after)),
+                before_value=Decimal(str(before)),
+                after_value=Decimal(str(after)),
                 window_rate=Decimal(str(rate)),
                 params_snapshot=update.params_snapshot,
                 created_at=now,
@@ -110,8 +124,8 @@ class SqlAlchemyMasteryStore:
             knowledge_point_code=point.code,
             knowledge_point_name=point.name,
             bloom_level=BloomLevel(record.bloom_level),
-            before_value=update.before,
-            after_value=update.after,
+            before_value=before,
+            after_value=after,
             window_rate=rate,
         )
 
@@ -147,7 +161,7 @@ class SqlAlchemyMasteryStore:
             )
         )
         rate = calculate_window_rate(values, params.window_n, params.window_decay)
-        return 0.0 if rate is None else rate
+        return 0.0 if rate is None else round(rate, 3)
 
     async def overview(self, user_id: UUID) -> dict[str, object]:
         settings = MasteryParams()

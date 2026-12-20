@@ -28,6 +28,7 @@ from app.application.review_ports import (
     ReviewSubjectView,
     SuspendCommand,
 )
+from app.core.beijing_time import beijing_today
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import (
     ChoiceOption,
@@ -172,6 +173,14 @@ class SqlAlchemyReviewStore:
                 ReviewAction.DISCARD,
             }:
                 await WrongReviewStore(self._session).cancel_for_question(record.id)
+            elif command.action in {
+                ReviewAction.RESTORE,
+                ReviewAction.EDIT_RESTORE,
+            }:
+                await WrongReviewStore(self._session).restore_for_question(
+                    record.id,
+                    beijing_today(),
+                )
             after = {
                 **_audit_fields(record),
                 **({"reason": command.reason} if command.reason else {}),

@@ -13,6 +13,10 @@ class WrongStatus(StrEnum):
     REMOVED = "removed"
 
 
+class ReviewPlanNotAvailable(Exception):
+    code = "REVIEW_PLAN_NOT_AVAILABLE"
+
+
 @dataclass(frozen=True, slots=True)
 class ReviewScheduleParams:
     intervals: tuple[int, ...] = (1, 3, 7, 15)

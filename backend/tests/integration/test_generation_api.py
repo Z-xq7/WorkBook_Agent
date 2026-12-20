@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import sys
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -12,6 +14,7 @@ from uuid import UUID, uuid4
 import asyncpg
 import httpx
 import pytest
+from sqlalchemy import delete, select, update
 
 from app.application.generation_ports import CreateGenerationTaskCommand
 from app.application.generation_stream import GenerationStreamSnapshot
@@ -20,6 +23,7 @@ from app.core.security import PasswordHasher
 from app.domain.generation import TaskStatus
 from app.domain.knowledge import Difficulty
 from app.domain.questions import QuestionType
+from app.infrastructure.attempt_models import AnswerRecord
 from app.infrastructure.db import UserRecord
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.generation_stream_reader import (
@@ -36,6 +40,7 @@ from app.infrastructure.question_models import (
     QuestionKnowledgePointRecord,
     QuestionRecord,
 )
+from app.infrastructure.wrong_review_models import ReviewPlanRecord, WrongQuestionRecord
 from app.interfaces.http.app import create_app
 from app.interfaces.http.generation import generation_event_stream
 
@@ -652,6 +657,105 @@ async def seed_exercise_items(
     return question_ids
 
 
+def submitted_answer(
+    *,
+    keys: list[str] | None = None,
+    judge_value: bool | None = None,
+    blanks: list[str] | None = None,
+) -> dict[str, object]:
+    return {
+        "keys": keys or [],
+        "judge_value": judge_value,
+        "blanks": blanks or [],
+        "text": None,
+    }
+
+
+def finish_body(
+    *,
+    keys: list[str] | None = None,
+    judge_value: bool | None = None,
+    blanks: list[str] | None = None,
+) -> dict[str, object]:
+    return {
+        "answer": submitted_answer(
+            keys=keys,
+            judge_value=judge_value,
+            blanks=blanks,
+        ),
+        "duration_ms": 1200,
+    }
+
+
+async def create_wrong_for_review(
+    harness: GenerationApiHarness,
+    *,
+    create_key: str,
+    submit_key: str,
+) -> tuple[UUID, UUID, UUID, UUID]:
+    created = await create_via_api(
+        harness,
+        key=create_key,
+        body=payload(harness, question_counts={"single_choice": 1}),
+    )
+    assert created.status_code == 202, created.text
+    exercise_id = UUID(created.json()["exercise_id"])
+    question_ids = await seed_exercise_items(harness, exercise_id)
+    async with harness.app.state.session_factory() as session:
+        exercise = await session.get(ExerciseRecord, exercise_id)
+        assert exercise is not None
+        exercise.status = "ongoing"
+        exercise.total_count = 2
+        await session.commit()
+    detail = await harness.client.get(
+        f"/api/v1/exercises/{exercise_id}",
+        headers=harness.first_student,
+    )
+    assert detail.status_code == 200
+    items = detail.json()["items"]
+    submitted = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/submit",
+        headers={**harness.first_student, "Idempotency-Key": submit_key},
+        json={
+            "answers": [
+                {
+                    "item_id": items[1]["id"],
+                    "answer": submitted_answer(keys=["A"]),
+                    "duration_ms": 800,
+                }
+            ]
+        },
+    )
+    assert submitted.status_code == 200, submitted.text
+    wrong = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert wrong.status_code == 200
+    assert wrong.json()["total"] == 1
+    wrong_item = wrong.json()["items"][0]
+    async with harness.app.state.session_factory() as session:
+        plan = await session.scalar(
+            select(ReviewPlanRecord).where(
+                ReviewPlanRecord.wrong_question_id == UUID(wrong_item["id"]),
+                ReviewPlanRecord.status == "pending",
+            )
+        )
+        assert plan is not None
+        plan_id = plan.id
+    return exercise_id, UUID(wrong_item["id"]), plan_id, question_ids[0]
+
+
+async def make_plan_due_today(harness: GenerationApiHarness, plan_id: UUID) -> None:
+    from app.core.beijing_time import beijing_today
+
+    async with harness.app.state.session_factory() as session:
+        plan = await session.get(ReviewPlanRecord, plan_id)
+        assert plan is not None
+        plan.due_date = beijing_today()
+        await session.commit()
+
+
 @pytest.mark.asyncio
 async def test_exercise_detail_returns_only_owner_visible_question_fields(
     generation_api: GenerationApiHarness,
@@ -898,3 +1002,852 @@ async def test_draft_submit_idempotency_result_and_real_item_denominator(
     )
     assert today.status_code == 200
     assert today.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_wrong_favorite_remove_and_repeated_wrong_review_are_durable(
+    generation_api: GenerationApiHarness,
+) -> None:
+    from sqlalchemy import select
+
+    from app.core.beijing_time import beijing_today
+    from app.infrastructure.wrong_review_models import ReviewPlanRecord
+
+    harness = generation_api
+    created = await create_via_api(
+        harness,
+        key="exercise-wrong-review-flow",
+        body=payload(harness, question_counts={"single_choice": 2}),
+    )
+    exercise_id = UUID(created.json()["exercise_id"])
+    await seed_exercise_items(harness, exercise_id)
+    async with harness.app.state.session_factory() as session:
+        exercise = await session.get(ExerciseRecord, exercise_id)
+        assert exercise is not None
+        exercise.status = "ongoing"
+        await session.commit()
+    submitted = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/submit",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "exercise-wrong-review-flow-submit",
+        },
+        json={"answers": []},
+    )
+    assert submitted.status_code == 200
+    wrong = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    wrong_id = wrong.json()["items"][0]["id"]
+    favorited = await harness.client.put(
+        f"/api/v1/wrong-questions/{wrong_id}/favorite",
+        headers=harness.first_student,
+        json={"favorite": True},
+    )
+    assert favorited.status_code == 200
+    assert (
+        await harness.client.get(
+            "/api/v1/wrong-questions?favorite=true",
+            headers=harness.first_student,
+        )
+    ).json()["total"] == 1
+    async with harness.app.state.session_factory() as session:
+        plans = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == UUID(wrong_id)
+                )
+            )
+        )
+        assert len(plans) == 1
+        plans[0].due_date = beijing_today()
+        plan_id = plans[0].id
+        await session.commit()
+    headers = {
+        **harness.first_student,
+        "Idempotency-Key": "review-finish-key-0001",
+    }
+    body = {
+        "answer": {"keys": [], "judge_value": None, "blanks": [], "text": None},
+        "duration_ms": 1000,
+    }
+    first = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers=headers,
+        json=body,
+    )
+    assert first.status_code == 200, first.text
+    replay = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers=headers,
+        json=body,
+    )
+    assert replay.status_code == 200
+    assert replay.json() == first.json()
+    after = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert after.json()["items"][0]["wrong_count"] == 2
+    removed = await harness.client.put(
+        f"/api/v1/wrong-questions/{wrong_id}/remove",
+        headers=harness.first_student,
+    )
+    assert removed.status_code == 200
+    assert (
+        await harness.client.get(
+            "/api/v1/wrong-questions?status=removed",
+            headers=harness.first_student,
+        )
+    ).json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_review_finish_progresses_mastery_replays_and_rejects_finished_plan(
+    generation_api: GenerationApiHarness,
+) -> None:
+    from app.core.beijing_time import beijing_today
+
+    harness = generation_api
+    _, wrong_id, plan_id, _ = await create_wrong_for_review(
+        harness,
+        create_key="review-progress-create-001",
+        submit_key="review-progress-submit-001",
+    )
+    await make_plan_due_today(harness, plan_id)
+
+    today_response = await harness.client.get(
+        "/api/v1/review/today",
+        headers=harness.first_student,
+    )
+    assert today_response.status_code == 200
+    review_items = today_response.json()["items"]
+    assert len(review_items) == 1
+    review_item = review_items[0]
+    assert review_item["plan_id"] == str(plan_id)
+    assert review_item["type"] == "single_choice"
+    assert review_item["blank_count"] == 1
+    assert review_item["options"][0] == {"key": "A", "text": "选项甲"}
+    assert {
+        "answer",
+        "correct_answer",
+        "analysis",
+        "error_cause_hint",
+    }.isdisjoint(review_item)
+
+    first_headers = {
+        **harness.first_student,
+        "Idempotency-Key": "review-progress-first-key-001",
+    }
+    first = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers=first_headers,
+        json=finish_body(keys=["A"]),
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    today = beijing_today()
+    assert first_body["is_correct"] is True
+    assert first_body["score"] == 1.0
+    assert first_body["wrong_status"] == "active"
+    assert first_body["next_due_date"] == (
+        today + timedelta(days=3)
+    ).isoformat()
+    assert first_body["next_plan_id"] is not None
+    changes = first_body["mastery_changes"]
+    assert len(changes) == 2
+    assert {change["knowledge_point_id"] for change in changes} == {
+        str(harness.scope.points[0]),
+        str(harness.scope.points[1]),
+    }
+    for change in changes:
+        assert change["knowledge_point_code"]
+        assert change["knowledge_point_name"]
+        assert change["bloom_level"] == "understand"
+        assert round(change["after_value"], 3) == change["after_value"]
+        assert round(change["window_rate"], 3) == change["window_rate"]
+
+    replay = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers=first_headers,
+        json=finish_body(keys=["A"]),
+    )
+    assert replay.status_code == 200
+    assert replay.json() == first_body
+    unavailable = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "review-progress-other-key-001",
+        },
+        json=finish_body(keys=["A"]),
+    )
+    assert unavailable.status_code == 409
+    assert unavailable.json()["code"] == "REVIEW_PLAN_NOT_AVAILABLE"
+
+    async with harness.app.state.session_factory() as session:
+        answers = list(
+            await session.scalars(
+                select(AnswerRecord).where(
+                    AnswerRecord.user_id == harness.scope.users[0],
+                    AnswerRecord.is_review.is_(True),
+                )
+            )
+        )
+        assert len(answers) == 1
+        plans = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong_id
+                )
+            )
+        )
+        assert sorted(plan.status for plan in plans) == ["completed", "pending"]
+        next_plan = next(plan for plan in plans if plan.status == "pending")
+        assert next_plan.round == 2
+        assert next_plan.due_date == today + timedelta(days=3)
+
+    await make_plan_due_today(harness, next_plan.id)
+    second = await harness.client.post(
+        f"/api/v1/review/{next_plan.id}/finish",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "review-progress-second-key-001",
+        },
+        json=finish_body(keys=["A"]),
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["wrong_status"] == "mastered"
+    assert second.json()["next_due_date"] is None
+    assert second.json()["next_plan_id"] is None
+    async with harness.app.state.session_factory() as session:
+        pending = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong_id,
+                    ReviewPlanRecord.status == "pending",
+                )
+            )
+        )
+        assert pending == []
+    assert (
+        await harness.client.get(
+            "/api/v1/wrong-questions?status=mastered",
+            headers=harness.first_student,
+        )
+    ).json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_review_wrong_and_repeated_formal_wrong_create_new_round_one_plans(
+    generation_api: GenerationApiHarness,
+) -> None:
+    from app.core.beijing_time import beijing_today
+
+    harness = generation_api
+    exercise_id, wrong_id, plan_id, _ = await create_wrong_for_review(
+        harness,
+        create_key="repeat-wrong-create-001",
+        submit_key="repeat-wrong-submit-001",
+    )
+    await make_plan_due_today(harness, plan_id)
+    review_wrong = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "repeat-wrong-review-key-001",
+        },
+        json=finish_body(keys=["B"]),
+    )
+    assert review_wrong.status_code == 200, review_wrong.text
+    assert review_wrong.json()["wrong_status"] == "active"
+    assert review_wrong.json()["next_due_date"] == (
+        beijing_today() + timedelta(days=1)
+    ).isoformat()
+    after_review_wrong = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert after_review_wrong.json()["items"][0]["last_submitted_answer"]["keys"] == [
+        "B"
+    ]
+
+    repeat_exercise_id, repeat_item_id = uuid4(), uuid4()
+    async with harness.app.state.session_factory() as session:
+        original = await session.get(ExerciseRecord, exercise_id)
+        item = await session.scalar(
+            select(ExerciseItemRecord)
+            .where(ExerciseItemRecord.exercise_id == exercise_id)
+            .order_by(ExerciseItemRecord.seq)
+        )
+        assert original is not None and item is not None
+        session.add(
+            ExerciseRecord(
+                id=repeat_exercise_id,
+                user_id=original.user_id,
+                subject_id=original.subject_id,
+                source="generation",
+                params_snapshot={},
+                status="ongoing",
+                total_count=1,
+                kp_scope_hash=None,
+                offline_mode=False,
+            )
+        )
+        await session.flush()
+        session.add(
+            ExerciseItemRecord(
+                id=repeat_item_id,
+                exercise_id=repeat_exercise_id,
+                question_id=item.question_id,
+                snapshot=dict(item.snapshot),
+                seq=1,
+            )
+        )
+        await session.commit()
+
+    repeated = await harness.client.post(
+        f"/api/v1/exercises/{repeat_exercise_id}/submit",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "repeat-formal-wrong-submit-001",
+        },
+        json={
+            "answers": [
+                {
+                    "item_id": str(repeat_item_id),
+                    "answer": submitted_answer(),
+                    "duration_ms": 500,
+                }
+            ]
+        },
+    )
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["correct_count"] == 0
+    wrong = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert wrong.json()["items"][0]["wrong_count"] == 3
+
+    async with harness.app.state.session_factory() as session:
+        plans = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong_id
+                )
+            )
+        )
+        assert sorted(plan.status for plan in plans) == [
+            "cancelled",
+            "completed",
+            "pending",
+        ]
+        pending = next(plan for plan in plans if plan.status == "pending")
+        assert pending.round == 1
+        assert pending.due_date == beijing_today() + timedelta(days=1)
+        round_one = [plan for plan in plans if plan.round == 1]
+        assert len(round_one) == 3
+
+
+@pytest.mark.asyncio
+async def test_wrong_list_filters_patch_pagination_and_owner_isolation(
+    generation_api: GenerationApiHarness,
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.infrastructure.question_models import QuestionKnowledgePointRecord
+
+    harness = generation_api
+    first_exercise_id, _, first_plan_id, _ = await create_wrong_for_review(
+        harness,
+        create_key="wrong-filter-create-001",
+        submit_key="wrong-filter-submit-001",
+    )
+    exercise_id, second_item_id = uuid4(), uuid4()
+    async with harness.app.state.session_factory() as session:
+        original = await session.get(ExerciseRecord, first_exercise_id)
+        original_item = await session.scalar(
+            select(ExerciseItemRecord)
+            .where(
+                ExerciseItemRecord.exercise_id == first_exercise_id,
+                ExerciseItemRecord.seq == 2,
+            )
+        )
+        assert original is not None and original_item is not None
+        session.add(
+            ExerciseRecord(
+                id=exercise_id,
+                user_id=original.user_id,
+                subject_id=original.subject_id,
+                source="generation",
+                params_snapshot={},
+                status="ongoing",
+                total_count=1,
+                kp_scope_hash=None,
+                offline_mode=False,
+            )
+        )
+        await session.flush()
+        session.add(
+            ExerciseItemRecord(
+                id=second_item_id,
+                exercise_id=exercise_id,
+                question_id=original_item.question_id,
+                snapshot=dict(original_item.snapshot),
+                seq=1,
+            )
+        )
+        await session.commit()
+    submitted = await harness.client.post(
+        f"/api/v1/exercises/{exercise_id}/submit",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "wrong-filter-submit-002",
+        },
+        json={"answers": []},
+    )
+    assert submitted.status_code == 200, submitted.text
+    listed = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert listed.json()["total"] == 2
+
+    async with harness.app.state.session_factory() as session:
+        wrongs = list(
+            await session.scalars(
+                select(WrongQuestionRecord).where(
+                    WrongQuestionRecord.user_id == harness.scope.users[0]
+                )
+            )
+        )
+        by_stem: dict[str, WrongQuestionRecord] = {}
+        for wrong in wrongs:
+            item = await session.get(ExerciseItemRecord, wrong.last_exercise_item_id)
+            assert item is not None
+            by_stem[str(item.snapshot["stem"])] = wrong
+        first = by_stem["第 1 道题"]
+        second = by_stem["第 2 道题"]
+        first.last_wrong_at = datetime(2026, 12, 14, 15, 30, tzinfo=UTC)
+        second.last_wrong_at = datetime(2026, 12, 15, 16, 30, tzinfo=UTC)
+        first_id, second_id = first.id, second.id
+        await session.commit()
+
+    page_one = await harness.client.get(
+        "/api/v1/wrong-questions?page=1&size=1",
+        headers=harness.first_student,
+    )
+    page_two = await harness.client.get(
+        "/api/v1/wrong-questions?page=2&size=1",
+        headers=harness.first_student,
+    )
+    assert page_one.json()["total"] == 2
+    assert page_one.json()["items"][0]["id"] != page_two.json()["items"][0]["id"]
+
+    favorited = await harness.client.put(
+        f"/api/v1/wrong-questions/{first_id}/favorite",
+        headers=harness.first_student,
+        json={"favorite": True},
+    )
+    assert favorited.status_code == 200
+    patched = await harness.client.patch(
+        f"/api/v1/wrong-questions/{first_id}",
+        headers=harness.first_student,
+        json={"error_cause": "calculation"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["error_cause"] == "calculation"
+    invalid_patch = await harness.client.patch(
+        f"/api/v1/wrong-questions/{first_id}",
+        headers=harness.first_student,
+        json={"error_cause": "unknown"},
+    )
+    assert invalid_patch.status_code == 422
+    common_search = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+        params={"search": "道题"},
+    )
+    assert common_search.status_code == 200
+    assert common_search.json()["total"] == 2
+
+    async with harness.app.state.session_factory() as session:
+        second = await session.get(WrongQuestionRecord, second_id)
+        assert second is not None
+        await session.execute(
+            delete(QuestionKnowledgePointRecord).where(
+                QuestionKnowledgePointRecord.question_id == second.question_id,
+                QuestionKnowledgePointRecord.knowledge_point_id == harness.scope.points[1],
+            )
+        )
+        await session.commit()
+    by_point = await harness.client.get(
+        f"/api/v1/wrong-questions?knowledge_point_id={harness.scope.points[1]}",
+        headers=harness.first_student,
+    )
+    point_ids = {item["id"] for item in by_point.json()["items"]}
+    assert str(first_id) in point_ids
+    assert str(second_id) not in point_ids
+    async with harness.app.state.session_factory() as session:
+        second = await session.get(WrongQuestionRecord, second_id)
+        assert second is not None
+        second.status = "mastered"
+        await session.commit()
+
+    active = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert active.json()["total"] == 1
+    assert active.json()["items"][0]["last_submitted_answer"]["keys"] == []
+    assert active.json()["items"][0]["correct_answer"] == {"correct_keys": ["A"]}
+    mastered = await harness.client.get(
+        "/api/v1/wrong-questions?status=mastered",
+        headers=harness.first_student,
+    )
+    assert mastered.json()["total"] == 1
+    assert mastered.json()["items"][0]["id"] == str(second_id)
+    by_cause = await harness.client.get(
+        "/api/v1/wrong-questions?error_cause=calculation",
+        headers=harness.first_student,
+    )
+    assert [item["id"] for item in by_cause.json()["items"]] == [str(first_id)]
+    favorites = await harness.client.get(
+        "/api/v1/wrong-questions?favorite=true",
+        headers=harness.first_student,
+    )
+    assert [item["id"] for item in favorites.json()["items"]] == [str(first_id)]
+    searched = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+        params={"status": "mastered", "search": "第 2 道题"},
+    )
+    assert [item["id"] for item in searched.json()["items"]] == [str(second_id)]
+    by_date = await harness.client.get(
+        "/api/v1/wrong-questions?status=mastered&from=2026-12-16&to=2026-12-16",
+        headers=harness.first_student,
+    )
+    assert [item["id"] for item in by_date.json()["items"]] == [str(second_id)]
+
+    for method, suffix, payload_value in (
+        ("PUT", f"/wrong-questions/{first_id}/favorite", {"favorite": False}),
+        ("PUT", f"/wrong-questions/{first_id}/remove", None),
+        ("PATCH", f"/wrong-questions/{first_id}", {"error_cause": "review"}),
+    ):
+        request_arguments: dict[str, object] = {"headers": harness.second_student}
+        if payload_value is not None:
+            request_arguments["json"] = payload_value
+        denied = await harness.client.request(
+            method,
+            f"/api/v1{suffix}",
+            **request_arguments,
+        )
+        assert denied.status_code == 404
+    foreign_finish = await harness.client.post(
+        f"/api/v1/review/{first_plan_id}/finish",
+        headers={
+            **harness.second_student,
+            "Idempotency-Key": "wrong-filter-foreign-key-001",
+        },
+        json=finish_body(keys=["A"]),
+    )
+    assert foreign_finish.status_code == 404
+    assert foreign_finish.json()["code"] == "REVIEW_PLAN_NOT_FOUND"
+    assert (
+        await harness.client.get(
+            "/api/v1/wrong-questions",
+            headers=harness.second_student,
+        )
+    ).json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_same_key_review_and_first_wrong_insert_write_once(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    first_exercise_id, _, plan_id, first_question_id = await create_wrong_for_review(
+        harness,
+        create_key="concurrency-review-create-001",
+        submit_key="concurrency-review-submit-001",
+    )
+    await make_plan_due_today(harness, plan_id)
+    headers = {
+        **harness.first_student,
+        "Idempotency-Key": "concurrency-review-finish-001",
+    }
+    responses = await asyncio.gather(
+        harness.client.post(
+            f"/api/v1/review/{plan_id}/finish",
+            headers=headers,
+            json=finish_body(keys=["A"]),
+        ),
+        harness.client.post(
+            f"/api/v1/review/{plan_id}/finish",
+            headers=headers,
+            json=finish_body(keys=["A"]),
+        ),
+    )
+    assert [response.status_code for response in responses] == [200, 200]
+    assert responses[0].json() == responses[1].json()
+    async with harness.app.state.session_factory() as session:
+        answers = list(
+            await session.scalars(
+                select(AnswerRecord).where(
+                    AnswerRecord.user_id == harness.scope.users[0],
+                    AnswerRecord.is_review.is_(True),
+                )
+            )
+        )
+        assert len(answers) == 1
+
+    second_exercise_id, third_exercise_id = uuid4(), uuid4()
+    second_item_id, third_item_id = uuid4(), uuid4()
+    async with harness.app.state.session_factory() as session:
+        original = await session.get(ExerciseRecord, first_exercise_id)
+        item = await session.scalar(
+            select(ExerciseItemRecord)
+            .where(
+                ExerciseItemRecord.exercise_id == first_exercise_id,
+                ExerciseItemRecord.question_id == first_question_id,
+            )
+        )
+        assert original is not None and item is not None
+        snapshot = dict(item.snapshot)
+        for exercise_id, item_id in (
+            (second_exercise_id, second_item_id),
+            (third_exercise_id, third_item_id),
+        ):
+            session.add(
+                ExerciseRecord(
+                    id=exercise_id,
+                    user_id=original.user_id,
+                    subject_id=original.subject_id,
+                    source="generation",
+                    params_snapshot={},
+                    status="ongoing",
+                    total_count=1,
+                    kp_scope_hash=None,
+                    offline_mode=False,
+                )
+            )
+            await session.flush()
+            session.add(
+                ExerciseItemRecord(
+                    id=item_id,
+                    exercise_id=exercise_id,
+                    question_id=first_question_id,
+                    snapshot=snapshot,
+                    seq=1,
+                )
+            )
+        await session.commit()
+
+    formal = await asyncio.gather(
+        harness.client.post(
+            f"/api/v1/exercises/{second_exercise_id}/submit",
+            headers={
+                **harness.first_student,
+                "Idempotency-Key": "concurrency-formal-submit-a01",
+            },
+            json={"answers": []},
+        ),
+        harness.client.post(
+            f"/api/v1/exercises/{third_exercise_id}/submit",
+            headers={
+                **harness.first_student,
+                "Idempotency-Key": "concurrency-formal-submit-b01",
+            },
+            json={"answers": []},
+        ),
+    )
+    assert [response.status_code for response in formal] == [200, 200], [
+        response.text for response in formal
+    ]
+    async with harness.app.state.session_factory() as session:
+        wrong = await session.scalar(
+            select(WrongQuestionRecord).where(
+                WrongQuestionRecord.user_id == harness.scope.users[0],
+                WrongQuestionRecord.question_id == first_question_id,
+            )
+        )
+        assert wrong is not None
+        assert wrong.wrong_count == 3
+        plans = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong.id
+                )
+            )
+        )
+        assert sorted(plan.status for plan in plans) == [
+            "cancelled",
+            "cancelled",
+            "completed",
+            "pending",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_review_finish_waits_for_wrong_lock_before_locking_plan(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    _, wrong_id, plan_id, _ = await create_wrong_for_review(
+        harness,
+        create_key="lock-order-review-create-001",
+        submit_key="lock-order-review-submit-001",
+    )
+    await make_plan_due_today(harness, plan_id)
+    async with harness.app.state.session_factory() as blocker:
+        wrong = await blocker.scalar(
+            select(WrongQuestionRecord)
+            .where(WrongQuestionRecord.id == wrong_id)
+            .with_for_update()
+        )
+        assert wrong is not None
+        finish_task = asyncio.create_task(
+            harness.client.post(
+                f"/api/v1/review/{plan_id}/finish",
+                headers={
+                    **harness.first_student,
+                    "Idempotency-Key": "lock-order-review-finish-001",
+                },
+                json=finish_body(keys=["A"]),
+            )
+        )
+        await asyncio.sleep(0.15)
+        await blocker.execute(
+            update(ReviewPlanRecord)
+            .where(ReviewPlanRecord.id == plan_id)
+            .values(status="cancelled")
+        )
+        await blocker.commit()
+        response = await finish_task
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "REVIEW_PLAN_NOT_AVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_suspend_cancels_review_and_restore_rebuilds_one_pending_plan(
+    generation_api: GenerationApiHarness,
+) -> None:
+    from app.core.beijing_time import beijing_today
+
+    harness = generation_api
+    _, wrong_id, plan_id, question_id = await create_wrong_for_review(
+        harness,
+        create_key="suspend-restore-create-001",
+        submit_key="suspend-restore-submit-001",
+    )
+    async with harness.app.state.session_factory() as session:
+        admin = await session.get(UserRecord, harness.scope.users[6])
+        assert admin is not None
+        admin.role = "admin"
+        await session.commit()
+    admin_headers = await sign_in(
+        harness.client,
+        "generation-api-6@example.com",
+    )
+    suspended = await harness.client.post(
+        f"/api/v1/admin/questions/{question_id}/suspend",
+        headers=admin_headers,
+        json={"version": 1, "reason": "验证待办恢复"},
+    )
+    assert suspended.status_code == 200, suspended.text
+    assert suspended.json()["version"] == 2
+    listed = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert listed.json()["items"][0]["question_available"] is False
+    assert (
+        await harness.client.get(
+            "/api/v1/review/today",
+            headers=harness.first_student,
+        )
+    ).json()["items"] == []
+    unavailable = await harness.client.post(
+        f"/api/v1/review/{plan_id}/finish",
+        headers={
+            **harness.first_student,
+            "Idempotency-Key": "suspend-restore-finish-001",
+        },
+        json=finish_body(keys=["A"]),
+    )
+    assert unavailable.status_code == 409
+    assert unavailable.json()["code"] == "REVIEW_PLAN_NOT_AVAILABLE"
+    async with harness.app.state.session_factory() as session:
+        plans = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong_id
+                )
+            )
+        )
+        assert [plan.status for plan in plans] == ["cancelled"]
+
+    restored = await harness.client.post(
+        f"/api/v1/admin/review/{question_id}/resolve",
+        headers=admin_headers,
+        json={"version": 2, "action": "restore"},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["version"] == 3
+    async with harness.app.state.session_factory() as session:
+        pending = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong_id,
+                    ReviewPlanRecord.status == "pending",
+                )
+            )
+        )
+        assert len(pending) == 1
+        assert pending[0].round == 1
+        assert pending[0].due_date == beijing_today() + timedelta(days=1)
+
+    suspended_again = await harness.client.post(
+        f"/api/v1/admin/questions/{question_id}/suspend",
+        headers=admin_headers,
+        json={"version": 3, "reason": "二次复核"},
+    )
+    assert suspended_again.status_code == 200
+    patch = {
+        "stem": "恢复并修订后的题目",
+        "options": [
+            {"key": "A", "text": "选项甲"},
+            {"key": "B", "text": "选项乙"},
+            {"key": "C", "text": "选项丙"},
+            {"key": "D", "text": "选项丁"},
+        ],
+        "answer": {"correct_keys": ["A"]},
+        "analysis": "修订后的解析",
+        "error_cause_hint": "",
+        "difficulty": "basic",
+        "bloom_level": "understand",
+        "self_assessed_difficulty": "basic",
+    }
+    edited_restore = await harness.client.post(
+        f"/api/v1/admin/review/{question_id}/resolve",
+        headers=admin_headers,
+        json={
+            "version": 4,
+            "action": "edit_restore",
+            "patch": patch,
+        },
+    )
+    assert edited_restore.status_code == 200, edited_restore.text
+    assert edited_restore.json()["version"] == 5
+    async with harness.app.state.session_factory() as session:
+        pending = list(
+            await session.scalars(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.wrong_question_id == wrong_id,
+                    ReviewPlanRecord.status == "pending",
+                )
+            )
+        )
+        assert len(pending) == 1

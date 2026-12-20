@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
@@ -14,6 +15,8 @@ from app.domain.knowledge import Difficulty
 from app.domain.mastery import MasteryParams
 from app.domain.questions import QuestionType
 from app.domain.review_schedule import (
+    ReviewPlanNotAvailable,
+    ReviewScheduleParams,
     WrongQuestionState,
     WrongStatus,
     apply_review_outcome,
@@ -38,6 +41,15 @@ class WrongReviewStore:
     async def record_wrong_answer(
         self, answer: AnswerRecord, item: ExerciseItemRecord, today: date
     ) -> WrongQuestionRecord:
+        lock_key = int.from_bytes(
+            hashlib.sha256(f"{answer.user_id}:{answer.question_id}".encode()).digest()[:8],
+            "big",
+            signed=True,
+        )
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": lock_key},
+        )
         wrong = await self._session.scalar(
             select(WrongQuestionRecord)
             .where(
@@ -110,13 +122,86 @@ class WrongReviewStore:
             .values(status="cancelled")
         )
 
+    async def restore_for_question(self, question_id: UUID, today: date) -> None:
+        params = ReviewScheduleParams()
+        wrongs = list(
+            await self._session.scalars(
+                select(WrongQuestionRecord)
+                .where(
+                    WrongQuestionRecord.question_id == question_id,
+                    WrongQuestionRecord.status == "active",
+                )
+                .with_for_update()
+            )
+        )
+        for wrong in wrongs:
+            pending = await self._session.scalar(
+                select(ReviewPlanRecord.id).where(
+                    ReviewPlanRecord.wrong_question_id == wrong.id,
+                    ReviewPlanRecord.status == "pending",
+                )
+            )
+            if pending is None:
+                index = min(
+                    wrong.interval_round,
+                    len(params.intervals) - 1,
+                )
+                self._session.add(
+                    ReviewPlanRecord(
+                        id=uuid4(),
+                        user_id=wrong.user_id,
+                        wrong_question_id=wrong.id,
+                        round=wrong.interval_round + 1,
+                        due_date=today + timedelta(days=params.intervals[index]),
+                        status="pending",
+                    )
+                )
+
     async def list_wrong(
-        self, user_id: UUID, page: int, size: int, knowledge_point_id: UUID | None = None
+        self,
+        user_id: UUID,
+        page: int,
+        size: int,
+        knowledge_point_id: UUID | None = None,
+        *,
+        status: str = "active",
+        error_cause: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        search: str | None = None,
+        favorite: bool | None = None,
     ) -> dict[str, object]:
         conditions = [
             WrongQuestionRecord.user_id == user_id,
-            WrongQuestionRecord.status == "active",
+            WrongQuestionRecord.status == status,
         ]
+        if error_cause:
+            conditions.append(WrongQuestionRecord.error_cause == error_cause)
+        if favorite is not None:
+            conditions.append(WrongQuestionRecord.is_favorite.is_(favorite))
+        if date_from is not None:
+            conditions.append(
+                func.date(
+                    func.timezone("Asia/Shanghai", WrongQuestionRecord.last_wrong_at)
+                )
+                >= date_from
+            )
+        if date_to is not None:
+            conditions.append(
+                func.date(
+                    func.timezone("Asia/Shanghai", WrongQuestionRecord.last_wrong_at)
+                )
+                <= date_to
+            )
+        needle = search.strip() if search else ""
+        if needle:
+            conditions.append(
+                WrongQuestionRecord.last_exercise_item_id.in_(
+                    select(ExerciseItemRecord.id).where(
+                        ExerciseItemRecord.snapshot["stem"].astext.ilike(f"%{needle}%")
+                    )
+                )
+            )
         if knowledge_point_id:
             conditions.append(
                 WrongQuestionRecord.question_id.in_(
@@ -134,21 +219,34 @@ class WrongReviewStore:
         rows = list(
             (
                 await self._session.execute(
-                    select(WrongQuestionRecord, ExerciseItemRecord, QuestionRecord)
+                    select(
+                        WrongQuestionRecord,
+                        ExerciseItemRecord,
+                        QuestionRecord,
+                        AnswerRecord,
+                    )
                     .join(
                         ExerciseItemRecord,
                         ExerciseItemRecord.id == WrongQuestionRecord.last_exercise_item_id,
                     )
                     .join(QuestionRecord, QuestionRecord.id == WrongQuestionRecord.question_id)
+                    .join(
+                        AnswerRecord, AnswerRecord.id == WrongQuestionRecord.last_answer_record_id
+                    )
                     .where(*conditions)
-                    .order_by(WrongQuestionRecord.last_wrong_at.desc())
+                    .order_by(
+                        WrongQuestionRecord.last_wrong_at.desc(), WrongQuestionRecord.id.desc()
+                    )
                     .offset((page - 1) * size)
                     .limit(size)
                 )
             ).all()
         )
         return {
-            "items": [self._wrong_view(wrong, item, question) for wrong, item, question in rows],
+            "items": [
+                self._wrong_view(wrong, item, question, answer)
+                for wrong, item, question, answer in rows
+            ],
             "total": total,
             "page": page,
             "size": size,
@@ -177,7 +275,11 @@ class WrongReviewStore:
                         WrongQuestionRecord.status == "active",
                         QuestionRecord.status.in_(["auto_passed", "active"]),
                     )
-                    .order_by(ReviewPlanRecord.due_date, WrongQuestionRecord.last_wrong_at)
+                    .order_by(
+                        ReviewPlanRecord.due_date,
+                        WrongQuestionRecord.last_wrong_at,
+                        ReviewPlanRecord.id,
+                    )
                 )
             ).all()
         )
@@ -189,8 +291,10 @@ class WrongReviewStore:
                     "due_date": plan.due_date.isoformat(),
                     "wrong_id": str(wrong.id),
                     "question_id": str(question.id),
+                    "type": item.snapshot.get("type"),
                     "stem": item.snapshot.get("stem"),
                     "options": item.snapshot.get("options", []),
+                    "blank_count": _blank_count(item.snapshot),
                     "difficulty": item.snapshot.get("difficulty"),
                     "bloom_level": item.snapshot.get("bloom_level"),
                     "knowledge_point_codes": item.snapshot.get("knowledge_point_codes", []),
@@ -202,23 +306,35 @@ class WrongReviewStore:
     async def set_favorite(
         self, wrong_id: UUID, user_id: UUID, favorite: bool
     ) -> dict[str, object]:
-        wrong = await self._owned_wrong(wrong_id, user_id, lock=True)
-        wrong.is_favorite = favorite
-        wrong.updated_at = datetime.now(UTC)
-        return {"id": str(wrong.id), "is_favorite": wrong.is_favorite}
+        async with self._session.begin():
+            wrong = await self._owned_wrong(wrong_id, user_id, lock=True)
+            wrong.is_favorite = favorite
+            wrong.updated_at = datetime.now(UTC)
+            return {"id": str(wrong.id), "is_favorite": wrong.is_favorite}
 
     async def remove(self, wrong_id: UUID, user_id: UUID) -> dict[str, object]:
-        wrong = await self._owned_wrong(wrong_id, user_id, lock=True)
-        wrong.status = "removed"
-        wrong.updated_at = datetime.now(UTC)
-        await self._session.execute(
-            update(ReviewPlanRecord)
-            .where(
-                ReviewPlanRecord.wrong_question_id == wrong.id, ReviewPlanRecord.status == "pending"
+        async with self._session.begin():
+            wrong = await self._owned_wrong(wrong_id, user_id, lock=True)
+            wrong.status = "removed"
+            wrong.updated_at = datetime.now(UTC)
+            await self._session.execute(
+                update(ReviewPlanRecord)
+                .where(
+                    ReviewPlanRecord.wrong_question_id == wrong.id,
+                    ReviewPlanRecord.status == "pending",
+                )
+                .values(status="cancelled")
             )
-            .values(status="cancelled")
-        )
-        return {"id": str(wrong.id), "status": wrong.status}
+            return {"id": str(wrong.id), "status": wrong.status}
+
+    async def set_error_cause(
+        self, wrong_id: UUID, user_id: UUID, error_cause: str | None
+    ) -> dict[str, object]:
+        async with self._session.begin():
+            wrong = await self._owned_wrong(wrong_id, user_id, lock=True)
+            wrong.error_cause = error_cause
+            wrong.updated_at = datetime.now(UTC)
+            return {"id": str(wrong.id), "error_cause": wrong.error_cause}
 
     async def _owned_wrong(
         self, wrong_id: UUID, user_id: UUID, *, lock: bool = False
@@ -243,6 +359,15 @@ class WrongReviewStore:
         today: date,
     ) -> dict[str, object]:
         async with self._session.begin():
+            lock_key = int.from_bytes(
+                hashlib.sha256(f"{user_id}:{idempotency_key}".encode()).digest()[:8],
+                "big",
+                signed=True,
+            )
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                {"lock_key": lock_key},
+            )
             existing = await self._session.scalar(
                 select(IdempotencyRecord)
                 .where(
@@ -258,27 +383,38 @@ class WrongReviewStore:
 
                     raise IdempotencyKeyConflict
                 return dict(existing.response_snapshot)
+            plan_reference = await self._session.scalar(
+                select(ReviewPlanRecord)
+                .where(
+                    ReviewPlanRecord.id == plan_id,
+                    ReviewPlanRecord.user_id == user_id,
+                )
+            )
+            if plan_reference is None:
+                raise LookupError("复习计划不存在")
+            if plan_reference.status != "pending":
+                raise ReviewPlanNotAvailable("复习计划已不可用")
+            # 统一按“错题 → 计划”的顺序加锁，避免与移除或再次答错事务交叉死锁。
+            wrong = await self._owned_wrong(plan_reference.wrong_question_id, user_id, lock=True)
+            if wrong.status != "active":
+                raise ReviewPlanNotAvailable("错题已不在待复习状态")
             plan = await self._session.scalar(
                 select(ReviewPlanRecord)
                 .where(
                     ReviewPlanRecord.id == plan_id,
                     ReviewPlanRecord.user_id == user_id,
                 )
+                .execution_options(populate_existing=True)
                 .with_for_update()
             )
             if plan is None:
                 raise LookupError("复习计划不存在")
             if plan.status != "pending":
-                from app.application.exercise_ports import ExerciseStateInvalid
-
-                raise ExerciseStateInvalid("复习计划已不可用")
-            wrong = await self._owned_wrong(plan.wrong_question_id, user_id, lock=True)
+                raise ReviewPlanNotAvailable("复习计划已不可用")
             item = await self._session.get(ExerciseItemRecord, wrong.last_exercise_item_id)
             question = await self._session.get(QuestionRecord, wrong.question_id)
             if item is None or question is None or question.status not in {"auto_passed", "active"}:
-                from app.application.exercise_ports import ExerciseStateInvalid
-
-                raise ExerciseStateInvalid("题目已下架")
+                raise ReviewPlanNotAvailable("题目已下架")
             now = datetime.now(UTC)
             snapshot = dict(item.snapshot)
             snapshot_answer = snapshot.get("answer")
@@ -324,6 +460,7 @@ class WrongReviewStore:
                     duration_ms=duration_ms,
                 )
             )
+            await self._session.flush()
             record = AnswerRecord(
                 id=record_id,
                 user_id=user_id,
@@ -367,10 +504,12 @@ class WrongReviewStore:
                 changes.append(
                     {
                         "knowledge_point_id": str(change.knowledge_point_id),
+                        "knowledge_point_code": change.knowledge_point_code,
                         "knowledge_point_name": change.knowledge_point_name,
                         "bloom_level": change.bloom_level.value,
                         "before_value": change.before_value,
                         "after_value": change.after_value,
+                        "window_rate": change.window_rate,
                     }
                 )
             outcome = apply_review_outcome(
@@ -387,7 +526,10 @@ class WrongReviewStore:
             wrong.wrong_count = outcome.wrong_count
             wrong.interval_round = outcome.interval_round
             wrong.consecutive_correct = outcome.consecutive_correct
-            wrong.last_wrong_at = now if not grade.is_correct else wrong.last_wrong_at
+            if not grade.is_correct:
+                wrong.last_exercise_item_id = review_item_id
+                wrong.last_answer_record_id = record.id
+                wrong.last_wrong_at = now
             wrong.updated_at = now
             plan.status = "completed"
             plan.completed_at = now
@@ -436,7 +578,10 @@ class WrongReviewStore:
 
     @staticmethod
     def _wrong_view(
-        wrong: WrongQuestionRecord, item: ExerciseItemRecord, question: QuestionRecord
+        wrong: WrongQuestionRecord,
+        item: ExerciseItemRecord,
+        question: QuestionRecord,
+        answer: AnswerRecord,
     ) -> dict[str, object]:
         snapshot = item.snapshot
         return {
@@ -446,6 +591,7 @@ class WrongReviewStore:
             "options": snapshot.get("options", []),
             "correct_answer": snapshot.get("answer", {}),
             "analysis": snapshot.get("analysis", ""),
+            "last_submitted_answer": answer.answer,
             "knowledge_point_codes": snapshot.get("knowledge_point_codes", []),
             "wrong_count": wrong.wrong_count,
             "error_cause": wrong.error_cause,
@@ -456,3 +602,11 @@ class WrongReviewStore:
             "question_available": question.status in {"auto_passed", "active"},
             "last_wrong_at": wrong.last_wrong_at.isoformat(),
         }
+
+
+def _blank_count(snapshot: dict[str, object]) -> int:
+    answer = snapshot.get("answer")
+    if not isinstance(answer, dict):
+        return 1
+    groups = answer.get("blank_answers")
+    return len(groups) if isinstance(groups, list) and groups else 1

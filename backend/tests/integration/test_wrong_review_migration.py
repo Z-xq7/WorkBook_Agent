@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import asyncpg
+import pytest
+
+from app.core.config import Settings
+from app.core.db import create_engine, create_session_factory
+from app.core.security import PasswordHasher
+from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.db import UserRecord
+from app.infrastructure.knowledge_models import (
+    ChapterRecord,
+    KnowledgePointRecord,
+    SubjectRecord,
+)
+from app.infrastructure.question_models import (
+    ExerciseItemRecord,
+    ExerciseRecord,
+    QuestionKnowledgePointRecord,
+    QuestionRecord,
+)
+from app.infrastructure.wrong_review_models import ReviewPlanRecord, WrongQuestionRecord
+
+BACKEND = Path(__file__).resolve().parents[2]
+PASSWORD = "wrong review migration password"
+
+
+def migrate(database_url: str, *arguments: str) -> None:
+    environment = os.environ.copy()
+    environment["DATABASE_URL"] = database_url
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", *arguments],
+        cwd=BACKEND,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.asyncio
+async def test_review_attempt_migration_preserves_data_and_round_trips(
+    empty_test_database: None,
+    test_database_url: str,
+) -> None:
+    migrate(test_database_url, "upgrade", "0008_wrong_review")
+    settings = Settings.load().model_copy(update={"database_url": test_database_url})
+    engine = create_engine(settings)
+    sessions = create_session_factory(engine)
+    user_id = uuid4()
+    wrong_id = uuid4()
+    plan_id = uuid4()
+    now = datetime.now(UTC)
+    try:
+        async with sessions() as session:
+            user = UserRecord(
+                id=user_id,
+                login="migration-student@example.com",
+                password_hash=PasswordHasher().hash(PASSWORD),
+                role="student",
+                status="active",
+            )
+            subject = SubjectRecord(
+                id=uuid4(),
+                code="migration-python",
+                name="迁移测试课程",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+            chapter = ChapterRecord(
+                id=uuid4(),
+                subject_id=subject.id,
+                code="migration-loops",
+                name="迁移测试章节",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+            point = KnowledgePointRecord(
+                id=uuid4(),
+                subject_id=subject.id,
+                chapter_id=chapter.id,
+                code="migration-loops.for",
+                name="迁移测试考点",
+                description=None,
+                reference_difficulty="basic",
+                bloom_levels=["understand"],
+                sort_order=0,
+                is_active=True,
+            )
+            question = QuestionRecord(
+                id=uuid4(),
+                subject_id=subject.id,
+                type="single_choice",
+                stem="迁移保留的题目",
+                normalized_stem_hash="a" * 64,
+                options=[
+                    {"key": "A", "text": "正确"},
+                    {"key": "B", "text": "错误"},
+                    {"key": "C", "text": "错误"},
+                    {"key": "D", "text": "错误"},
+                ],
+                answer={"correct_keys": ["A"]},
+                analysis="迁移解析",
+                error_cause_hint="",
+                difficulty="basic",
+                bloom_level="understand",
+                self_assessed_difficulty="basic",
+                payload={},
+                owner_id=user.id,
+                visibility="private",
+                source="ai",
+                source_model="deepseek-flash",
+                quality_score=Decimal("4.5"),
+                quality_detail={},
+                status="auto_passed",
+                version=1,
+                is_deleted=False,
+                created_by=user.id,
+            )
+            exercise = ExerciseRecord(
+                id=uuid4(),
+                user_id=user.id,
+                subject_id=subject.id,
+                source="generation",
+                params_snapshot={},
+                status="submitted",
+                total_count=1,
+                kp_scope_hash=None,
+                correct_count=0,
+                started_at=now,
+                submitted_at=now,
+                offline_mode=False,
+                created_at=now,
+                updated_at=now,
+            )
+            item = ExerciseItemRecord(
+                id=uuid4(),
+                exercise_id=exercise.id,
+                question_id=question.id,
+                snapshot={
+                    "type": "single_choice",
+                    "stem": question.stem,
+                    "options": question.options,
+                    "answer": question.answer,
+                    "analysis": question.analysis,
+                    "difficulty": "basic",
+                    "bloom_level": "understand",
+                },
+                seq=1,
+                answer={"keys": []},
+                is_correct=False,
+            )
+            answer = AnswerRecord(
+                id=uuid4(),
+                user_id=user.id,
+                question_id=question.id,
+                exercise_item_id=item.id,
+                answer={"keys": []},
+                is_correct=False,
+                score=Decimal("0"),
+                error_cause=None,
+                difficulty="basic",
+                bloom_level="understand",
+                attribution=None,
+                is_review=False,
+                duration_ms=None,
+                created_at=now,
+            )
+            wrong = WrongQuestionRecord(
+                id=wrong_id,
+                user_id=user.id,
+                question_id=question.id,
+                last_exercise_item_id=item.id,
+                last_answer_record_id=answer.id,
+                wrong_count=1,
+                error_cause=None,
+                interval_round=0,
+                consecutive_correct=0,
+                status="active",
+                is_favorite=False,
+                last_wrong_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            plan = ReviewPlanRecord(
+                id=plan_id,
+                user_id=user.id,
+                wrong_question_id=wrong.id,
+                round=1,
+                due_date=date(2026, 12, 16),
+                status="completed",
+                completed_at=now,
+                answer_record_id=answer.id,
+            )
+            session.add(user)
+            await session.flush()
+            session.add(subject)
+            await session.flush()
+            session.add(chapter)
+            await session.flush()
+            session.add_all([point, question])
+            await session.flush()
+            session.add(exercise)
+            await session.flush()
+            session.add(item)
+            await session.flush()
+            session.add(answer)
+            await session.flush()
+            session.add(
+                QuestionKnowledgePointRecord(
+                    question_id=question.id,
+                    knowledge_point_id=point.id,
+                    subject_id=subject.id,
+                    is_primary=True,
+                )
+            )
+            await session.flush()
+            session.add(wrong)
+            await session.flush()
+            session.add(plan)
+            await session.commit()
+    finally:
+        await engine.dispose()
+
+    migrate(test_database_url, "upgrade", "head")
+    connection = await asyncpg.connect(
+        test_database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    )
+    try:
+        assert await connection.fetchval(
+            "SELECT count(*) FROM pg_constraint WHERE conname='uq_review_wrong_round'"
+        ) == 0
+        assert await connection.fetchval(
+            "SELECT count(*) FROM pg_indexes WHERE indexname='ix_review_wrong_round'"
+        ) == 1
+        assert await connection.fetchval(
+            "SELECT status FROM review_plans WHERE id=$1",
+            plan_id,
+        ) == "completed"
+        second_plan_id = uuid4()
+        await connection.execute(
+            "INSERT INTO review_plans "
+            "(id,user_id,wrong_question_id,round,due_date,status) "
+            "VALUES ($1,$2,$3,1,$4,'pending')",
+            second_plan_id,
+            user_id,
+            wrong_id,
+            date(2026, 12, 16) + timedelta(days=1),
+        )
+        assert await connection.fetchval(
+            "SELECT count(*) FROM review_plans WHERE wrong_question_id=$1 AND round=1",
+            wrong_id,
+        ) == 2
+        await connection.execute(
+            "DELETE FROM review_plans WHERE id=$1",
+            second_plan_id,
+        )
+    finally:
+        await connection.close()
+
+    migrate(test_database_url, "downgrade", "0008_wrong_review")
+    connection = await asyncpg.connect(
+        test_database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    )
+    try:
+        assert await connection.fetchval(
+            "SELECT count(*) FROM pg_constraint WHERE conname='uq_review_wrong_round'"
+        ) == 1
+        assert await connection.fetchval(
+            "SELECT count(*) FROM pg_indexes WHERE indexname='ix_review_wrong_round'"
+        ) == 0
+        assert await connection.fetchval(
+            "SELECT status FROM review_plans WHERE id=$1",
+            plan_id,
+        ) == "completed"
+    finally:
+        await connection.close()
+    migrate(test_database_url, "upgrade", "head")
