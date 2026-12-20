@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.application.review_ports import (
     ReviewPointView,
@@ -145,3 +146,41 @@ class ReviewResultResponse(BaseModel):
     visibility: QuestionVisibility
     version: int
     updated_at: datetime
+
+
+class SuspendRequest(StrictSchema):
+    version: int = Field(ge=1)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class BatchReviewItemRequest(BaseModel):
+    id: UUID
+    version: int = Field(ge=1)
+
+
+class BatchReviewRequest(StrictSchema):
+    action: Literal["publish", "reject"]
+    items: list[BatchReviewItemRequest] = Field(min_length=1, max_length=100)
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("items")
+    @classmethod
+    def unique_items(
+        cls,
+        values: list[BatchReviewItemRequest],
+    ) -> list[BatchReviewItemRequest]:
+        if len({item.id for item in values}) != len(values):
+            raise ValueError("批量审核题目不能重复")
+        return values
+
+
+class BatchReviewIssueResponse(BaseModel):
+    id: UUID
+    code: str
+    current_version: int | None = None
+
+
+class BatchReviewResponse(BaseModel):
+    resolved: list[ReviewResultResponse]
+    conflicts: list[BatchReviewIssueResponse]
+    unavailable: list[BatchReviewIssueResponse]

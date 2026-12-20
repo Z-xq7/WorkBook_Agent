@@ -705,3 +705,146 @@ async def test_editing_question_does_not_change_existing_exercise_snapshot(
         item = await session.get(ExerciseItemRecord, item_id)
         assert item is not None
         assert item.snapshot == snapshot
+
+
+@pytest.mark.asyncio
+async def test_suspend_and_restore_active_question_to_public_origin(
+    review_seed: StoreSeed,
+) -> None:
+    async with review_api_client(review_seed) as client:
+        suspended = await client.post(
+            f"/api/v1/admin/questions/{review_seed.active_question_id}/suspend",
+            json={"version": 1, "reason": "人工发现命中率不足"},
+        )
+        revision = await client.get(
+            "/api/v1/admin/review-queue?queue=revision"
+        )
+        restored = await client.post(
+            f"/api/v1/admin/review/{review_seed.active_question_id}/resolve",
+            json={"version": 2, "action": "restore"},
+        )
+
+    assert suspended.status_code == 200
+    assert suspended.json()["status"] == "suspended"
+    assert suspended.json()["visibility"] == "private"
+    assert suspended.json()["version"] == 2
+    assert revision.status_code == 200
+    assert {
+        item["id"] for item in revision.json()["items"]
+    } == {
+        str(review_seed.active_question_id),
+        str(review_seed.suspended_question_id),
+    }
+    assert restored.status_code == 200
+    assert restored.json()["status"] == "active"
+    assert restored.json()["visibility"] == "public"
+    assert restored.json()["version"] == 3
+
+
+@pytest.mark.asyncio
+async def test_private_restore_edit_restore_discard_and_corrupt_origin(
+    review_seed: StoreSeed,
+) -> None:
+    async with review_api_client(review_seed) as client:
+        restored = await client.post(
+            f"/api/v1/admin/review/{review_seed.suspended_question_id}/resolve",
+            json={"version": 2, "action": "restore"},
+        )
+        suspended_again = await client.post(
+            f"/api/v1/admin/questions/{review_seed.suspended_question_id}/suspend",
+            json={"version": 3, "reason": "再次复核"},
+        )
+        edited = await client.post(
+            f"/api/v1/admin/review/{review_seed.suspended_question_id}/resolve",
+            json={
+                "version": 4,
+                "action": "edit_restore",
+                "patch": valid_patch(),
+            },
+        )
+
+    assert (restored.status_code, restored.json()["status"], restored.json()["visibility"]) == (
+        200,
+        "auto_passed",
+        "private",
+    )
+    assert suspended_again.status_code == 200
+    assert edited.status_code == 200
+    assert edited.json()["status"] == "auto_passed"
+    assert edited.json()["visibility"] == "private"
+    assert edited.json()["version"] == 5
+
+    async with review_seed.sessions() as session:
+        record = await session.get(
+            QuestionRecord,
+            review_seed.suspended_question_id,
+        )
+        assert record is not None
+        record.previous_status = "auto_passed"
+        record.previous_visibility = "public"
+        record.status = "suspended"
+        record.visibility = "private"
+        await session.commit()
+    async with review_api_client(review_seed) as client:
+        invalid = await client.post(
+            f"/api/v1/admin/review/{review_seed.suspended_question_id}/resolve",
+            json={"version": 5, "action": "restore"},
+        )
+    assert invalid.status_code == 409
+    assert invalid.json()["code"] == "QUESTION_STATE_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_batch_reports_success_conflict_unavailable_and_audits_only_successes(
+    review_seed: StoreSeed,
+) -> None:
+    missing = uuid4()
+    async with review_api_client(review_seed) as client:
+        receipt = await client.post(
+            "/api/v1/admin/review/resolve",
+            json={
+                "action": "publish",
+                "items": [
+                    {"id": str(review_seed.high_question_id), "version": 1},
+                    {"id": str(review_seed.low_question_id), "version": 9},
+                    {"id": str(missing), "version": 1},
+                ],
+                "reason": "批量公共化",
+            },
+        )
+        duplicate = await client.post(
+            "/api/v1/admin/review/resolve",
+            json={
+                "action": "reject",
+                "items": [
+                    {"id": str(review_seed.low_question_id), "version": 1},
+                    {"id": str(review_seed.low_question_id), "version": 1},
+                ],
+            },
+        )
+        edit = await client.post(
+            "/api/v1/admin/review/resolve",
+            json={
+                "action": "edit_publish",
+                "items": [
+                    {"id": str(review_seed.low_question_id), "version": 1}
+                ],
+            },
+        )
+
+    assert receipt.status_code == 200
+    body = receipt.json()
+    assert [item["id"] for item in body["resolved"]] == [
+        str(review_seed.high_question_id)
+    ]
+    assert body["conflicts"][0]["id"] == str(review_seed.low_question_id)
+    assert body["conflicts"][0]["current_version"] == 1
+    assert body["unavailable"] == [
+        {"id": str(missing), "code": "QUESTION_NOT_FOUND"}
+    ]
+    assert duplicate.status_code == 422
+    assert edit.status_code == 422
+    async with review_seed.sessions() as session:
+        audits = list(await session.scalars(select(AuditLogRecord)))
+        assert len(audits) == 1
+        assert audits[0].target_id == review_seed.high_question_id

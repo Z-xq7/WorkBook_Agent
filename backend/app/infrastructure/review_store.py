@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.application.review_ports import (
+    BatchReviewIssue,
+    BatchReviewItemCommand,
+    BatchReviewReceipt,
     QuestionNotFound,
     ReviewCommand,
     ReviewPointView,
@@ -23,6 +26,7 @@ from app.application.review_ports import (
     ReviewResult,
     ReviewSort,
     ReviewSubjectView,
+    SuspendCommand,
 )
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import (
@@ -35,6 +39,8 @@ from app.domain.questions import (
 )
 from app.domain.review import (
     QuestionStateInvalid,
+    ReviewAction,
+    ReviewConflict,
     ReviewContent,
     ReviewQuestionState,
     apply_review_action,
@@ -182,6 +188,61 @@ class SqlAlchemyReviewStore:
                 version=mutation.version,
                 updated_at=now,
             )
+
+    async def suspend(self, command: SuspendCommand) -> ReviewResult:
+        return await self.resolve(
+            ReviewCommand(
+                question_id=command.question_id,
+                actor_id=command.actor_id,
+                expected_version=command.expected_version,
+                action=ReviewAction.SUSPEND,
+                patch=None,
+                reason=command.reason,
+            )
+        )
+
+    async def resolve_batch(
+        self,
+        *,
+        action: ReviewAction,
+        items: tuple[BatchReviewItemCommand, ...],
+        actor_id: UUID,
+        reason: str | None,
+    ) -> BatchReviewReceipt:
+        resolved: list[ReviewResult] = []
+        conflicts: list[BatchReviewIssue] = []
+        unavailable: list[BatchReviewIssue] = []
+        for item in items:
+            try:
+                result = await self.resolve(
+                    ReviewCommand(
+                        question_id=item.id,
+                        actor_id=actor_id,
+                        expected_version=item.version,
+                        action=action,
+                        patch=None,
+                        reason=reason,
+                    )
+                )
+            except ReviewConflict as error:
+                conflicts.append(
+                    BatchReviewIssue(
+                        id=item.id,
+                        code=error.code,
+                        current_version=error.current_version,
+                    )
+                )
+            except (QuestionNotFound, QuestionStateInvalid) as error:
+                unavailable.append(
+                    BatchReviewIssue(id=item.id, code=error.code)
+                )
+            else:
+                resolved.append(result)
+        return BatchReviewReceipt(
+            resolved=tuple(resolved),
+            conflicts=tuple(conflicts),
+            unavailable=tuple(unavailable),
+        )
 
     def _conditions(
         self,

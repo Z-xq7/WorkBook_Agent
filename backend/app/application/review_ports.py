@@ -128,7 +128,46 @@ class ReviewResult:
     updated_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class SuspendCommand:
+    question_id: UUID
+    actor_id: UUID
+    expected_version: int
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class BatchReviewItemCommand:
+    id: UUID
+    version: int
+
+
+@dataclass(frozen=True, slots=True)
+class BatchReviewIssue:
+    id: UUID
+    code: str
+    current_version: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BatchReviewReceipt:
+    resolved: tuple[ReviewResult, ...]
+    conflicts: tuple[BatchReviewIssue, ...]
+    unavailable: tuple[BatchReviewIssue, ...]
+
+
 class ReviewStore(Protocol):
     async def list_queue(self, query: ReviewQueueQuery) -> ReviewQueuePage: ...
 
     async def resolve(self, command: ReviewCommand) -> ReviewResult: ...
+
+    async def suspend(self, command: SuspendCommand) -> ReviewResult: ...
+
+    async def resolve_batch(
+        self,
+        *,
+        action: ReviewAction,
+        items: tuple[BatchReviewItemCommand, ...],
+        actor_id: UUID,
+        reason: str | None,
+    ) -> BatchReviewReceipt: ...
