@@ -24,12 +24,20 @@ const bloomLabels = { remember: "记忆", understand: "理解", apply: "应用",
   <aside class="review-detail" aria-label="题目审核详情">
     <header class="workspace-section-heading">
       <div>
-        <p class="section-label">{{ queue === "pending" ? "待公共化详情" : "复核池详情" }}</p>
+        <p class="section-label">
+          {{
+            question.status === "auto_passed"
+              ? "待公共化详情"
+              : question.status === "suspended"
+                ? "复核池详情"
+                : "公共题目详情"
+          }}
+        </p>
         <h2>{{ question.subject.name }} · v{{ question.version }}</h2>
       </div>
       <button class="quiet-button" type="button" @click="emit('close')">关闭</button>
     </header>
-    <p v-if="queue === 'revision'" class="review-origin-note">
+    <p v-if="question.status === 'suspended'" class="review-origin-note">
       {{
         question.previous_status === "active"
           ? "将恢复为：公共可用"
@@ -55,17 +63,27 @@ const bloomLabels = { remember: "记忆", understand: "理解", apply: "应用",
     <p v-if="notice" class="review-notice" role="status">{{ notice }}</p>
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <footer class="review-actions">
-      <template v-if="queue === 'pending'">
+      <template v-if="question.status === 'auto_passed'">
         <button class="primary-action" data-action="publish" type="button" :disabled="mutating" @click="emit('action', 'publish')">公共化</button>
         <button class="secondary-action" data-action="edit" type="button" :disabled="mutating" @click="emit('edit')">修改后公共化</button>
         <button class="quiet-button quiet-button--danger" data-action="reject" type="button" :disabled="mutating" @click="emit('action', 'reject')">驳回</button>
         <button class="quiet-button" data-action="suspend" type="button" :disabled="mutating" @click="emit('suspend')">主动停用</button>
       </template>
-      <template v-else>
+      <template v-else-if="question.status === 'suspended'">
         <button class="primary-action" data-action="restore" type="button" :disabled="mutating" @click="emit('action', 'restore')">恢复原态</button>
         <button class="secondary-action" data-action="edit" type="button" :disabled="mutating" @click="emit('edit')">修改后恢复</button>
         <button class="quiet-button quiet-button--danger" data-action="discard" type="button" :disabled="mutating" @click="emit('action', 'discard')">废弃</button>
       </template>
+      <button
+        v-else-if="question.status === 'active'"
+        class="secondary-action"
+        data-action="suspend"
+        type="button"
+        :disabled="mutating"
+        @click="emit('suspend')"
+      >
+        主动停用
+      </button>
     </footer>
   </aside>
 </template>

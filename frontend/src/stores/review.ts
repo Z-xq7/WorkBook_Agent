@@ -74,12 +74,6 @@ export const useReviewStore = defineStore("review", {
         this.total = result.total;
         this.filters.page = result.page;
         this.counts = result.counts;
-        if (
-          this.current &&
-          !result.items.some((item) => item.id === this.current?.id)
-        ) {
-          this.current = null;
-        }
       } catch (error) {
         if (serial === listSerial) {
           this.error = messageFrom(error, "审核队列加载失败，请稍后重试");
@@ -131,7 +125,7 @@ export const useReviewStore = defineStore("review", {
       this.error = "";
       this.notice = "";
       try {
-        await reviewApi.resolveQuestion(target.id, {
+        const result = await reviewApi.resolveQuestion(target.id, {
           version: target.version,
           action,
           ...(patch ? { patch } : {}),
@@ -141,7 +135,17 @@ export const useReviewStore = defineStore("review", {
         this.selected = this.selected.filter(
           (selected) => selected.id !== target.id,
         );
-        this.current = null;
+        this.current =
+          result.status === "discarded"
+            ? null
+            : {
+                ...target,
+                ...(patch ?? {}),
+                status: result.status,
+                visibility: result.visibility,
+                version: result.version,
+                updated_at: result.updated_at,
+              };
         await this.load();
       } catch (error) {
         if (
