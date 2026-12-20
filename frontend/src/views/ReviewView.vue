@@ -109,11 +109,23 @@ function onKeydown(event: KeyboardEvent): void {
     if (index !== null) {
       store.select(store.items[index]!);
     }
-  } else if (key === "e" && store.current) {
+  } else if (
+    key === "e" &&
+    store.current &&
+    ["auto_passed", "suspended"].includes(store.current.status)
+  ) {
     editing.value = true;
-  } else if (key === "a" && store.current) {
+  } else if (
+    key === "a" &&
+    store.current &&
+    ["auto_passed", "suspended"].includes(store.current.status)
+  ) {
     void runAction(store.queue === "pending" ? "publish" : "restore");
-  } else if (key === "x" && store.current) {
+  } else if (
+    key === "x" &&
+    store.current &&
+    ["auto_passed", "suspended"].includes(store.current.status)
+  ) {
     void runAction(store.queue === "pending" ? "reject" : "discard");
   }
 }

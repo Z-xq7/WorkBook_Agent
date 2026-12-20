@@ -81,6 +81,9 @@ test("administrator edits, publishes, suspends and restores a generated question
   await dialog.getByRole("button", { name: "保存并提交审核" }).click();
   await expect(page.locator(".review-detail")).toContainText(revisedStem);
   await expect(page.locator(".review-detail")).toContainText("公共题目详情");
+  await page.keyboard.press("a");
+  await page.waitForTimeout(100);
+  await expect(page.locator(".form-notice")).toHaveCount(0);
 
   page.once("dialog", (value) => value.accept());
   await page.locator('[data-action="suspend"]').click();
