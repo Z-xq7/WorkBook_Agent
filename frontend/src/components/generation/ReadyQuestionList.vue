@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RouterLink } from "vue-router";
 import type { ExerciseDetail } from "@/api/generation";
 
 defineProps<{
@@ -31,6 +32,7 @@ const bloomLabels = {
         <h2 id="ready-questions-title">通过校验的个人练习</h2>
       </div>
       <span class="kb-count">已就绪 {{ exercise?.items.length ?? 0 }} 题</span>
+      <RouterLink v-if="exercise?.status === 'ongoing'" class="primary-action" :to="`/exercises/${exercise.id}`">开始作答</RouterLink>
     </header>
 
     <div v-if="!exercise || exercise.items.length === 0" class="generation-ready-empty">

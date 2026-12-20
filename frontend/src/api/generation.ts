@@ -118,6 +118,18 @@ export interface ExerciseItem {
   knowledge_point_codes: string[];
   primary_knowledge_point_code: string;
   disclaimer: string;
+  draft_answer?: SubmittedAnswer | null;
+  marked_for_review?: boolean;
+  draft_updated_at?: string | null;
+  is_correct?: boolean | null;
+  duration_ms?: number | null;
+}
+
+export interface SubmittedAnswer {
+  keys: string[];
+  judge_value: boolean | null;
+  blanks: string[];
+  text: string | null;
 }
 
 export interface ExerciseDetail {
@@ -128,6 +140,7 @@ export interface ExerciseDetail {
   total_count: number;
   started_at: string;
   submitted_at: string | null;
+  item_count?: number;
   items: ExerciseItem[];
 }
 

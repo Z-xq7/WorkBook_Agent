@@ -11,6 +11,9 @@ import LoginView from "@/views/LoginView.vue";
 import NotFoundView from "@/views/NotFoundView.vue";
 import ReviewView from "@/views/ReviewView.vue";
 import GenerationView from "@/views/GenerationView.vue";
+import ExerciseView from "@/views/ExerciseView.vue";
+import ExerciseResultView from "@/views/ExerciseResultView.vue";
+import HistoryView from "@/views/HistoryView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -35,6 +38,9 @@ export const routes: RouteRecordRaw[] = [
         name: "generate",
         component: GenerationView,
       },
+      { path: "history", name: "history", component: HistoryView },
+      { path: "exercises/:id", name: "exercise", component: ExerciseView },
+      { path: "exercises/:id/result", name: "exercise-result", component: ExerciseResultView },
       {
         path: "admin",
         name: "admin",

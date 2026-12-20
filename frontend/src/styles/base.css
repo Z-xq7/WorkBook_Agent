@@ -2113,6 +2113,161 @@ textarea {
   }
 }
 
+.exercise-workspace,
+.history-list {
+  display: grid;
+  gap: 16px;
+}
+
+.save-state {
+  color: var(--c-text-3);
+  font-size: 12px;
+}
+
+.exercise-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exercise-numbers button {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 10px;
+  color: var(--c-text-2);
+  background: var(--c-card);
+}
+
+.exercise-numbers button.answered {
+  color: var(--c-primary);
+  background: var(--c-primary-soft);
+}
+
+.exercise-numbers button.active {
+  border-color: var(--c-primary);
+  color: #fff;
+  background: var(--c-primary);
+}
+
+.exercise-numbers button.marked {
+  box-shadow: 0 0 0 2px var(--c-warn);
+}
+
+.exercise-question h3 {
+  margin: 18px 0;
+  font-size: 16px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+
+.exercise-options {
+  display: grid;
+  gap: 10px;
+}
+
+.exercise-option {
+  display: grid;
+  min-height: 52px;
+  padding: 11px 13px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--r-md);
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  background: var(--c-card);
+  text-align: left;
+}
+
+.exercise-option strong {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  place-items: center;
+  color: var(--c-primary);
+  background: var(--c-primary-soft);
+}
+
+.exercise-option.selected {
+  border-color: var(--c-primary);
+  background: var(--c-primary-softer);
+}
+
+.exercise-blank input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 10px;
+}
+
+.exercise-controls {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  gap: 9px;
+  justify-content: flex-end;
+}
+
+.result-summary {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.result-summary strong {
+  font-size: 28px;
+}
+
+.result-summary .secondary-action {
+  margin-left: auto;
+}
+
+.result-item--wrong {
+  border-color: #fecaca;
+}
+
+.result-item header {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: var(--c-text-3);
+  font-size: 12px;
+}
+
+.result-item h2 {
+  margin: 12px 0;
+  font-size: 15px;
+}
+
+.result-item p {
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+.history-item {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.history-item h2 {
+  margin: 3px 0 0;
+  font-size: 16px;
+}
+
+@media (max-width: 680px) {
+  .exercise-controls > button,
+  .result-summary,
+  .history-item {
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
 .not-found {
   min-height: 100vh;
   padding: 18vh 8vw;
