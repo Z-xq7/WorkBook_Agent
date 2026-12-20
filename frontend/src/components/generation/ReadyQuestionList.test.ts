@@ -38,6 +38,11 @@ describe("ready question list", () => {
   it("displays only stem options metadata and ai disclaimer", () => {
     const wrapper = mount(ReadyQuestionList, {
       props: { exercise },
+      global: {
+        stubs: {
+          RouterLink: { template: "<a><slot /></a>" },
+        },
+      },
     });
 
     expect(wrapper.text()).toContain("break 语句的作用是什么？");
