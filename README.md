@@ -186,6 +186,31 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 `-UseFakeLlm` 会在读取 `.local/env.local` 后把当前进程的 `LLM_PROVIDER` 设为 `deterministic_fake`；不传该开关时保持本地配置。真实生成仍只允许 `deepseek-flash`，不能用假适配器的页面通过结果代替真实联通验证。
 
+## 题目公共化审核与复核
+
+管理员登录后从顶栏进入 `/admin/review`，在严格分离的“待公共化”和“复核池”两个工作区中治理题目。待公共化队列只包含 `auto_passed + private` 题，默认按质量分降序；复核池只包含 `suspended` 题，并显示恢复后的真实归属。
+
+管理员可执行：
+
+- 待公共化：直接公共化、修改后公共化、驳回；
+- 公共或待公共化题：主动停用，保存原状态与原可见域后进入复核池；
+- 复核池：恢复原态、修改后恢复原态、废弃；
+- 待公共化批量处理：批量公共化或驳回，逐题返回成功、冲突与不可用回执；
+- 键盘审核流：`J/K` 翻题、`A` 通过或恢复、`X` 驳回或废弃、`E` 编辑，输入框与弹窗聚焦时不会触发。
+
+所有审核写操作使用 `questions.version` 乐观锁与数据库行锁。陈旧版本返回 `409 REVIEW_CONFLICT`；私有停用题只能恢复到 `auto_passed + private`，公共停用题只能恢复到 `active + public`，不合法前态返回 `409 QUESTION_STATE_INVALID`。每次成功状态变化都在同一事务写入 `audit_logs`，批量冲突和不可用不会写入伪造审计。
+
+编辑采用明确内容白名单，只能修改题干、选项、答案、解析、错因提示、难度、认知层次和自评难度，并重新执行题目领域校验；不能借补丁修改归属、状态、版本、评分或来源。编辑更新规范化题干哈希并清除旧向量，精确去重立即生效，后续索引维护能力负责补算语义向量。审核修改不会改变 `exercise_items.snapshot`，历史练习继续展示原快照。
+
+本阶段管理接口：
+
+- `GET /api/v1/admin/review-queue` 查询待公共化或复核池；
+- `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核或复核；
+- `POST /api/v1/admin/review/resolve` 批量公共化或驳回；
+- `POST /api/v1/admin/questions/{题目ID}/suspend` 管理员主动停用。
+
+本阶段不提供学生公共题库浏览页面，也不包含学生反馈自动停用、手动重判与掌握度重算；共享/私有候选可见域由后端持久化测试验证。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -248,6 +273,10 @@ npm run e2e -- --project=chromium
 - `DELETE /api/v1/generation-tasks/{任务ID}` 取消生成任务
 - `GET /api/v1/generation-tasks/{任务ID}/stream` 订阅实时生成进度
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
+- `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
+- `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核
+- `POST /api/v1/admin/review/resolve` 批量公共化与驳回
+- `POST /api/v1/admin/questions/{题目ID}/suspend` 主动停用题目
 - `GET /healthz`
 - `GET /readyz`
 
