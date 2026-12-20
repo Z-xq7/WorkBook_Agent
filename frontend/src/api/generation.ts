@@ -123,6 +123,7 @@ export interface ExerciseItem {
   draft_updated_at?: string | null;
   is_correct?: boolean | null;
   duration_ms?: number | null;
+  blank_count?: number;
 }
 
 export interface SubmittedAnswer {

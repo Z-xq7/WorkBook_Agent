@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.application.exercise_ports import (
     ExerciseDetailView,
@@ -45,6 +45,7 @@ class ExerciseItemResponse(BaseModel):
     draft_updated_at: datetime | None = None
     is_correct: bool | None = None
     duration_ms: int | None = None
+    blank_count: int = 1
 
 
 class ExerciseDetailResponse(BaseModel):
@@ -98,6 +99,7 @@ class ExerciseDetailResponse(BaseModel):
                     draft_updated_at=item.draft_updated_at,
                     is_correct=item.is_correct,
                     duration_ms=item.duration_ms,
+                    blank_count=item.blank_count,
                 )
                 for item in value.items
             ],
@@ -111,6 +113,20 @@ class SubmittedAnswerModel(BaseModel):
     judge_value: bool | None = None
     blanks: list[str] = Field(default_factory=list, max_length=20)
     text: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("keys")
+    @classmethod
+    def limit_key_length(cls, values: list[str]) -> list[str]:
+        if any(len(value) > 8 for value in values):
+            raise ValueError("选项键过长")
+        return values
+
+    @field_validator("blanks")
+    @classmethod
+    def limit_blank_length(cls, values: list[str]) -> list[str]:
+        if any(len(value) > 1000 for value in values):
+            raise ValueError("填空答案过长")
+        return values
 
     @classmethod
     def from_view(cls, value: SubmittedAnswerView) -> SubmittedAnswerModel:

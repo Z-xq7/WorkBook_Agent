@@ -7,6 +7,28 @@ import { getExerciseResult, type ExerciseResult } from "@/api/exercises";
 const route = useRoute();
 const result = ref<ExerciseResult | null>(null);
 const error = ref("");
+function formatSubmitted(answer: ExerciseResult["items"][number]["submitted_answer"]): string {
+  if (answer.keys.length) return answer.keys.join("、");
+  if (answer.blanks.some((value) => value.trim())) return answer.blanks.join("、");
+  if (answer.judge_value !== null) return answer.judge_value ? "正确" : "错误";
+  if (answer.text?.trim()) return answer.text;
+  return "未作答";
+}
+
+function formatCorrect(answer: Record<string, unknown>): string {
+  if (Array.isArray(answer.correct_keys)) return answer.correct_keys.join("、");
+  if (typeof answer.judge_value === "boolean") return answer.judge_value ? "正确" : "错误";
+  if (Array.isArray(answer.blank_answers)) {
+    return answer.blank_answers
+      .map((group) => (Array.isArray(group) ? group.join(" / ") : String(group)))
+      .join("；");
+  }
+  return "—";
+}
+
+function formatTime(value: string): string {
+  return new Date(value).toLocaleString("zh-CN");
+}
 onMounted(async () => {
   try { result.value = await getExerciseResult(String(route.params.id)); }
   catch { error.value = "结果加载失败"; }
@@ -18,13 +40,19 @@ onMounted(async () => {
     <p class="section-label">练习结果</p><h1>作答结果</h1>
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <template v-if="result">
-      <section class="kb-card result-summary"><strong>{{ result.correct_count }} / {{ result.total }}</strong><span>正确题数</span><RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink></section>
+      <section class="kb-card result-summary">
+        <strong>{{ result.correct_count }} / {{ result.total }}</strong>
+        <div><span>正确题数 · 共 {{ result.total }} 题</span><small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small></div>
+        <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
+      </section>
       <article v-for="item in result.items" :key="item.item_id" class="kb-card result-item" :class="{ 'result-item--wrong': !item.is_correct }">
-        <header><span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span><span>第 {{ item.seq }} 题</span></header>
+        <header><span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span><span>第 {{ item.seq }} 题 · 得分 {{ item.score.toFixed(2) }}</span></header>
         <h2>{{ item.stem }}</h2>
-        <p>你的答案：{{ item.submitted_answer.keys.join("、") || item.submitted_answer.blanks.join("、") || (item.submitted_answer.judge_value ?? "未作答") }}</p>
-        <p>正确答案：{{ item.correct_answer.correct_keys ?? item.correct_answer.judge_value ?? item.correct_answer.blank_answers }}</p>
+        <ol class="ready-question__options"><li v-for="option in item.options" :key="option.key" class="ready-question__option"><span>{{ option.key }}</span><p>{{ option.text }}</p></li></ol>
+        <p>你的答案：{{ formatSubmitted(item.submitted_answer) }}</p>
+        <p>正确答案：{{ formatCorrect(item.correct_answer) }}</p>
         <p>解析：{{ item.analysis }}</p>
+        <p>错因提示：{{ item.error_cause_hint || "—" }}</p>
         <small>耗时 {{ item.duration_ms ? `${Math.round(item.duration_ms / 1000)} 秒` : "未记录" }}</small>
       </article>
     </template>

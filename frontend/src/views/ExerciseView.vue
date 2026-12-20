@@ -27,7 +27,10 @@ function setJudge(value: boolean): void {
 
 function setBlank(index: number, value: string): void {
   if (!current.value) return;
-  const blanks = [answer.value.blanks[0] ?? ""];
+  const blanks = Array.from(
+    { length: current.value.blank_count ?? 1 },
+    (_, position) => answer.value.blanks[position] ?? "",
+  );
   blanks[index] = value;
   store.setAnswer({ ...answer.value, blanks });
 }
@@ -49,7 +52,7 @@ onMounted(async () => {
   await store.load(id);
   if (store.detail?.status === "submitted") void router.replace(`/exercises/${id}/result`);
 });
-onBeforeUnmount(() => { void store.saveCurrent(); });
+onBeforeUnmount(() => { void store.flushPending(); });
 </script>
 
 <template>
@@ -64,19 +67,33 @@ onBeforeUnmount(() => { void store.saveCurrent(); });
       <nav class="exercise-numbers" aria-label="题目导航">
         <button v-for="(item, index) in store.items" :key="item.id" type="button" :class="{ active: index === store.currentIndex, marked: store.marks[item.id], answered: Boolean(store.answers[item.id]?.keys?.length || store.answers[item.id]?.judge_value !== null || store.answers[item.id]?.blanks?.some(Boolean)) }" :aria-current="index === store.currentIndex ? 'step' : undefined" @click="store.selectIndex(index)">{{ item.seq }}</button>
       </nav>
-      <section v-if="current" class="kb-card exercise-question">
+      <section v-if="store.detail.status !== 'ongoing'" class="kb-card exercise-question">
+        <h2>{{ store.detail.status === "abandoned" ? "练习已放弃" : "练习当前不可作答" }}</h2>
+        <p class="helper-copy">该练习不会计分，题目与历史快照仍保留在题库中。</p>
+        <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
+      </section>
+      <section v-else-if="current" class="kb-card exercise-question">
         <header class="workspace-section-heading"><div><p class="section-label">{{ current.seq }} / {{ store.items.length }} · {{ current.type }}</p><h2>第 {{ current.seq }} 题</h2></div><button class="quiet-button" type="button" @click="store.toggleMark()">{{ store.marks[current.id] ? "取消标记" : "标记疑难" }}</button></header>
         <h3>{{ current.stem }}</h3>
-        <div v-if="current.options.length" class="exercise-options">
-          <button v-for="option in current.options" :key="option.key" type="button" class="exercise-option" :class="{ selected: answer.keys.includes(option.key) }" :aria-pressed="answer.keys.includes(option.key)" @click="toggleOption(option.key)"><strong>{{ option.key }}</strong><span>{{ option.text }}</span></button>
-        </div>
-        <div v-else-if="current.type === 'judge'" class="exercise-options">
-          <button class="exercise-option" :class="{ selected: answer.judge_value === true }" type="button" @click="setJudge(true)"><strong>正确</strong></button>
-          <button class="exercise-option" :class="{ selected: answer.judge_value === false }" type="button" @click="setJudge(false)"><strong>错误</strong></button>
-        </div>
-        <div v-else-if="current.type === 'fill_blank' || current.type === 'code_fill'" class="exercise-blank">
-          <label>答案 <input :value="answer.blanks[0] ?? ''" @input="setBlank(0, ($event.target as HTMLInputElement).value)" /></label>
-        </div>
+        <fieldset v-if="current.type === 'judge'" class="exercise-options">
+          <legend class="visually-hidden">请选择判断结果</legend>
+          <label class="exercise-option" :class="{ selected: answer.judge_value === true }"><input type="radio" name="judge-answer" :checked="answer.judge_value === true" @change="setJudge(true)" /><strong>正确</strong></label>
+          <label class="exercise-option" :class="{ selected: answer.judge_value === false }"><input type="radio" name="judge-answer" :checked="answer.judge_value === false" @change="setJudge(false)" /><strong>错误</strong></label>
+        </fieldset>
+        <fieldset v-else-if="current.options.length" class="exercise-options">
+          <legend class="visually-hidden">请选择答案</legend>
+          <label v-for="option in current.options" :key="option.key" class="exercise-option" :class="{ selected: answer.keys.includes(option.key) }">
+            <input :type="current.type === 'multiple_choice' ? 'checkbox' : 'radio'" :name="`answer-${current.id}`" :checked="answer.keys.includes(option.key)" @change="toggleOption(option.key)" />
+            <span><strong>{{ option.key }}</strong> {{ option.text }}</span>
+          </label>
+        </fieldset>
+        <fieldset v-else-if="current.type === 'fill_blank' || current.type === 'code_fill'" class="exercise-blank">
+          <legend class="visually-hidden">请填写答案</legend>
+          <label v-for="index in current.blank_count ?? 1" :key="index">
+            第 {{ index }} 空
+            <input :value="answer.blanks[index - 1] ?? ''" :aria-label="`第 ${index} 空`" @input="setBlank(index - 1, ($event.target as HTMLInputElement).value)" />
+          </label>
+        </fieldset>
         <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
         <footer class="exercise-controls">
           <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>

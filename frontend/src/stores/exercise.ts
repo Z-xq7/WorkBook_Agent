@@ -16,6 +16,7 @@ import { ApiError } from "@/api/http";
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let serial = 0;
+let startedAt: number | null = null;
 
 function emptyAnswer(): SubmittedAnswer {
   return { keys: [], judge_value: null, blanks: [], text: null };
@@ -34,6 +35,7 @@ export const useExerciseStore = defineStore("exercise", {
     result: null as ExerciseResult | null,
     idempotencyKey: null as string | null,
     idFingerprint: "",
+    dirtyItems: {} as Record<string, boolean>,
   }),
   getters: {
     items(state) {
@@ -52,6 +54,12 @@ export const useExerciseStore = defineStore("exercise", {
   actions: {
     async load(id: string): Promise<void> {
       const current = ++serial;
+      if (timer) { clearTimeout(timer); timer = null; }
+      this.saving = false;
+      this.dirtyItems = {};
+      this.saveState = "idle";
+      this.result = null;
+      startedAt = null;
       this.error = "";
       try {
         const detail = await getExercise(id);
@@ -61,6 +69,7 @@ export const useExerciseStore = defineStore("exercise", {
         this.marks = Object.fromEntries(detail.items.map((item) => [item.id, item.marked_for_review ?? false]));
         this.durations = Object.fromEntries(detail.items.map((item) => [item.id, item.duration_ms ?? null]));
         this.currentIndex = 0;
+        startedAt = Date.now();
         if (detail.status === "submitted") this.result = await getExerciseResult(id);
       } catch (error) {
         if (current === serial) this.error = error instanceof ApiError ? error.message : "练习加载失败";
@@ -69,6 +78,7 @@ export const useExerciseStore = defineStore("exercise", {
     setAnswer(answer: SubmittedAnswer): void {
       const item = this.currentItem;
       if (!item || !this.detail) return;
+      this.dirtyItems[item.id] = true;
       this.answers[item.id] = answer;
       this.saveState = "idle";
       if (timer) clearTimeout(timer);
@@ -85,32 +95,65 @@ export const useExerciseStore = defineStore("exercise", {
       if (!this.detail || !this.currentItem) return;
       await this.saveItem(this.detail.id, this.currentItem.id);
     },
+    elapsedFor(itemId: string): number {
+      const base = this.durations[itemId] ?? 0;
+      if (this.currentItem?.id === itemId && startedAt !== null) {
+        return base + Math.max(0, Date.now() - startedAt);
+      }
+      return base;
+    },
+    accumulateCurrent(): void {
+      const item = this.currentItem;
+      if (!item || startedAt === null) return;
+      this.durations[item.id] = (this.durations[item.id] ?? 0) + Math.max(0, Date.now() - startedAt);
+      startedAt = Date.now();
+    },
     async saveItem(exerciseId: string, itemId: string): Promise<void> {
+      this.dirtyItems[itemId] = true;
       if (this.saving) return;
       this.saving = true;
       this.saveState = "saving";
       try {
-        await saveDraft(exerciseId, {
-          item_id: itemId,
-          answer: this.answers[itemId] ?? emptyAnswer(),
-          marked_for_review: Boolean(this.marks[itemId]),
-          duration_ms: this.durations[itemId] ?? null,
-        });
+        while (Object.keys(this.dirtyItems).length > 0) {
+          const nextId = Object.keys(this.dirtyItems)[0]!;
+          delete this.dirtyItems[nextId];
+          await saveDraft(exerciseId, {
+            item_id: nextId,
+            answer: this.answers[nextId] ?? emptyAnswer(),
+            marked_for_review: Boolean(this.marks[nextId]),
+            duration_ms: this.elapsedFor(nextId),
+          });
+        }
         this.saveState = "saved";
       } catch {
         this.saveState = "error";
+        this.dirtyItems[itemId] = true;
       } finally {
         this.saving = false;
       }
     },
+    async flushPending(): Promise<void> {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!this.detail) return;
+      this.accumulateCurrent();
+      for (const item of this.items) {
+        if (this.dirtyItems[item.id]) await this.saveItem(this.detail.id, item.id);
+      }
+    },
     async selectIndex(index: number): Promise<void> {
       if (timer) { clearTimeout(timer); timer = null; }
-      await this.saveCurrent();
+      const previous = this.currentItem;
+      this.accumulateCurrent();
+      if (previous && this.detail) {
+        void this.saveItem(this.detail.id, previous.id);
+      }
       this.currentIndex = Math.max(0, Math.min(this.items.length - 1, index));
+      startedAt = Date.now();
     },
     async submit(): Promise<ExerciseResult | null> {
       if (!this.detail) return null;
       if (timer) { clearTimeout(timer); timer = null; }
+      this.accumulateCurrent();
       const fingerprint = this.detail.id;
       if (!this.idempotencyKey || this.idFingerprint !== fingerprint) {
         this.idempotencyKey = crypto.randomUUID().replaceAll("-", "");

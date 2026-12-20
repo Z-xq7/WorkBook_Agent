@@ -73,6 +73,7 @@ class ExerciseItemView:
     draft_updated_at: datetime | None = None
     is_correct: bool | None = None
     duration_ms: int | None = None
+    blank_count: int = 1
 
 
 @dataclass(frozen=True, slots=True)

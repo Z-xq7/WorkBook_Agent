@@ -1,22 +1,46 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
+import { ApiError } from "@/api/http";
 
 const history = ref<ExerciseHistory | null>(null);
-onMounted(async () => { history.value = await listExercises(); });
+const status = ref("");
+const page = ref(1);
+const error = ref("");
+const totalPages = computed(() => Math.max(1, Math.ceil((history.value?.total ?? 0) / 20)));
+const statusLabels: Record<string, string> = {
+  preparing: "准备中", ongoing: "作答中", submitted: "已提交", abandoned: "已放弃",
+};
+async function load(): Promise<void> {
+  error.value = "";
+  try { history.value = await listExercises(status.value, page.value); }
+  catch (reason) { error.value = reason instanceof ApiError ? reason.message : "练习记录加载失败"; }
+}
+function changeStatus(): void { page.value = 1; void load(); }
+onMounted(() => { void load(); });
 </script>
 
 <template>
   <section class="exercise-workspace">
     <p class="section-label">学习记录</p><h1>练习记录</h1>
+    <label class="knowledge-field history-filter"><span>状态筛选</span><select v-model="status" @change="changeStatus"><option value="">全部状态</option><option value="ongoing">作答中</option><option value="submitted">已提交</option><option value="abandoned">已放弃</option></select></label>
+    <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <div v-if="history" class="history-list">
       <article v-for="item in history.items" :key="item.id" class="kb-card history-item">
-        <div><p class="section-label">{{ item.subject.name }}</p><h2>{{ item.status === "submitted" ? `${item.correct_count ?? 0} / ${item.item_count} 正确` : item.status === "ongoing" ? `已答 ${item.answered_count} / ${item.item_count}` : item.status }}</h2></div>
+        <div>
+          <p class="section-label">{{ item.subject.name }} · {{ item.source === "generation" ? "智能生成" : item.source }}</p>
+          <h2>{{ item.status === "submitted" ? `${item.correct_count ?? 0} / ${item.item_count} 正确` : `已答 ${item.answered_count} / ${item.item_count}` }}</h2>
+          <small>{{ statusLabels[item.status] ?? item.status }} · 开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
+        </div>
         <RouterLink v-if="item.status === 'submitted'" class="secondary-action" :to="`/exercises/${item.id}/result`">查看结果</RouterLink>
         <RouterLink v-else-if="item.status === 'ongoing'" class="primary-action" :to="`/exercises/${item.id}`">继续作答</RouterLink>
         <span v-else class="tag">不可继续</span>
       </article>
       <p v-if="history.items.length === 0" class="helper-copy">还没有练习记录。</p>
+    </div>
+    <div v-if="history && history.total > 20" class="pagination">
+      <span>第 {{ page }} / {{ totalPages }} 页 · 共 {{ history.total }} 份</span>
+      <div class="inline-actions"><button class="secondary-action" :disabled="page <= 1" @click="page--; load()">上一页</button><button class="secondary-action" :disabled="page >= totalPages" @click="page++; load()">下一页</button></div>
     </div>
   </section>
 </template>

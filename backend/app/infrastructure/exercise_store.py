@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.exercise_ports import (
@@ -101,19 +102,20 @@ class SqlAlchemyExerciseStore:
                 raise ExerciseInvalidAnswer("练习条目不属于当前练习")
             now = datetime.now(UTC)
             draft = await self._session.get(AnswerDraftRecord, item.id)
+            stored_answer = {} if command.answer.is_empty() else command.answer.as_dict()
             if draft is None:
                 draft = AnswerDraftRecord(
                     exercise_item_id=item.id,
                     exercise_id=exercise.id,
                     user_id=command.user_id,
-                    answer=command.answer.as_dict(),
+                    answer=stored_answer,
                     marked_for_review=command.marked_for_review,
                     duration_ms=command.duration_ms,
                     updated_at=now,
                 )
                 self._session.add(draft)
             else:
-                draft.answer = command.answer.as_dict()
+                draft.answer = stored_answer
                 draft.marked_for_review = command.marked_for_review
                 draft.duration_ms = command.duration_ms
                 draft.updated_at = now
@@ -153,38 +155,43 @@ class SqlAlchemyExerciseStore:
                 )
             )
         }
-        result: list[ExerciseHistoryItemView] = []
-        for exercise in exercises:
-            item_ids = list(
-                await self._session.scalars(
-                    select(ExerciseItemRecord.id).where(
-                        ExerciseItemRecord.exercise_id == exercise.id
-                    )
+        exercise_ids = [item.id for item in exercises]
+        items_by_exercise: dict[UUID, list[UUID]] = {key: [] for key in exercise_ids}
+        if exercise_ids:
+            for exercise_id, item_id in (
+                await self._session.execute(
+                    select(
+                        ExerciseItemRecord.exercise_id,
+                        ExerciseItemRecord.id,
+                    ).where(ExerciseItemRecord.exercise_id.in_(exercise_ids))
+                )
+            ).all():
+                items_by_exercise[exercise_id].append(item_id)
+        all_item_ids = [item for values in items_by_exercise.values() for item in values]
+        recorded = set(
+            await self._session.scalars(
+                select(AnswerRecord.exercise_item_id).where(
+                    AnswerRecord.exercise_item_id.in_(all_item_ids)
                 )
             )
-            answered = int(
-                await self._session.scalar(
-                    select(func.count())
-                    .select_from(AnswerRecord)
-                    .where(AnswerRecord.exercise_item_id.in_(item_ids))
+        ) if all_item_ids else set()
+        drafts = list(
+            await self._session.scalars(
+                select(AnswerDraftRecord).where(
+                    AnswerDraftRecord.exercise_id.in_(exercise_ids)
                 )
-                or 0
-            ) if item_ids else 0
-            if exercise.status == "ongoing" and item_ids:
-                answered = max(
-                    answered,
-                    int(
-                        await self._session.scalar(
-                            select(func.count())
-                            .select_from(AnswerDraftRecord)
-                            .where(
-                                AnswerDraftRecord.exercise_item_id.in_(item_ids),
-                                AnswerDraftRecord.answer != {},
-                            )
-                        )
-                        or 0
-                    ),
-                )
+            )
+        ) if exercise_ids else []
+        draft_counts: dict[UUID, int] = {key: 0 for key in exercise_ids}
+        for draft in drafts:
+            if not _answer_from_dict(draft.answer).is_empty():
+                draft_counts[draft.exercise_id] = draft_counts.get(draft.exercise_id, 0) + 1
+        result: list[ExerciseHistoryItemView] = []
+        for exercise in exercises:
+            item_ids = items_by_exercise.get(exercise.id, [])
+            answered = sum(1 for item_id in item_ids if item_id in recorded)
+            if exercise.status != "submitted":
+                answered = max(answered, draft_counts.get(exercise.id, 0))
             subject = subjects.get(exercise.subject_id)
             if subject is None:
                 raise ExerciseNotFound
@@ -206,6 +213,17 @@ class SqlAlchemyExerciseStore:
     async def submit(self, command: SubmitExerciseCommand) -> ExerciseResultView:
         async with self._session.begin():
             exercise = await self._owned_locked(command.exercise_id, command.user_id)
+            lock_key = int.from_bytes(
+                hashlib.sha256(
+                    f"{command.user_id}:{command.idempotency_key}".encode()
+                ).digest()[:8],
+                "big",
+                signed=True,
+            )
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                {"lock_key": lock_key},
+            )
             idempotency = await self._session.scalar(
                 select(IdempotencyRecord)
                 .where(
@@ -215,10 +233,14 @@ class SqlAlchemyExerciseStore:
                 )
                 .with_for_update()
             )
-            if idempotency is not None and idempotency.request_hash != command.request_hash:
+            if idempotency is not None:
                 from app.application.generation_ports import IdempotencyKeyConflict
 
-                raise IdempotencyKeyConflict
+                if (
+                    idempotency.resource_id != command.exercise_id
+                    or idempotency.request_hash != command.request_hash
+                ):
+                    raise IdempotencyKeyConflict
             if exercise.status == "submitted":
                 return await self._result_in_tx(exercise)
             if exercise.status != "ongoing":
@@ -450,7 +472,12 @@ def _map_item(
         marked_for_review=draft.marked_for_review if draft is not None else False,
         draft_updated_at=draft.updated_at if draft is not None else None,
         is_correct=record.is_correct,
-        duration_ms=record.duration_ms,
+        duration_ms=(
+            draft.duration_ms
+            if draft is not None and draft.duration_ms is not None
+            else record.duration_ms
+        ),
+        blank_count=_blank_count(snapshot),
     )
 
 
@@ -474,3 +501,11 @@ def _snapshot_answer(snapshot: dict[str, object]) -> dict[str, object]:
 
 def _list_value(value: object) -> list[object]:
     return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _blank_count(snapshot: dict[str, object]) -> int:
+    answer = _snapshot_answer(snapshot)
+    groups = answer.get("blank_answers")
+    if isinstance(groups, list) and groups:
+        return len(groups)
+    return 1
