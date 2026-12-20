@@ -22,6 +22,7 @@ from app.application.exercise_ports import (
     ExerciseResultView,
     ExerciseStateInvalid,
     ExerciseSubjectView,
+    MasteryChangeView,
     SaveDraftCommand,
     SubmitExerciseCommand,
     SubmittedAnswerView,
@@ -31,8 +32,14 @@ from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import ChoiceOption, QuestionType
 from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
 from app.infrastructure.generation_models import IdempotencyRecord
-from app.infrastructure.knowledge_models import SubjectRecord
-from app.infrastructure.question_models import ExerciseItemRecord, ExerciseRecord
+from app.infrastructure.knowledge_models import KnowledgePointRecord, SubjectRecord
+from app.infrastructure.mastery_models import MasteryHistoryRecord
+from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
+from app.infrastructure.question_models import (
+    ExerciseItemRecord,
+    ExerciseRecord,
+    QuestionKnowledgePointRecord,
+)
 
 
 class SqlAlchemyExerciseStore:
@@ -269,6 +276,7 @@ class SqlAlchemyExerciseStore:
             }
             now = datetime.now(UTC)
             correct = 0
+            mastery_store = SqlAlchemyMasteryStore(self._session)
             for item in items:
                 command_item = submitted.get(item.id)
                 draft = drafts.get(item.id)
@@ -301,24 +309,45 @@ class SqlAlchemyExerciseStore:
                 item.answer = answer.as_dict()
                 item.is_correct = grade.is_correct
                 item.duration_ms = duration
-                self._session.add(
-                    AnswerRecord(
-                        id=uuid4(),
-                        user_id=command.user_id,
-                        question_id=item.question_id,
-                        exercise_item_id=item.id,
-                        answer=answer.as_dict(),
-                        is_correct=grade.is_correct,
-                        score=Decimal(str(grade.score)),
-                        error_cause=None,
-                        difficulty=str(snapshot["difficulty"]),
-                        bloom_level=str(snapshot["bloom_level"]),
-                        attribution=None,
-                        is_review=False,
-                        duration_ms=duration,
-                        created_at=now,
+                answer_record = AnswerRecord(
+                    id=uuid4(),
+                    user_id=command.user_id,
+                    question_id=item.question_id,
+                    exercise_item_id=item.id,
+                    answer=answer.as_dict(),
+                    is_correct=grade.is_correct,
+                    score=Decimal(str(grade.score)),
+                    error_cause=None,
+                    difficulty=str(snapshot["difficulty"]),
+                    bloom_level=str(snapshot["bloom_level"]),
+                    attribution=None,
+                    is_review=False,
+                    duration_ms=duration,
+                    created_at=now,
+                )
+                self._session.add(answer_record)
+                await self._session.flush()
+                point_ids = list(
+                    await self._session.scalars(
+                        select(QuestionKnowledgePointRecord.knowledge_point_id)
+                        .where(
+                            QuestionKnowledgePointRecord.question_id
+                            == item.question_id
+                        )
+                        .order_by(QuestionKnowledgePointRecord.knowledge_point_id)
                     )
                 )
+                if not point_ids:
+                    raise ExerciseInvalidAnswer(
+                        "题目缺少关联知识点，无法更新掌握度"
+                    )
+                for point_id in point_ids:
+                    await mastery_store.apply_answer(
+                        answer_record,
+                        point_id,
+                        QuestionType(str(snapshot["type"])),
+                        Difficulty(str(snapshot["difficulty"])),
+                    )
             exercise.status = "submitted"
             exercise.submitted_at = now
             exercise.correct_count = correct
@@ -431,6 +460,46 @@ class SqlAlchemyExerciseStore:
             started_at=exercise.started_at,
             submitted_at=exercise.submitted_at,
             items=tuple(result_items),
+            mastery_changes=await self._mastery_changes(tuple(records.values())),
+        )
+
+    async def _mastery_changes(
+        self,
+        records: tuple[AnswerRecord, ...],
+    ) -> tuple[MasteryChangeView, ...]:
+        if not records:
+            return ()
+        record_ids = [record.id for record in records]
+        rows = list(
+            (
+                await self._session.execute(
+                    select(MasteryHistoryRecord, KnowledgePointRecord)
+                    .join(
+                        KnowledgePointRecord,
+                        KnowledgePointRecord.id
+                        == MasteryHistoryRecord.knowledge_point_id,
+                    )
+                    .where(
+                        MasteryHistoryRecord.answer_record_id.in_(record_ids)
+                    )
+                    .order_by(
+                        MasteryHistoryRecord.created_at,
+                        MasteryHistoryRecord.id,
+                    )
+                )
+            ).all()
+        )
+        return tuple(
+            MasteryChangeView(
+                knowledge_point_id=point.id,
+                knowledge_point_code=point.code,
+                knowledge_point_name=point.name,
+                bloom_level=BloomLevel(history.bloom_level),
+                before_value=float(history.before_value),
+                after_value=float(history.after_value),
+                window_rate=float(history.window_rate),
+            )
+            for history, point in rows
         )
 
 

@@ -33,6 +33,7 @@ from app.infrastructure.knowledge_models import (
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
+    QuestionKnowledgePointRecord,
     QuestionRecord,
 )
 from app.interfaces.http.app import create_app
@@ -600,6 +601,23 @@ async def seed_exercise_items(
                 )
             )
         await session.flush()
+        for question_id in question_ids:
+            session.add(
+                QuestionKnowledgePointRecord(
+                    question_id=question_id,
+                    knowledge_point_id=harness.scope.points[0],
+                    subject_id=harness.scope.subject,
+                    is_primary=True,
+                )
+            )
+            session.add(
+                QuestionKnowledgePointRecord(
+                    question_id=question_id,
+                    knowledge_point_id=harness.scope.points[1],
+                    subject_id=harness.scope.subject,
+                    is_primary=False,
+                )
+            )
         for index, question_id in enumerate(question_ids, 1):
             session.add(
                 ExerciseItemRecord(
@@ -805,6 +823,11 @@ async def test_draft_submit_idempotency_result_and_real_item_denominator(
     result = submitted.json()
     assert result["correct_count"] == 1
     assert result["total"] == 2
+    assert len(result["mastery_changes"]) == 4
+    assert {change["knowledge_point_id"] for change in result["mastery_changes"]} == {
+        str(harness.scope.points[0]),
+        str(harness.scope.points[1]),
+    }
 
     replay = await harness.client.post(
         f"/api/v1/exercises/{exercise_id}/submit",
@@ -835,3 +858,27 @@ async def test_draft_submit_idempotency_result_and_real_item_denominator(
     )
     assert history.status_code == 200
     assert history.json()["items"][0]["item_count"] == 2
+
+    mastery = await harness.client.get(
+        "/api/v1/mastery",
+        headers=harness.first_student,
+    )
+    assert mastery.status_code == 200
+    point = mastery.json()["subjects"][0]["knowledge_points"][0]
+    understand = next(
+        level for level in point["levels"] if level["bloom_level"] == "understand"
+    )
+    assert understand["answered_count"] == 2
+    assert understand["value"] != 0.3
+    point_history = await harness.client.get(
+        f"/api/v1/mastery/{harness.scope.points[0]}/history",
+        headers=harness.first_student,
+    )
+    assert point_history.status_code == 200
+    assert point_history.json()["total"] == 2
+    secondary = mastery.json()["subjects"][0]["knowledge_points"][1]
+    secondary_level = next(
+        level for level in secondary["levels"] if level["bloom_level"] == "understand"
+    )
+    assert secondary_level["answered_count"] == 2
+    assert secondary_level["value"] != 0.3

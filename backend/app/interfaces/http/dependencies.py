@@ -29,6 +29,7 @@ from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
+from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
 from app.interfaces.http.errors import ApiError
@@ -161,3 +162,10 @@ async def get_review_service(
 ) -> AsyncIterator[ReviewService]:
     async with request.app.state.session_factory() as session:
         yield ReviewService(SqlAlchemyReviewStore(session))
+
+
+async def get_mastery_store(
+    request: Request,
+) -> AsyncIterator[SqlAlchemyMasteryStore]:
+    async with request.app.state.session_factory() as session:
+        yield SqlAlchemyMasteryStore(session)

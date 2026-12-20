@@ -166,6 +166,18 @@ class ExerciseResultView:
     started_at: datetime
     submitted_at: datetime
     items: tuple[ExerciseResultItemView, ...]
+    mastery_changes: tuple["MasteryChangeView", ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MasteryChangeView:
+    knowledge_point_id: UUID
+    knowledge_point_code: str
+    knowledge_point_name: str
+    bloom_level: BloomLevel
+    before_value: float
+    after_value: float
+    window_rate: float
 
 
 class ExerciseQueryStore(Protocol):

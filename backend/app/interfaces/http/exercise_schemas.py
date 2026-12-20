@@ -230,6 +230,7 @@ class ResultResponse(BaseModel):
     started_at: datetime
     submitted_at: datetime
     items: list[ResultItemResponse]
+    mastery_changes: list[dict[str, object]] = Field(default_factory=list)
 
     @classmethod
     def from_view(cls, value: ExerciseResultView) -> ResultResponse:
@@ -268,6 +269,18 @@ class ResultResponse(BaseModel):
                     duration_ms=item.duration_ms,
                 )
                 for item in value.items
+            ],
+            mastery_changes=[
+                {
+                    "knowledge_point_id": str(change.knowledge_point_id),
+                    "knowledge_point_code": change.knowledge_point_code,
+                    "knowledge_point_name": change.knowledge_point_name,
+                    "bloom_level": change.bloom_level.value,
+                    "before_value": change.before_value,
+                    "after_value": change.after_value,
+                    "window_rate": change.window_rate,
+                }
+                for change in value.mastery_changes
             ],
         )
 

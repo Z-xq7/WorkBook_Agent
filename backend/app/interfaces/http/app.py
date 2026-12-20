@@ -19,6 +19,7 @@ from app.interfaces.http import (
     generation,
     knowledge,
     knowledge_base,
+    mastery,
     review,
 )
 from app.interfaces.http.errors import (
@@ -92,6 +93,7 @@ def create_app(
     app.include_router(generation.router, prefix="/api/v1")
     app.include_router(exercises.router, prefix="/api/v1")
     app.include_router(review.router, prefix="/api/v1")
+    app.include_router(mastery.router, prefix="/api/v1")
 
     @app.get("/healthz", response_model=HealthResponse)
     async def health() -> HealthResponse:
