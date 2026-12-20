@@ -39,6 +39,15 @@ export interface ExerciseResult {
     error_cause_hint: string;
     duration_ms: number | null;
   }[];
+  mastery_changes?: {
+    knowledge_point_id: string;
+    knowledge_point_code: string;
+    knowledge_point_name: string;
+    bloom_level: string;
+    before_value: number;
+    after_value: number;
+    window_rate: number;
+  }[];
 }
 
 export function listExercises(status = "", page = 1, size = 20): Promise<ExerciseHistory> {

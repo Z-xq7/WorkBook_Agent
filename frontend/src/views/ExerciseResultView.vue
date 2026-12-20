@@ -45,6 +45,12 @@ onMounted(async () => {
         <div><span>正确题数 · 共 {{ result.total }} 题</span><small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small></div>
         <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
       </section>
+      <section v-if="result.mastery_changes?.length" class="kb-card mastery-changes">
+        <h2>本次掌握度变化</h2>
+        <p v-for="change in result.mastery_changes" :key="`${change.knowledge_point_id}-${change.bloom_level}-${change.before_value}`">
+          {{ change.knowledge_point_name }} · {{ change.bloom_level }}：{{ Math.round(change.before_value * 100) }}% → {{ Math.round(change.after_value * 100) }}%
+        </p>
+      </section>
       <article v-for="item in result.items" :key="item.item_id" class="kb-card result-item" :class="{ 'result-item--wrong': !item.is_correct }">
         <header><span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span><span>第 {{ item.seq }} 题 · 得分 {{ item.score.toFixed(2) }}</span></header>
         <h2>{{ item.stem }}</h2>

@@ -166,7 +166,7 @@ class ExerciseResultView:
     started_at: datetime
     submitted_at: datetime
     items: tuple[ExerciseResultItemView, ...]
-    mastery_changes: tuple["MasteryChangeView", ...] = ()
+    mastery_changes: tuple[MasteryChangeView, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

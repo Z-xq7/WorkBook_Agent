@@ -70,6 +70,14 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
   await page.getByRole("button", { name: "提交整卷" }).click();
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
   await expect(page.locator(".result-summary")).toContainText("1 / 2");
+  await expect(page.locator(".mastery-changes")).toContainText("本次掌握度变化");
+  await page.goto("/mastery");
+  await expect(page.getByRole("heading", { name: "分层掌握度" })).toBeVisible();
+  const masteryCard = page.locator(".mastery-card").filter({ hasText: `作答循环-${suffix}` });
+  await expect(masteryCard).toBeVisible();
+  await masteryCard.getByRole("button", { name: "查看历史" }).click();
+  await expect(page.getByRole("dialog", { name: "掌握度历史" })).toContainText("→");
+  await page.getByRole("button", { name: "关闭" }).click();
   await page.goto("/history");
   await expect(page.locator(".history-item").filter({ hasText: "1 / 2" })).toBeVisible();
 });
