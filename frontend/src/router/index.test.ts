@@ -108,4 +108,18 @@ describe("role routes", () => {
     await router.push("/generate");
     expect(router.currentRoute.value.name).toBe("generate");
   });
+
+  it("protects the review workspace with the administrator role", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/admin/review");
+    expect(router.currentRoute.value.name).toBe("home");
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/admin/review");
+    expect(router.currentRoute.value.name).toBe("admin-review");
+  });
 });

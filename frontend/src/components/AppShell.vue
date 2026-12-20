@@ -44,6 +44,9 @@ async function logout(): Promise<void> {
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/knowledge-base">
           知识库
         </RouterLink>
+        <RouterLink v-if="auth.user.role === 'admin'" to="/admin/review">
+          题目审核
+        </RouterLink>
       </nav>
       <div v-if="auth.user" class="account">
         <span class="avatar" aria-hidden="true">{{ auth.user.login.slice(0, 1).toUpperCase() }}</span>

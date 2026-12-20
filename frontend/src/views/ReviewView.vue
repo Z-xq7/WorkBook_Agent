@@ -1,0 +1,180 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+
+import { listTree } from "@/api/knowledge";
+import type { KnowledgeTree } from "@/api/knowledge";
+import type { ReviewAction, ReviewPatch, ReviewQueueKind } from "@/api/review";
+import ReviewDetailDrawer from "@/components/review/ReviewDetailDrawer.vue";
+import ReviewEditDialog from "@/components/review/ReviewEditDialog.vue";
+import ReviewQueueTable from "@/components/review/ReviewQueueTable.vue";
+import { adjacentIndex, shortcutAllowed } from "@/components/review/reviewKeyboard";
+import { useReviewStore } from "@/stores/review";
+
+const store = useReviewStore();
+const tree = ref<KnowledgeTree>({ subjects: [], relations: [] });
+const editing = ref(false);
+const editError = ref("");
+const selectedSubjectId = computed({
+  get: () => store.filters.subject_id ?? "",
+  set: (value: string) => {
+    store.filters.subject_id = value;
+    store.filters.knowledge_point_id = "";
+  },
+});
+const points = computed(() =>
+  tree.value.subjects
+    .find((subject) => subject.id === selectedSubjectId.value)
+    ?.chapters?.flatMap((chapter) => chapter.knowledge_points ?? []) ?? [],
+);
+
+async function changeQueue(queue: ReviewQueueKind): Promise<void> {
+  if (queue !== store.queue) {
+    await store.switchQueue(queue);
+  }
+}
+
+async function loadTree(): Promise<void> {
+  try {
+    tree.value = await listTree(true);
+  } catch {
+    tree.value = { subjects: [], relations: [] };
+  }
+}
+
+function closeDetail(): void {
+  store.current = null;
+}
+
+async function runAction(action: ReviewAction): Promise<void> {
+  if (!store.current) {
+    return;
+  }
+  if (
+    (action === "reject" || action === "discard") &&
+    !window.confirm(
+      action === "reject"
+        ? "确定驳回这道题吗？驳回后不能恢复为公共题。"
+        : "确定废弃这道题吗？",
+    )
+  ) {
+    return;
+  }
+  editError.value = "";
+  await store.resolve(action);
+}
+
+async function suspendCurrent(): Promise<void> {
+  if (!store.current || !window.confirm("确定停用这道题并送入复核池吗？")) {
+    return;
+  }
+  await store.suspend("管理员主动停用");
+}
+
+async function submitEdit(patch: ReviewPatch): Promise<void> {
+  editError.value = "";
+  await store.resolve(
+    store.queue === "pending" ? "edit_publish" : "edit_restore",
+    patch,
+  );
+  if (!store.error) {
+    editing.value = false;
+  } else {
+    editError.value = store.error;
+  }
+}
+
+async function batch(action: "publish" | "reject"): Promise<void> {
+  if (
+    action === "reject" &&
+    !window.confirm(`确定驳回选中的 ${store.selected.length} 道题吗？`)
+  ) {
+    return;
+  }
+  await store.batch(action, action === "reject" ? "批量驳回" : "批量公共化");
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (
+    event.ctrlKey || event.metaKey || event.altKey ||
+    editing.value || !shortcutAllowed(event.target)
+  ) {
+    return;
+  }
+  const key = event.key.toLowerCase();
+  const currentIndex = store.current
+    ? store.items.findIndex((item) => item.id === store.current?.id)
+    : -1;
+  if (key === "j" || key === "k") {
+    const index = adjacentIndex(currentIndex, key === "j" ? 1 : -1, store.items.length);
+    if (index !== null) {
+      store.select(store.items[index]!);
+    }
+  } else if (key === "e" && store.current) {
+    editing.value = true;
+  } else if (key === "a" && store.current) {
+    void runAction(store.queue === "pending" ? "publish" : "restore");
+  } else if (key === "x" && store.current) {
+    void runAction(store.queue === "pending" ? "reject" : "discard");
+  }
+}
+
+onMounted(() => {
+  void loadTree();
+  void store.initialize();
+  window.addEventListener("keydown", onKeydown);
+});
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+</script>
+
+<template>
+  <section class="review-workspace" aria-labelledby="review-title">
+    <div class="workspace-title-row">
+      <div>
+        <p class="section-label">题目治理</p>
+        <h1 id="review-title">题目审核</h1>
+        <p class="workspace-lead">人工确认题目的共享价值，停用题在独立复核池中恢复原态或废弃。</p>
+      </div>
+      <span class="review-shortcuts">J/K 翻题 · A 通过/恢复 · X 驳回/废弃 · E 编辑</span>
+    </div>
+    <div class="review-tabs" role="tablist" aria-label="审核工作区">
+      <button type="button" role="tab" :aria-selected="store.queue === 'pending'" :class="{ active: store.queue === 'pending' }" @click="changeQueue('pending')">待公共化 <span>{{ store.counts.pending }}</span></button>
+      <button type="button" role="tab" :aria-selected="store.queue === 'revision'" :class="{ active: store.queue === 'revision' }" @click="changeQueue('revision')">复核池 <span>{{ store.counts.revision }}</span></button>
+    </div>
+    <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
+    <p v-if="store.notice" class="review-notice" role="status">{{ store.notice }}</p>
+    <section class="kb-card review-filters-card">
+      <form class="review-filters" @submit.prevent="store.load(1)">
+        <label class="knowledge-field"><span>课程</span><select v-model="selectedSubjectId"><option value="">全部课程</option><option v-for="subject in tree.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option></select></label>
+        <label class="knowledge-field"><span>考点</span><select v-model="store.filters.knowledge_point_id" :disabled="!selectedSubjectId"><option value="">全部考点</option><option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option></select></label>
+        <label class="knowledge-field"><span>题型</span><select v-model="store.filters.question_type"><option value="">全部题型</option><option value="single_choice">单选题</option></select></label>
+        <label class="knowledge-field"><span>模型</span><input v-model.trim="store.filters.model" placeholder="deepseek-flash" /></label>
+        <label class="knowledge-field"><span>生成批次</span><input v-model.trim="store.filters.task_id" placeholder="任务 ID" /></label>
+        <label class="knowledge-field"><span>排序</span><select v-model="store.filters.sort"><option value="quality_desc">质量分降序</option><option value="newest">最新优先</option><option value="oldest">最早优先</option></select></label>
+        <div class="review-filter-actions"><button class="primary-action" type="submit">筛选题目</button><button class="secondary-action" type="button" @click="store.filters = { ...store.filters, subject_id: '', knowledge_point_id: '', question_type: '', model: '', task_id: '', page: 1 }; store.load(1)">重置条件</button></div>
+      </form>
+    </section>
+    <section class="review-layout">
+      <div class="kb-card review-queue-card">
+        <div class="workspace-section-heading">
+          <div><p class="section-label">{{ store.queue === "pending" ? "首次公共化" : "停用复核" }}</p><h2>{{ store.queue === "pending" ? "待公共化题目" : "复核池" }}</h2></div>
+          <span class="kb-count">共 {{ store.total }} 题</span>
+        </div>
+        <div v-if="store.queue === 'pending'" class="review-batch-bar">
+          <button class="secondary-action" type="button" @click="store.selectPage()">全选当前页</button>
+          <button class="quiet-button" type="button" :disabled="store.selected.length === 0" @click="store.clearSelection()">清空选择</button>
+          <span>已选 {{ store.selected.length }} 题</span>
+          <button class="primary-action" type="button" :disabled="store.selected.length === 0 || store.mutating" @click="batch('publish')">批量公共化</button>
+          <button class="secondary-action" type="button" :disabled="store.selected.length === 0 || store.mutating" @click="batch('reject')">批量驳回</button>
+        </div>
+        <div v-if="store.receipt" class="review-receipt" role="status">
+          成功 {{ store.receipt.resolved.length }} · 冲突 {{ store.receipt.conflicts.length }} · 不可用 {{ store.receipt.unavailable.length }}
+          <button v-if="store.receipt.conflicts.length" class="quiet-button" type="button" @click="store.refreshAfterConflict()">刷新冲突项</button>
+        </div>
+        <ReviewQueueTable :items="store.items" :queue="store.queue" :selected="store.selected" :loading="store.loading" :total="store.total" :page="store.filters.page" :size="store.filters.size" @select="store.select" @toggle="store.toggle" @page-change="store.load" />
+      </div>
+      <ReviewDetailDrawer v-if="store.current" :question="store.current" :queue="store.queue" :mutating="store.mutating" :error="store.error" :notice="store.notice" @close="closeDetail" @edit="editing = true" @suspend="suspendCurrent" @action="runAction" />
+      <aside v-else class="review-detail review-detail--empty"><strong>选择一道题查看详情</strong><span>题干、答案、解析、评分与审核动作会显示在这里。</span></aside>
+    </section>
+    <ReviewEditDialog v-if="store.current" :open="editing" :question="store.current" :mutating="store.mutating" :server-error="editError" @close="editing = false" @submit="submitEdit" />
+  </section>
+</template>
