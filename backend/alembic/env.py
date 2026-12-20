@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from app.core.config import Settings
+from app.infrastructure.attempt_models import ATTEMPT_METADATA
 from app.infrastructure.generation_models import GENERATION_METADATA
 from app.infrastructure.knowledge_base_models import KNOWLEDGE_BASE_METADATA
 from app.infrastructure.knowledge_models import KNOWLEDGE_METADATA
@@ -23,6 +24,7 @@ target_metadata = KNOWLEDGE_METADATA
 assert KNOWLEDGE_BASE_METADATA is target_metadata
 assert GENERATION_METADATA is target_metadata
 assert QUESTION_METADATA is target_metadata
+assert ATTEMPT_METADATA is target_metadata
 
 
 def run_migrations_offline() -> None:
