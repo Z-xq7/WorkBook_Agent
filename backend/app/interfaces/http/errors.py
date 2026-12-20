@@ -38,7 +38,14 @@ from app.application.knowledge_ports import (
     KnowledgeRecordNotFound,
     KnowledgeRelationConflict,
 )
+from app.application.review_ports import QuestionNotFound
 from app.domain.knowledge import InvalidKnowledgeValue
+from app.domain.review import (
+    QuestionStateInvalid,
+    QuestionValidationFailed,
+    ReviewConflict,
+    ReviewPatchInvalid,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -280,6 +287,57 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, _error: ExerciseNotFound
     ) -> JSONResponse:
         return error_response(request, 404, "EXERCISE_NOT_FOUND", "练习不存在")
+
+    @app.exception_handler(QuestionNotFound)
+    async def handle_question_not_found(
+        request: Request, _error: QuestionNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, "QUESTION_NOT_FOUND", "题目不存在")
+
+    @app.exception_handler(ReviewConflict)
+    async def handle_review_conflict(
+        request: Request, error: ReviewConflict
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            "REVIEW_CONFLICT",
+            "题目已被其他管理员处理，请刷新后重试",
+            {"current_version": error.current_version},
+        )
+
+    @app.exception_handler(QuestionStateInvalid)
+    async def handle_question_state_invalid(
+        request: Request, error: QuestionStateInvalid
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            "QUESTION_STATE_INVALID",
+            str(error) or "当前题目状态不能执行该操作",
+        )
+
+    @app.exception_handler(ReviewPatchInvalid)
+    async def handle_review_patch_invalid(
+        request: Request, error: ReviewPatchInvalid
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            422,
+            "REVIEW_PATCH_INVALID",
+            str(error) or "题目补丁无效",
+        )
+
+    @app.exception_handler(QuestionValidationFailed)
+    async def handle_question_validation_failed(
+        request: Request, _error: QuestionValidationFailed
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            422,
+            "QUESTION_VALIDATION_FAILED",
+            "题目内容未通过校验",
+        )
 
     @app.exception_handler(IdempotencyKeyConflict)
     async def handle_idempotency_conflict(

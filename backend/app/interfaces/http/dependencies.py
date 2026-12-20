@@ -17,6 +17,7 @@ from app.application.exercise_query import ExerciseQueryService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
+from app.application.review_service import ReviewService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
@@ -28,6 +29,7 @@ from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
+from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
 from app.interfaces.http.errors import ApiError
 
@@ -152,3 +154,10 @@ async def get_exercise_query_service(
 ) -> AsyncIterator[ExerciseQueryService]:
     async with request.app.state.session_factory() as session:
         yield ExerciseQueryService(SqlAlchemyExerciseStore(session))
+
+
+async def get_review_service(
+    request: Request,
+) -> AsyncIterator[ReviewService]:
+    async with request.app.state.session_factory() as session:
+        yield ReviewService(SqlAlchemyReviewStore(session))

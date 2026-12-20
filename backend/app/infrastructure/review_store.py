@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
-from uuid import UUID
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 from sqlalchemy import String, cast, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.application.review_ports import (
+    QuestionNotFound,
+    ReviewCommand,
     ReviewPointView,
     ReviewQueueCounts,
     ReviewQueueItemView,
     ReviewQueueKind,
     ReviewQueuePage,
     ReviewQueueQuery,
+    ReviewResult,
     ReviewSort,
     ReviewSubjectView,
 )
@@ -26,9 +31,16 @@ from app.domain.questions import (
     QuestionStatus,
     QuestionType,
     QuestionVisibility,
+    normalize_question_stem,
+)
+from app.domain.review import (
+    QuestionStateInvalid,
+    ReviewContent,
+    ReviewQuestionState,
+    apply_review_action,
 )
 from app.infrastructure.generation_models import TaskStepRecord
-from app.infrastructure.knowledge_models import KnowledgePointRecord, SubjectRecord
+from app.infrastructure.knowledge_models import AuditLogRecord, KnowledgePointRecord, SubjectRecord
 from app.infrastructure.question_models import (
     QuestionKnowledgePointRecord,
     QuestionRecord,
@@ -98,6 +110,78 @@ class SqlAlchemyReviewStore:
             size=query.size,
             counts=counts,
         )
+
+    async def resolve(self, command: ReviewCommand) -> ReviewResult:
+        token = uuid4()
+        async with self._session.begin():
+            record = await self._session.scalar(
+                select(QuestionRecord)
+                .where(
+                    QuestionRecord.id == command.question_id,
+                    QuestionRecord.is_deleted.is_(False),
+                )
+                .with_for_update()
+            )
+            if record is None:
+                raise QuestionNotFound("审核题目不存在")
+            state = await self._state_for(record)
+            before = _audit_fields(record)
+            mutation = apply_review_action(
+                state,
+                action=command.action,
+                expected_version=command.expected_version,
+                patch=command.patch,
+            )
+            now = datetime.now(UTC)
+            record.status = mutation.status.value
+            record.visibility = mutation.visibility.value
+            record.version = mutation.version
+            record.previous_status = mutation.previous_status
+            record.previous_visibility = mutation.previous_visibility
+            record.updated_at = now
+            if mutation.question is not None:
+                question = mutation.question
+                record.type = question.type.value
+                record.stem = question.stem
+                record.normalized_stem_hash = hashlib.sha256(
+                    normalize_question_stem(question.stem).encode("utf-8")
+                ).hexdigest()
+                record.options = [
+                    option.model_dump(mode="json") for option in question.options
+                ]
+                record.answer = question.answer.model_dump(mode="json")
+                record.analysis = question.analysis
+                record.error_cause_hint = question.error_cause_hint
+                record.difficulty = question.difficulty.value
+                record.bloom_level = question.bloom_level.value
+                record.self_assessed_difficulty = (
+                    question.self_assessed_difficulty.value
+                )
+                record.embedding = None
+                record.embedding_model = None
+                record.embedding_dimension = None
+            after = {
+                **_audit_fields(record),
+                **({"reason": command.reason} if command.reason else {}),
+            }
+            self._session.add(
+                AuditLogRecord(
+                    id=token,
+                    actor_id=command.actor_id,
+                    action=f"question.{command.action.value}",
+                    target_type="question",
+                    target_id=record.id,
+                    before=before,
+                    after=after,
+                )
+            )
+            return ReviewResult(
+                id=record.id,
+                status=mutation.status,
+                visibility=mutation.visibility,
+                version=mutation.version,
+                updated_at=now,
+            )
 
     def _conditions(
         self,
@@ -258,3 +342,82 @@ class SqlAlchemyReviewStore:
             created_at=question.created_at,
             updated_at=question.updated_at,
         )
+
+    async def _state_for(
+        self,
+        record: QuestionRecord,
+    ) -> ReviewQuestionState:
+        subject = await self._session.get(SubjectRecord, record.subject_id)
+        rows = list(
+            (
+                await self._session.execute(
+                    select(QuestionKnowledgePointRecord, KnowledgePointRecord)
+                    .join(
+                        KnowledgePointRecord,
+                        KnowledgePointRecord.id
+                        == QuestionKnowledgePointRecord.knowledge_point_id,
+                    )
+                    .where(
+                        QuestionKnowledgePointRecord.question_id == record.id
+                    )
+                    .order_by(
+                        QuestionKnowledgePointRecord.is_primary.desc(),
+                        KnowledgePointRecord.sort_order,
+                        KnowledgePointRecord.id,
+                    )
+                )
+            ).all()
+        )
+        primary = next(
+            (point for relation, point in rows if relation.is_primary),
+            None,
+        )
+        if subject is None or primary is None:
+            raise QuestionStateInvalid("题目缺少合法课程或主考点")
+        return ReviewQuestionState(
+            id=record.id,
+            type=QuestionType(record.type),
+            subject_code=subject.code,
+            knowledge_point_codes=tuple(point.code for _relation, point in rows),
+            primary_knowledge_point_code=primary.code,
+            allowed_bloom_levels=tuple(
+                BloomLevel(level) for level in primary.bloom_levels
+            ),
+            content=ReviewContent(
+                stem=record.stem,
+                options=tuple(
+                    ChoiceOption.model_validate(option)
+                    for option in record.options
+                ),
+                answer=QuestionAnswer.model_validate(record.answer),
+                analysis=record.analysis,
+                error_cause_hint=record.error_cause_hint,
+                difficulty=Difficulty(record.difficulty),
+                bloom_level=BloomLevel(record.bloom_level),
+                self_assessed_difficulty=Difficulty(
+                    record.self_assessed_difficulty
+                ),
+            ),
+            status=QuestionStatus(record.status),
+            visibility=QuestionVisibility(record.visibility),
+            version=record.version,
+            previous_status=record.previous_status,
+            previous_visibility=record.previous_visibility,
+            updated_at=record.updated_at,
+        )
+
+
+def _audit_fields(record: QuestionRecord) -> dict[str, object]:
+    return {
+        "status": record.status,
+        "visibility": record.visibility,
+        "version": record.version,
+        "stem": record.stem,
+        "options": list(record.options),
+        "answer": dict(record.answer),
+        "analysis": record.analysis,
+        "error_cause_hint": record.error_cause_hint,
+        "difficulty": record.difficulty,
+        "bloom_level": record.bloom_level,
+        "self_assessed_difficulty": record.self_assessed_difficulty,
+    }

@@ -13,7 +13,14 @@ from starlette.responses import Response
 from app.application.auth_ports import Clock
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
-from app.interfaces.http import auth, exercises, generation, knowledge, knowledge_base
+from app.interfaces.http import (
+    auth,
+    exercises,
+    generation,
+    knowledge,
+    knowledge_base,
+    review,
+)
 from app.interfaces.http.errors import (
     ApiError,
     error_response,
@@ -84,6 +91,7 @@ def create_app(
     app.include_router(knowledge_base.router, prefix="/api/v1")
     app.include_router(generation.router, prefix="/api/v1")
     app.include_router(exercises.router, prefix="/api/v1")
+    app.include_router(review.router, prefix="/api/v1")
 
     @app.get("/healthz", response_model=HealthResponse)
     async def health() -> HealthResponse:

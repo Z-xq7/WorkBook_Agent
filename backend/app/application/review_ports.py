@@ -16,6 +16,7 @@ from app.domain.questions import (
     QuestionType,
     QuestionVisibility,
 )
+from app.domain.review import ReviewAction, ReviewPatch
 
 
 class ReviewQueueKind(StrEnum):
@@ -104,5 +105,30 @@ class ReviewQueuePage:
     counts: ReviewQueueCounts
 
 
+class QuestionNotFound(Exception):
+    code = "QUESTION_NOT_FOUND"
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewCommand:
+    question_id: UUID
+    actor_id: UUID
+    expected_version: int
+    action: ReviewAction
+    patch: ReviewPatch | None
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewResult:
+    id: UUID
+    status: QuestionStatus
+    visibility: QuestionVisibility
+    version: int
+    updated_at: datetime
+
+
 class ReviewStore(Protocol):
     async def list_queue(self, query: ReviewQueueQuery) -> ReviewQueuePage: ...
+
+    async def resolve(self, command: ReviewCommand) -> ReviewResult: ...
