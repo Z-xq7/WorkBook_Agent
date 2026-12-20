@@ -51,6 +51,7 @@ from app.infrastructure.question_models import (
     QuestionKnowledgePointRecord,
     QuestionRecord,
 )
+from app.infrastructure.wrong_review_store import WrongReviewStore
 
 
 class SqlAlchemyReviewStore:
@@ -166,6 +167,11 @@ class SqlAlchemyReviewStore:
                 record.embedding = None
                 record.embedding_model = None
                 record.embedding_dimension = None
+            if command.action in {
+                ReviewAction.SUSPEND,
+                ReviewAction.DISCARD,
+            }:
+                await WrongReviewStore(self._session).cancel_for_question(record.id)
             after = {
                 **_audit_fields(record),
                 **({"reason": command.reason} if command.reason else {}),

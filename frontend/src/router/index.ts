@@ -15,6 +15,7 @@ import ExerciseView from "@/views/ExerciseView.vue";
 import ExerciseResultView from "@/views/ExerciseResultView.vue";
 import HistoryView from "@/views/HistoryView.vue";
 import MasteryView from "@/views/MasteryView.vue";
+import WrongReviewView from "@/views/WrongReviewView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -41,6 +42,7 @@ export const routes: RouteRecordRaw[] = [
       },
       { path: "history", name: "history", component: HistoryView },
       { path: "mastery", name: "mastery", component: MasteryView },
+      { path: "wrong", name: "wrong-review", component: WrongReviewView },
       { path: "exercises/:id", name: "exercise", component: ExerciseView },
       { path: "exercises/:id/result", name: "exercise-result", component: ExerciseResultView },
       {

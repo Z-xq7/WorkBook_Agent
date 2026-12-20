@@ -882,3 +882,19 @@ async def test_draft_submit_idempotency_result_and_real_item_denominator(
     )
     assert secondary_level["answered_count"] == 2
     assert secondary_level["value"] != 0.3
+
+    wrong = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert wrong.status_code == 200
+    assert wrong.json()["total"] == 1
+    wrong_item = wrong.json()["items"][0]
+    assert wrong_item["wrong_count"] == 1
+    assert wrong_item["question_available"] is True
+    today = await harness.client.get(
+        "/api/v1/review/today",
+        headers=harness.first_student,
+    )
+    assert today.status_code == 200
+    assert today.json()["items"] == []

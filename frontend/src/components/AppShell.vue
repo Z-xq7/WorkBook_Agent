@@ -40,6 +40,7 @@ async function logout(): Promise<void> {
         <RouterLink to="/generate">智能出题</RouterLink>
         <RouterLink to="/history">练习记录</RouterLink>
         <RouterLink to="/mastery">掌握度</RouterLink>
+        <RouterLink to="/wrong">错题复习</RouterLink>
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/knowledge">
           知识体系
         </RouterLink>

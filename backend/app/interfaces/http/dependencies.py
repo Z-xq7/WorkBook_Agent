@@ -32,6 +32,7 @@ from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
+from app.infrastructure.wrong_review_store import WrongReviewStore
 from app.interfaces.http.errors import ApiError
 
 
@@ -169,3 +170,10 @@ async def get_mastery_store(
 ) -> AsyncIterator[SqlAlchemyMasteryStore]:
     async with request.app.state.session_factory() as session:
         yield SqlAlchemyMasteryStore(session)
+
+
+async def get_wrong_review_store(
+    request: Request,
+) -> AsyncIterator[WrongReviewStore]:
+    async with request.app.state.session_factory() as session:
+        yield WrongReviewStore(session)

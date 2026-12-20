@@ -40,6 +40,7 @@ from app.infrastructure.question_models import (
     ExerciseRecord,
     QuestionKnowledgePointRecord,
 )
+from app.infrastructure.wrong_review_store import WrongReviewStore
 
 
 class SqlAlchemyExerciseStore:
@@ -277,6 +278,7 @@ class SqlAlchemyExerciseStore:
             now = datetime.now(UTC)
             correct = 0
             mastery_store = SqlAlchemyMasteryStore(self._session)
+            wrong_review_store = WrongReviewStore(self._session)
             for item in items:
                 command_item = submitted.get(item.id)
                 draft = drafts.get(item.id)
@@ -327,6 +329,12 @@ class SqlAlchemyExerciseStore:
                 )
                 self._session.add(answer_record)
                 await self._session.flush()
+                if not answer_record.is_correct:
+                    await wrong_review_store.record_wrong_answer(
+                        answer_record,
+                        item,
+                        now.date(),
+                    )
                 point_ids = list(
                     await self._session.scalars(
                         select(QuestionKnowledgePointRecord.knowledge_point_id)
