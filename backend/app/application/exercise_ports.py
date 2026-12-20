@@ -45,7 +45,12 @@ class SubmittedAnswerView:
         }
 
     def is_empty(self) -> bool:
-        return not self.keys and self.judge_value is None and not self.blanks and not self.text
+        return (
+            not any(key.strip() for key in self.keys)
+            and self.judge_value is None
+            and not any(value.strip() for value in self.blanks)
+            and not (self.text or "").strip()
+        )
 
 
 @dataclass(frozen=True, slots=True)
