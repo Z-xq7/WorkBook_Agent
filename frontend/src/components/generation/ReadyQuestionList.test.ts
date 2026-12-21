@@ -59,4 +59,72 @@ describe("ready question list", () => {
     expect(wrapper.text()).toContain("题目通过校验后会出现在这里");
     expect(wrapper.find("article").exists()).toBe(false);
   });
+
+  it("renders non-choice questions by type without showing answers", () => {
+    const mixed: ExerciseDetail = {
+      ...exercise,
+      source: "variant",
+      total_count: 4,
+      items: [
+        {
+          ...exercise.items[0]!,
+          id: "judge-item",
+          seq: 1,
+          type: "judge",
+          stem: "判断题：break 可以结束循环。",
+          options: [
+            { key: "正确", text: "正确" },
+            { key: "错误", text: "错误" },
+          ],
+        },
+        {
+          ...exercise.items[0]!,
+          id: "fill-item",
+          seq: 2,
+          type: "fill_blank",
+          stem: "填空题：第 1 空是____，第 2 空是____。",
+          options: [],
+          blank_count: 2,
+        },
+        {
+          ...exercise.items[0]!,
+          id: "code-item",
+          seq: 3,
+          type: "code_fill",
+          stem: "代码填空题：使用____结束循环。",
+          options: [],
+          blank_count: 1,
+        },
+        {
+          ...exercise.items[0]!,
+          id: "short-item",
+          seq: 4,
+          type: "short_answer",
+          stem: "简答题：说明 break 与 continue 的区别。",
+          options: [],
+        },
+      ],
+    };
+    const wrapper = mount(ReadyQuestionList, {
+      props: { exercise: mixed },
+      global: {
+        stubs: {
+          RouterLink: { template: "<a><slot /></a>" },
+        },
+      },
+    });
+
+    const judge = wrapper.findAll("article").find((item) => item.text().includes("判断题"));
+    const fill = wrapper.findAll("article").find((item) => item.text().includes("填空题"));
+    const code = wrapper.findAll("article").find((item) => item.text().includes("代码填空题"));
+    const short = wrapper.findAll("article").find((item) => item.text().includes("简答题"));
+    expect(judge?.findAll(".ready-question__option")).toHaveLength(2);
+    expect(fill?.text()).toContain("共 2 空");
+    expect(fill?.text()).toContain("进入作答后填写");
+    expect(fill?.findAll(".ready-question__option")).toHaveLength(0);
+    expect(code?.text()).toContain("共 1 空");
+    expect(short?.text()).toContain("本阶段不支持在线评分");
+    expect(wrapper.text()).not.toContain("结束循环。答案解析");
+    expect(wrapper.text()).not.toContain("correct_keys");
+  });
 });

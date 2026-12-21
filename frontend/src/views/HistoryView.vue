@@ -11,6 +11,14 @@ const totalPages = computed(() => Math.max(1, Math.ceil((history.value?.total ??
 const statusLabels: Record<string, string> = {
   preparing: "准备中", ongoing: "作答中", submitted: "已提交", abandoned: "已放弃",
 };
+const sourceLabels: Record<string, string> = {
+  generation: "智能生成",
+  variant: "错题变式",
+  wrong_review: "错题复习",
+  workbook: "练习册",
+  preset_paper: "预置练习册",
+  recommendation: "薄弱点推荐",
+};
 async function load(): Promise<void> {
   error.value = "";
   try { history.value = await listExercises(status.value, page.value); }
@@ -28,7 +36,7 @@ onMounted(() => { void load(); });
     <div v-if="history" class="history-list">
       <article v-for="item in history.items" :key="item.id" class="kb-card history-item">
         <div>
-          <p class="section-label">{{ item.subject.name }} · {{ item.source === "generation" ? "智能生成" : item.source }}</p>
+          <p class="section-label">{{ item.subject.name }} · {{ sourceLabels[item.source] ?? item.source }}</p>
           <h2>{{ item.status === "submitted" ? `${item.correct_count ?? 0} / ${item.item_count} 正确` : `已答 ${item.answered_count} / ${item.item_count}` }}</h2>
           <small>{{ statusLabels[item.status] ?? item.status }} · 开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
         </div>

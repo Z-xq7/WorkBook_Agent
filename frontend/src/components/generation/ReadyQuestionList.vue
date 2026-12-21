@@ -18,6 +18,15 @@ const bloomLabels = {
   apply: "应用",
   analyze: "分析",
 } as const;
+
+const typeLabels: Record<string, string> = {
+  single_choice: "单选题",
+  multiple_choice: "多选题",
+  judge: "判断题",
+  fill_blank: "填空题",
+  code_fill: "代码填空题",
+  short_answer: "简答题",
+};
 </script>
 
 <template>
@@ -49,12 +58,13 @@ const bloomLabels = {
         <header class="ready-question__head">
           <span class="ready-question__number">第 {{ item.seq }} 题</span>
           <div class="ready-question__tags">
+            <span class="tag">{{ typeLabels[item.type] ?? item.type }}</span>
             <span class="tag">{{ difficultyLabels[item.difficulty] }}</span>
             <span class="tag sky">{{ bloomLabels[item.bloom_level] }}</span>
           </div>
         </header>
         <h3>{{ item.stem }}</h3>
-        <ol class="ready-question__options">
+        <ol v-if="item.options.length" class="ready-question__options">
           <li
             v-for="option in item.options"
             :key="option.key"
@@ -64,6 +74,16 @@ const bloomLabels = {
             <p>{{ option.text }}</p>
           </li>
         </ol>
+        <div
+          v-else-if="item.type === 'fill_blank' || item.type === 'code_fill'"
+          class="ready-question__blank-note"
+        >
+          <strong>共 {{ item.blank_count ?? 1 }} 空</strong>
+          <span>进入作答后填写，提交前不显示标准答案</span>
+        </div>
+        <p v-else-if="item.type === 'short_answer'" class="helper-copy">
+          本阶段不支持在线评分
+        </p>
         <footer class="ready-question__foot">
           <span>{{ item.disclaimer }}</span>
           <span>答案与解析将在提交作答后显示</span>
