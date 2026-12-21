@@ -25,6 +25,7 @@ from app.domain.knowledge import Difficulty
 from app.domain.questions import QuestionType
 from app.infrastructure.attempt_models import AnswerRecord
 from app.infrastructure.db import UserRecord
+from app.infrastructure.generation_models import GenerationTaskRecord
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.generation_stream_reader import (
     SqlAlchemyGenerationStreamReader,
@@ -754,6 +755,36 @@ async def make_plan_due_today(harness: GenerationApiHarness, plan_id: UUID) -> N
         assert plan is not None
         plan.due_date = beijing_today()
         await session.commit()
+
+
+async def finish_active_generation_tasks(harness: GenerationApiHarness) -> None:
+    async with harness.app.state.session_factory() as session:
+        await session.execute(
+            update(GenerationTaskRecord)
+            .where(
+                GenerationTaskRecord.user_id == harness.scope.users[0],
+                GenerationTaskRecord.status.in_(["pending", "running"]),
+            )
+            .values(status="cancelled")
+        )
+        await session.commit()
+
+
+async def create_variant(
+    harness: GenerationApiHarness,
+    wrong_id: UUID,
+    *,
+    key: str | None,
+    body: dict[str, object] | None = None,
+) -> httpx.Response:
+    headers = dict(harness.first_student)
+    if key is not None:
+        headers["Idempotency-Key"] = key
+    return await harness.client.post(
+        f"/api/v1/wrong-questions/{wrong_id}/variants",
+        headers=headers,
+        json=body if body is not None else {},
+    )
 
 
 @pytest.mark.asyncio
@@ -1851,3 +1882,319 @@ async def test_suspend_cancels_review_and_restore_rebuilds_one_pending_plan(
             )
         )
         assert len(pending) == 1
+
+
+@pytest.mark.asyncio
+async def test_variant_task_creation_persists_cause_and_replays_idempotently(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    _, wrong_id, _, question_id = await create_wrong_for_review(
+        harness,
+        create_key="variant-create-source-001",
+        submit_key="variant-create-source-submit",
+    )
+    await finish_active_generation_tasks(harness)
+    patched = await harness.client.patch(
+        f"/api/v1/wrong-questions/{wrong_id}",
+        headers=harness.first_student,
+        json={"error_cause": "method"},
+    )
+    assert patched.status_code == 200
+
+    first = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-create-key-0001",
+        body={"error_cause": "concept", "count": 3},
+    )
+    assert first.status_code == 202, first.text
+    created = first.json()
+    assert created["status"] == "pending"
+    assert created["queued"] is False
+    assert created["queue_position"] is None
+
+    async with harness.app.state.session_factory() as session:
+        task = await session.get(GenerationTaskRecord, UUID(created["task_id"]))
+        exercise = await session.get(ExerciseRecord, UUID(created["exercise_id"]))
+        wrong = await session.get(WrongQuestionRecord, wrong_id)
+        assert task is not None and exercise is not None and wrong is not None
+        assert task.task_type == "variant"
+        assert task.task_group == "generation"
+        assert task.params["variant_context"] == {
+            "wrong_id": str(wrong_id),
+            "parent_question_id": str(question_id),
+            "error_cause": "concept",
+            "strategy": "context_change",
+            "default_count": 3,
+            "effective_count": 3,
+        }
+        assert task.params["question_counts"] == {"single_choice": 3}
+        assert task.params["parent_question_snapshot"]["stem"] == "第 1 道题"
+        assert exercise.source == "variant"
+        assert exercise.kp_scope_hash is None
+        assert exercise.total_count == 3
+        assert exercise.params_snapshot["wrong_id"] == str(wrong_id)
+        assert wrong.error_cause == "concept"
+
+    replay = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-create-key-0001",
+        body={"error_cause": "concept", "count": 3},
+    )
+    assert replay.status_code == 202
+    assert replay.json() == created
+    conflict = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-create-key-0001",
+        body={"error_cause": "concept", "count": 2},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+    active = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-create-key-0002",
+        body={"error_cause": "concept", "count": 3},
+    )
+    assert active.status_code == 409
+    assert active.json()["code"] == "GENERATION_ACTIVE_SCOPE_EXISTS"
+    assert active.json()["details"]["existing_task_id"] == created["task_id"]
+    assert active.json()["details"]["existing_exercise_id"] == created["exercise_id"]
+    async with harness.app.state.session_factory() as session:
+        tasks = list(
+            await session.scalars(
+                select(GenerationTaskRecord).where(
+                    GenerationTaskRecord.user_id == harness.scope.users[0],
+                    GenerationTaskRecord.status.in_(["pending", "running"]),
+                )
+            )
+        )
+        assert len(tasks) == 1
+
+
+@pytest.mark.asyncio
+async def test_variant_and_normal_generation_share_task_group_across_scopes(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    _, wrong_id, _, _ = await create_wrong_for_review(
+        harness,
+        create_key="variant-task-group-001",
+        submit_key="variant-task-group-submit",
+    )
+    await finish_active_generation_tasks(harness)
+    normal = await create_via_api(
+        harness,
+        key="variant-task-group-normal-1",
+        body=payload(
+            harness,
+            knowledge_point_ids=[str(harness.scope.points[1])],
+        ),
+    )
+    assert normal.status_code == 202
+    blocked_variant = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-task-group-key-001",
+        body={"error_cause": "concept"},
+    )
+    assert blocked_variant.status_code == 409
+    assert blocked_variant.json()["details"]["existing_task_id"] == normal.json()[
+        "task_id"
+    ]
+
+    await finish_active_generation_tasks(harness)
+    variant = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-task-group-key-002",
+        body={"error_cause": "method"},
+    )
+    assert variant.status_code == 202
+    assert variant.json()["status"] == "pending"
+    blocked_normal = await create_via_api(
+        harness,
+        key="variant-task-group-normal-2",
+        body=payload(
+            harness,
+            knowledge_point_ids=[str(harness.scope.points[1])],
+        ),
+    )
+    assert blocked_normal.status_code == 409
+    assert blocked_normal.json()["code"] == "GENERATION_ACTIVE_SCOPE_EXISTS"
+    assert blocked_normal.json()["details"]["existing_task_id"] == variant.json()[
+        "task_id"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_variant_creation_validates_key_cause_type_and_atomic_cause_write(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    _, wrong_id, _, question_id = await create_wrong_for_review(
+        harness,
+        create_key="variant-validation-create",
+        submit_key="variant-validation-submit",
+    )
+    await finish_active_generation_tasks(harness)
+
+    missing_key = await create_variant(
+        harness,
+        wrong_id,
+        key=None,
+        body={"error_cause": "concept"},
+    )
+    assert missing_key.status_code == 400
+    assert missing_key.json()["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+    invalid_key = await create_variant(
+        harness,
+        wrong_id,
+        key="short",
+        body={"error_cause": "concept"},
+    )
+    assert invalid_key.status_code == 400
+    assert invalid_key.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
+    missing_cause = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-validation-key-01",
+    )
+    assert missing_cause.status_code == 422
+    assert missing_cause.json()["code"] == "VARIANT_CAUSE_REQUIRED"
+
+    async with harness.app.state.session_factory() as session:
+        question = await session.get(QuestionRecord, question_id)
+        assert question is not None
+        question.status = "suspended"
+        await session.commit()
+    unavailable = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-validation-key-02",
+        body={"error_cause": "concept"},
+    )
+    assert unavailable.status_code == 409
+    assert unavailable.json()["code"] == "VARIANT_SOURCE_UNAVAILABLE"
+    async with harness.app.state.session_factory() as session:
+        wrong = await session.get(WrongQuestionRecord, wrong_id)
+        question = await session.get(QuestionRecord, question_id)
+        assert wrong is not None and question is not None
+        assert wrong.error_cause is None
+        question.status = "auto_passed"
+        question.type = "short_answer"
+        item = await session.scalar(
+            select(ExerciseItemRecord).where(
+                ExerciseItemRecord.id == wrong.last_exercise_item_id
+            )
+        )
+        assert item is not None
+        snapshot = dict(item.snapshot)
+        snapshot["type"] = "short_answer"
+        item.snapshot = snapshot
+        await session.commit()
+    unsupported = await create_variant(
+        harness,
+        wrong_id,
+        key="variant-validation-key-03",
+        body={"error_cause": "concept"},
+    )
+    assert unsupported.status_code == 422
+    assert unsupported.json()["code"] == "VARIANT_SOURCE_TYPE_UNSUPPORTED"
+    async with harness.app.state.session_factory() as session:
+        tasks = list(
+            await session.scalars(
+                select(GenerationTaskRecord).where(
+                    GenerationTaskRecord.user_id == harness.scope.users[0],
+                    GenerationTaskRecord.status.in_(["pending", "running"]),
+                )
+            )
+        )
+        assert tasks == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "is_deleted"),
+    [("discarded", False), ("suspended", False), ("active", True)],
+)
+async def test_variant_source_must_be_available_and_writable_owner(
+    generation_api: GenerationApiHarness,
+    status: str,
+    is_deleted: bool,
+) -> None:
+    harness = generation_api
+    _, wrong_id, _, question_id = await create_wrong_for_review(
+        harness,
+        create_key=f"variant-source-{status}-create",
+        submit_key=f"variant-source-{status}-submit",
+    )
+    await finish_active_generation_tasks(harness)
+    async with harness.app.state.session_factory() as session:
+        question = await session.get(QuestionRecord, question_id)
+        assert question is not None
+        question.status = status
+        question.is_deleted = is_deleted
+        await session.commit()
+
+    response = await create_variant(
+        harness,
+        wrong_id,
+        key=f"variant-source-{status}-key01",
+        body={"error_cause": "review"},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "VARIANT_SOURCE_UNAVAILABLE"
+    other_user = await harness.client.post(
+        f"/api/v1/wrong-questions/{wrong_id}/variants",
+        headers={
+            **harness.second_student,
+            "Idempotency-Key": f"variant-source-{status}-key02",
+        },
+        json={"error_cause": "review"},
+    )
+    assert other_user.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_concurrent_variant_creation_with_same_key_replays_one_task(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    _, wrong_id, _, _ = await create_wrong_for_review(
+        harness,
+        create_key="variant-concurrency-create",
+        submit_key="variant-concurrency-submit",
+    )
+    await finish_active_generation_tasks(harness)
+    responses = await asyncio.gather(
+        create_variant(
+            harness,
+            wrong_id,
+            key="variant-concurrency-key-01",
+            body={"error_cause": "calculation", "count": 3},
+        ),
+        create_variant(
+            harness,
+            wrong_id,
+            key="variant-concurrency-key-01",
+            body={"error_cause": "calculation", "count": 3},
+        ),
+    )
+    assert [response.status_code for response in responses] == [202, 202]
+    assert responses[0].json() == responses[1].json()
+    async with harness.app.state.session_factory() as session:
+        tasks = list(
+            await session.scalars(
+                select(GenerationTaskRecord).where(
+                    GenerationTaskRecord.user_id == harness.scope.users[0],
+                    GenerationTaskRecord.status.in_(["pending", "running"]),
+                )
+            )
+        )
+        wrong = await session.get(WrongQuestionRecord, wrong_id)
+        assert len(tasks) == 1
+        assert wrong is not None and wrong.error_cause == "calculation"

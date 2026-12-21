@@ -587,6 +587,7 @@ class WrongReviewStore:
         return {
             "id": str(wrong.id),
             "question_id": str(question.id),
+            "type": snapshot.get("type"),
             "stem": snapshot.get("stem"),
             "options": snapshot.get("options", []),
             "correct_answer": snapshot.get("answer", {}),

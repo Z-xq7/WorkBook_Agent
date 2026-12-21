@@ -39,8 +39,13 @@ class GenerationCountNotSupported(Exception):
 class GenerationActiveScopeExists(Exception):
     code = "GENERATION_ACTIVE_SCOPE_EXISTS"
 
-    def __init__(self, existing_exercise_id: UUID, existing_task_id: UUID) -> None:
-        super().__init__("该考点范围已有进行中的练习")
+    def __init__(
+        self,
+        existing_exercise_id: UUID,
+        existing_task_id: UUID,
+        message: str = "该考点范围已有进行中的练习",
+    ) -> None:
+        super().__init__(message)
         self.existing_exercise_id = existing_exercise_id
         self.existing_task_id = existing_task_id
 

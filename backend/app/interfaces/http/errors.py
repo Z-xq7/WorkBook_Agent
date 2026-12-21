@@ -44,6 +44,11 @@ from app.application.knowledge_ports import (
     KnowledgeRelationConflict,
 )
 from app.application.review_ports import QuestionNotFound
+from app.application.variant_ports import (
+    VariantCauseRequired,
+    VariantSourceTypeUnsupported,
+    VariantSourceUnavailable,
+)
 from app.domain.grading import UnsupportedGradingType
 from app.domain.knowledge import InvalidKnowledgeValue
 from app.domain.review import (
@@ -265,11 +270,44 @@ def install_error_handlers(app: FastAPI) -> None:
             request,
             409,
             error.code,
-            "该考点范围已有进行中的练习",
+            str(error),
             {
                 "existing_exercise_id": str(error.existing_exercise_id),
                 "existing_task_id": str(error.existing_task_id),
             },
+        )
+
+    @app.exception_handler(VariantCauseRequired)
+    async def handle_variant_cause_required(
+        request: Request, _error: VariantCauseRequired
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            422,
+            "VARIANT_CAUSE_REQUIRED",
+            "请先选择或标记错因",
+        )
+
+    @app.exception_handler(VariantSourceUnavailable)
+    async def handle_variant_source_unavailable(
+        request: Request, error: VariantSourceUnavailable
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            "VARIANT_SOURCE_UNAVAILABLE",
+            error.message,
+        )
+
+    @app.exception_handler(VariantSourceTypeUnsupported)
+    async def handle_variant_source_type_unsupported(
+        request: Request, error: VariantSourceTypeUnsupported
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            422,
+            "VARIANT_SOURCE_TYPE_UNSUPPORTED",
+            error.message,
         )
 
     @app.exception_handler(GenerationTaskNotFound)

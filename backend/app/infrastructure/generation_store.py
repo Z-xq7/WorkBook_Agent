@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -27,12 +28,23 @@ from app.application.generation_ports import (
     IdempotencyKeyConflict,
     ModelUsage,
 )
+from app.application.variant_ports import (
+    CreateVariantTaskCommand,
+    VariantCauseRequired,
+    VariantSourceTypeUnsupported,
+    VariantSourceUnavailable,
+)
 from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import (
     GeneratedQuestion,
     QuestionType,
     normalize_question_stem,
+)
+from app.domain.variant import (
+    VariantCause,
+    build_variant_plan,
+    is_variant_type_supported,
 )
 from app.infrastructure.generation_models import (
     GenerationTaskRecord,
@@ -51,10 +63,30 @@ from app.infrastructure.question_models import (
     QuestionKnowledgePointRecord,
     QuestionRecord,
 )
+from app.infrastructure.wrong_review_models import WrongQuestionRecord
 
 IDEMPOTENCY_OPERATION = "generation.create"
+VARIANT_IDEMPOTENCY_OPERATION = "variant.create"
 IDEMPOTENCY_TTL = timedelta(hours=24)
 GENERATION_CLAIM_LOCK = 7_465_432_109_321
+
+
+@dataclass(frozen=True, slots=True)
+class _TaskDraft:
+    user_id: UUID
+    idempotency_key: str
+    idempotency_operation: str
+    request_hash: str
+    audit_action: str
+    subject_id: UUID
+    source: str
+    task_type: TaskType
+    target_count: int
+    params: dict[str, object]
+    exercise_params: dict[str, object]
+    scope_hash: str | None
+    model: str
+    global_limit: int
 
 
 class SqlAlchemyGenerationTaskStore:
@@ -72,162 +104,393 @@ class SqlAlchemyGenerationTaskStore:
     ) -> GenerationTaskCreated:
         async with self._session.begin():
             now = datetime.now(UTC)
-            idempotency = await self._session.scalar(
-                select(IdempotencyRecord)
-                .where(
-                    IdempotencyRecord.user_id == user_id,
-                    IdempotencyRecord.operation == IDEMPOTENCY_OPERATION,
-                    IdempotencyRecord.idempotency_key == idempotency_key,
-                )
-                .with_for_update()
-            )
-            if idempotency is not None and idempotency.expires_at > now:
-                if idempotency.request_hash != request_hash:
-                    raise IdempotencyKeyConflict()
-                existing = await self._session.get(
-                    GenerationTaskRecord, idempotency.resource_id
-                )
-                if existing is None:
-                    raise GenerationTaskNotFound()
-                queued, position = await self._queue_state(existing, global_limit)
-                return GenerationTaskCreated(
-                    task_id=existing.id,
-                    exercise_id=self._exercise_id(existing),
-                    status=TaskStatus(existing.status),
-                    queued=queued,
-                    queue_position=position,
-                )
-
-            target_count, params, scope_hash = await self._prepare_command(command)
-            active_exercise = await self._session.scalar(
-                select(ExerciseRecord)
-                .where(
-                    ExerciseRecord.user_id == user_id,
-                    ExerciseRecord.kp_scope_hash == scope_hash,
-                    ExerciseRecord.status.in_(["preparing", "ongoing"]),
-                )
-                .with_for_update()
-            )
-            if active_exercise is not None:
-                active_task = await self._session.scalar(
-                    select(GenerationTaskRecord)
-                    .where(
-                        func.jsonb_extract_path_text(
-                            GenerationTaskRecord.params, "exercise_id"
-                        )
-                        == str(active_exercise.id),
-                        GenerationTaskRecord.status.in_(["pending", "running"]),
-                    )
-                    .order_by(GenerationTaskRecord.created_at.desc())
-                    .limit(1)
-                )
-                if active_task is not None:
-                    raise GenerationActiveScopeExists(
-                        active_exercise.id, active_task.id
-                    )
-                raise GenerationScopeInvalid("该考点范围已有未完成的练习")
-
-            exercise_id = uuid4()
-            task_id = uuid4()
-            exercise = ExerciseRecord(
-                id=exercise_id,
+            idempotency, replay = await self._begin_task_creation(
                 user_id=user_id,
-                subject_id=command.subject_id,
-                source="generation",
-                params_snapshot=params,
-                status="preparing",
-                total_count=target_count,
-                kp_scope_hash=scope_hash,
-                correct_count=None,
-                started_at=now,
-                submitted_at=None,
-                offline_mode=False,
-                created_at=now,
-                updated_at=now,
-            )
-            task = GenerationTaskRecord(
-                id=task_id,
-                user_id=user_id,
-                task_type=TaskType.GENERATE.value,
-                task_group="generation",
-                status=TaskStatus.PENDING.value,
-                params={**params, "exercise_id": str(exercise_id)},
-                progress={
-                    "stage": "retrieving",
-                    "target": target_count,
-                    "succeeded": 0,
-                    "failed": 0,
-                    "details": [],
-                },
-                result=None,
-                error_code=None,
-                error_message=None,
+                operation=IDEMPOTENCY_OPERATION,
                 idempotency_key=idempotency_key,
-                model=command.model,
-                tokens_in=0,
-                tokens_out=0,
-                cached_tokens_in=0,
-                cost_yuan=Decimal("0"),
-                attempts=0,
-                worker_id=None,
-                heartbeat_at=None,
-                timeout_at=None,
-                created_at=now,
-                started_at=None,
-                finished_at=None,
+                request_hash=request_hash,
+                global_limit=global_limit,
+                now=now,
             )
-            self._session.add(exercise)
-            self._session.add(task)
-            await self._session.flush()
+            if replay is not None:
+                return replay
+            target_count, params, scope_hash = await self._prepare_command(command)
+            return await self._create_task_records(
+                _TaskDraft(
+                    user_id=user_id,
+                    idempotency_key=idempotency_key,
+                    idempotency_operation=IDEMPOTENCY_OPERATION,
+                    request_hash=request_hash,
+                    audit_action="generation_task_created",
+                    subject_id=command.subject_id,
+                    source="generation",
+                    task_type=TaskType.GENERATE,
+                    target_count=target_count,
+                    params=params,
+                    exercise_params=params,
+                    scope_hash=scope_hash,
+                    model=command.model,
+                    global_limit=global_limit,
+                ),
+                idempotency=idempotency,
+                now=now,
+            )
 
-            snapshot: dict[str, object] = {
-                "task_id": str(task.id),
-                "exercise_id": str(exercise.id),
-            }
-            if idempotency is None:
-                self._session.add(
-                    IdempotencyRecord(
-                        id=uuid4(),
-                        user_id=user_id,
-                        operation=IDEMPOTENCY_OPERATION,
-                        idempotency_key=idempotency_key,
-                        request_hash=request_hash,
-                        resource_type="generation_task",
-                        resource_id=task.id,
-                        response_snapshot=snapshot,
-                        created_at=now,
-                        expires_at=now + IDEMPOTENCY_TTL,
-                    )
-                )
-            else:
-                idempotency.request_hash = request_hash
-                idempotency.resource_id = task.id
-                idempotency.response_snapshot = snapshot
-                idempotency.created_at = now
-                idempotency.expires_at = now + IDEMPOTENCY_TTL
+    async def create_variant_task(
+        self,
+        *,
+        user_id: UUID,
+        idempotency_key: str,
+        request_hash: str,
+        command: CreateVariantTaskCommand,
+        global_limit: int,
+    ) -> GenerationTaskCreated:
+        async with self._session.begin():
+            now = datetime.now(UTC)
+            idempotency, replay = await self._begin_task_creation(
+                user_id=user_id,
+                operation=VARIANT_IDEMPOTENCY_OPERATION,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+                global_limit=global_limit,
+                now=now,
+            )
+            if replay is not None:
+                return replay
+            draft = await self._prepare_variant_command(
+                user_id=user_id,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+                command=command,
+                global_limit=global_limit,
+            )
+            return await self._create_task_records(
+                draft,
+                idempotency=idempotency,
+                now=now,
+            )
+
+    async def _begin_task_creation(
+        self,
+        *,
+        user_id: UUID,
+        operation: str,
+        idempotency_key: str,
+        request_hash: str,
+        global_limit: int,
+        now: datetime,
+    ) -> tuple[IdempotencyRecord | None, GenerationTaskCreated | None]:
+        lock_key = int.from_bytes(
+            hashlib.sha256(f"{user_id}:generation-task-create".encode()).digest()[:8],
+            "big",
+            signed=True,
+        )
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": lock_key},
+        )
+        idempotency = await self._session.scalar(
+            select(IdempotencyRecord)
+            .where(
+                IdempotencyRecord.user_id == user_id,
+                IdempotencyRecord.operation == operation,
+                IdempotencyRecord.idempotency_key == idempotency_key,
+            )
+            .with_for_update()
+        )
+        if idempotency is None or idempotency.expires_at <= now:
+            return idempotency, None
+        if idempotency.request_hash != request_hash:
+            raise IdempotencyKeyConflict()
+        existing = await self._session.get(
+            GenerationTaskRecord, idempotency.resource_id
+        )
+        if existing is None:
+            raise GenerationTaskNotFound()
+        queued, position = await self._queue_state(existing, global_limit)
+        return idempotency, GenerationTaskCreated(
+            task_id=existing.id,
+            exercise_id=self._exercise_id(existing),
+            status=TaskStatus(existing.status),
+            queued=queued,
+            queue_position=position,
+        )
+
+    async def _create_task_records(
+        self,
+        draft: _TaskDraft,
+        *,
+        idempotency: IdempotencyRecord | None,
+        now: datetime,
+    ) -> GenerationTaskCreated:
+        await self._ensure_generation_task_group_available(draft)
+        exercise_id = uuid4()
+        task_id = uuid4()
+        exercise = ExerciseRecord(
+            id=exercise_id,
+            user_id=draft.user_id,
+            subject_id=draft.subject_id,
+            source=draft.source,
+            params_snapshot=draft.exercise_params,
+            status="preparing",
+            total_count=draft.target_count,
+            kp_scope_hash=draft.scope_hash,
+            correct_count=None,
+            started_at=now,
+            submitted_at=None,
+            offline_mode=False,
+            created_at=now,
+            updated_at=now,
+        )
+        task = GenerationTaskRecord(
+            id=task_id,
+            user_id=draft.user_id,
+            task_type=draft.task_type.value,
+            task_group="generation",
+            status=TaskStatus.PENDING.value,
+            params={**draft.params, "exercise_id": str(exercise_id)},
+            progress={
+                "stage": "retrieving",
+                "target": draft.target_count,
+                "succeeded": 0,
+                "failed": 0,
+                "details": [],
+            },
+            result=None,
+            error_code=None,
+            error_message=None,
+            idempotency_key=draft.idempotency_key,
+            model=draft.model,
+            tokens_in=0,
+            tokens_out=0,
+            cached_tokens_in=0,
+            cost_yuan=Decimal("0"),
+            attempts=0,
+            worker_id=None,
+            heartbeat_at=None,
+            timeout_at=None,
+            created_at=now,
+            started_at=None,
+            finished_at=None,
+        )
+        self._session.add_all([exercise, task])
+        await self._session.flush()
+        snapshot: dict[str, object] = {
+            "task_id": str(task.id),
+            "exercise_id": str(exercise.id),
+        }
+        if idempotency is None:
             self._session.add(
-                AuditLogRecord(
+                IdempotencyRecord(
                     id=uuid4(),
-                    actor_id=user_id,
-                    action="generation_task_created",
-                    target_type="generation_task",
-                    target_id=task.id,
-                    before=None,
-                    after={
-                        "status": task.status,
-                        "exercise_id": str(exercise.id),
-                        "target_count": target_count,
-                    },
+                    user_id=draft.user_id,
+                    operation=draft.idempotency_operation,
+                    idempotency_key=draft.idempotency_key,
+                    request_hash=draft.request_hash,
+                    resource_type="generation_task",
+                    resource_id=task.id,
+                    response_snapshot=snapshot,
+                    created_at=now,
+                    expires_at=now + IDEMPOTENCY_TTL,
                 )
             )
-            queued, position = await self._queue_state(task, global_limit)
-            return GenerationTaskCreated(
-                task_id=task.id,
-                exercise_id=exercise.id,
-                status=TaskStatus(task.status),
-                queued=queued,
-                queue_position=position,
+        else:
+            idempotency.operation = draft.idempotency_operation
+            idempotency.request_hash = draft.request_hash
+            idempotency.resource_id = task.id
+            idempotency.response_snapshot = snapshot
+            idempotency.created_at = now
+            idempotency.expires_at = now + IDEMPOTENCY_TTL
+        self._session.add(
+            AuditLogRecord(
+                id=uuid4(),
+                actor_id=draft.user_id,
+                action=draft.audit_action,
+                target_type="generation_task",
+                target_id=task.id,
+                before=None,
+                after={
+                    "status": task.status,
+                    "exercise_id": str(exercise.id),
+                    "target_count": draft.target_count,
+                },
             )
+        )
+        queued, position = await self._queue_state(task, draft.global_limit)
+        return GenerationTaskCreated(
+            task_id=task.id,
+            exercise_id=exercise.id,
+            status=TaskStatus(task.status),
+            queued=queued,
+            queue_position=position,
+        )
+
+    async def _ensure_generation_task_group_available(
+        self,
+        draft: _TaskDraft,
+    ) -> None:
+        active_task = await self._session.scalar(
+            select(GenerationTaskRecord)
+            .where(
+                GenerationTaskRecord.user_id == draft.user_id,
+                GenerationTaskRecord.task_group == "generation",
+                GenerationTaskRecord.status.in_(["pending", "running"]),
+            )
+            .order_by(GenerationTaskRecord.created_at.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        if active_task is not None:
+            existing_exercise_id = self._exercise_id(active_task)
+            message = "已有进行中的生成任务"
+            if draft.scope_hash is not None:
+                active_exercise = await self._session.get(
+                    ExerciseRecord,
+                    existing_exercise_id,
+                )
+                if (
+                    active_exercise is not None
+                    and active_exercise.kp_scope_hash == draft.scope_hash
+                ):
+                    message = "该考点范围已有进行中的练习"
+            raise GenerationActiveScopeExists(
+                existing_exercise_id,
+                active_task.id,
+                message,
+            )
+        if draft.scope_hash is None:
+            return
+        active_exercise = await self._session.scalar(
+            select(ExerciseRecord)
+            .where(
+                ExerciseRecord.user_id == draft.user_id,
+                ExerciseRecord.kp_scope_hash == draft.scope_hash,
+                ExerciseRecord.status.in_(["preparing", "ongoing"]),
+            )
+            .with_for_update()
+        )
+        if active_exercise is not None:
+            raise GenerationScopeInvalid("该考点范围已有未完成的练习")
+
+    async def _prepare_variant_command(
+        self,
+        *,
+        user_id: UUID,
+        idempotency_key: str,
+        request_hash: str,
+        command: CreateVariantTaskCommand,
+        global_limit: int,
+    ) -> _TaskDraft:
+        wrong = await self._session.scalar(
+            select(WrongQuestionRecord)
+            .where(
+                WrongQuestionRecord.id == command.wrong_id,
+                WrongQuestionRecord.user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if wrong is None:
+            raise LookupError("错题不存在")
+        question = await self._session.get(QuestionRecord, wrong.question_id)
+        if (
+            question is None
+            or question.is_deleted
+            or question.status not in {"auto_passed", "active"}
+        ):
+            raise VariantSourceUnavailable("原题已不可用")
+        try:
+            question_type = QuestionType(question.type)
+        except ValueError as error:
+            raise VariantSourceTypeUnsupported() from error
+        if not is_variant_type_supported(question_type):
+            raise VariantSourceTypeUnsupported()
+        item = await self._session.get(
+            ExerciseItemRecord,
+            wrong.last_exercise_item_id,
+        )
+        if item is None:
+            raise VariantSourceUnavailable("原题快照不存在")
+        snapshot = dict(item.snapshot)
+        try:
+            snapshot_type = QuestionType(str(snapshot["type"]))
+            difficulty = Difficulty(str(snapshot["difficulty"]))
+            bloom_level = BloomLevel(str(snapshot["bloom_level"]))
+        except (KeyError, ValueError) as error:
+            raise VariantSourceUnavailable("原题快照无效") from error
+        if snapshot_type is not question_type:
+            raise VariantSourceTypeUnsupported("原题快照题型与当前题型不一致")
+        primary_point = await self._session.scalar(
+            select(KnowledgePointRecord)
+            .join(
+                QuestionKnowledgePointRecord,
+                QuestionKnowledgePointRecord.knowledge_point_id
+                == KnowledgePointRecord.id,
+            )
+            .where(
+                QuestionKnowledgePointRecord.question_id == question.id,
+                QuestionKnowledgePointRecord.is_primary.is_(True),
+                KnowledgePointRecord.subject_id == question.subject_id,
+                KnowledgePointRecord.is_active.is_(True),
+            )
+        )
+        if primary_point is None:
+            raise VariantSourceUnavailable("原题缺少可用主考点")
+        cause = command.error_cause
+        if cause is None and wrong.error_cause:
+            try:
+                cause = VariantCause(wrong.error_cause)
+            except ValueError as error:
+                raise VariantCauseRequired() from error
+        if cause is None:
+            raise VariantCauseRequired()
+        plan = build_variant_plan(
+            cause,
+            count=command.count,
+            difficulty=difficulty,
+        )
+        context: dict[str, object] = {
+            "wrong_id": str(wrong.id),
+            "parent_question_id": str(question.id),
+            "error_cause": cause.value,
+            "strategy": plan.strategy.value,
+            "default_count": plan.default_count,
+            "effective_count": plan.effective_count,
+        }
+        params: dict[str, object] = {
+            "subject_id": str(question.subject_id),
+            "knowledge_point_ids": [str(primary_point.id)],
+            "primary_knowledge_point_id": str(primary_point.id),
+            "question_counts": {question_type.value: plan.effective_count},
+            "difficulty": difficulty.value,
+            "difficulty_mode": "fixed",
+            "bloom_levels": [bloom_level.value],
+            "variant_context": context,
+            "parent_question_snapshot": snapshot,
+        }
+        if command.error_cause is not None:
+            wrong.error_cause = command.error_cause.value
+        return _TaskDraft(
+            user_id=user_id,
+            idempotency_key=idempotency_key,
+            idempotency_operation=VARIANT_IDEMPOTENCY_OPERATION,
+            request_hash=request_hash,
+            audit_action="variant_task_created",
+            subject_id=question.subject_id,
+            source="variant",
+            task_type=TaskType.VARIANT,
+            target_count=plan.effective_count,
+            params=params,
+            exercise_params={
+                **params,
+                "wrong_id": str(wrong.id),
+                "parent_question_id": str(question.id),
+                "error_cause": cause.value,
+                "strategy": plan.strategy.value,
+            },
+            scope_hash=None,
+            model="deepseek-flash",
+            global_limit=global_limit,
+        )
 
     async def get_task_for_user(
         self,

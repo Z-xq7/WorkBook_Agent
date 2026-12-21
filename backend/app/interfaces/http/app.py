@@ -23,6 +23,7 @@ from app.interfaces.http import (
     review,
     wrong_review,
 )
+from app.interfaces.http import variants as variants_http
 from app.interfaces.http.errors import (
     ApiError,
     error_response,
@@ -96,6 +97,7 @@ def create_app(
     app.include_router(review.router, prefix="/api/v1")
     app.include_router(mastery.router, prefix="/api/v1")
     app.include_router(wrong_review.router, prefix="/api/v1")
+    app.include_router(variants_http.router, prefix="/api/v1")
 
     @app.get("/healthz", response_model=HealthResponse)
     async def health() -> HealthResponse:

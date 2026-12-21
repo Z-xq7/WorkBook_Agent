@@ -18,6 +18,7 @@ from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
 from app.application.review_service import ReviewService
+from app.application.variant_task_service import VariantTaskService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
@@ -145,6 +146,18 @@ async def get_generation_task_service(
     settings = request.app.state.settings
     async with request.app.state.session_factory() as session:
         yield GenerationTaskService(
+            store=SqlAlchemyGenerationTaskStore(session),
+            model=settings.llm_model,
+            global_limit=settings.llm_global_task_concurrency,
+        )
+
+
+async def get_variant_task_service(
+    request: Request,
+) -> AsyncIterator[VariantTaskService]:
+    settings = request.app.state.settings
+    async with request.app.state.session_factory() as session:
+        yield VariantTaskService(
             store=SqlAlchemyGenerationTaskStore(session),
             model=settings.llm_model,
             global_limit=settings.llm_global_task_concurrency,
