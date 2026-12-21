@@ -73,9 +73,18 @@ class QuestionRecord(Base):
         Index("ix_questions_pool", "subject_id", "visibility", "status", "difficulty"),
         Index("ix_questions_owner_status", "owner_id", "status"),
         Index("ix_questions_normalized_stem", "subject_id", "normalized_stem_hash"),
+        Index("ix_questions_parent_question", "parent_question_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    parent_question_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "questions.id",
+            name="fk_questions_parent",
+            ondelete="SET NULL",
+        ),
+    )
     subject_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("subjects.id", name="fk_questions_subject"),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
+from sqlalchemy import text
 
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
@@ -25,7 +27,6 @@ from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
     QuestionKnowledgePointRecord,
-    QuestionRecord,
 )
 from app.infrastructure.wrong_review_models import ReviewPlanRecord, WrongQuestionRecord
 
@@ -98,36 +99,16 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
                 sort_order=0,
                 is_active=True,
             )
-            question = QuestionRecord(
-                id=uuid4(),
-                subject_id=subject.id,
-                type="single_choice",
-                stem="迁移保留的题目",
-                normalized_stem_hash="a" * 64,
-                options=[
-                    {"key": "A", "text": "正确"},
-                    {"key": "B", "text": "错误"},
-                    {"key": "C", "text": "错误"},
-                    {"key": "D", "text": "错误"},
-                ],
-                answer={"correct_keys": ["A"]},
-                analysis="迁移解析",
-                error_cause_hint="",
-                difficulty="basic",
-                bloom_level="understand",
-                self_assessed_difficulty="basic",
-                payload={},
-                owner_id=user.id,
-                visibility="private",
-                source="ai",
-                source_model="deepseek-flash",
-                quality_score=Decimal("4.5"),
-                quality_detail={},
-                status="auto_passed",
-                version=1,
-                is_deleted=False,
-                created_by=user.id,
-            )
+            question_id = uuid4()
+            question_stem = "迁移保留的题目"
+            question_options = [
+                {"key": "A", "text": "正确"},
+                {"key": "B", "text": "错误"},
+                {"key": "C", "text": "错误"},
+                {"key": "D", "text": "错误"},
+            ]
+            question_answer = {"correct_keys": ["A"]}
+            question_analysis = "迁移解析"
             exercise = ExerciseRecord(
                 id=uuid4(),
                 user_id=user.id,
@@ -147,13 +128,13 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
             item = ExerciseItemRecord(
                 id=uuid4(),
                 exercise_id=exercise.id,
-                question_id=question.id,
+                question_id=question_id,
                 snapshot={
                     "type": "single_choice",
-                    "stem": question.stem,
-                    "options": question.options,
-                    "answer": question.answer,
-                    "analysis": question.analysis,
+                    "stem": question_stem,
+                    "options": question_options,
+                    "answer": question_answer,
+                    "analysis": question_analysis,
                     "difficulty": "basic",
                     "bloom_level": "understand",
                 },
@@ -164,7 +145,7 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
             answer = AnswerRecord(
                 id=uuid4(),
                 user_id=user.id,
-                question_id=question.id,
+                question_id=question_id,
                 exercise_item_id=item.id,
                 answer={"keys": []},
                 is_correct=False,
@@ -180,7 +161,7 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
             wrong = WrongQuestionRecord(
                 id=wrong_id,
                 user_id=user.id,
-                question_id=question.id,
+                question_id=question_id,
                 last_exercise_item_id=item.id,
                 last_answer_record_id=answer.id,
                 wrong_count=1,
@@ -209,8 +190,55 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
             await session.flush()
             session.add(chapter)
             await session.flush()
-            session.add_all([point, question])
+            session.add(point)
             await session.flush()
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO questions (
+                        id, subject_id, type, stem, normalized_stem_hash,
+                        options, answer, analysis, error_cause_hint,
+                        difficulty, bloom_level, self_assessed_difficulty,
+                        payload, owner_id, visibility, source, source_model,
+                        quality_score, quality_detail, status, version,
+                        is_deleted, created_by
+                    ) VALUES (
+                        :id, :subject_id, :type, :stem, :normalized_stem_hash,
+                        CAST(:options AS jsonb), CAST(:answer AS jsonb),
+                        :analysis, :error_cause_hint, :difficulty, :bloom_level,
+                        :self_assessed_difficulty, CAST(:payload AS jsonb),
+                        :owner_id, :visibility, :source, :source_model,
+                        :quality_score, CAST(:quality_detail AS jsonb),
+                        :status, :version, :is_deleted, :created_by
+                    )
+                    """
+                ),
+                {
+                    "id": question_id,
+                    "subject_id": subject.id,
+                    "type": "single_choice",
+                    "stem": question_stem,
+                    "normalized_stem_hash": "a" * 64,
+                    "options": json.dumps(question_options, ensure_ascii=False),
+                    "answer": json.dumps(question_answer, ensure_ascii=False),
+                    "analysis": question_analysis,
+                    "error_cause_hint": "",
+                    "difficulty": "basic",
+                    "bloom_level": "understand",
+                    "self_assessed_difficulty": "basic",
+                    "payload": "{}",
+                    "owner_id": user.id,
+                    "visibility": "private",
+                    "source": "ai",
+                    "source_model": "deepseek-flash",
+                    "quality_score": Decimal("4.5"),
+                    "quality_detail": "{}",
+                    "status": "auto_passed",
+                    "version": 1,
+                    "is_deleted": False,
+                    "created_by": user.id,
+                },
+            )
             session.add(exercise)
             await session.flush()
             session.add(item)
@@ -219,7 +247,7 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
             await session.flush()
             session.add(
                 QuestionKnowledgePointRecord(
-                    question_id=question.id,
+                    question_id=question_id,
                     knowledge_point_id=point.id,
                     subject_id=subject.id,
                     is_primary=True,
