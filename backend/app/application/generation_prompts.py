@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from app.application.generation_ports import GenerationPointContext
@@ -12,6 +13,9 @@ from app.application.knowledge_base_ports import RetrievalHit
 from app.application.llm_ports import LlmMessage
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import GeneratedQuestion
+
+if TYPE_CHECKING:
+    from app.application.variant_prompts import VariantPromptContext
 
 GENERATION_PROMPT_VERSION = "generation.single_choice.v2"
 SELFCHECK_PROMPT_VERSION = "selfcheck.v1"
@@ -58,6 +62,7 @@ class GenerationTarget:
     primary_point: GenerationPointContext
     difficulty: Difficulty
     bloom_level: BloomLevel
+    variant_context: VariantPromptContext | None = None
 
 
 def build_generation_messages(
