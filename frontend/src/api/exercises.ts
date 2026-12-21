@@ -1,4 +1,5 @@
 import type { ExerciseDetail, SubmittedAnswer } from "./generation";
+import type { AttributionResult } from "./attribution";
 import { apiClient } from "./http";
 
 export interface ExerciseHistory {
@@ -38,6 +39,7 @@ export interface ExerciseResult {
     analysis: string;
     error_cause_hint: string;
     duration_ms: number | null;
+    attribution: AttributionResult | null;
   }[];
   mastery_changes?: {
     knowledge_point_id: string;

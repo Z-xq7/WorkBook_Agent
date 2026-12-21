@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 
 import { getExerciseResult, type ExerciseResult } from "@/api/exercises";
+import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 
 const route = useRoute();
 const result = ref<ExerciseResult | null>(null);
@@ -59,6 +60,7 @@ onMounted(async () => {
         <p>正确答案：{{ formatCorrect(item.correct_answer) }}</p>
         <p>解析：{{ item.analysis }}</p>
         <p>错因提示：{{ item.error_cause_hint || "—" }}</p>
+        <AttributionPanel :attribution="item.attribution" />
         <small>耗时 {{ item.duration_ms ? `${Math.round(item.duration_ms / 1000)} 秒` : "未记录" }}</small>
       </article>
     </template>

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "./http";
 import {
   createVariants,
+  diagnoseWrong,
   finishReview,
   listWrong,
   removeWrong,
@@ -123,5 +124,19 @@ describe("错题复习接口", () => {
       },
     );
     expect(result.task_id).toBe("task-1");
+  });
+
+  it("对历史错题发起立即诊断", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue({
+      version: 1,
+      conclusion: "insufficient_data",
+    });
+
+    await diagnoseWrong("wrong-1");
+
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/wrong-questions/wrong-1/diagnose",
+      { method: "POST" },
+    );
   });
 });

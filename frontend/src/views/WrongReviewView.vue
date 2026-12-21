@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import type { GenerationTaskCreated } from "@/api/generation";
 import { ApiError } from "@/api/http";
 import {
+  diagnoseWrong,
   finishReview,
   listWrong,
   removeWrong,
@@ -19,6 +20,7 @@ import {
   type WrongQuestionQuery,
   type WrongStatus,
 } from "@/api/wrongReview";
+import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
 
 type Tab = "wrong" | "today";
@@ -58,6 +60,8 @@ const filters = ref<WrongFilters>({
   search: "",
 });
 const variantWrong = ref<WrongQuestion | null>(null);
+const diagnosing = ref<Record<string, boolean>>({});
+const diagnosisErrors = ref<Record<string, string>>({});
 let loadSequence = 0;
 
 const totalPages = computed(() => Math.max(1, Math.ceil(wrongTotal.value / pageSize)));
@@ -450,6 +454,22 @@ async function variantCreated(created: GenerationTaskCreated): Promise<void> {
   });
 }
 
+async function diagnoseItem(item: WrongQuestion): Promise<void> {
+  if (diagnosing.value[item.id]) return;
+  diagnosing.value[item.id] = true;
+  diagnosisErrors.value[item.id] = "";
+  try {
+    item.attribution = await diagnoseWrong(item.id);
+  } catch (reason) {
+    diagnosisErrors.value[item.id] = errorMessage(
+      reason,
+      "错因诊断失败，请稍后重试",
+    );
+  } finally {
+    diagnosing.value[item.id] = false;
+  }
+}
+
 onMounted(() => {
   void load();
 });
@@ -609,6 +629,14 @@ onMounted(() => {
             </span>
             <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
           </div>
+
+          <AttributionPanel
+            :attribution="item.attribution"
+            :allow-diagnose="true"
+            :diagnosing="Boolean(diagnosing[item.id])"
+            :error="diagnosisErrors[item.id]"
+            @diagnose="diagnoseItem(item)"
+          />
 
           <div class="wrong-card__actions">
             <label class="wrong-cause-field">
@@ -852,6 +880,11 @@ onMounted(() => {
             <span>解析</span>
             <p>{{ results[item.plan_id]!.analysis || "暂无解析" }}</p>
           </div>
+
+          <AttributionPanel
+            v-if="results[item.plan_id]!.attribution"
+            :attribution="results[item.plan_id]!.attribution"
+          />
 
           <section class="review-mastery">
             <h4>掌握度变化</h4>

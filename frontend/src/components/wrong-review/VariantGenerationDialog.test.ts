@@ -34,6 +34,7 @@ const wrong: WrongQuestion = {
     blanks: [],
     text: null,
   },
+  attribution: null,
   knowledge_point_codes: ["loops.break"],
   wrong_count: 1,
   error_cause: "concept",

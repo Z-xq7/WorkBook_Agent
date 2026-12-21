@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/http";
+import type { AttributionResult } from "@/api/attribution";
 import type {
   ReviewItem,
   ReviewResult,
@@ -21,11 +22,13 @@ vi.mock("@/api/wrongReview", async (importOriginal) => {
     todayReviews: vi.fn(),
     finishReview: vi.fn(),
     createVariants: vi.fn(),
+    diagnoseWrong: vi.fn(),
   };
 });
 
 import {
   createVariants,
+  diagnoseWrong,
   finishReview,
   listWrong,
   removeWrong,
@@ -33,6 +36,18 @@ import {
   todayReviews,
   updateWrongCause,
 } from "@/api/wrongReview";
+
+const attributionFixture: AttributionResult = {
+  version: 1,
+  conclusion: "self_weak",
+  suspect_kp_id: null,
+  current_kp_id: "point-1",
+  bloom_level: "understand",
+  thresholds: { intervention: 0.6, attribution: 0.4 },
+  reason: "当前掌握度需要干预，应优先补当前考点。",
+  computed_at: "2026-12-15T08:00:00+00:00",
+  evidence: [],
+};
 
 const wrongItem: WrongQuestion = {
   id: "wrong-1",
@@ -53,6 +68,7 @@ const wrongItem: WrongQuestion = {
     blanks: [],
     text: null,
   },
+  attribution: attributionFixture,
   knowledge_point_codes: ["loops.break"],
   wrong_count: 2,
   error_cause: "concept",
@@ -102,6 +118,7 @@ const reviewResult: ReviewResult = {
       window_rate: 1,
     },
   ],
+  attribution: attributionFixture,
   wrong_status: "active",
   next_due_date: "2026-12-18",
   next_plan_id: "plan-next",
@@ -156,6 +173,7 @@ describe("错题复习页面", () => {
       queued: false,
       queue_position: null,
     });
+    vi.mocked(diagnoseWrong).mockResolvedValue(attributionFixture);
   });
 
   it("按筛选条件查询并支持分页", async () => {
@@ -245,6 +263,7 @@ describe("错题复习页面", () => {
     expect(wrapper.text()).toContain("逻辑运算符按左到右求值");
     expect(wrapper.text()).toContain("掌握度变化");
     expect(wrapper.text()).toContain("下一轮复习：2026-12-18");
+    expect(wrapper.text()).toContain("当前考点薄弱");
     expect(wrapper.text()).toContain(multipleReview.stem);
   });
 
@@ -404,5 +423,50 @@ describe("错题复习页面", () => {
     expect(
       wrapper.findAll("button").some((button) => button.text() === "生成变式练习"),
     ).toBe(false);
+  });
+
+  it("历史错题点击立即诊断后更新当前卡片且不重载整页", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [{ ...wrongItem, attribution: null }],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(diagnoseWrong).mockResolvedValue(attributionFixture);
+    const { wrapper } = await mountView();
+    await flushPromises();
+
+    const diagnose = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "立即诊断");
+    await diagnose!.trigger("click");
+    await flushPromises();
+
+    expect(diagnoseWrong).toHaveBeenCalledWith("wrong-1");
+    expect(wrapper.text()).toContain("当前考点薄弱");
+    expect(listWrong).toHaveBeenCalledTimes(1);
+  });
+
+  it("历史错题诊断失败时保留尚未诊断并显示错误", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [{ ...wrongItem, attribution: null }],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(diagnoseWrong).mockRejectedValue(
+      new ApiError(503, "REQUEST_FAILED", "错因诊断暂时不可用"),
+    );
+    const { wrapper } = await mountView();
+    await flushPromises();
+
+    const diagnose = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "立即诊断");
+    await diagnose!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("尚未诊断");
+    expect(wrapper.get('[role="alert"]').text()).toContain("错因诊断暂时不可用");
   });
 });

@@ -1,5 +1,6 @@
 import { apiClient } from "./http";
 import type { GenerationTaskCreated } from "./generation";
+import type { AttributionResult } from "./attribution";
 
 export type WrongStatus = "active" | "mastered" | "removed";
 export type ErrorCause = "concept" | "review" | "calculation" | "method";
@@ -44,6 +45,7 @@ export interface WrongQuestion {
   correct_answer: Record<string, unknown>;
   analysis: string;
   last_submitted_answer: SubmittedAnswer;
+  attribution: AttributionResult | null;
   knowledge_point_codes: string[];
   wrong_count: number;
   error_cause: ErrorCause | null;
@@ -100,6 +102,7 @@ export interface ReviewResult {
   analysis: string;
   correct_answer: Record<string, unknown>;
   mastery_changes: MasteryChange[];
+  attribution: AttributionResult | null;
   wrong_status: WrongStatus;
   next_due_date: string | null;
   next_plan_id: string | null;
@@ -178,5 +181,11 @@ export function createVariants(
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey },
     body: input,
+  });
+}
+
+export function diagnoseWrong(wrongId: string): Promise<AttributionResult> {
+  return apiClient.request(`/wrong-questions/${wrongId}/diagnose`, {
+    method: "POST",
   });
 }
