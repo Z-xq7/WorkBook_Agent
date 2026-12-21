@@ -155,6 +155,7 @@ class ExerciseResultItemView:
     analysis: str
     error_cause_hint: str
     duration_ms: int | None
+    attribution: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)

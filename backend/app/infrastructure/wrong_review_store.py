@@ -10,6 +10,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.attribution_service import (
+    AttributionService,
+    insufficient_attribution,
+)
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import Difficulty
 from app.domain.mastery import MasteryParams
@@ -23,6 +27,7 @@ from app.domain.review_schedule import (
     first_plan_date,
 )
 from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
 from app.infrastructure.generation_models import IdempotencyRecord
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
 from app.infrastructure.question_models import (
@@ -336,6 +341,46 @@ class WrongReviewStore:
             wrong.updated_at = datetime.now(UTC)
             return {"id": str(wrong.id), "error_cause": wrong.error_cause}
 
+    async def diagnose(
+        self,
+        wrong_id: UUID,
+        user_id: UUID,
+    ) -> dict[str, object]:
+        async with self._session.begin():
+            wrong = await self._owned_wrong(wrong_id, user_id, lock=True)
+            answer = await self._session.scalar(
+                select(AnswerRecord)
+                .where(
+                    AnswerRecord.id == wrong.last_answer_record_id,
+                    AnswerRecord.user_id == user_id,
+                )
+                .with_for_update()
+            )
+            if answer is None:
+                raise LookupError("错题作答记录不存在")
+            primary_point_id = await self._session.scalar(
+                select(QuestionKnowledgePointRecord.knowledge_point_id).where(
+                    QuestionKnowledgePointRecord.question_id == wrong.question_id,
+                    QuestionKnowledgePointRecord.is_primary.is_(True),
+                )
+            )
+            if primary_point_id is None:
+                result = insufficient_attribution(
+                    current_kp_id=UUID(int=0),
+                    bloom_level=answer.bloom_level,
+                    computed_at=datetime.now(UTC),
+                )
+            else:
+                result = await AttributionService(
+                    store=SqlAlchemyAttributionStore(self._session)
+                ).diagnose(
+                    user_id=user_id,
+                    current_kp_id=primary_point_id,
+                    bloom_level=answer.bloom_level,
+                )
+            answer.attribution = result
+            return result
+
     async def _owned_wrong(
         self, wrong_id: UUID, user_id: UUID, *, lock: bool = False
     ) -> WrongQuestionRecord:
@@ -512,6 +557,27 @@ class WrongReviewStore:
                         "window_rate": change.window_rate,
                     }
                 )
+            primary_point_id = await self._session.scalar(
+                select(QuestionKnowledgePointRecord.knowledge_point_id).where(
+                    QuestionKnowledgePointRecord.question_id == question.id,
+                    QuestionKnowledgePointRecord.is_primary.is_(True),
+                )
+            )
+            if primary_point_id is None:
+                attribution = insufficient_attribution(
+                    current_kp_id=UUID(int=0),
+                    bloom_level=record.bloom_level,
+                    computed_at=now,
+                )
+            else:
+                attribution = await AttributionService(
+                    store=SqlAlchemyAttributionStore(self._session)
+                ).diagnose(
+                    user_id=user_id,
+                    current_kp_id=primary_point_id,
+                    bloom_level=record.bloom_level,
+                )
+            record.attribution = attribution
             outcome = apply_review_outcome(
                 WrongQuestionState(
                     WrongStatus(wrong.status),
@@ -555,6 +621,7 @@ class WrongReviewStore:
                 "analysis": snapshot.get("analysis", ""),
                 "correct_answer": snapshot.get("answer", {}),
                 "mastery_changes": changes,
+                "attribution": attribution,
                 "wrong_status": wrong.status,
                 "next_due_date": outcome.next_due_date.isoformat()
                 if outcome.next_due_date
@@ -593,6 +660,7 @@ class WrongReviewStore:
             "correct_answer": snapshot.get("answer", {}),
             "analysis": snapshot.get("analysis", ""),
             "last_submitted_answer": answer.answer,
+            "attribution": answer.attribution,
             "knowledge_point_codes": snapshot.get("knowledge_point_codes", []),
             "wrong_count": wrong.wrong_count,
             "error_cause": wrong.error_cause,

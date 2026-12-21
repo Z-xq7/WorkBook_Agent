@@ -10,6 +10,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.attribution_service import (
+    AttributionService,
+    insufficient_attribution,
+)
 from app.application.exercise_ports import (
     ExerciseDetailView,
     ExerciseHistoryItemView,
@@ -32,6 +36,7 @@ from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import ChoiceOption, QuestionType
 from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
+from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
 from app.infrastructure.generation_models import IdempotencyRecord
 from app.infrastructure.knowledge_models import KnowledgePointRecord, SubjectRecord
 from app.infrastructure.mastery_models import MasteryHistoryRecord
@@ -279,6 +284,9 @@ class SqlAlchemyExerciseStore:
             now = datetime.now(UTC)
             correct = 0
             mastery_store = SqlAlchemyMasteryStore(self._session)
+            attribution_service = AttributionService(
+                store=SqlAlchemyAttributionStore(self._session)
+            )
             wrong_review_store = WrongReviewStore(self._session)
             for item in items:
                 command_item = submitted.get(item.id)
@@ -356,6 +364,24 @@ class SqlAlchemyExerciseStore:
                         point_id,
                         QuestionType(str(snapshot["type"])),
                         Difficulty(str(snapshot["difficulty"])),
+                    )
+                primary_point_id = await self._session.scalar(
+                    select(QuestionKnowledgePointRecord.knowledge_point_id).where(
+                        QuestionKnowledgePointRecord.question_id == item.question_id,
+                        QuestionKnowledgePointRecord.is_primary.is_(True),
+                    )
+                )
+                if primary_point_id is None:
+                    answer_record.attribution = insufficient_attribution(
+                        current_kp_id=UUID(int=0),
+                        bloom_level=answer_record.bloom_level,
+                        computed_at=now,
+                    )
+                else:
+                    answer_record.attribution = await attribution_service.diagnose(
+                        user_id=command.user_id,
+                        current_kp_id=primary_point_id,
+                        bloom_level=answer_record.bloom_level,
                     )
             exercise.status = "submitted"
             exercise.submitted_at = now
@@ -458,6 +484,7 @@ class SqlAlchemyExerciseStore:
                     analysis=str(snapshot.get("analysis", "")),
                     error_cause_hint=str(snapshot.get("error_cause_hint", "")),
                     duration_ms=record.duration_ms,
+                    attribution=record.attribution,
                 )
             )
         assert exercise.submitted_at is not None

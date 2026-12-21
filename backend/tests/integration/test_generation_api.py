@@ -35,6 +35,7 @@ from app.infrastructure.knowledge_models import (
     KnowledgePointRecord,
     SubjectRecord,
 )
+from app.infrastructure.mastery_models import MasteryHistoryRecord, MasteryRecord
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
@@ -1162,6 +1163,7 @@ async def test_review_finish_progresses_mastery_replays_and_rejects_finished_pla
     assert review_item["options"][0] == {"key": "A", "text": "选项甲"}
     assert {
         "answer",
+        "attribution",
         "correct_answer",
         "analysis",
         "error_cause_hint",
@@ -1186,6 +1188,17 @@ async def test_review_finish_progresses_mastery_replays_and_rejects_finished_pla
         today + timedelta(days=3)
     ).isoformat()
     assert first_body["next_plan_id"] is not None
+    assert first_body["attribution"]["version"] == 1
+    assert first_body["attribution"]["thresholds"] == {
+        "intervention": 0.6,
+        "attribution": 0.4,
+    }
+    assert first_body["attribution"]["conclusion"] in {
+        "self_weak",
+        "prerequisite_weak",
+        "insufficient_data",
+        "not_triggered",
+    }
     changes = first_body["mastery_changes"]
     assert len(changes) == 2
     assert {change["knowledge_point_id"] for change in changes} == {
@@ -1227,6 +1240,7 @@ async def test_review_finish_progresses_mastery_replays_and_rejects_finished_pla
             )
         )
         assert len(answers) == 1
+        assert answers[0].attribution == first_body["attribution"]
         plans = list(
             await session.scalars(
                 select(ReviewPlanRecord).where(
@@ -2198,3 +2212,163 @@ async def test_concurrent_variant_creation_with_same_key_replays_one_task(
         wrong = await session.get(WrongQuestionRecord, wrong_id)
         assert len(tasks) == 1
         assert wrong is not None and wrong.error_cause == "calculation"
+
+
+@pytest.mark.asyncio
+async def test_formal_result_and_wrong_list_return_persisted_attribution(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    exercise_id, wrong_id, _, _ = await create_wrong_for_review(
+        harness,
+        create_key="attribution-result-create",
+        submit_key="attribution-result-submit",
+    )
+
+    result = await harness.client.get(
+        f"/api/v1/exercises/{exercise_id}/result",
+        headers=harness.first_student,
+    )
+    assert result.status_code == 200
+    assert len(result.json()["items"]) == 2
+    for item in result.json()["items"]:
+        attribution = item["attribution"]
+        assert attribution["version"] == 1
+        assert attribution["thresholds"] == {
+            "intervention": 0.6,
+            "attribution": 0.4,
+        }
+        assert attribution["evidence"][0]["role"] == "current"
+
+    wrong = await harness.client.get(
+        "/api/v1/wrong-questions",
+        headers=harness.first_student,
+    )
+    assert wrong.status_code == 200
+    wrong_attribution = wrong.json()["items"][0]["attribution"]
+    assert wrong_attribution is not None
+    async with harness.app.state.session_factory() as session:
+        record = await session.scalar(
+            select(AnswerRecord)
+            .join(
+                WrongQuestionRecord,
+                WrongQuestionRecord.last_answer_record_id == AnswerRecord.id,
+            )
+            .where(WrongQuestionRecord.id == wrong_id)
+        )
+        assert record is not None
+        assert record.attribution == wrong_attribution
+
+
+@pytest.mark.asyncio
+async def test_historical_wrong_diagnosis_is_owner_only_locked_and_state_preserving(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    _, wrong_id, _, question_id = await create_wrong_for_review(
+        harness,
+        create_key="attribution-diagnose-create",
+        submit_key="attribution-diagnose-submit",
+    )
+    async with harness.app.state.session_factory() as session:
+        wrong = await session.get(WrongQuestionRecord, wrong_id)
+        assert wrong is not None
+        answer = await session.get(AnswerRecord, wrong.last_answer_record_id)
+        assert answer is not None
+        answer.attribution = None
+        await session.commit()
+        before_wrong = (
+            wrong.status,
+            wrong.error_cause,
+            wrong.interval_round,
+            wrong.consecutive_correct,
+        )
+        before_masteries = [
+            (item.id, item.value, item.version)
+            for item in await session.scalars(
+                select(MasteryRecord).where(
+                    MasteryRecord.user_id == harness.scope.users[0]
+                )
+            )
+        ]
+        before_histories = list(
+            await session.scalars(
+                select(MasteryHistoryRecord.id).where(
+                    MasteryHistoryRecord.user_id == harness.scope.users[0]
+                )
+            )
+        )
+
+    denied = await harness.client.post(
+        f"/api/v1/wrong-questions/{wrong_id}/diagnose",
+        headers=harness.second_student,
+    )
+    assert denied.status_code == 404
+
+    diagnosed = await harness.client.post(
+        f"/api/v1/wrong-questions/{wrong_id}/diagnose",
+        headers=harness.first_student,
+    )
+    assert diagnosed.status_code == 200, diagnosed.text
+    first_body = diagnosed.json()
+    assert first_body["version"] == 1
+    assert first_body["current_kp_id"] == str(harness.scope.points[0])
+    assert first_body["bloom_level"] == "understand"
+    assert first_body["thresholds"] == {
+        "intervention": 0.6,
+        "attribution": 0.4,
+    }
+
+    repeated = await harness.client.post(
+        f"/api/v1/wrong-questions/{wrong_id}/diagnose",
+        headers=harness.first_student,
+    )
+    assert repeated.status_code == 200
+    repeated_original = repeated.json()
+    repeated_body = dict(repeated_original)
+    first_body.pop("computed_at")
+    repeated_body.pop("computed_at")
+    assert repeated_body == first_body
+
+    async with harness.app.state.session_factory() as session:
+        wrong = await session.get(WrongQuestionRecord, wrong_id)
+        assert wrong is not None
+        answer = await session.get(AnswerRecord, wrong.last_answer_record_id)
+        assert answer is not None
+        assert answer.attribution == repeated_original
+        assert (
+            wrong.status,
+            wrong.error_cause,
+            wrong.interval_round,
+            wrong.consecutive_correct,
+        ) == before_wrong
+        after_masteries = [
+            (item.id, item.value, item.version)
+            for item in await session.scalars(
+                select(MasteryRecord).where(
+                    MasteryRecord.user_id == harness.scope.users[0]
+                )
+            )
+        ]
+        after_histories = list(
+            await session.scalars(
+                select(MasteryHistoryRecord.id).where(
+                    MasteryHistoryRecord.user_id == harness.scope.users[0]
+                )
+            )
+        )
+        assert after_masteries == before_masteries
+        assert after_histories == before_histories
+        await session.execute(
+            delete(QuestionKnowledgePointRecord).where(
+                QuestionKnowledgePointRecord.question_id == question_id
+            )
+        )
+        await session.commit()
+
+    missing_primary = await harness.client.post(
+        f"/api/v1/wrong-questions/{wrong_id}/diagnose",
+        headers=harness.first_student,
+    )
+    assert missing_primary.status_code == 200
+    assert missing_primary.json()["conclusion"] == "insufficient_data"

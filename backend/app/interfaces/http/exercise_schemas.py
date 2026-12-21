@@ -220,6 +220,7 @@ class ResultItemResponse(BaseModel):
     analysis: str
     error_cause_hint: str
     duration_ms: int | None
+    attribution: dict[str, object] | None = None
 
 
 class ResultResponse(BaseModel):
@@ -267,6 +268,7 @@ class ResultResponse(BaseModel):
                     analysis=item.analysis,
                     error_cause_hint=item.error_cause_hint,
                     duration_ms=item.duration_ms,
+                    attribution=item.attribution,
                 )
                 for item in value.items
             ],

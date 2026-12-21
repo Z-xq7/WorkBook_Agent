@@ -106,6 +106,18 @@ async def error_cause(
         raise ApiError(404, "WRONG_QUESTION_NOT_FOUND", "错题不存在") from error
 
 
+@router.post("/wrong-questions/{wrong_id}/diagnose")
+async def diagnose(
+    wrong_id: UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    store: Annotated[WrongReviewStore, Depends(get_wrong_review_store)],
+) -> dict[str, object]:
+    try:
+        return await store.diagnose(wrong_id, user.id)
+    except LookupError as error:
+        raise ApiError(404, "WRONG_QUESTION_NOT_FOUND", "错题不存在") from error
+
+
 @router.get("/review/today")
 async def today(
     user: Annotated[User, Depends(get_current_user)],
