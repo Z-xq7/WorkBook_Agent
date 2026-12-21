@@ -45,7 +45,7 @@ class DeterministicLlmProvider:
         joined = "\n".join(message.content for message in messages)
         fields = dict(_FIELD_PATTERN.findall(joined))
         digest = hashlib.sha256(joined.encode("utf-8")).hexdigest()
-        if feature == "generate":
+        if feature in {"generate", "variant"}:
             text = self._generation_json(fields, digest)
         elif feature == "selfcheck":
             text = json.dumps(
@@ -98,26 +98,56 @@ class DeterministicLlmProvider:
         difficulty = fields.get("difficulty", "basic")
         bloom_level = fields.get("bloom_level", "understand")
         question_index = fields.get("question_index", "1")
-        payload = {
-            "type": "single_choice",
+        question_type = fields.get("question_type", "single_choice")
+        base: dict[str, object] = {
+            "type": question_type,
             "subject_code": subject_code,
             "knowledge_point_codes": [primary],
             "primary_knowledge_point_code": primary,
             "difficulty": difficulty,
             "bloom_level": bloom_level,
             "stem": f"关于考点 {primary} 的第 {question_index} 题，以下哪种说法正确？{digest[:12]}",
-            "options": [
+            "analysis": f"依据确定性教学规则完成校验，摘要 {digest[48:60]}。",
+            "error_cause_hint": "概念理解",
+            "self_assessed_difficulty": difficulty,
+        }
+        if question_type == "multiple_choice":
+            base["options"] = [
+                {"key": "A", "text": f"正确特征 {digest[0:12]}，与题目约束一致。"},
+                {"key": "B", "text": f"另一正确特征 {digest[12:24]}，同样满足约束。"},
+                {"key": "C", "text": f"干扰特征 {digest[24:36]}，条件不完整。"},
+                {"key": "D", "text": f"干扰特征 {digest[36:48]}，适用范围错误。"},
+            ]
+            base["answer"] = {"correct_keys": ["A", "B"]}
+        elif question_type == "judge":
+            base["stem"] = (
+                f"判断考点 {primary} 的第 {question_index} 条陈述是否正确。{digest[:12]}"
+            )
+            base["options"] = [
+                {"key": "正确", "text": "判断为正确"},
+                {"key": "错误", "text": "判断为错误"},
+            ]
+            base["answer"] = {"judge_value": True}
+        elif question_type in {"fill_blank", "code_fill"}:
+            first_value = "break" if question_type == "code_fill" else "1"
+            second_value = "continue" if question_type == "code_fill" else "4"
+            base["stem"] = (
+                f"关于考点 {primary} 的第 {question_index} 题："
+                f"第 1 空是____，第 2 空是____。{digest[:12]}"
+            )
+            base["options"] = []
+            base["answer"] = {
+                "blank_answers": [[first_value], [second_value]],
+            }
+        else:
+            base["options"] = [
                 {"key": "A", "text": f"正确特征 {digest[0:12]}，与题目约束一致。"},
                 {"key": "B", "text": f"干扰特征 {digest[12:24]}，偏离题目约束。"},
                 {"key": "C", "text": f"干扰特征 {digest[24:36]}，条件不完整。"},
                 {"key": "D", "text": f"干扰特征 {digest[36:48]}，适用范围错误。"},
-            ],
-            "answer": {"correct_keys": ["A"]},
-            "analysis": f"选项 A 与确定性教学规则一致，校验摘要 {digest[48:60]}。",
-            "error_cause_hint": "概念理解",
-            "self_assessed_difficulty": difficulty,
-        }
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+            ]
+            base["answer"] = {"correct_keys": ["A"]}
+        return json.dumps(base, ensure_ascii=False, sort_keys=True)
 
     async def close(self) -> None:
         return None

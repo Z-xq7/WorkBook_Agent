@@ -727,6 +727,28 @@ class SqlAlchemyGenerationTaskStore:
                 ),
             )
 
+    async def ensure_variant_source_available(
+        self,
+        task: GenerationTaskView,
+    ) -> None:
+        async with self._session.begin():
+            raw_context = task.params.get("variant_context")
+            if not isinstance(raw_context, dict):
+                raise VariantSourceUnavailable("任务缺少原题上下文")
+            try:
+                parent_id = UUID(str(raw_context["parent_question_id"]))
+                subject_id = UUID(str(task.params["subject_id"]))
+            except (KeyError, ValueError) as error:
+                raise VariantSourceUnavailable("任务原题信息无效") from error
+            parent = await self._session.get(QuestionRecord, parent_id)
+            if (
+                parent is None
+                or parent.subject_id != subject_id
+                or parent.is_deleted
+                or parent.status not in {"auto_passed", "active"}
+            ):
+                raise VariantSourceUnavailable("原题已不可用")
+
     async def exact_stem_exists(
         self,
         *,
@@ -840,6 +862,7 @@ class SqlAlchemyGenerationTaskStore:
         source_model: str,
         attempt: int,
         step_detail: dict[str, object],
+        parent_question_id: UUID | None = None,
     ) -> UUID:
         async with self._session.begin():
             task = await self._task_for_worker(task_id, worker_id)
@@ -853,6 +876,18 @@ class SqlAlchemyGenerationTaskStore:
             )
             if exercise is None or exercise.subject_id != subject_id:
                 raise GenerationScopeInvalid("生成任务缺少有效练习会话")
+            if parent_question_id is not None:
+                parent = await self._session.get(
+                    QuestionRecord,
+                    parent_question_id,
+                )
+                if (
+                    parent is None
+                    or parent.subject_id != subject_id
+                    or parent.is_deleted
+                    or parent.status not in {"auto_passed", "active"}
+                ):
+                    raise VariantSourceUnavailable("原题已不可用")
             points = list(
                 await self._session.scalars(
                     select(KnowledgePointRecord).where(
@@ -886,6 +921,7 @@ class SqlAlchemyGenerationTaskStore:
             self._session.add(
                 QuestionRecord(
                     id=question_id,
+                    parent_question_id=parent_question_id,
                     subject_id=subject_id,
                     type=question.type.value,
                     stem=question.stem,

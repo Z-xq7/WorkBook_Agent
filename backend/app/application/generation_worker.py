@@ -25,6 +25,7 @@ from app.application.question_generation import (
     GenerationRuntimeConfig,
     QuestionGenerator,
 )
+from app.application.variant_ports import VariantSourceUnavailable
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
 from app.domain.generation import TaskStatus
@@ -212,6 +213,15 @@ async def _process_task(
             "generation_task_ownership_lost task_id=%s worker_id=%s",
             task.id,
             worker_id,
+        )
+    except VariantSourceUnavailable as error:
+        await _finish_interrupted_task(
+            store,
+            task,
+            worker_id,
+            status_code=error.code,
+            message=error.message,
+            target=task.progress.get("target", 0),
         )
     except Exception as error:
         logger.error(

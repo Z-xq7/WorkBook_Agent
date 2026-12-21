@@ -116,6 +116,7 @@ def build_variant_messages(
         f"difficulty: {target.difficulty.value}",
         f"bloom_level: {target.bloom_level.value}",
         f"question_index: {target.index}",
+        f"question_type: {context.question_type.value}",
         f"目标题型: {context.question_type.value}",
         f"错因标签: {context.cause.value}",
         f"变式策略: {context.strategy.value}",

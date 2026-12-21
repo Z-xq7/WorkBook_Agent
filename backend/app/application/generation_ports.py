@@ -193,6 +193,11 @@ class GenerationTaskStore(Protocol):
 class QuestionGenerationStore(Protocol):
     async def load_scope(self, task: GenerationTaskView) -> GenerationScopeContext: ...
 
+    async def ensure_variant_source_available(
+        self,
+        task: GenerationTaskView,
+    ) -> None: ...
+
     async def exact_stem_exists(
         self,
         *,
@@ -244,6 +249,7 @@ class QuestionGenerationStore(Protocol):
         source_model: str,
         attempt: int,
         step_detail: dict[str, object],
+        parent_question_id: UUID | None = None,
     ) -> UUID: ...
 
     async def finalize_task(

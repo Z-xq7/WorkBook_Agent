@@ -43,18 +43,28 @@ from app.application.llm_ports import (
     LlmServiceError,
     LlmTransientError,
 )
-from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus
+from app.application.variant_prompts import (
+    VARIANT_PROMPT_VERSION,
+    VariantPromptContext,
+    build_variant_messages,
+)
+from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.knowledge_base import validate_embedding_vector
 from app.domain.questions import (
     AllowedKnowledgePoint,
     GeneratedQuestion,
     InvalidQuestionValue,
+    QuestionType,
     ScoreCardResult,
     SelfCheckResult,
     normalize_question_stem,
     scorecard_total,
     validate_question_context,
+)
+from app.domain.variant import (
+    VariantCause,
+    build_variant_plan,
 )
 
 logger = logging.getLogger(__name__)
@@ -139,6 +149,8 @@ class QuestionGenerator:
         worker_id: str,
     ) -> GenerationOutcome:
         scope = await self._db(self._store.load_scope(task))
+        if task.task_type is TaskType.VARIANT:
+            return await self._generate_variant(task, worker_id, scope)
         targets = self._build_targets(task, scope)
         target_count = len(targets)
         succeeded = 0
@@ -201,6 +213,71 @@ class QuestionGenerator:
                 await asyncio.gather(*remaining_tasks, return_exceptions=True)
                 raise
 
+        return await self._finish_generation(
+            task,
+            worker_id,
+            target_count=target_count,
+            succeeded=succeeded,
+            failed=failed,
+            question_ids=question_ids,
+            failures=failures,
+            prompt_version=GENERATION_PROMPT_VERSION,
+        )
+
+    async def _generate_variant(
+        self,
+        task: GenerationTaskView,
+        worker_id: str,
+        scope: GenerationScopeContext,
+    ) -> GenerationOutcome:
+        await self._db(self._store.ensure_variant_source_available(task))
+        targets = self._build_variant_targets(task, scope)
+        target_count = len(targets)
+        succeeded = 0
+        failed = 0
+        question_ids: list[UUID] = []
+        failures: list[dict[str, object]] = []
+        await self._heartbeat(task, worker_id, target_count, 0, 0)
+        for target in targets:
+            solved = await self._run_with_timeout(task, worker_id, target)
+            if isinstance(solved.outcome, _AcceptedCandidate):
+                question_id = await self._persist(task, worker_id, solved)
+                question_ids.append(question_id)
+                succeeded += 1
+            else:
+                await self._record_rejection(task, worker_id, solved)
+                failed += 1
+                failures.append(self._failure_summary(solved))
+            await self._heartbeat(
+                task,
+                worker_id,
+                target_count,
+                succeeded,
+                failed,
+            )
+        return await self._finish_generation(
+            task,
+            worker_id,
+            target_count=target_count,
+            succeeded=succeeded,
+            failed=failed,
+            question_ids=question_ids,
+            failures=failures,
+            prompt_version=VARIANT_PROMPT_VERSION,
+        )
+
+    async def _finish_generation(
+        self,
+        task: GenerationTaskView,
+        worker_id: str,
+        *,
+        target_count: int,
+        succeeded: int,
+        failed: int,
+        question_ids: list[UUID],
+        failures: list[dict[str, object]],
+        prompt_version: str,
+    ) -> GenerationOutcome:
         if succeeded == target_count:
             status = TaskStatus.SUCCEEDED
         elif succeeded > 0:
@@ -215,7 +292,7 @@ class QuestionGenerator:
             "question_ids": [str(value) for value in question_ids],
             "failures": failures,
             "prompt_versions": {
-                "generate": GENERATION_PROMPT_VERSION,
+                "generate": prompt_version,
                 "selfcheck": SELFCHECK_PROMPT_VERSION,
                 "scorecard": SCORECARD_PROMPT_VERSION,
             },
@@ -297,6 +374,65 @@ class QuestionGenerator:
             )
         return tuple(targets)
 
+    def _build_variant_targets(
+        self,
+        task: GenerationTaskView,
+        scope: GenerationScopeContext,
+    ) -> tuple[GenerationTarget, ...]:
+        raw_context = task.params.get("variant_context")
+        raw_snapshot = task.params.get("parent_question_snapshot")
+        if not isinstance(raw_context, dict) or not isinstance(raw_snapshot, dict):
+            raise ValueError("变式任务缺少原题上下文")
+        try:
+            cause = VariantCause(str(raw_context["error_cause"]))
+            effective_count = int(str(raw_context["effective_count"]))
+            parent_id = UUID(str(raw_context["parent_question_id"]))
+            question_type = QuestionType(str(raw_snapshot["type"]))
+            base_difficulty = Difficulty(str(task.params["difficulty"]))
+            bloom_level = BloomLevel(str(raw_snapshot["bloom_level"]))
+        except (KeyError, ValueError) as error:
+            raise ValueError("变式任务上下文无效") from error
+        plan = build_variant_plan(
+            cause,
+            count=effective_count,
+            difficulty=base_difficulty,
+        )
+        primary = scope.points[0]
+        raw_options = raw_snapshot.get("options", [])
+        original_options = tuple(
+            dict(option)
+            for option in raw_options
+            if isinstance(option, dict)
+        ) if isinstance(raw_options, list) else ()
+        raw_answer = raw_snapshot.get("answer", {})
+        original_answer = dict(raw_answer) if isinstance(raw_answer, dict) else {}
+        original_stem = str(raw_snapshot.get("stem", ""))
+        original_analysis = str(raw_snapshot.get("analysis", ""))
+        targets: list[GenerationTarget] = []
+        for step in plan.steps:
+            targets.append(
+                GenerationTarget(
+                    index=step.index,
+                    subject_id=scope.subject_id,
+                    subject_code=scope.subject_code,
+                    primary_point=primary,
+                    difficulty=step.difficulty,
+                    bloom_level=bloom_level,
+                    variant_context=VariantPromptContext(
+                        parent_question_id=parent_id,
+                        cause=cause,
+                        strategy=plan.strategy,
+                        question_type=question_type,
+                        original_stem=original_stem,
+                        original_options=original_options,
+                        original_answer=original_answer,
+                        original_analysis=original_analysis,
+                        step=step,
+                    ),
+                )
+            )
+        return tuple(targets)
+
     async def _run_with_timeout(
         self,
         task: GenerationTaskView,
@@ -351,18 +487,33 @@ class QuestionGenerator:
         question: GeneratedQuestion | None = None
         vector: tuple[float, ...] | None = None
         dedup_degraded = False
+        is_variant = target.variant_context is not None
+        generation_feature = "variant" if is_variant else "generate"
+        prompt_version = (
+            VARIANT_PROMPT_VERSION
+            if is_variant
+            else GENERATION_PROMPT_VERSION
+        )
 
         try:
             while True:
                 attempts += 1
-                messages = build_generation_messages(
-                    target,
-                    evidence,
-                    feedback=feedback,
+                messages = (
+                    build_variant_messages(
+                        target,
+                        evidence,
+                        feedback=feedback,
+                    )
+                    if is_variant
+                    else build_generation_messages(
+                        target,
+                        evidence,
+                        feedback=feedback,
+                    )
                 )
                 text = await self._call_llm(
                     task,
-                    feature="generate",
+                    feature=generation_feature,
                     messages=messages,
                     temperature=0.7,
                 )
@@ -374,10 +525,15 @@ class QuestionGenerator:
                     TaskStepStatus.RUNNING,
                     "schema",
                     attempts,
-                    {"prompt_version": GENERATION_PROMPT_VERSION},
+                    {"prompt_version": prompt_version},
                 )
                 try:
                     parsed = self._parse_question(text)
+                    if (
+                        target.variant_context is not None
+                        and parsed.type is not target.variant_context.question_type
+                    ):
+                        raise ValueError("输出题型必须与原题一致")
                     points = {
                         point.code: AllowedKnowledgePoint(
                             code=point.code,
@@ -566,9 +722,14 @@ class QuestionGenerator:
         self,
         target: GenerationTarget,
     ) -> tuple[tuple[RetrievalHit, ...], bool]:
+        original_stem = (
+            target.variant_context.original_stem
+            if target.variant_context is not None
+            else ""
+        )
         query = (
             f"{target.primary_point.name} {target.primary_point.code} "
-            f"{target.bloom_level.value}"
+            f"{target.bloom_level.value} {original_stem}"
         )
         try:
             batch = await self._embeddings.embed_texts([query])
@@ -773,6 +934,11 @@ class QuestionGenerator:
                     "evidence_count": accepted.evidence_count,
                     "quality_score": accepted.quality_score,
                 },
+                parent_question_id=(
+                    solved.target.variant_context.parent_question_id
+                    if solved.target.variant_context is not None
+                    else None
+                ),
             )
         )
 
