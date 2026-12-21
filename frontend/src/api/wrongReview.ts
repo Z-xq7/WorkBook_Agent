@@ -1,4 +1,5 @@
 import { apiClient } from "./http";
+import type { GenerationTaskCreated } from "./generation";
 
 export type WrongStatus = "active" | "mastered" | "removed";
 export type ErrorCause = "concept" | "review" | "calculation" | "method";
@@ -8,6 +9,7 @@ export type ReviewedQuestionType =
   | "judge"
   | "fill_blank"
   | "code_fill";
+export type WrongQuestionType = ReviewedQuestionType | "short_answer";
 
 export interface ChoiceOption {
   key: string;
@@ -36,6 +38,7 @@ export interface WrongQuestionQuery {
 export interface WrongQuestion {
   id: string;
   question_id: string;
+  type: WrongQuestionType;
   stem: string;
   options: ChoiceOption[];
   correct_answer: Record<string, unknown>;
@@ -50,6 +53,11 @@ export interface WrongQuestion {
   is_favorite: boolean;
   question_available: boolean;
   last_wrong_at: string;
+}
+
+export interface CreateVariantsInput {
+  error_cause?: ErrorCause | null;
+  count?: 1 | 2 | 3;
 }
 
 export interface WrongQuestionPage {
@@ -158,5 +166,17 @@ export function finishReview(
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey },
     body: { answer, duration_ms: durationMs },
+  });
+}
+
+export function createVariants(
+  wrongId: string,
+  input: CreateVariantsInput,
+  idempotencyKey: string,
+): Promise<GenerationTaskCreated> {
+  return apiClient.request(`/wrong-questions/${wrongId}/variants`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: input,
   });
 }

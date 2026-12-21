@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 
+import type { GenerationTaskCreated } from "@/api/generation";
 import { ApiError } from "@/api/http";
 import {
   finishReview,
@@ -17,6 +19,7 @@ import {
   type WrongQuestionQuery,
   type WrongStatus,
 } from "@/api/wrongReview";
+import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
 
 type Tab = "wrong" | "today";
 interface WrongFilters {
@@ -29,6 +32,7 @@ interface WrongFilters {
 }
 
 const pageSize = 20;
+const router = useRouter();
 const tab = ref<Tab>("wrong");
 const wrong = ref<WrongQuestion[]>([]);
 const wrongTotal = ref(0);
@@ -53,6 +57,7 @@ const filters = ref<WrongFilters>({
   to: "",
   search: "",
 });
+const variantWrong = ref<WrongQuestion | null>(null);
 let loadSequence = 0;
 
 const totalPages = computed(() => Math.max(1, Math.ceil(wrongTotal.value / pageSize)));
@@ -423,6 +428,28 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function canGenerateVariant(item: WrongQuestion): boolean {
+  return (
+    item.question_available &&
+    item.type !== "short_answer" &&
+    item.type in typeLabels
+  );
+}
+
+function openVariantDialog(item: WrongQuestion): void {
+  if (canGenerateVariant(item)) {
+    variantWrong.value = item;
+  }
+}
+
+async function variantCreated(created: GenerationTaskCreated): Promise<void> {
+  variantWrong.value = null;
+  await router.push({
+    name: "generate",
+    query: { task: created.task_id },
+  });
+}
+
 onMounted(() => {
   void load();
 });
@@ -605,6 +632,15 @@ onMounted(() => {
               @click="updateFavorite(item)"
             >
               {{ item.is_favorite ? "取消收藏" : "收藏" }}
+            </button>
+            <button
+              v-if="canGenerateVariant(item)"
+              class="primary-action"
+              type="button"
+              :disabled="Boolean(busy[item.id])"
+              @click="openVariantDialog(item)"
+            >
+              生成变式练习
             </button>
             <button
               class="quiet-button quiet-button--danger"
@@ -864,5 +900,13 @@ onMounted(() => {
         <p>完成今日安排后，下一轮计划会按答题结果自动生成。</p>
       </div>
     </section>
+
+    <VariantGenerationDialog
+      v-if="variantWrong"
+      :key="variantWrong.id"
+      :wrong="variantWrong"
+      @close="variantWrong = null"
+      @created="variantCreated"
+    />
   </section>
 </template>

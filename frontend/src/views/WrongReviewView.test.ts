@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/http";
@@ -19,10 +20,12 @@ vi.mock("@/api/wrongReview", async (importOriginal) => {
     updateWrongCause: vi.fn(),
     todayReviews: vi.fn(),
     finishReview: vi.fn(),
+    createVariants: vi.fn(),
   };
 });
 
 import {
+  createVariants,
   finishReview,
   listWrong,
   removeWrong,
@@ -34,6 +37,7 @@ import {
 const wrongItem: WrongQuestion = {
   id: "wrong-1",
   question_id: "question-1",
+  type: "single_choice",
   stem: "闭包中的自由变量在何时绑定？",
   options: [
     { key: "A", text: "函数定义时" },
@@ -112,6 +116,22 @@ function mockWrongPage(total = 1) {
   });
 }
 
+async function mountView() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/wrong", name: "wrong-review", component: { template: "<div />" } },
+      { path: "/generate", name: "generate", component: { template: "<div />" } },
+    ],
+  });
+  await router.push("/wrong");
+  await router.isReady();
+  const wrapper = mount(WrongReviewView, {
+    global: { plugins: [router] },
+  });
+  return { wrapper, router };
+}
+
 describe("错题复习页面", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -129,11 +149,18 @@ describe("错题复习页面", () => {
       id: "wrong-1",
       error_cause: "method",
     });
+    vi.mocked(createVariants).mockResolvedValue({
+      task_id: "task-variant-1",
+      exercise_id: "exercise-variant-1",
+      status: "pending",
+      queued: false,
+      queue_position: null,
+    });
   });
 
   it("按筛选条件查询并支持分页", async () => {
     mockWrongPage(41);
-    const wrapper = mount(WrongReviewView);
+    const { wrapper } = await mountView();
     await flushPromises();
 
     await wrapper.get('input[aria-label="搜索错题"]').setValue("闭包");
@@ -177,7 +204,7 @@ describe("错题复习页面", () => {
         }),
       )
       .mockResolvedValueOnce(reviewResult);
-    const wrapper = mount(WrongReviewView);
+    const { wrapper } = await mountView();
     await flushPromises();
     await wrapper.get("#today-review-tab").trigger("click");
     await flushPromises();
@@ -248,7 +275,7 @@ describe("错题复习页面", () => {
       ...reviewResult,
       plan_id: planId,
     }));
-    const wrapper = mount(WrongReviewView);
+    const { wrapper } = await mountView();
     await flushPromises();
     await wrapper.get("#today-review-tab").trigger("click");
     await flushPromises();
@@ -293,7 +320,7 @@ describe("错题复习页面", () => {
       new ApiError(503, "REQUEST_FAILED", "移除失败"),
     );
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const wrapper = mount(WrongReviewView);
+    const { wrapper } = await mountView();
     await flushPromises();
 
     expect(wrapper.get("article").classes()).toContain("wrong-card--unavailable");
@@ -318,10 +345,64 @@ describe("错题复习页面", () => {
     vi.mocked(todayReviews).mockRejectedValue(
       new ApiError(503, "REQUEST_FAILED", "今日复习暂时不可用"),
     );
-    const wrapper = mount(WrongReviewView);
+    const { wrapper } = await mountView();
     await flushPromises();
 
     expect(wrapper.findAll(".wrong-card")[0]!.text()).toContain(wrongItem.stem);
     expect(wrapper.get('[role="alert"]').text()).toContain("今日复习数量暂不可用");
+  });
+
+  it("客观题显示变式入口并在创建成功后跳转生成进度页", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [{ ...wrongItem, type: "judge" }],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    const { wrapper, router } = await mountView();
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "生成变式练习")!
+      .trigger("click");
+    await wrapper.get('[aria-label="变式错因"]').setValue("method");
+    await wrapper.get("form.variant-dialog__form").trigger("submit");
+    await flushPromises();
+
+    expect(createVariants).toHaveBeenCalledWith(
+      "wrong-1",
+      { error_cause: "method", count: 2 },
+      expect.any(String),
+    );
+    expect(router.currentRoute.value.name).toBe("generate");
+    expect(router.currentRoute.value.query.task).toBe("task-variant-1");
+  });
+
+  it.each([
+    { type: "short_answer" as const, available: true },
+    { type: "judge" as const, available: false },
+  ])("不支持的题型或下架题不显示变式入口：$type/$available", async ({
+    type,
+    available,
+  }) => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [
+        {
+          ...wrongItem,
+          type,
+          question_available: available,
+        },
+      ],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    const { wrapper } = await mountView();
+    await flushPromises();
+
+    expect(
+      wrapper.findAll("button").some((button) => button.text() === "生成变式练习"),
+    ).toBe(false);
   });
 });

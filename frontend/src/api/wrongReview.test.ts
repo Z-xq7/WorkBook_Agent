@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "./http";
 import {
+  createVariants,
   finishReview,
   listWrong,
   removeWrong,
@@ -96,5 +97,31 @@ describe("错题复习接口", () => {
         },
       },
     );
+  });
+
+  it("创建变式任务并携带完整参数与幂等键", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue({
+      task_id: "task-1",
+      exercise_id: "exercise-1",
+      status: "pending",
+      queued: false,
+      queue_position: null,
+    });
+
+    const result = await createVariants(
+      "wrong-1",
+      { error_cause: "method", count: 2 },
+      "variant-key-00001",
+    );
+
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/wrong-questions/wrong-1/variants",
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": "variant-key-00001" },
+        body: { error_cause: "method", count: 2 },
+      },
+    );
+    expect(result.task_id).toBe("task-1");
   });
 });
