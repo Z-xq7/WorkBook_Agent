@@ -21,6 +21,14 @@ const auth = useAuthStore();
         </RouterLink>
       </section>
       <section class="status-card status-card--review">
+        <span class="status-card__index">薄弱点推荐</span>
+        <h2>按学情找出最值得先练的 3 个考点</h2>
+        <p>结合分层掌握度、近 14 天正确率与前序归因，给出补前驱、攻当前、巩固三条路径。</p>
+        <RouterLink class="secondary-action status-card__link" to="/recommendations">
+          查看薄弱点推荐
+        </RouterLink>
+      </section>
+      <section class="status-card status-card--review">
         <span class="status-card__index">错题复习</span>
         <h2>按间隔节奏巩固尚未掌握的题目</h2>
         <p>查看错题本与到期复习，逐题核对解析、掌握度变化和下一轮日期。</p>

@@ -3565,6 +3565,232 @@ textarea {
   }
 }
 
+/* 薄弱点推荐 */
+.recommendation-workspace {
+  display: grid;
+  gap: 18px;
+}
+
+.recommendation-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.recommendation-card {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  padding: 20px 22px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: var(--c-card);
+  box-shadow: var(--sh-1);
+}
+
+.recommendation-card__head {
+  display: flex;
+  min-width: 0;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.recommendation-rank {
+  display: grid;
+  min-width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0 7px;
+  border-radius: 10px;
+  place-items: center;
+  color: var(--c-primary);
+  background: var(--c-primary-soft);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.recommendation-card__title {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.recommendation-card__title h2 {
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.recommendation-card__head > .tag {
+  flex: none;
+}
+
+.recommendation-metrics {
+  display: grid;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 14px;
+  background: var(--c-bg);
+}
+
+.recommendation-metrics > div {
+  min-width: 0;
+}
+
+.recommendation-metrics dt {
+  color: var(--c-text-3);
+  font-size: 12px;
+}
+
+.recommendation-metrics dd {
+  margin: 3px 0 0;
+  color: var(--c-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.recommendation-reason {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--c-primary);
+  border-radius: 0 9px 9px 0;
+  color: var(--c-text-2);
+  background: var(--c-primary-softer);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.recommendation-card__error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.recommendation-paths {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.recommendation-path {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-bg);
+}
+
+.recommendation-path--recommended {
+  border-color: #c7c9ff;
+  background: var(--c-primary-softer);
+}
+
+.recommendation-path--unavailable {
+  border-style: dashed;
+}
+
+.recommendation-path__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.recommendation-path__head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.recommendation-path--unavailable .recommendation-path__head h3 {
+  color: var(--c-text-2);
+}
+
+.recommendation-path__reason {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.recommendation-path__actions {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  justify-items: start;
+}
+
+.recommendation-path__actions .helper-copy {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.recommendation-empty {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 24px 22px;
+  border: 1px dashed var(--c-border-2);
+  border-radius: var(--r-lg);
+  background: var(--c-card);
+}
+
+.recommendation-empty strong {
+  font-size: 15px;
+}
+
+.recommendation-empty .helper-copy {
+  max-width: 660px;
+}
+
+.recommendation-error {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.recommendation-error .form-notice {
+  min-width: 0;
+  margin: 0;
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 680px) {
+  .recommendation-card {
+    padding: 18px;
+  }
+
+  .recommendation-card__head {
+    flex-wrap: wrap;
+  }
+
+  .recommendation-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .recommendation-path {
+    padding: 12px 13px;
+  }
+
+  .recommendation-empty {
+    padding: 20px 18px;
+  }
+
+  .recommendation-empty .primary-link {
+    width: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
