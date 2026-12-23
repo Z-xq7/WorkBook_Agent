@@ -38,8 +38,8 @@
 | `questions.type` 约束 | 迁移 `0005` 的检查约束已包含六种题型 | 不改表，不新增迁移 |
 | `GeneratedQuestion` 校验 | 五种客观题与简答题的结构校验均已存在 | 复用，不改字段 |
 | 服务端判分 | 单选、多选、判断、填空、代码填空均有判分处理器 | 复用；代码填空保持大小写敏感 |
-| 生成接口 Schema | `question_counts` 已是题型到数量的字典，单题型 1–20 | 保留；总题量在仓储层统一校验 5–20 |
-| 生成任务仓储 | 只接受 `single_choice`，总量 1–5，参数只写单选数量 | 改为五种题型、总量 5–20、参数保留完整题型数量 |
+| 生成接口 Schema | `question_counts` 是题型到数量的字典，单题型 1–20，非法键/值由 Pydantic 拦截成通用 `VALIDATION_ERROR` | 改为 `dict[str, int]`，题型白名单与数量规则下沉仓储层，返回专用错误码 |
+| 生成任务仓储 | 只接受 `single_choice`，总量 1–5，参数只写单选数量 | 改为五种题型、单题型 1–20、总量 5–20，参数保留完整题型数量 |
 | 生成提示词 | 版本 `generation.single_choice.v2`，系统提示写死“只生成单选题” | 升级为按题型构建，版本 `generation.objective.v3` |
 | 生成管线 | `GenerationTarget` 无题型字段，只按考点与层次构造 | 增加题型字段，输出题型不匹配按结构错误重试 |
 | 确定性假模型 | 已能按提示词里的 `question_type` 输出五种题型 | 生成提示词补 `question_type` 字段后直接复用 |
@@ -85,6 +85,13 @@
 - 理由：FR-04-09-5 明确写的是 90 秒可配置；在没有真实模型 15 题实测数据前直接改默认值，等于用猜测替代测量。
 - 风险与验证：15–20 题在真实模型下可能触及 90 秒；实施完成后用 DeepSeek Flash 跑一次 15 题混合生成，记录耗时与成功率。若实测超时率明显偏高，再单独提出配置默认值调整（改 `.env.example` 与配置默认值），不在测试中伪造通过。
 
+### 4.7 题型白名单与数量规则下沉到仓储层
+
+- 现状：请求 Schema 用 `dict[QuestionType, int]` 并在 Pydantic 里拦截 1–20；未知题型和越界数量会在进入仓储前失败，且全局 `RequestValidationError` 处理器把它们统一改成 `VALIDATION_ERROR` / “请求参数无效”，拿不到专用错误码与文案。
+- 选择：请求 Schema 的 `question_counts` 改为 `dict[str, int]`；应用命令同样保存字符串键，服务层按题型名排序规范化；仓储层负责转成 `QuestionType`、拒绝五种客观题之外的键（含 `short_answer` 与未知键）并校验单题型 1–20、总量 5–20，分别抛出既有领域异常，由接口层映射为 422 专用错误码。Pydantic 只负责请求结构（字段存在、值为整数、字典非空），结构错误仍走 `VALIDATION_ERROR`。
+- 理由：题型支持范围与题量是业务规则，不是 JSON 结构规则；集中到仓储后一个入口即可给出稳定错误码与中文文案，前端直接展示服务端 `message`，也便于将来从配置中心调整题量范围。
+- 代价：改动 `GenerationTaskCreateRequest`、`CreateGenerationTaskCommand` 的字段类型与仓储循环；字符串键的排序、哈希与既有幂等指纹保持一致（`QuestionType` 是字符串枚举，序列化值不变）。不修改全局错误处理器，避免波及全系统其他接口。
+
 ## 5. 接口契约
 
 ### 5.1 创建生成任务
@@ -109,9 +116,9 @@
 
 校验规则：
 
-- 必填 `subject_id`、非空考点列表、`question_counts` 至少一项；考点总数上限 20 保持不变。
-- `question_counts` 的键必须是五种客观题之一；值为整数且 1–20（Pydantic 层先拦非正整数与超过 20 的值）。
-- 所有值之和必须在 5–20；不满足返回 422 `GENERATION_COUNT_NOT_SUPPORTED`，文案“总题量必须在 5 到 20 之间”。
+- 必填 `subject_id`、非空考点列表、`question_counts` 非空字典；考点总数上限 20 保持不变。
+- 请求 Schema 层（Pydantic）：`question_counts` 为 `dict[str, int]`，值必须为整数；字段缺失、非整数、字典为空等结构错误返回 422 `VALIDATION_ERROR`。
+- 仓储层按 4.7 节：键必须是五种客观题之一；每种题型数量为 1–20 的整数（拒绝布尔值）；所有值之和必须在 5–20。
 - 其余课程、考点、难度、认知层次校验与错误码不变。
 - 幂等请求哈希已包含完整 `question_counts` 字典，无需改动；同键不同题型配比视为不同请求并返回 409。
 
@@ -160,11 +167,11 @@
 
 | 场景 | 错误码 | HTTP | 文案 |
 |---|---|---|---|
-| 题型不在五种客观题内 | `GENERATION_TYPE_NOT_SUPPORTED` | 422 | 当前只支持单选、多选、判断、填空、代码填空五种客观题 |
-| 单题型数量非 1–20 的整数 | Pydantic 校验错误 | 422 | 题型数量必须在 1 到 20 之间 |
-| 总题量不在 5–20 | `GENERATION_COUNT_NOT_SUPPORTED` | 422 | 总题量必须在 5 到 20 之间 |
+| 题型不在五种客观题内（含 `short_answer` 与未知键） | `GENERATION_TYPE_NOT_SUPPORTED` | 422 | 当前只支持单选、多选、判断、填空、代码填空五种客观题 |
+| 单题型数量非 1–20 的整数，或总题量不在 5–20 | `GENERATION_COUNT_NOT_SUPPORTED` | 422 | 每种题型数量必须在 1 到 20 之间，且总题量必须在 5 到 20 之间 |
+| 请求结构错误（缺字段、非整数、空字典等） | `VALIDATION_ERROR` | 422 | 请求参数无效 |
 
-错误码名称不变，仅更新文案与判定范围；现有前端错误提示直接展示后端 `message`。
+错误码名称不变，仅更新文案与判定范围；现有前端错误提示直接展示后端 `message`。原 `GenerationTypeNotSupported` 与 `GenerationCountNotSupported` 的默认文案同步更新。
 
 ## 7. 前端设计
 
