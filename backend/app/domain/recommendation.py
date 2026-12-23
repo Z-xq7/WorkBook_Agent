@@ -210,7 +210,11 @@ def _evaluate(
         prerequisite_scope_name: str | None = suspect.kp_name
         prerequisite_scope_bloom: BloomLevel | None = scope_bloom
     else:
-        if has_prerequisite_evidence and attribution.suspect_kp_id is not None:
+        if (
+            attribution is not None
+            and attribution.conclusion == AttributionConclusion.PREREQUISITE_WEAK
+            and attribution.suspect_kp_id is not None
+        ):
             prerequisite_reason = "原归因前驱已停用或不存在，暂时不能补前驱。"
         else:
             prerequisite_reason = "暂未发现同层前驱归因证据，不需要先补前驱。"

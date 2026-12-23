@@ -28,6 +28,11 @@ from app.application.generation_ports import (
     IdempotencyKeyConflict,
     ModelUsage,
 )
+from app.application.recommendation_ports import (
+    CreateRecommendationTaskCommand,
+    RecommendationPathUnavailable,
+    RecommendationPointNotFound,
+)
 from app.application.variant_ports import (
     CreateVariantTaskCommand,
     VariantCauseRequired,
@@ -40,6 +45,10 @@ from app.domain.questions import (
     GeneratedQuestion,
     QuestionType,
     normalize_question_stem,
+)
+from app.domain.recommendation import (
+    recommend,
+    recommendation_question_counts,
 )
 from app.domain.variant import (
     VariantCause,
@@ -67,6 +76,7 @@ from app.infrastructure.wrong_review_models import WrongQuestionRecord
 
 IDEMPOTENCY_OPERATION = "generation.create"
 VARIANT_IDEMPOTENCY_OPERATION = "variant.create"
+RECOMMENDATION_IDEMPOTENCY_OPERATION = "recommendation.create"
 IDEMPOTENCY_TTL = timedelta(hours=24)
 GENERATION_CLAIM_LOCK = 7_465_432_109_321
 
@@ -175,6 +185,102 @@ class SqlAlchemyGenerationTaskStore:
             )
             return await self._create_task_records(
                 draft,
+                idempotency=idempotency,
+                now=now,
+            )
+
+    async def create_recommendation_task(
+        self,
+        *,
+        user_id: UUID,
+        idempotency_key: str,
+        request_hash: str,
+        command: CreateRecommendationTaskCommand,
+        model: str,
+        global_limit: int,
+    ) -> GenerationTaskCreated:
+        # 延迟导入避免推荐仓储与生成仓储在模块加载期互相引用
+        from app.infrastructure.recommendation_store import (
+            load_recommendation_points,
+        )
+
+        async with self._session.begin():
+            now = datetime.now(UTC)
+            idempotency, replay = await self._begin_task_creation(
+                user_id=user_id,
+                operation=RECOMMENDATION_IDEMPOTENCY_OPERATION,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+                global_limit=global_limit,
+                now=now,
+            )
+            if replay is not None:
+                return replay
+            points = await load_recommendation_points(
+                self._session,
+                user_id=user_id,
+                subject_id=None,
+                now=now,
+            )
+            if not any(point.kp_id == command.kp_id for point in points):
+                raise RecommendationPointNotFound()
+            items = recommend(points, now=now)
+            item = next(
+                (value for value in items if value.kp_id == command.kp_id),
+                None,
+            )
+            option = (
+                None
+                if item is None
+                else next(
+                    (
+                        candidate
+                        for candidate in item.paths
+                        if candidate.path == command.path
+                    ),
+                    None,
+                )
+            )
+            if item is None or option is None or not option.applicable:
+                raise RecommendationPathUnavailable()
+            if option.scope_kp_id is None or option.bloom_level is None:
+                raise RecommendationPathUnavailable()
+            generation_command = CreateGenerationTaskCommand(
+                subject_id=item.subject_id,
+                knowledge_point_ids=(option.scope_kp_id,),
+                question_counts=recommendation_question_counts(),
+                difficulty=None,
+                bloom_levels=(option.bloom_level,),
+                model=model,
+            )
+            target_count, params, scope_hash = await self._prepare_command(
+                generation_command
+            )
+            task_params: dict[str, object] = {
+                **params,
+                "recommendation_context": {
+                    "target_kp_id": str(item.kp_id),
+                    "path": option.path.value,
+                    "scope_kp_id": str(option.scope_kp_id),
+                },
+            }
+            return await self._create_task_records(
+                _TaskDraft(
+                    user_id=user_id,
+                    idempotency_key=idempotency_key,
+                    idempotency_operation=RECOMMENDATION_IDEMPOTENCY_OPERATION,
+                    request_hash=request_hash,
+                    audit_action="recommendation_task_created",
+                    subject_id=item.subject_id,
+                    source="recommendation",
+                    task_type=TaskType.GENERATE,
+                    target_count=target_count,
+                    params=task_params,
+                    exercise_params=task_params,
+                    scope_hash=scope_hash,
+                    model=model,
+                    global_limit=global_limit,
+                ),
                 idempotency=idempotency,
                 now=now,
             )

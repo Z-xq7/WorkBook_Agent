@@ -20,6 +20,7 @@ from app.interfaces.http import (
     knowledge,
     knowledge_base,
     mastery,
+    recommendations,
     review,
     wrong_review,
 )
@@ -96,6 +97,7 @@ def create_app(
     app.include_router(exercises.router, prefix="/api/v1")
     app.include_router(review.router, prefix="/api/v1")
     app.include_router(mastery.router, prefix="/api/v1")
+    app.include_router(recommendations.router, prefix="/api/v1")
     app.include_router(wrong_review.router, prefix="/api/v1")
     app.include_router(variants_http.router, prefix="/api/v1")
 

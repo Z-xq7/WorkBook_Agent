@@ -17,6 +17,7 @@ from app.application.exercise_query import ExerciseQueryService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
+from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
 from app.application.variant_task_service import VariantTaskService
 from app.core.security import PasswordHasher
@@ -31,6 +32,7 @@ from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
+from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
 from app.infrastructure.wrong_review_store import WrongReviewStore
@@ -161,6 +163,19 @@ async def get_variant_task_service(
             store=SqlAlchemyGenerationTaskStore(session),
             model=settings.llm_model,
             global_limit=settings.llm_global_task_concurrency,
+        )
+
+
+async def get_recommendation_service(
+    request: Request,
+) -> AsyncIterator[RecommendationService]:
+    settings = request.app.state.settings
+    async with request.app.state.session_factory() as session:
+        yield RecommendationService(
+            store=SqlAlchemyRecommendationStore(session),
+            model=settings.llm_model,
+            global_limit=settings.llm_global_task_concurrency,
+            clock=request.app.state.clock,
         )
 
 

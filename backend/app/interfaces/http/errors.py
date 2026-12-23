@@ -43,6 +43,10 @@ from app.application.knowledge_ports import (
     KnowledgeRecordNotFound,
     KnowledgeRelationConflict,
 )
+from app.application.recommendation_ports import (
+    RecommendationPathUnavailable,
+    RecommendationPointNotFound,
+)
 from app.application.review_ports import QuestionNotFound
 from app.application.variant_ports import (
     VariantCauseRequired,
@@ -275,6 +279,28 @@ def install_error_handlers(app: FastAPI) -> None:
                 "existing_exercise_id": str(error.existing_exercise_id),
                 "existing_task_id": str(error.existing_task_id),
             },
+        )
+
+    @app.exception_handler(RecommendationPointNotFound)
+    async def handle_recommendation_point_not_found(
+        request: Request, error: RecommendationPointNotFound
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            404,
+            error.code,
+            error.message,
+        )
+
+    @app.exception_handler(RecommendationPathUnavailable)
+    async def handle_recommendation_path_unavailable(
+        request: Request, error: RecommendationPathUnavailable
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            error.code,
+            error.message,
         )
 
     @app.exception_handler(VariantCauseRequired)

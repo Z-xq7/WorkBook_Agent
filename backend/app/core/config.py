@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-flash"
     llm_timeout_seconds: float = 30.0
     llm_question_timeout_seconds: float = 20.0
-    llm_task_timeout_seconds: float = 90.0
+    llm_task_timeout_seconds: float = 180.0
     llm_heartbeat_timeout_seconds: float = 60.0
     llm_max_concurrency: int = 3
     llm_global_task_concurrency: int = 5
