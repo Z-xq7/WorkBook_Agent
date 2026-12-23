@@ -17,6 +17,7 @@ import HistoryView from "@/views/HistoryView.vue";
 import MasteryView from "@/views/MasteryView.vue";
 import RecommendationView from "@/views/RecommendationView.vue";
 import WrongReviewView from "@/views/WrongReviewView.vue";
+import WorkbookView from "@/views/WorkbookView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -40,6 +41,11 @@ export const routes: RouteRecordRaw[] = [
         path: "generate",
         name: "generate",
         component: GenerationView,
+      },
+      {
+        path: "workbook/new",
+        name: "workbook-new",
+        component: WorkbookView,
       },
       { path: "history", name: "history", component: HistoryView },
       { path: "mastery", name: "mastery", component: MasteryView },

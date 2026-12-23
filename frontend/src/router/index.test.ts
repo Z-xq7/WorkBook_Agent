@@ -124,6 +124,23 @@ describe("role routes", () => {
     expect(router.currentRoute.value.name).toBe("recommendations");
   });
 
+  it("requires login for the workbook assembly workspace", async () => {
+    const router = createAppRouter();
+    await router.push("/workbook/new");
+    expect(router.currentRoute.value.name).toBe("login");
+
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    await router.push("/workbook/new");
+    expect(router.currentRoute.value.name).toBe("workbook-new");
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/workbook/new");
+    expect(router.currentRoute.value.name).toBe("workbook-new");
+  });
+
   it("protects the review workspace with the administrator role", async () => {
     const store = useAuthStore();
     store.accessToken = "student-token";

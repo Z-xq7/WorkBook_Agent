@@ -38,6 +38,7 @@ async function logout(): Promise<void> {
           {{ auth.user.role === "admin" ? "管理首页" : "学习首页" }}
         </RouterLink>
         <RouterLink to="/generate">智能出题</RouterLink>
+        <RouterLink to="/workbook/new">自动组卷</RouterLink>
         <RouterLink to="/history">练习记录</RouterLink>
         <RouterLink to="/mastery">掌握度</RouterLink>
         <RouterLink to="/recommendations">薄弱点推荐</RouterLink>

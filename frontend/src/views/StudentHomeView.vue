@@ -21,6 +21,14 @@ const auth = useAuthStore();
         </RouterLink>
       </section>
       <section class="status-card status-card--review">
+        <span class="status-card__index">自动组卷</span>
+        <h2>从题库按策略选题，秒开练习</h2>
+        <p>按掌握度、难度梯度或随机策略直接组卷，不调用模型，先预览再开始作答。</p>
+        <RouterLink class="secondary-action status-card__link" to="/workbook/new">
+          设置组卷条件
+        </RouterLink>
+      </section>
+      <section class="status-card status-card--review">
         <span class="status-card__index">薄弱点推荐</span>
         <h2>按学情找出最值得先练的 3 个考点</h2>
         <p>结合分层掌握度、近 14 天正确率与前序归因，给出补前驱、攻当前、巩固三条路径。</p>

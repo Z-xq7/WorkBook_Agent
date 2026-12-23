@@ -3791,6 +3791,571 @@ textarea {
   }
 }
 
+/* 自动组卷 */
+.workbook-workspace {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+.workbook-load-error {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.workbook-load-error .form-notice {
+  min-width: 0;
+  margin: 0;
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
+.workbook-layout {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(280px, 370px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.workbook-form {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  align-content: start;
+}
+
+.workbook-fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workbook-fieldset legend {
+  padding: 0;
+  color: var(--c-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workbook-scope-modes {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workbook-radio-chip {
+  display: inline-flex;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-full);
+  gap: 6px;
+  align-items: center;
+  color: var(--c-text-2);
+  background: var(--c-bg);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.workbook-radio-chip input,
+.workbook-check-option input,
+.workbook-strategy-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--c-primary);
+}
+
+.workbook-radio-chip--selected {
+  border-color: var(--c-primary);
+  color: var(--c-primary);
+  background: var(--c-primary-softer);
+  font-weight: 600;
+}
+
+.workbook-scope-panel {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.workbook-scope-panel .field-hint {
+  margin: 0;
+}
+
+.workbook-required-hint {
+  color: var(--c-warn);
+}
+
+.workbook-check-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+
+.workbook-check-option {
+  display: grid;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  background: var(--c-bg);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.workbook-check-option:hover {
+  border-color: var(--c-border-2);
+  background: var(--c-hover);
+}
+
+.workbook-check-option--selected {
+  border-color: var(--c-primary);
+  background: var(--c-primary-softer);
+}
+
+.workbook-check-option > span {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.workbook-check-option strong {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.workbook-check-option small {
+  color: var(--c-text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.workbook-chapter-group {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.workbook-chapter-group + .workbook-chapter-group {
+  padding-top: 10px;
+  border-top: 1px solid var(--c-border);
+}
+
+.workbook-chapter-group h3 {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.workbook-strategy-list {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.workbook-strategy-option {
+  display: grid;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  background: var(--c-bg);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.workbook-strategy-option input {
+  margin-top: 2px;
+}
+
+.workbook-strategy-option > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.workbook-strategy-option strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workbook-strategy-option small {
+  color: var(--c-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.workbook-strategy-option--selected {
+  border-color: var(--c-primary);
+  background: var(--c-primary-softer);
+}
+
+.workbook-count-input {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  align-items: center;
+}
+
+.workbook-count-input input {
+  width: 100%;
+  min-width: 0;
+}
+
+.workbook-count-input > span {
+  flex: none;
+  color: var(--c-text-2);
+  font-size: 12.5px;
+}
+
+.workbook-preview-button {
+  width: 100%;
+}
+
+.workbook-result-column {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  align-content: start;
+}
+
+.workbook-result-column > .form-notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbook-preview {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.workbook-summary {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding: 13px 15px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-primary-softer);
+}
+
+.workbook-summary__stat {
+  color: var(--c-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.workbook-summary__offline {
+  color: var(--c-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workbook-summary .helper-copy {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.workbook-checks {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.workbook-check {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  align-content: start;
+  background: var(--c-bg);
+}
+
+.workbook-check h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workbook-check p {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.workbook-covered-list {
+  display: grid;
+  margin: 0;
+  padding-left: 18px;
+  gap: 3px;
+  color: var(--c-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.workbook-note-block {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 11px 13px;
+  border-left: 3px solid var(--c-primary);
+  border-radius: 0 9px 9px 0;
+  background: var(--c-bg);
+}
+
+.workbook-note-block h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workbook-note-block ul {
+  display: grid;
+  margin: 0;
+  padding-left: 18px;
+  gap: 4px;
+  color: var(--c-text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.workbook-gaps {
+  border-left-color: var(--c-warn);
+  background: var(--c-warn-soft);
+}
+
+.workbook-gaps .secondary-action {
+  margin-top: 4px;
+  justify-self: start;
+}
+
+.workbook-items {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.workbook-empty {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  justify-items: start;
+  padding: 22px 20px;
+  border: 1px dashed var(--c-border-2);
+  border-radius: var(--r-md);
+  background: var(--c-bg);
+}
+
+.workbook-empty strong {
+  font-size: 15px;
+}
+
+.workbook-empty .helper-copy {
+  max-width: 560px;
+}
+
+.workbook-item-list {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 12px;
+  list-style: none;
+}
+
+.workbook-item {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  padding: 15px 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-bg);
+}
+
+.workbook-item__head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workbook-item__number {
+  color: var(--c-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.workbook-item__tags {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.workbook-item__kp {
+  margin: 0;
+  color: var(--c-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.workbook-item h3 {
+  margin: 0;
+  color: var(--c-text);
+  font-size: 14.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.workbook-item__options {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 7px;
+  list-style: none;
+}
+
+.workbook-item__options li {
+  display: grid;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 9px;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  background: var(--c-card);
+}
+
+.workbook-item__options li > span {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  border-radius: 7px;
+  place-items: center;
+  color: var(--c-primary);
+  background: var(--c-primary-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.workbook-item__options p {
+  margin: 1px 0 0;
+  color: var(--c-text-2);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.workbook-confirm-bar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1px solid var(--c-border);
+}
+
+.workbook-confirm-bar > div {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.workbook-confirm-bar .helper-copy {
+  margin-top: 2px;
+}
+
+.workbook-placeholder {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 26px 24px;
+  border-style: dashed;
+}
+
+.workbook-placeholder strong {
+  font-size: 14px;
+}
+
+@media (max-width: 960px) {
+  .workbook-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .workbook-form {
+    padding: 18px;
+  }
+
+  .workbook-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workbook-item {
+    padding: 13px 12px;
+  }
+
+  .workbook-item__head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .workbook-confirm-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .workbook-confirm-bar .primary-action {
+    width: 100%;
+  }
+
+  .workbook-empty,
+  .workbook-placeholder {
+    padding: 18px 15px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
