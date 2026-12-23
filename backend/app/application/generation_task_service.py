@@ -43,7 +43,7 @@ class GenerationTaskService:
                 question_type: count
                 for question_type, count in sorted(
                     command.question_counts.items(),
-                    key=lambda item: item[0].value,
+                    key=lambda item: item[0],
                 )
             },
             difficulty=command.difficulty,
@@ -77,7 +77,7 @@ class GenerationTaskService:
                 str(value) for value in command.knowledge_point_ids
             ],
             "question_counts": {
-                question_type.value: count
+                question_type: count
                 for question_type, count in command.question_counts.items()
             },
             "difficulty": (

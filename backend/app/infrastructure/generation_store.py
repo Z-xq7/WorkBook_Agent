@@ -89,6 +89,15 @@ class _TaskDraft:
     global_limit: int
 
 
+_OBJECTIVE_QUESTION_TYPES: tuple[QuestionType, ...] = (
+    QuestionType.SINGLE_CHOICE,
+    QuestionType.MULTIPLE_CHOICE,
+    QuestionType.JUDGE,
+    QuestionType.FILL_BLANK,
+    QuestionType.CODE_FILL,
+)
+
+
 class SqlAlchemyGenerationTaskStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -1125,16 +1134,23 @@ class SqlAlchemyGenerationTaskStore:
                 question_type = QuestionType(raw_type)
             except ValueError:
                 raise GenerationTypeNotSupported() from None
-            if question_type is not QuestionType.SINGLE_CHOICE:
+            if question_type not in _OBJECTIVE_QUESTION_TYPES:
                 raise GenerationTypeNotSupported()
-            if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+            if (
+                isinstance(count, bool)
+                or not isinstance(count, int)
+                or not 1 <= count <= 20
+            ):
                 raise GenerationCountNotSupported()
             normalized_counts[question_type] = count
-        target_count = normalized_counts.get(QuestionType.SINGLE_CHOICE, 0)
-        if not 1 <= target_count <= 5:
+        target_count = sum(normalized_counts.values())
+        if not 5 <= target_count <= 20:
             raise GenerationCountNotSupported()
-        if sum(normalized_counts.values()) != target_count:
-            raise GenerationCountNotSupported()
+        ordered_counts = {
+            question_type.value: normalized_counts[question_type]
+            for question_type in _OBJECTIVE_QUESTION_TYPES
+            if question_type in normalized_counts
+        }
 
         difficulty = (
             Difficulty(primary.reference_difficulty)
@@ -1158,7 +1174,7 @@ class SqlAlchemyGenerationTaskStore:
             "subject_id": str(command.subject_id),
             "knowledge_point_ids": [str(value) for value in point_ids],
             "primary_knowledge_point_id": str(primary.id),
-            "question_counts": {"single_choice": target_count},
+            "question_counts": ordered_counts,
             "difficulty": difficulty.value,
             "difficulty_mode": "auto" if command.difficulty is None else "fixed",
             "bloom_levels": [level.value for level in bloom_levels],

@@ -176,7 +176,7 @@ async def create_generation_task(
             command=CreateGenerationTaskCommand(
                 subject_id=harness.subject_id,
                 knowledge_point_ids=(harness.point_id,),
-                question_counts={QuestionType.SINGLE_CHOICE: 1},
+                question_counts={QuestionType.SINGLE_CHOICE.value: 5},
                 difficulty=Difficulty.BASIC,
                 bloom_levels=(),
                 model="deepseek-flash",
@@ -281,7 +281,7 @@ async def test_generation_worker_processes_task_and_stops_gracefully(
     async with harness.sessions() as session:
         assert (
             await session.scalar(select(func.count()).select_from(QuestionRecord))
-        ) == 1
+        ) == 5
 
 
 @pytest.mark.asyncio
@@ -321,13 +321,13 @@ async def test_two_generation_workers_claim_and_process_once(
     async with harness.sessions() as session:
         assert (
             await session.scalar(select(func.count()).select_from(QuestionRecord))
-        ) == 1
+        ) == 5
         usages = list(
             await session.scalars(
                 select(ModelUsageRecord).where(ModelUsageRecord.task_id == task_id)
             )
         )
-        assert len([row for row in usages if row.feature == "generate"]) == 1
+        assert len([row for row in usages if row.feature == "generate"]) == 5
 
 
 @pytest.mark.asyncio

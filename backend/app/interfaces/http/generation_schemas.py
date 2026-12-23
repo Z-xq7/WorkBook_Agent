@@ -6,12 +6,11 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from app.application.generation_ports import GenerationTaskView
 from app.domain.generation import TaskStatus
 from app.domain.knowledge import BloomLevel
-from app.domain.questions import QuestionType
 
 
 class StrictSchema(BaseModel):
@@ -21,7 +20,7 @@ class StrictSchema(BaseModel):
 class GenerationTaskCreateRequest(StrictSchema):
     subject_id: UUID
     knowledge_point_ids: list[UUID] = Field(min_length=1, max_length=20)
-    question_counts: dict[QuestionType, int] = Field(min_length=1)
+    question_counts: dict[str, StrictInt] = Field(min_length=1)
     difficulty: Literal["auto", "basic", "intermediate", "advanced"] = "auto"
     bloom_levels: list[BloomLevel] = Field(default_factory=list, max_length=4)
 
@@ -30,13 +29,6 @@ class GenerationTaskCreateRequest(StrictSchema):
     def unique_points(cls, values: list[UUID]) -> list[UUID]:
         if len(set(values)) != len(values):
             raise ValueError("关联考点不能重复")
-        return values
-
-    @field_validator("question_counts")
-    @classmethod
-    def valid_counts(cls, values: dict[QuestionType, int]) -> dict[QuestionType, int]:
-        if any(isinstance(count, bool) or not 1 <= count <= 20 for count in values.values()):
-            raise ValueError("题型数量必须在 1 到 20 之间")
         return values
 
     @field_validator("bloom_levels")

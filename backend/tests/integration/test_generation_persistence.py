@@ -31,6 +31,7 @@ from app.core.db import create_engine, create_session_factory
 from app.domain.generation import TaskStatus
 from app.domain.questions import QuestionType
 from app.infrastructure.db import UserRecord
+from app.infrastructure.generation_models import GenerationTaskRecord
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_models import (
     ChapterRecord,
@@ -163,12 +164,12 @@ def command(
     harness: GenerationHarness,
     *,
     point_ids: tuple[UUID, ...] | None = None,
-    count: int = 2,
+    count: int = 5,
 ) -> CreateGenerationTaskCommand:
     return CreateGenerationTaskCommand(
         subject_id=harness.ids.subject,
         knowledge_point_ids=point_ids or (harness.ids.points[0],),
-        question_counts={QuestionType.SINGLE_CHOICE: count},
+        question_counts={QuestionType.SINGLE_CHOICE.value: count},
         difficulty=None,
         bloom_levels=(),
         model="deepseek-flash",
@@ -280,7 +281,7 @@ async def test_create_task_creates_exercise_task_and_idempotency_together(
     exercise = exercises[0]
     assert exercise["source"] == "generation"
     assert exercise["status"] == "preparing"
-    assert exercise["total_count"] == 2
+    assert exercise["total_count"] == 5
     expected_hash = hashlib.sha256(
         ",".join(sorted(str(value) for value in (harness.ids.points[0],))).encode()
     ).hexdigest()
@@ -308,7 +309,7 @@ async def test_create_task_creates_exercise_task_and_idempotency_together(
     assert task_params["exercise_id"] == str(created.exercise_id)
     assert task_progress == {
         "stage": "retrieving",
-        "target": 2,
+        "target": 5,
         "succeeded": 0,
         "failed": 0,
         "details": [],
@@ -392,36 +393,55 @@ async def test_create_task_rejects_unsupported_type_count_scope_and_model(
     base = command(harness)
     async with harness.sessions() as session:
         store = SqlAlchemyGenerationTaskStore(session)
-        with pytest.raises(GenerationTypeNotSupported):
-            await store.create_task(
-                user_id=harness.ids.users[0],
-                idempotency_key="generation-request-type",
-                request_hash="a" * 64,
-                command=CreateGenerationTaskCommand(
-                    subject_id=base.subject_id,
-                    knowledge_point_ids=base.knowledge_point_ids,
-                    question_counts={QuestionType.MULTIPLE_CHOICE: 1},
-                    difficulty=None,
-                    bloom_levels=(),
-                    model="deepseek-flash",
-                ),
-                global_limit=5,
+        for index, counts in enumerate(
+            (
+                {QuestionType.SHORT_ANSWER.value: 5},
+                {"unknown_type": 5},
+                {QuestionType.SINGLE_CHOICE.value: 5, "short_answer": 1},
             )
-        with pytest.raises(GenerationCountNotSupported):
-            await store.create_task(
-                user_id=harness.ids.users[0],
-                idempotency_key="generation-request-count",
-                request_hash="b" * 64,
-                command=CreateGenerationTaskCommand(
-                    subject_id=base.subject_id,
-                    knowledge_point_ids=base.knowledge_point_ids,
-                    question_counts={QuestionType.SINGLE_CHOICE: 6},
-                    difficulty=None,
-                    bloom_levels=(),
-                    model="deepseek-flash",
-                ),
-                global_limit=5,
+        ):
+            with pytest.raises(GenerationTypeNotSupported):
+                await store.create_task(
+                    user_id=harness.ids.users[0],
+                    idempotency_key=f"generation-request-type-{index}",
+                    request_hash="a" * 64,
+                    command=CreateGenerationTaskCommand(
+                        subject_id=base.subject_id,
+                        knowledge_point_ids=base.knowledge_point_ids,
+                        question_counts=counts,
+                        difficulty=None,
+                        bloom_levels=(),
+                        model="deepseek-flash",
+                    ),
+                    global_limit=5,
+                )
+        for index, counts in enumerate(
+            (
+                {"single_choice": 4},
+                {"single_choice": 21},
+                {"single_choice": 0, "judge": 5},
+                {"single_choice": -1, "judge": 6},
+                {"single_choice": 1, "judge": 0, "code_fill": 4},
+                {"single_choice": 5, "judge": 16},
+                {"single_choice": 20, "fill_blank": 1},
+                {"single_choice": True, "judge": 4},
             )
+        ):
+            with pytest.raises(GenerationCountNotSupported):
+                await store.create_task(
+                    user_id=harness.ids.users[0],
+                    idempotency_key=f"generation-request-count-{index}",
+                    request_hash="b" * 64,
+                    command=CreateGenerationTaskCommand(
+                        subject_id=base.subject_id,
+                        knowledge_point_ids=base.knowledge_point_ids,
+                        question_counts=counts,
+                        difficulty=None,
+                        bloom_levels=(),
+                        model="deepseek-flash",
+                    ),
+                    global_limit=5,
+                )
         with pytest.raises(GenerationScopeInvalid):
             await store.create_task(
                 user_id=harness.ids.users[0],
@@ -430,7 +450,7 @@ async def test_create_task_rejects_unsupported_type_count_scope_and_model(
                 command=CreateGenerationTaskCommand(
                     subject_id=uuid4(),
                     knowledge_point_ids=(uuid4(),),
-                    question_counts={QuestionType.SINGLE_CHOICE: 1},
+                    question_counts={"single_choice": 5},
                     difficulty=None,
                     bloom_levels=(),
                     model="deepseek-flash",
@@ -445,13 +465,45 @@ async def test_create_task_rejects_unsupported_type_count_scope_and_model(
                 command=CreateGenerationTaskCommand(
                     subject_id=base.subject_id,
                     knowledge_point_ids=base.knowledge_point_ids,
-                    question_counts={QuestionType.SINGLE_CHOICE: 1},
+                    question_counts={"single_choice": 5},
                     difficulty=None,
                     bloom_levels=(),
                     model="another-model",
                 ),
                 global_limit=5,
             )
+    async with harness.sessions() as session:
+        created = await SqlAlchemyGenerationTaskStore(session).create_task(
+            user_id=harness.ids.users[0],
+            idempotency_key="generation-request-mixed",
+            request_hash="e" * 64,
+            command=CreateGenerationTaskCommand(
+                subject_id=base.subject_id,
+                knowledge_point_ids=base.knowledge_point_ids,
+                question_counts={
+                    "fill_blank": 2,
+                    "single_choice": 5,
+                    "judge": 3,
+                    "code_fill": 2,
+                    "multiple_choice": 3,
+                },
+                difficulty=None,
+                bloom_levels=(),
+                model="deepseek-flash",
+            ),
+            global_limit=5,
+        )
+        task = await session.get(GenerationTaskRecord, created.task_id)
+        assert task is not None
+        assert task.params["question_counts"] == {
+            "single_choice": 5,
+            "multiple_choice": 3,
+            "judge": 3,
+            "fill_blank": 2,
+            "code_fill": 2,
+        }
+        assert task.progress["target"] == 15
+        assert task.progress["succeeded"] == 0
 
 
 @pytest.mark.asyncio
@@ -563,7 +615,7 @@ async def test_heartbeat_cancel_and_expiry_preserve_progress_semantics(
             {"stage": "generating"},
         )
         merged = await store.get_task_for_user(first.task_id, harness.ids.users[0])
-        assert merged.progress["target"] == 2
+        assert merged.progress["target"] == 5
         assert merged.progress["stage"] == "generating"
         cancelled = await store.cancel_task(first.task_id, harness.ids.users[0])
         assert cancelled.status is TaskStatus.CANCELLED
@@ -573,7 +625,7 @@ async def test_heartbeat_cancel_and_expiry_preserve_progress_semantics(
         await store.heartbeat(
             claimed_second.id,
             "worker-b",
-            {"stage": "generating", "target": 2, "succeeded": 1, "failed": 0},
+            {"stage": "generating", "target": 5, "succeeded": 1, "failed": 0},
         )
         future = datetime.now(UTC) + timedelta(minutes=5)
         assert await store.expire_stale_tasks(future) == 1

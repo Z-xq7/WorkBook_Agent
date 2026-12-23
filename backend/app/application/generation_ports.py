@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
-from app.domain.questions import GeneratedQuestion, QuestionType
+from app.domain.questions import GeneratedQuestion
 
 
 class GenerationScopeInvalid(Exception):
@@ -23,7 +23,10 @@ class GenerationScopeInvalid(Exception):
 class GenerationTypeNotSupported(Exception):
     code = "GENERATION_TYPE_NOT_SUPPORTED"
 
-    def __init__(self, message: str = "当前阶段只支持单选题") -> None:
+    def __init__(
+        self,
+        message: str = "当前只支持单选、多选、判断、填空、代码填空五种客观题",
+    ) -> None:
         super().__init__(message)
         self.message = message
 
@@ -31,7 +34,10 @@ class GenerationTypeNotSupported(Exception):
 class GenerationCountNotSupported(Exception):
     code = "GENERATION_COUNT_NOT_SUPPORTED"
 
-    def __init__(self, message: str = "当前阶段题量必须在 1 到 5 之间") -> None:
+    def __init__(
+        self,
+        message: str = "每种题型数量必须在 1 到 20 之间，且总题量必须在 5 到 20 之间",
+    ) -> None:
         super().__init__(message)
         self.message = message
 
@@ -70,7 +76,7 @@ class IdempotencyKeyConflict(Exception):
 class CreateGenerationTaskCommand:
     subject_id: UUID
     knowledge_point_ids: tuple[UUID, ...]
-    question_counts: dict[QuestionType, int]
+    question_counts: dict[str, int]
     difficulty: Difficulty | None
     bloom_levels: tuple[BloomLevel, ...]
     model: str = "deepseek-flash"

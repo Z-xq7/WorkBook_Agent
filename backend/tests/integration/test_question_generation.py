@@ -44,7 +44,6 @@ from app.domain.generation import TaskStatus, TaskStepStatus
 from app.domain.knowledge import Difficulty
 from app.domain.questions import (
     QuestionStatus,
-    QuestionType,
     QuestionVisibility,
     normalize_question_stem,
 )
@@ -353,7 +352,8 @@ async def create_and_claim(
     session: AsyncSession,
     *,
     user_id: UUID,
-    count: int = 1,
+    count: int = 5,
+    question_counts: dict[str, int] | None = None,
     key: str = "pipeline-request-001",
 ) -> tuple[SqlAlchemyGenerationTaskStore, GenerationTaskView]:
     store = SqlAlchemyGenerationTaskStore(session)
@@ -364,7 +364,11 @@ async def create_and_claim(
         command=CreateGenerationTaskCommand(
             subject_id=harness.ids.subject,
             knowledge_point_ids=(harness.ids.point,),
-            question_counts={QuestionType.SINGLE_CHOICE: count},
+            question_counts=(
+                question_counts
+                if question_counts is not None
+                else {"single_choice": count}
+            ),
             difficulty=Difficulty.BASIC,
             bloom_levels=(),
             model="deepseek-flash",
@@ -409,7 +413,7 @@ def generator(
 
 
 @pytest.mark.asyncio
-async def test_pipeline_persists_two_private_questions_atomically_with_usage(
+async def test_pipeline_persists_five_private_questions_atomically_with_usage(
     pipeline_harness: PipelineHarness,
 ) -> None:
     harness = pipeline_harness
@@ -418,7 +422,6 @@ async def test_pipeline_persists_two_private_questions_atomically_with_usage(
             harness,
             session,
             user_id=harness.ids.users[0],
-            count=2,
         )
         llm = DeterministicLlmProvider(harness.settings)
         outcome = await generator(harness, session, store, llm=llm).generate(
@@ -427,15 +430,15 @@ async def test_pipeline_persists_two_private_questions_atomically_with_usage(
         )
 
         assert outcome.status is TaskStatus.SUCCEEDED
-        assert outcome.succeeded == 2
+        assert outcome.succeeded == 5
         assert outcome.failed == 0
-        assert len(outcome.question_ids) == 2
+        assert len(outcome.question_ids) == 5
         questions = list(
             await session.scalars(
                 select(QuestionRecord).order_by(QuestionRecord.created_at)
             )
         )
-        assert len(questions) == 2
+        assert len(questions) == 5
         assert {question.type for question in questions} == {"single_choice"}
         assert {question.status for question in questions} == {
             QuestionStatus.AUTO_PASSED.value
@@ -453,38 +456,38 @@ async def test_pipeline_persists_two_private_questions_atomically_with_usage(
                 select(ExerciseItemRecord).order_by(ExerciseItemRecord.seq)
             )
         )
-        assert [item.seq for item in items] == [1, 2]
+        assert [item.seq for item in items] == [1, 2, 3, 4, 5]
         assert all(item.snapshot["disclaimer"] == "AI 生成，仅供练习参考" for item in items)
         exercise = await session.get(ExerciseRecord, task.exercise_id)
         assert exercise is not None
         assert exercise.status == "ongoing"
-        assert exercise.total_count == 2
+        assert exercise.total_count == 5
         tags = list(await session.scalars(select(QuestionKnowledgePointRecord)))
-        assert len(tags) == 2
+        assert len(tags) == 5
         assert all(tag.is_primary for tag in tags)
 
         await session.rollback()
         finished = await store.get_task_for_user(task.id, harness.ids.users[0])
         assert finished.status is TaskStatus.SUCCEEDED
         assert finished.progress["stage"] == "persisting"
-        assert finished.progress["succeeded"] == 2
+        assert finished.progress["succeeded"] == 5
         assert finished.result is not None
-        assert len(finished.result["question_ids"]) == 2
+        assert len(finished.result["question_ids"]) == 5
         assert finished.tokens_in > 0
         assert finished.tokens_out > 0
         assert finished.cost_yuan > 0
 
         usages = list(await session.scalars(select(ModelUsageRecord)))
         assert Counter(row.feature for row in usages) == {
-            "generate": 2,
-            "selfcheck": 2,
-            "scorecard": 2,
+            "generate": 5,
+            "selfcheck": 5,
+            "scorecard": 5,
         }
         assert all(row.status == "success" for row in usages)
         assert all(row.model == "deepseek-flash" for row in usages)
         assert sum(row.input_tokens for row in usages) == finished.tokens_in
         steps = list(await session.scalars(select(TaskStepRecord)))
-        assert [step.question_index for step in steps] == [1, 2]
+        assert [step.question_index for step in steps] == [1, 2, 3, 4, 5]
         assert all(step.status == TaskStepStatus.PASSED.value for step in steps)
         assert all(step.detail["evidence_count"] >= 1 for step in steps)
         assert all(step.detail["dedup_degraded"] is False for step in steps)
@@ -500,7 +503,6 @@ async def test_pipeline_retries_schema_failure_then_allows_partial_success(
             harness,
             session,
             user_id=harness.ids.users[0],
-            count=2,
         )
 
         def override(feature: str, messages: tuple[LlmMessage, ...], call_number: int):
@@ -519,10 +521,10 @@ async def test_pipeline_retries_schema_failure_then_allows_partial_success(
         )
 
         assert outcome.status is TaskStatus.PARTIALLY_SUCCEEDED
-        assert outcome.succeeded == 1
+        assert outcome.succeeded == 4
         assert outcome.failed == 1
         questions = list(await session.scalars(select(QuestionRecord)))
-        assert len(questions) == 1
+        assert len(questions) == 4
         failed_step = await session.scalar(
             select(TaskStepRecord).where(TaskStepRecord.question_index == 2)
         )
@@ -533,7 +535,7 @@ async def test_pipeline_retries_schema_failure_then_allows_partial_success(
         exercise = await session.get(ExerciseRecord, task.exercise_id)
         assert exercise is not None
         assert exercise.status == "ongoing"
-        assert exercise.total_count == 1
+        assert exercise.total_count == 4
         await session.rollback()
         finished = await store.get_task_for_user(task.id, harness.ids.users[0])
         assert finished.result is not None
@@ -579,7 +581,7 @@ async def test_selfcheck_and_scorecard_reject_candidates_without_residue(
         )
         assert outcome.status is TaskStatus.FAILED
         assert len(list(await session.scalars(select(QuestionRecord)))) == 0
-        assert [feature for feature, _ in llm.calls].count("selfcheck") == 2
+        assert [feature for feature, _ in llm.calls].count("selfcheck") == 10
         exercise = await session.get(ExerciseRecord, task.exercise_id)
         assert exercise is not None
         assert exercise.status == "abandoned"
@@ -612,11 +614,16 @@ async def test_selfcheck_and_scorecard_reject_candidates_without_residue(
         )
         assert outcome.status is TaskStatus.FAILED
         assert len(list(await session.scalars(select(QuestionRecord)))) == 0
-        step = await session.scalar(
-            select(TaskStepRecord).where(TaskStepRecord.task_id == task.id)
+        steps = list(
+            await session.scalars(
+                select(TaskStepRecord).where(TaskStepRecord.task_id == task.id)
+            )
         )
-        assert step is not None
-        assert step.detail["code"] == "GENERATION_SCORECARD_FAILED"
+        assert len(steps) == 5
+        assert all(
+            step.detail["code"] == "GENERATION_SCORECARD_FAILED"
+            for step in steps
+        )
 
 
 @pytest.mark.asyncio
@@ -627,7 +634,11 @@ async def test_exact_dedup_respects_owner_visibility_and_blocks_own_duplicate(
     fixed = fixed_question_json()
     llm = ScriptedLlmProvider(
         DeterministicLlmProvider(harness.settings),
-        lambda feature, messages, number: fixed if feature == "generate" else None,
+        lambda feature, messages, number: (
+            fixed
+            if feature == "generate" and message_index(messages) == 1
+            else None
+        ),
     )
 
     async with harness.sessions() as session:
@@ -663,7 +674,7 @@ async def test_exact_dedup_respects_owner_visibility_and_blocks_own_duplicate(
         assert isolated.status is TaskStatus.SUCCEEDED
         assert (
             await session.scalar(select(func.count()).select_from(QuestionRecord))
-        ) == 2
+        ) == 10
         await session.execute(
             update(ExerciseRecord)
             .where(ExerciseRecord.id == task.exercise_id)
@@ -671,6 +682,10 @@ async def test_exact_dedup_respects_owner_visibility_and_blocks_own_duplicate(
         )
         await session.commit()
 
+    duplicate_llm = ScriptedLlmProvider(
+        DeterministicLlmProvider(harness.settings),
+        lambda feature, messages, number: fixed if feature == "generate" else None,
+    )
     async with harness.sessions() as session:
         store, task = await create_and_claim(
             harness,
@@ -678,14 +693,19 @@ async def test_exact_dedup_respects_owner_visibility_and_blocks_own_duplicate(
             user_id=harness.ids.users[0],
             key="pipeline-request-duplicate",
         )
-        duplicate = await generator(harness, session, store, llm=llm).generate(
+        duplicate = await generator(
+            harness,
+            session,
+            store,
+            llm=duplicate_llm,
+        ).generate(
             task,
             "generation-worker",
         )
         assert duplicate.status is TaskStatus.FAILED
         assert (
             await session.scalar(select(func.count()).select_from(QuestionRecord))
-        ) == 2
+        ) == 10
         await session.rollback()
         finished = await store.get_task_for_user(task.id, harness.ids.users[0])
         assert finished.result is not None
@@ -713,14 +733,14 @@ async def test_embedding_failure_degrades_to_exact_dedup_and_persists_without_ve
             embeddings=FailingEmbeddingProvider(),
         ).generate(task, "generation-worker")
         assert outcome.status is TaskStatus.SUCCEEDED
-        question = await session.scalar(select(QuestionRecord))
-        assert question is not None
-        assert question.embedding is None
-        assert question.embedding_model is None
-        step = await session.scalar(select(TaskStepRecord))
-        assert step is not None
-        assert step.detail["dedup_degraded"] is True
-        assert step.detail["evidence_count"] == 0
+        questions = list(await session.scalars(select(QuestionRecord)))
+        assert len(questions) == 5
+        assert all(question.embedding is None for question in questions)
+        assert all(question.embedding_model is None for question in questions)
+        steps = list(await session.scalars(select(TaskStepRecord)))
+        assert len(steps) == 5
+        assert all(step.detail["dedup_degraded"] is True for step in steps)
+        assert all(step.detail["evidence_count"] == 0 for step in steps)
 
 
 @pytest.mark.asyncio
@@ -741,7 +761,6 @@ async def test_transient_llm_failure_is_recorded_and_retried_with_missing_usage_
             messages: tuple[LlmMessage, ...],
             number: int,
         ):
-            del messages
             if feature == "generate" and number == 1:
                 return LlmTransientError(
                     "LLM 暂时不可用",
@@ -749,8 +768,15 @@ async def test_transient_llm_failure_is_recorded_and_retried_with_missing_usage_
                     output_tokens=0,
                 )
             if feature == "generate" and number == 2:
+                payload = json.loads(fixed)
+                digest = hashlib.sha256(
+                    messages[-1].content.encode("utf-8")
+                ).hexdigest()[:16]
+                payload["stem"] = (
+                    f"瞬时失败重试情境 {digest} 的 break 用法"
+                )
                 return LlmResult(
-                    text=fixed,
+                    text=json.dumps(payload, ensure_ascii=False),
                     model="deepseek-flash",
                     usage=None,
                     latency_ms=5,
@@ -775,13 +801,17 @@ async def test_transient_llm_failure_is_recorded_and_retried_with_missing_usage_
             )
         )
         generate_usages = [row for row in usages if row.feature == "generate"]
-        assert len(generate_usages) == 2
-        assert generate_usages[0].status == "failed"
-        assert generate_usages[0].input_tokens == 5
-        assert generate_usages[1].status == "success"
-        assert generate_usages[1].estimated is True
-        assert generate_usages[1].input_tokens > 0
-        assert generate_usages[1].output_tokens > 0
+        failed_usages = [row for row in generate_usages if row.status == "failed"]
+        succeeded_usages = [
+            row for row in generate_usages if row.status == "success"
+        ]
+        assert len(generate_usages) == 10
+        assert len(failed_usages) == 5
+        assert all(row.input_tokens == 5 for row in failed_usages)
+        assert len(succeeded_usages) == 5
+        assert all(row.estimated is True for row in succeeded_usages)
+        assert all(row.input_tokens > 0 for row in succeeded_usages)
+        assert all(row.output_tokens > 0 for row in succeeded_usages)
 
 
 @pytest.mark.asyncio
@@ -901,3 +931,167 @@ async def test_five_question_task_runs_first_alone_then_remaining_with_three_way
             )
         )
         assert seqs == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.asyncio
+async def test_mixed_objective_question_task_persists_each_type(
+    pipeline_harness: PipelineHarness,
+) -> None:
+    harness = pipeline_harness
+    counts = {
+        "single_choice": 1,
+        "multiple_choice": 1,
+        "judge": 1,
+        "fill_blank": 1,
+        "code_fill": 1,
+    }
+    async with harness.sessions() as session:
+        store, task = await create_and_claim(
+            harness,
+            session,
+            user_id=harness.ids.users[0],
+            question_counts=counts,
+        )
+        llm = DeterministicLlmProvider(harness.settings)
+        outcome = await generator(harness, session, store, llm=llm).generate(
+            task,
+            "generation-worker",
+        )
+
+        assert outcome.status is TaskStatus.SUCCEEDED
+        assert outcome.succeeded == 5
+        assert outcome.failed == 0
+        items = list(
+            await session.scalars(
+                select(ExerciseItemRecord).order_by(ExerciseItemRecord.seq)
+            )
+        )
+        assert [item.snapshot["type"] for item in items] == [
+            "single_choice",
+            "multiple_choice",
+            "judge",
+            "fill_blank",
+            "code_fill",
+        ]
+        questions = list(await session.scalars(select(QuestionRecord)))
+        assert len(questions) == 5
+        assert {question.type for question in questions} == set(counts)
+        assert all(
+            question.status == QuestionStatus.AUTO_PASSED.value
+            for question in questions
+        )
+        steps = list(await session.scalars(select(TaskStepRecord)))
+        assert len(steps) == 5
+        assert all(step.status == TaskStepStatus.PASSED.value for step in steps)
+
+
+@pytest.mark.asyncio
+async def test_type_mismatch_retries_and_recovers_when_model_corrects(
+    pipeline_harness: PipelineHarness,
+) -> None:
+    harness = pipeline_harness
+    fixed = fixed_question_json()
+    async with harness.sessions() as session:
+        store, task = await create_and_claim(
+            harness,
+            session,
+            user_id=harness.ids.users[0],
+            question_counts={"judge": 5},
+        )
+        def mismatch_then_recover(
+            feature: str,
+            messages: tuple[LlmMessage, ...],
+            number: int,
+        ):
+            if feature != "generate":
+                return None
+            if number == 1:
+                return fixed
+            if number == 2:
+                digest = hashlib.sha256(
+                    messages[-1].content.encode("utf-8")
+                ).hexdigest()
+                return json.dumps(
+                    {
+                        "type": "judge",
+                        "subject_code": "python",
+                        "knowledge_point_codes": ["loops.break"],
+                        "primary_knowledge_point_code": "loops.break",
+                        "difficulty": "basic",
+                        "bloom_level": "understand",
+                        "stem": (
+                            f"判断陈述 {digest}：break 语句可以结束整个循环。"
+                        ),
+                        "options": [
+                            {"key": "正确", "text": "判断为正确"},
+                            {"key": "错误", "text": "判断为错误"},
+                        ],
+                        "answer": {"judge_value": True},
+                        "analysis": "break 会立即结束当前循环。",
+                        "error_cause_hint": "循环控制",
+                        "self_assessed_difficulty": "basic",
+                    },
+                    ensure_ascii=False,
+                )
+            return None
+
+        llm = ScriptedLlmProvider(
+            DeterministicLlmProvider(harness.settings),
+            mismatch_then_recover,
+        )
+        outcome = await generator(harness, session, store, llm=llm).generate(
+            task,
+            "generation-worker",
+        )
+
+        assert outcome.status is TaskStatus.SUCCEEDED
+        assert outcome.succeeded == 5
+        questions = list(await session.scalars(select(QuestionRecord)))
+        assert {question.type for question in questions} == {"judge"}
+        retries = [
+            messages
+            for feature, messages in llm.calls
+            if feature == "generate"
+            and "上一版被拒原因：输出题型必须与目标题型一致" in messages[-1].content
+        ]
+        assert len(retries) == 5
+
+
+@pytest.mark.asyncio
+async def test_type_mismatch_fails_after_three_schema_attempts(
+    pipeline_harness: PipelineHarness,
+) -> None:
+    harness = pipeline_harness
+    fixed = fixed_question_json()
+    async with harness.sessions() as session:
+        store, task = await create_and_claim(
+            harness,
+            session,
+            user_id=harness.ids.users[0],
+            question_counts={"judge": 5},
+        )
+        llm = ScriptedLlmProvider(
+            DeterministicLlmProvider(harness.settings),
+            lambda feature, messages, number: fixed if feature == "generate" else None,
+        )
+        outcome = await generator(harness, session, store, llm=llm).generate(
+            task,
+            "generation-worker",
+        )
+
+        assert outcome.status is TaskStatus.FAILED
+        assert outcome.succeeded == 0
+        assert outcome.failed == 5
+        assert len(list(await session.scalars(select(QuestionRecord)))) == 0
+        steps = list(await session.scalars(select(TaskStepRecord)))
+        assert len(steps) == 5
+        assert all(step.gate == "schema" for step in steps)
+        assert all(
+            step.detail["code"] == "GENERATION_SCHEMA_FAILED" for step in steps
+        )
+        generate_calls = [
+            (feature, messages)
+            for feature, messages in llm.calls
+            if feature == "generate"
+        ]
+        assert len(generate_calls) == 15

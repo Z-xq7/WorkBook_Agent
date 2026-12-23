@@ -44,6 +44,7 @@ def prompt_target(
         primary_point=point,
         difficulty=step.difficulty,
         bloom_level=BloomLevel.APPLY,
+        question_type=question_type,
         variant_context=VariantPromptContext(
             parent_question_id=uuid4(),
             cause=cause,

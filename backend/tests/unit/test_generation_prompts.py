@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
+import pytest
+
 from app.application.generation_ports import GenerationPointContext
 from app.application.generation_prompts import (
     GENERATION_PROMPT_VERSION,
@@ -23,7 +25,9 @@ from app.domain.questions import (
 )
 
 
-def target() -> GenerationTarget:
+def target(
+    question_type: QuestionType = QuestionType.SINGLE_CHOICE,
+) -> GenerationTarget:
     subject_id, point_id = uuid4(), uuid4()
     return GenerationTarget(
         index=1,
@@ -38,6 +42,7 @@ def target() -> GenerationTarget:
         ),
         difficulty=Difficulty.BASIC,
         bloom_level=BloomLevel.UNDERSTAND,
+        question_type=question_type,
     )
 
 
@@ -95,6 +100,55 @@ def test_generation_prompt_contains_constraints_and_untrusted_evidence() -> None
     assert "循环讲义" in user
     assert "第 3 页" in user
     assert f"提示词版本: {GENERATION_PROMPT_VERSION}" in user
+
+
+_TYPE_MARKERS = {
+    QuestionType.SINGLE_CHOICE: (
+        "题型规则: 只生成单选题",
+        '"answer":{"correct_keys":["A"]}',
+    ),
+    QuestionType.MULTIPLE_CHOICE: (
+        "题型规则: 只生成多选题",
+        '"answer":{"correct_keys":["A","B"]}',
+    ),
+    QuestionType.JUDGE: (
+        "题型规则: 只生成判断题",
+        '"answer":{"judge_value":true}',
+    ),
+    QuestionType.FILL_BLANK: (
+        "题型规则: 只生成填空题",
+        '"blank_answers":[["参考答案一","等价写法一"],["参考答案二"]]',
+    ),
+    QuestionType.CODE_FILL: (
+        "题型规则: 只生成代码填空题",
+        '"blank_answers":[["1","int(\'1\')"],["break"]]',
+    ),
+}
+
+
+@pytest.mark.parametrize("question_type", list(_TYPE_MARKERS))
+def test_generation_prompt_matches_each_objective_question_type(
+    question_type: QuestionType,
+) -> None:
+    messages = build_generation_messages(target(question_type), ())
+    user = messages[1].content
+    rule_marker, example_marker = _TYPE_MARKERS[question_type]
+
+    assert f"question_type: {question_type.value}" in user
+    assert rule_marker in user
+    assert example_marker in user
+    assert f'"type":"{question_type.value}"' in user
+    assert "type 必须与 question_type 一致" in user
+    assert "只负责生成符合课程约束的客观题" in messages[0].content
+
+
+def test_objective_prompt_versions_are_v3_and_selfcheck_v2() -> None:
+    assert GENERATION_PROMPT_VERSION == "generation.objective.v3"
+    assert SELFCHECK_PROMPT_VERSION == "selfcheck.v2"
+    system = build_selfcheck_messages(question())[0].content
+    assert "多选题" in system
+    assert "判断题" in system
+    assert "代码填空题" in system
 
 
 def test_generation_prompt_states_when_no_evidence_is_available() -> None:

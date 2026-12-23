@@ -178,7 +178,7 @@ def payload(harness: GenerationApiHarness, **updates: object) -> dict[str, objec
     value: dict[str, object] = {
         "subject_id": str(harness.scope.subject),
         "knowledge_point_ids": [str(harness.scope.points[0])],
-        "question_counts": {"single_choice": 2},
+        "question_counts": {"single_choice": 5},
         "difficulty": "auto",
         "bloom_levels": [],
     }
@@ -245,7 +245,7 @@ async def test_create_query_cancel_and_owner_isolation(
     assert task["exercise_id"] == exercise_id
     assert task["status"] == "pending"
     assert task["stage"] == "retrieving"
-    assert task["target"] == 2
+    assert task["target"] == 5
     assert task["succeeded"] == 0
     assert task["failed"] == 0
     assert task["model"] == "deepseek-flash"
@@ -306,7 +306,7 @@ async def test_idempotency_validation_conflicts_and_replay(
 
     conflict = await create_via_api(
         harness,
-        body=payload(harness, question_counts={"single_choice": 1}),
+        body=payload(harness, question_counts={"single_choice": 5, "judge": 1}),
     )
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
@@ -328,21 +328,107 @@ async def test_rejects_unsupported_types_counts_and_invalid_scope(
     generation_api: GenerationApiHarness,
 ) -> None:
     harness = generation_api
-    unsupported_type = await create_via_api(
-        harness,
-        key="generation-request-type",
-        body=payload(harness, question_counts={"multiple_choice": 1}),
-    )
-    assert unsupported_type.status_code == 422
-    assert unsupported_type.json()["code"] == "GENERATION_TYPE_NOT_SUPPORTED"
+    for index, counts in enumerate(
+        (
+            {"short_answer": 5},
+            {"unknown_type": 5},
+            {"single_choice": 5, "short_answer": 1},
+        )
+    ):
+        unsupported_type = await create_via_api(
+            harness,
+            key=f"generation-request-type-{index}",
+            body=payload(harness, question_counts=counts),
+        )
+        assert unsupported_type.status_code == 422
+        assert unsupported_type.json()["code"] == "GENERATION_TYPE_NOT_SUPPORTED"
+        assert (
+            unsupported_type.json()["message"]
+            == "当前只支持单选、多选、判断、填空、代码填空五种客观题"
+        )
 
-    unsupported_count = await create_via_api(
+    for index, counts in enumerate(
+        (
+            {"single_choice": 4},
+            {"single_choice": 21},
+            {"single_choice": 0, "judge": 5},
+            {"single_choice": -1, "judge": 6},
+            {"single_choice": 1, "judge": 0, "code_fill": 4},
+            {"single_choice": 5, "judge": 16},
+            {"single_choice": 20, "fill_blank": 1},
+            {"single_choice": 21, "judge": 0},
+        )
+    ):
+        unsupported_count = await create_via_api(
+            harness,
+            key=f"generation-request-count-{index}",
+            body=payload(harness, question_counts=counts),
+        )
+        assert unsupported_count.status_code == 422, counts
+        assert (
+            unsupported_count.json()["code"] == "GENERATION_COUNT_NOT_SUPPORTED"
+        )
+        assert (
+            unsupported_count.json()["message"]
+            == "每种题型数量必须在 1 到 20 之间，且总题量必须在 5 到 20 之间"
+        )
+
+    for index, body in enumerate(
+        (
+            payload(harness, question_counts={}),
+            {
+                key: value
+                for key, value in payload(harness).items()
+                if key != "question_counts"
+            },
+            payload(harness, question_counts={"single_choice": "5"}),
+            payload(harness, question_counts={"single_choice": 3.5}),
+            payload(harness, question_counts={"single_choice": True, "judge": 4}),
+        )
+    ):
+        structural = await create_via_api(
+            harness,
+            key=f"generation-request-structure-{index}",
+            body=body,
+        )
+        assert structural.status_code == 422, body
+        assert structural.json()["code"] == "VALIDATION_ERROR"
+
+    accepted = await create_via_api(
         harness,
-        key="generation-request-count",
-        body=payload(harness, question_counts={"single_choice": 6}),
+        key="generation-request-mixed",
+        body=payload(
+            harness,
+            question_counts={
+                "single_choice": 5,
+                "multiple_choice": 3,
+                "judge": 2,
+                "fill_blank": 3,
+                "code_fill": 2,
+            },
+        ),
     )
-    assert unsupported_count.status_code == 422
-    assert unsupported_count.json()["code"] == "GENERATION_COUNT_NOT_SUPPORTED"
+    assert accepted.status_code == 202, accepted.text
+    async with harness.app.state.session_factory() as session:
+        task = await session.get(
+            GenerationTaskRecord, UUID(accepted.json()["task_id"])
+        )
+        exercise = await session.get(
+            ExerciseRecord, UUID(accepted.json()["exercise_id"])
+        )
+        assert task is not None and exercise is not None
+        assert task.params["question_counts"] == {
+            "single_choice": 5,
+            "multiple_choice": 3,
+            "judge": 2,
+            "fill_blank": 3,
+            "code_fill": 2,
+        }
+        assert exercise.params_snapshot["question_counts"] == task.params[
+            "question_counts"
+        ]
+        assert task.progress["target"] == 15
+        assert exercise.total_count == 15
 
     invalid_scope = await create_via_api(
         harness,
@@ -411,7 +497,7 @@ async def test_api_reports_queue_position_when_five_tasks_are_running(
                 command=CreateGenerationTaskCommand(
                     subject_id=harness.scope.subject,
                     knowledge_point_ids=(harness.scope.points[0],),
-                    question_counts={QuestionType.SINGLE_CHOICE: 1},
+                    question_counts={QuestionType.SINGLE_CHOICE.value: 5},
                     difficulty=Difficulty.BASIC,
                     bloom_levels=(),
                 ),
@@ -430,7 +516,7 @@ async def test_api_reports_queue_position_when_five_tasks_are_running(
     response = await create_via_api(
         harness,
         key="generation-request-queued",
-        body=payload(harness, question_counts={"single_choice": 1}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     assert response.status_code == 202
     assert response.json()["queued"] is True
@@ -445,7 +531,7 @@ async def test_stream_requires_owner_and_terminal_task_replays_and_closes(
     created = await create_via_api(
         harness,
         key="generation-stream-terminal",
-        body=payload(harness, question_counts={"single_choice": 1}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     task_id = created.json()["task_id"]
     cancelled = await harness.client.delete(
@@ -485,7 +571,7 @@ async def test_stream_reader_closes_each_short_session_before_returning(
     created = await create_via_api(
         harness,
         key="generation-stream-session",
-        body=payload(harness, question_counts={"single_choice": 1}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     factory = TrackingSessionFactory(harness.app.state.session_factory)
 
@@ -698,7 +784,7 @@ async def create_wrong_for_review(
     created = await create_via_api(
         harness,
         key=create_key,
-        body=payload(harness, question_counts={"single_choice": 1}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     assert created.status_code == 202, created.text
     exercise_id = UUID(created.json()["exercise_id"])
@@ -796,7 +882,7 @@ async def test_exercise_detail_returns_only_owner_visible_question_fields(
     created = await create_via_api(
         harness,
         key="exercise-detail-owner",
-        body=payload(harness, question_counts={"single_choice": 2}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     exercise_id = UUID(created.json()["exercise_id"])
     question_ids = await seed_exercise_items(harness, exercise_id)
@@ -832,7 +918,7 @@ async def test_exercise_detail_hides_answer_analysis_quality_and_model_fields(
     created = await create_via_api(
         harness,
         key="exercise-detail-whitelist",
-        body=payload(harness, question_counts={"single_choice": 2}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     await seed_exercise_items(harness, UUID(created.json()["exercise_id"]))
 
@@ -867,7 +953,7 @@ async def test_exercise_detail_returns_404_for_other_user_and_missing_id(
     created = await create_via_api(
         harness,
         key="exercise-detail-isolation",
-        body=payload(harness, question_counts={"single_choice": 1}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     await seed_exercise_items(harness, UUID(created.json()["exercise_id"]))
 
@@ -894,7 +980,7 @@ async def test_draft_submit_idempotency_result_and_real_item_denominator(
     created = await create_via_api(
         harness,
         key="exercise-attempt-submit",
-        body=payload(harness, question_counts={"single_choice": 2}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     exercise_id = UUID(created.json()["exercise_id"])
     await seed_exercise_items(harness, exercise_id)
@@ -1049,7 +1135,7 @@ async def test_wrong_favorite_remove_and_repeated_wrong_review_are_durable(
     created = await create_via_api(
         harness,
         key="exercise-wrong-review-flow",
-        body=payload(harness, question_counts={"single_choice": 2}),
+        body=payload(harness, question_counts={"single_choice": 5}),
     )
     exercise_id = UUID(created.json()["exercise_id"])
     await seed_exercise_items(harness, exercise_id)

@@ -72,6 +72,13 @@ logger = logging.getLogger(__name__)
 MAX_SCHEMA_ATTEMPTS = 3
 MAX_DEDUP_ATTEMPTS = 3
 MAX_SELFCHECK_ATTEMPTS = 2
+_OBJECTIVE_TYPE_ORDER: tuple[QuestionType, ...] = (
+    QuestionType.SINGLE_CHOICE,
+    QuestionType.MULTIPLE_CHOICE,
+    QuestionType.JUDGE,
+    QuestionType.FILL_BLANK,
+    QuestionType.CODE_FILL,
+)
 T = TypeVar("T")
 
 
@@ -347,6 +354,10 @@ class QuestionGenerator:
         )
         if target_count <= 0:
             raise ValueError("生成任务目标题量无效")
+        question_types = self._expand_question_types(
+            task.params.get("question_counts"),
+            target_count,
+        )
         raw_difficulty = task.params.get("difficulty", "basic")
         difficulty = Difficulty(str(raw_difficulty))
         raw_blooms = task.params.get("bloom_levels", [])
@@ -370,9 +381,42 @@ class QuestionGenerator:
                     primary_point=point,
                     difficulty=difficulty,
                     bloom_level=bloom_level,
+                    question_type=question_types[offset],
                 )
             )
         return tuple(targets)
+
+    @staticmethod
+    def _expand_question_types(
+        raw_counts: object,
+        target_count: int,
+    ) -> tuple[QuestionType, ...]:
+        if not isinstance(raw_counts, dict) or not raw_counts:
+            raise ValueError("生成任务缺少题型配比")
+        counts: dict[QuestionType, int] = {}
+        for raw_type, count in raw_counts.items():
+            try:
+                question_type = QuestionType(str(raw_type))
+            except ValueError as error:
+                raise ValueError("生成任务题型无效") from error
+            if question_type not in _OBJECTIVE_TYPE_ORDER:
+                raise ValueError("生成任务题型无效")
+            if (
+                isinstance(count, bool)
+                or not isinstance(count, int)
+                or count < 0
+            ):
+                raise ValueError("生成任务题型数量无效")
+            if count > 0:
+                counts[question_type] = count
+        if sum(counts.values()) != target_count:
+            raise ValueError("生成任务题型配比与目标题量不一致")
+        sequence: list[QuestionType] = []
+        for question_type in _OBJECTIVE_TYPE_ORDER:
+            sequence.extend([question_type] * counts.get(question_type, 0))
+        if len(sequence) != target_count:
+            raise ValueError("生成任务题型配比与目标题量不一致")
+        return tuple(sequence)
 
     def _build_variant_targets(
         self,
@@ -418,6 +462,7 @@ class QuestionGenerator:
                     primary_point=primary,
                     difficulty=step.difficulty,
                     bloom_level=bloom_level,
+                    question_type=question_type,
                     variant_context=VariantPromptContext(
                         parent_question_id=parent_id,
                         cause=cause,
@@ -529,11 +574,12 @@ class QuestionGenerator:
                 )
                 try:
                     parsed = self._parse_question(text)
-                    if (
-                        target.variant_context is not None
-                        and parsed.type is not target.variant_context.question_type
-                    ):
-                        raise ValueError("输出题型必须与原题一致")
+                    if parsed.type is not target.question_type:
+                        raise ValueError(
+                            "输出题型必须与原题一致"
+                            if target.variant_context is not None
+                            else "输出题型必须与目标题型一致"
+                        )
                     points = {
                         point.code: AllowedKnowledgePoint(
                             code=point.code,
