@@ -451,7 +451,7 @@ test("student views ranked weak points with three paths and generates a 10-quest
   );
 
   // 确定性假模型对同题型会生成高度相似的题面，语义查重可能按竞争时序拒绝少量重复题；
-  // 目标题量恒为 10，五种题型每种至少保留 1 题，已就绪题数与进度展示一致。
+  // 下面通过任务接口核对目标题量恒为 10 且成功与拒绝数之和恰好为 10，并验证五种题型均出现。
   await expect(
     page.getByRole("heading", { name: /生成完成|部分题目已就绪/ }),
   ).toBeVisible({ timeout: 30_000 });
@@ -461,6 +461,24 @@ test("student views ranked weak points with three paths and generates a 10-quest
   const countMatch = /^(\d+)\s*\/\s*10$/.exec(countText);
   expect(countMatch).not.toBeNull();
   const succeeded = Number(countMatch![1]);
+  const taskResponse = await request.get(
+    `/api/v1/generation-tasks/${started.task_id}`,
+    { headers: studentHeaders },
+  );
+  expect(taskResponse.status()).toBe(200);
+  const task = (await taskResponse.json()) as {
+    status: string;
+    target: number;
+    succeeded: number;
+    failed: number;
+  };
+  expect(task.target).toBe(10);
+  expect(task.succeeded).toBe(succeeded);
+  expect(task.failed).toBe(10 - succeeded);
+  expect(task.succeeded + task.failed).toBe(10);
+  expect(task.status).toBe(
+    succeeded === 10 ? "succeeded" : "partially_succeeded",
+  );
   expect(succeeded).toBeGreaterThanOrEqual(5);
   await expect(page.locator(".ready-question")).toHaveCount(succeeded);
   const readyList = page.locator(".ready-question-list");

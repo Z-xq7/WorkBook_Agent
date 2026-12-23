@@ -40,7 +40,8 @@ function freshIdempotencyKey(): string {
   if (uuid) {
     return uuid.replaceAll("-", "");
   }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const suffix = Math.random().toString(36).slice(2).padEnd(16, "0");
+  return `${Date.now().toString(36)}-${suffix}`;
 }
 
 function keyFor(kpId: string, path: RecommendationPath): string {
