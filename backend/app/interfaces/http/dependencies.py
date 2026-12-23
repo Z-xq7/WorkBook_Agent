@@ -17,6 +17,7 @@ from app.application.exercise_query import ExerciseQueryService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
+from app.application.preset_paper_service import PresetPaperService
 from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
 from app.application.variant_task_service import VariantTaskService
@@ -33,6 +34,7 @@ from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
+from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
@@ -194,6 +196,16 @@ async def get_workbook_service(
     async with request.app.state.session_factory() as session:
         yield WorkbookService(
             store=SqlAlchemyWorkbookStore(session),
+            clock=request.app.state.clock,
+        )
+
+
+async def get_preset_paper_service(
+    request: Request,
+) -> AsyncIterator[PresetPaperService]:
+    async with request.app.state.session_factory() as session:
+        yield PresetPaperService(
+            store=SqlAlchemyPresetPaperStore(session),
             clock=request.app.state.clock,
         )
 

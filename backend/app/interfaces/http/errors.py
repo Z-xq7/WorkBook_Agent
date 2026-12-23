@@ -57,6 +57,16 @@ from app.application.workbook_ports import PaperScopeInvalid, SubjectNotFound
 from app.domain.grading import UnsupportedGradingType
 from app.domain.knowledge import InvalidKnowledgeValue
 from app.domain.paper import PaperQuestionUnavailable, PaperSelectionInvalid
+from app.domain.preset import (
+    PresetPaperInUse,
+    PresetPaperInvalid,
+    PresetPaperItemInvalid,
+    PresetPaperNotFound,
+    PresetPaperScopeInvalid,
+    PresetPaperStateInvalid,
+    PresetPaperUnavailable,
+    PresetPaperVersionConflict,
+)
 from app.domain.review import (
     QuestionStateInvalid,
     QuestionValidationFailed,
@@ -479,6 +489,66 @@ def install_error_handlers(app: FastAPI) -> None:
             409,
             "REVIEW_PLAN_NOT_AVAILABLE",
             str(error) or "复习计划已不可用",
+        )
+
+    @app.exception_handler(PresetPaperNotFound)
+    async def handle_preset_paper_not_found(
+        request: Request, error: PresetPaperNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(PresetPaperUnavailable)
+    async def handle_preset_paper_unavailable(
+        request: Request, error: PresetPaperUnavailable
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(PresetPaperVersionConflict)
+    async def handle_preset_paper_version_conflict(
+        request: Request, error: PresetPaperVersionConflict
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(PresetPaperStateInvalid)
+    async def handle_preset_paper_state_invalid(
+        request: Request, error: PresetPaperStateInvalid
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(PresetPaperInUse)
+    async def handle_preset_paper_in_use(
+        request: Request, error: PresetPaperInUse
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(PresetPaperScopeInvalid)
+    async def handle_preset_paper_scope_invalid(
+        request: Request, error: PresetPaperScopeInvalid
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(PresetPaperItemInvalid)
+    async def handle_preset_paper_item_invalid(
+        request: Request, error: PresetPaperItemInvalid
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            422,
+            error.code,
+            error.message,
+            {"question_ids": [str(value) for value in error.question_ids]},
+        )
+
+    @app.exception_handler(PresetPaperInvalid)
+    async def handle_preset_paper_invalid(
+        request: Request, error: PresetPaperInvalid
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            422,
+            error.code,
+            error.message,
+            {"issues": [issue.to_dict() for issue in error.issues]},
         )
 
     @app.exception_handler(IdempotencyKeyConflict)
