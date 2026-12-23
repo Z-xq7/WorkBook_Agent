@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因，以及薄弱点推荐与一键生成专项练习。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，以及不调用模型的自动组卷。
 
 ## 本地前置条件
 
@@ -276,6 +276,26 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 本模块不新增数据库迁移；`exercises.source` 已支持 `recommendation`，任务默认整任务超时由 90 秒调整为 180 秒以覆盖 10 题混合生成的真实模型耗时。
 
+## 自动组卷
+
+学生从顶栏“自动组卷”或首页“设置组卷条件”进入 `/workbook/new`，在启用的课程、章节与考点范围内选择组卷策略和总题量（5–30 题，默认 15），先预览再确认创建；确认后直接进入现有作答页。整个模块只读取题库与学习数据，不调用模型，恒为离线模式。
+
+- 范围：`全课程` 使用该课程全部启用考点；`按章节` 使用所选启用章节下的全部启用考点；`按考点` 使用所选启用考点。范围 ID 会去重并按课程、章节、考点规范顺序回显；章节与考点范围列表各自最多 200 项。
+- 策略：`mastery_driven` 按 `(1 - 汇总掌握度)^1.5 × (1 + 0.5 × 近 30 天错误率)` 分配配额，弱考点（汇总掌握度低于 0.60）基础难度配比提高 10 个百分点，并结合目标层次（第一个低于 0.80 的允许层次）与前驱补强；`difficulty_gradient` 等权分配并固定基础 50%、提高 35%、综合 15%；`random` 等权分配并使用写入 `params_snapshot.selection_seed` 的显式种子确定性洗牌，不约束难度与层次；种子由用户与请求条件派生，同一用户同条件重复预览结果一致。
+- 考点配额使用带上限的最大余数法，单考点上限为 `max(floor(总题量 × 0.40), ceil(总题量 ÷ 考点数))`；难度与层次不足时在考点内补齐，全部考点填完后按考点顺序从剩余候选溢出补题。
+- 候选池：共享题 `active + public` 与本人私有题 `auto_passed + private`，仅五种客观题、唯一主考点且主考点/章节/课程均启用；本人已公共化题只按共享题计。预览排除本人近 30 天已答题并计入 `pool.excluded_recent`；确认接口不因近 30 天已答而拒绝已预览题目。
+- 前驱补强仅在 `mastery_driven` 生效：若考点最近一条带归因作答结论为 `prerequisite_weak` 且 `suspect_kp_id` 指向同课程启用考点，该前驱考点权重乘 1.5，不在所选范围时也并入分配集合并标记 `in_scope=false`，题目按考点拓扑序排在后续考点之前。
+- 卷内去重跳过同题 ID、同规范化题干哈希以及双向向量存在且余弦相似度 `>= 0.85` 的候选，并报告 `dedup_skipped`；题序按考点拓扑序、章节/考点顺序、难度、Bloom 层次与题目 ID 稳定排序。
+- 候选不足时返回部分成卷与完整缺口报告（`shortfall`、`uncovered_kps`、难度目标与实际、`warnings`），页面提示“当前条件下暂无可组题目”或显示缺口警告并提供“前往智能出题”入口。
+- 预览返回题目题干、选项、难度、层次、主考点与来源标签，不返回答案、解析与提示；确认时按当前数据重算同一报告结构，并将题目快照复制到 `exercise_items`，后续题目修改或停用不影响已创建练习。
+
+接口：
+
+- `POST /api/v1/exercises/preview`：登录后只读预览，不需要幂等键；成功 `200`，课程不存在或停用 `404 SUBJECT_NOT_FOUND`，范围非法 `422 PAPER_SCOPE_INVALID`，请求结构/策略/题量非法 `422 VALIDATION_ERROR`。
+- `POST /api/v1/exercises`：登录并携带 `Idempotency-Key`（16–64 位 `[A-Za-z0-9_-]`）确认创建，成功 `201`；操作名 `workbook.create`，有效期 24 小时，同键同请求重放首次响应，同键不同请求 `409 IDEMPOTENCY_KEY_CONFLICT`；所选题目不可用、超出当前范围或不在候选池 `409 PAPER_QUESTION_UNAVAILABLE`（`details.question_ids`）；所选题目重复、相似或超过目标题量 `422 PAPER_SELECTION_INVALID`；成功创建 `source=workbook`、`status=ongoing`、`offline_mode=true`、`kp_scope_hash=NULL` 的练习与逐题条目，不改掌握度、归因、错题与复习。
+
+本模块不新增迁移；不包含手动增删题目与调整顺序、缺口一键补题回填、预置练习册（FR-26）、题目卷/答案卷导出（`/workbooks` 留给异步导出）及简答题组卷。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -340,6 +360,8 @@ npm run e2e -- --project=chromium
 - `GET /api/v1/generation-tasks/{任务ID}` 查询生成任务
 - `DELETE /api/v1/generation-tasks/{任务ID}` 取消生成任务
 - `GET /api/v1/generation-tasks/{任务ID}/stream` 订阅实时生成进度
+- `POST /api/v1/exercises/preview` 自动组卷只读预览
+- `POST /api/v1/exercises` 确认创建自动组卷练习
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
 - `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
 - `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核
