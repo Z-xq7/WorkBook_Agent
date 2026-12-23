@@ -99,6 +99,31 @@ class DeterministicLlmProvider:
         bloom_level = fields.get("bloom_level", "understand")
         question_index = fields.get("question_index", "1")
         question_type = fields.get("question_type", "single_choice")
+        if question_type == "multiple_choice":
+            stem = (
+                f"多选题（第 {question_index} 题，{digest[:32]}）："
+                f"围绕 {primary}，下列哪些选项同时成立？"
+            )
+        elif question_type == "judge":
+            stem = (
+                f"判断题（第 {question_index} 题，{digest[:32]}）："
+                f"请判断这条关于 {primary} 的陈述：循环控制方式正确。"
+            )
+        elif question_type == "fill_blank":
+            stem = (
+                f"填空题（第 {question_index} 题，{digest[:32]}）："
+                f"根据 {primary} 的规则，第一空填____，第二空填____。"
+            )
+        elif question_type == "code_fill":
+            stem = (
+                f"代码填空（第 {question_index} 题，{digest[:32]}）："
+                f"补全程序片段，空格____处应填写____，以实现 {primary}。"
+            )
+        else:
+            stem = (
+                f"单选题（第 {question_index} 题，{digest[:32]}）："
+                f"{primary} 相关概念中，哪一项表述正确？"
+            )
         base: dict[str, object] = {
             "type": question_type,
             "subject_code": subject_code,
@@ -106,7 +131,7 @@ class DeterministicLlmProvider:
             "primary_knowledge_point_code": primary,
             "difficulty": difficulty,
             "bloom_level": bloom_level,
-            "stem": f"关于考点 {primary} 的第 {question_index} 题，以下哪种说法正确？{digest[:12]}",
+            "stem": stem,
             "analysis": f"依据确定性教学规则完成校验，摘要 {digest[48:60]}。",
             "error_cause_hint": "概念理解",
             "self_assessed_difficulty": difficulty,
@@ -120,9 +145,6 @@ class DeterministicLlmProvider:
             ]
             base["answer"] = {"correct_keys": ["A", "B"]}
         elif question_type == "judge":
-            base["stem"] = (
-                f"判断考点 {primary} 的第 {question_index} 条陈述是否正确。{digest[:12]}"
-            )
             base["options"] = [
                 {"key": "正确", "text": "判断为正确"},
                 {"key": "错误", "text": "判断为错误"},
@@ -131,10 +153,6 @@ class DeterministicLlmProvider:
         elif question_type in {"fill_blank", "code_fill"}:
             first_value = "break" if question_type == "code_fill" else "1"
             second_value = "continue" if question_type == "code_fill" else "4"
-            base["stem"] = (
-                f"关于考点 {primary} 的第 {question_index} 题："
-                f"第 1 空是____，第 2 空是____。{digest[:12]}"
-            )
             base["options"] = []
             base["answer"] = {
                 "blank_answers": [[first_value], [second_value]],
