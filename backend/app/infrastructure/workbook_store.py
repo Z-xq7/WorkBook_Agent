@@ -44,6 +44,12 @@ from app.domain.paper import (
 )
 from app.domain.questions import ChoiceOption, QuestionType
 from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.exercise_snapshot import (
+    DEFAULT_DISCLAIMER,
+    OBJECTIVE_QUESTION_TYPES,
+    QuestionSnapshotMeta,
+    build_item_snapshot,
+)
 from app.infrastructure.generation_models import IdempotencyRecord
 from app.infrastructure.knowledge_models import (
     ChapterRecord,
@@ -61,43 +67,11 @@ from app.infrastructure.question_models import (
 
 WORKBOOK_IDEMPOTENCY_OPERATION = "workbook.create"
 IDEMPOTENCY_TTL = timedelta(hours=24)
-DEFAULT_DISCLAIMER = "AI 生成，仅供练习参考"
-OBJECTIVE_QUESTION_TYPES: tuple[str, ...] = (
-    QuestionType.SINGLE_CHOICE.value,
-    QuestionType.MULTIPLE_CHOICE.value,
-    QuestionType.JUDGE.value,
-    QuestionType.FILL_BLANK.value,
-    QuestionType.CODE_FILL.value,
-)
 _DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
     Difficulty.BASIC,
     Difficulty.INTERMEDIATE,
     Difficulty.ADVANCED,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _QuestionMeta:
-    question_id: UUID
-    type: QuestionType
-    stem: str
-    options: tuple[ChoiceOption, ...]
-    answer: dict[str, object]
-    analysis: str
-    error_cause_hint: str
-    difficulty: Difficulty
-    bloom_level: BloomLevel
-    self_assessed_difficulty: Difficulty
-    knowledge_point_codes: tuple[str, ...]
-    primary_knowledge_point_id: UUID
-    primary_knowledge_point_code: str
-    primary_knowledge_point_name: str
-    subject_code: str
-    quality_score: float | None
-    quality_detail: dict[str, object] | None
-    source_model: str | None
-    disclaimer: str
-    source: CandidateSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +82,7 @@ class _LoadedPaperData:
     points: tuple[PaperPointState, ...]
     point_states_by_id: Mapping[UUID, PaperPointState]
     candidates: tuple[PaperCandidate, ...]
-    question_meta: Mapping[UUID, _QuestionMeta]
+    question_meta: Mapping[UUID, QuestionSnapshotMeta]
     prerequisite_links: Mapping[UUID, UUID]
     relations: tuple[tuple[UUID, UUID], ...]
 
@@ -257,7 +231,7 @@ class SqlAlchemyWorkbookStore:
                         id=uuid4(),
                         exercise_id=exercise_id,
                         question_id=question_id,
-                        snapshot=_build_item_snapshot(meta),
+                        snapshot=build_item_snapshot(meta),
                         seq=seq,
                         answer=None,
                         is_correct=None,
@@ -656,7 +630,7 @@ async def load_paper_data(
         point_states_by_id[point.id] = state
 
     candidate_states: list[PaperCandidate] = []
-    question_meta: dict[UUID, _QuestionMeta] = {}
+    question_meta: dict[UUID, QuestionSnapshotMeta] = {}
     for record, primary_kp_id in candidate_rows:
         primary_point = point_by_id[primary_kp_id]
         primary_state = point_states_by_id[primary_kp_id]
@@ -702,7 +676,7 @@ async def load_paper_data(
             if isinstance(raw_disclaimer, str) and raw_disclaimer.strip()
             else DEFAULT_DISCLAIMER
         )
-        question_meta[record.id] = _QuestionMeta(
+        question_meta[record.id] = QuestionSnapshotMeta(
             question_id=record.id,
             type=QuestionType(record.type),
             stem=record.stem,
@@ -767,7 +741,7 @@ def _canonical_levels(values: Sequence[str]) -> tuple[BloomLevel, ...]:
 
 def _preview_item(
     item: PaperItem,
-    question_meta: Mapping[UUID, _QuestionMeta],
+    question_meta: Mapping[UUID, QuestionSnapshotMeta],
 ) -> PaperPreviewItemView:
     meta = question_meta[item.question_id]
     return PaperPreviewItemView(
@@ -783,31 +757,6 @@ def _preview_item(
         knowledge_point_name=meta.primary_knowledge_point_name,
         source=meta.source,
     )
-
-
-def _build_item_snapshot(meta: _QuestionMeta) -> dict[str, object]:
-    return {
-        "type": meta.type.value,
-        "stem": meta.stem,
-        "options": [
-            option.model_dump(mode="json") for option in meta.options
-        ],
-        "answer": dict(meta.answer),
-        "analysis": meta.analysis,
-        "error_cause_hint": meta.error_cause_hint,
-        "difficulty": meta.difficulty.value,
-        "bloom_level": meta.bloom_level.value,
-        "self_assessed_difficulty": meta.self_assessed_difficulty.value,
-        "knowledge_point_codes": list(meta.knowledge_point_codes),
-        "primary_knowledge_point_code": meta.primary_knowledge_point_code,
-        "subject_code": meta.subject_code,
-        "quality_score": meta.quality_score,
-        "quality_detail": (
-            None if meta.quality_detail is None else dict(meta.quality_detail)
-        ),
-        "source_model": meta.source_model,
-        "disclaimer": meta.disclaimer,
-    }
 
 
 def _difficulty_counts(

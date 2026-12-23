@@ -41,6 +41,7 @@ from app.infrastructure.generation_models import IdempotencyRecord
 from app.infrastructure.knowledge_models import KnowledgePointRecord, SubjectRecord
 from app.infrastructure.mastery_models import MasteryHistoryRecord
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
+from app.infrastructure.preset_models import PresetPaperAttemptRecord
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
@@ -388,6 +389,21 @@ class SqlAlchemyExerciseStore:
             exercise.correct_count = correct
             exercise.total_count = len(items)
             exercise.updated_at = now
+            attempt = await self._session.scalar(
+                select(PresetPaperAttemptRecord)
+                .where(PresetPaperAttemptRecord.exercise_id == exercise.id)
+                .with_for_update()
+            )
+            if attempt is not None:
+                attempt.correct_count = correct
+                attempt.correct_rate = round(
+                    Decimal(correct) / Decimal(len(items)), 3
+                )
+                attempt.duration_ms = max(
+                    0,
+                    int((now - exercise.started_at).total_seconds() * 1000),
+                )
+                attempt.finished_at = now
             self._session.add(
                 IdempotencyRecord(
                     id=uuid4(),
@@ -553,6 +569,12 @@ def _map_item(
     ):
         raise ValueError("练习题目考点数据无效")
     disclaimer = snapshot.get("disclaimer")
+    raw_paper_source = snapshot.get("paper_source")
+    paper_source = (
+        raw_paper_source
+        if isinstance(raw_paper_source, str) and raw_paper_source
+        else None
+    )
     return ExerciseItemView(
         id=record.id,
         seq=record.seq,
@@ -583,6 +605,7 @@ def _map_item(
             else record.duration_ms
         ),
         blank_count=_blank_count(snapshot),
+        paper_source=paper_source,
     )
 
 

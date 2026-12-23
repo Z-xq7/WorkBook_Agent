@@ -79,6 +79,7 @@ class ExerciseItemView:
     is_correct: bool | None = None
     duration_ms: int | None = None
     blank_count: int = 1
+    paper_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

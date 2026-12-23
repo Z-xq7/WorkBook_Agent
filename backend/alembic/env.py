@@ -13,6 +13,7 @@ from app.infrastructure.generation_models import GENERATION_METADATA
 from app.infrastructure.knowledge_base_models import KNOWLEDGE_BASE_METADATA
 from app.infrastructure.knowledge_models import KNOWLEDGE_METADATA
 from app.infrastructure.mastery_models import MASTERY_METADATA
+from app.infrastructure.preset_models import PRESET_METADATA
 from app.infrastructure.question_models import QUESTION_METADATA
 from app.infrastructure.wrong_review_models import WRONG_REVIEW_METADATA
 
@@ -29,6 +30,7 @@ assert QUESTION_METADATA is target_metadata
 assert ATTEMPT_METADATA is target_metadata
 assert MASTERY_METADATA is target_metadata
 assert WRONG_REVIEW_METADATA is target_metadata
+assert PRESET_METADATA is target_metadata
 
 
 def run_migrations_offline() -> None:

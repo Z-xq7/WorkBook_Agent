@@ -46,6 +46,7 @@ class ExerciseItemResponse(BaseModel):
     is_correct: bool | None = None
     duration_ms: int | None = None
     blank_count: int = 1
+    paper_source: str | None = None
 
 
 class ExerciseDetailResponse(BaseModel):
@@ -100,6 +101,7 @@ class ExerciseDetailResponse(BaseModel):
                     is_correct=item.is_correct,
                     duration_ms=item.duration_ms,
                     blank_count=item.blank_count,
+                    paper_source=item.paper_source,
                 )
                 for item in value.items
             ],
