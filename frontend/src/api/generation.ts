@@ -40,10 +40,29 @@ export interface GenerationTaskCreated {
   queue_position: number | null;
 }
 
+export const OBJECTIVE_QUESTION_TYPES = [
+  "single_choice",
+  "multiple_choice",
+  "judge",
+  "fill_blank",
+  "code_fill",
+] as const;
+
+export type ObjectiveQuestionType = (typeof OBJECTIVE_QUESTION_TYPES)[number];
+
+export const QUESTION_TYPE_LABELS: Record<string, string> = {
+  single_choice: "单选题",
+  multiple_choice: "多选题",
+  judge: "判断题",
+  fill_blank: "填空题",
+  code_fill: "代码填空题",
+  short_answer: "简答题",
+};
+
 export interface CreateGenerationInput {
   subject_id: string;
   knowledge_point_ids: string[];
-  question_counts: { single_choice: number };
+  question_counts: Record<string, number>;
   difficulty: Difficulty | "auto";
   bloom_levels: BloomLevel[];
 }

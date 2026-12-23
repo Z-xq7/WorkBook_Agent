@@ -132,7 +132,7 @@ const exercise: ExerciseDetail = {
 const input = {
   subjectId: "subject-1",
   knowledgePointIds: ["point-1"],
-  singleChoiceCount: 1,
+  questionCounts: { single_choice: 15 },
   difficulty: "auto" as const,
   bloomLevels: [] as const,
 };
@@ -204,12 +204,41 @@ describe("generation store", () => {
 
     await store.createTask(input);
     await store.createTask(input);
-    await store.createTask({ ...input, singleChoiceCount: 2 });
+    await store.createTask({
+      ...input,
+      questionCounts: { single_choice: 14, judge: 1 },
+    });
 
     const calls = vi.mocked(generationApi.createGenerationTask).mock.calls;
     expect(calls[0][1]).toBe(calls[1][1]);
     expect(calls[2][1]).not.toBe(calls[1][1]);
     expect(calls[0][1]).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+  });
+
+  it("canonical input sorts question counts and drops non-positive types", async () => {
+    const store = useGenerationStore();
+
+    await store.createTask({
+      ...input,
+      questionCounts: {
+        single_choice: 10,
+        multiple_choice: 3,
+        judge: 2,
+        fill_blank: 0,
+      },
+    });
+
+    const payload = vi.mocked(generationApi.createGenerationTask).mock.calls[0][0];
+    expect(payload.question_counts).toEqual({
+      single_choice: 10,
+      multiple_choice: 3,
+      judge: 2,
+    });
+    expect(Object.keys(payload.question_counts)).toEqual([
+      "judge",
+      "multiple_choice",
+      "single_choice",
+    ]);
   });
 
   it("same-scope conflict exposes existing task id from error details", async () => {

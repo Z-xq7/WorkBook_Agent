@@ -7,6 +7,7 @@ import type {
   GenerationEvent,
   GenerationTask,
   GenerationTaskCreated,
+  ObjectiveQuestionType,
 } from "@/api/generation";
 import { runGenerationStream } from "@/api/generationStream";
 import type { GenerationStreamMode } from "@/api/generationStream";
@@ -24,7 +25,7 @@ import type {
 export interface GenerationInput {
   subjectId: string;
   knowledgePointIds: readonly string[];
-  singleChoiceCount: number;
+  questionCounts: Partial<Record<ObjectiveQuestionType, number>>;
   difficulty: Difficulty | "auto";
   bloomLevels: readonly BloomLevel[];
 }
@@ -38,10 +39,17 @@ function messageFrom(error: unknown, fallback: string): string {
 }
 
 function canonicalInput(input: GenerationInput): CreateGenerationInput {
+  const questionCounts: Record<string, number> = {};
+  for (const type of Object.keys(input.questionCounts).sort()) {
+    const count = input.questionCounts[type as ObjectiveQuestionType];
+    if (typeof count === "number" && count > 0) {
+      questionCounts[type] = count;
+    }
+  }
   return {
     subject_id: input.subjectId,
     knowledge_point_ids: [...new Set(input.knowledgePointIds)].sort(),
-    question_counts: { single_choice: input.singleChoiceCount },
+    question_counts: questionCounts,
     difficulty: input.difficulty,
     bloom_levels: [...new Set(input.bloomLevels)],
   };

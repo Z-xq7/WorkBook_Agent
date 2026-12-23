@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
+import {
+  OBJECTIVE_QUESTION_TYPES,
+  QUESTION_TYPE_LABELS,
+} from "@/api/generation";
+import type { ObjectiveQuestionType } from "@/api/generation";
 import { BLOOM_OPTIONS } from "@/api/knowledge";
 import type {
   BloomLevel,
@@ -26,9 +31,17 @@ const emit = defineEmits<{
   "view-existing": [];
 }>();
 
+type QuestionCounts = Record<ObjectiveQuestionType, number>;
+
 const selectedSubjectId = ref(props.selectedSubjectId ?? "");
 const selectedPointIds = ref<string[]>([]);
-const selectedCount = ref(1);
+const selectedCounts = ref<QuestionCounts>({
+  single_choice: 15,
+  multiple_choice: 0,
+  judge: 0,
+  fill_blank: 0,
+  code_fill: 0,
+});
 const selectedDifficulty = ref<Difficulty | "auto">("auto");
 const selectedBloomLevels = ref<BloomLevel[]>([]);
 const localError = ref("");
@@ -55,12 +68,35 @@ const allowedBloomLevels = computed<BloomLevel[]>(() => {
   );
 });
 
+const countsValid = computed(() =>
+  OBJECTIVE_QUESTION_TYPES.every((type) => {
+    const value = selectedCounts.value[type];
+    return (
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 0 &&
+      value <= 20
+    );
+  }),
+);
+
+const totalCount = computed(() =>
+  OBJECTIVE_QUESTION_TYPES.reduce((total, type) => {
+    const value = selectedCounts.value[type];
+    return typeof value === "number" && Number.isFinite(value) ? total + value : total;
+  }, 0),
+);
+
+const countRangeValid = computed(
+  () => totalCount.value >= 5 && totalCount.value <= 20,
+);
+
 const canSubmit = computed(
   () =>
     Boolean(selectedSubjectId.value) &&
     selectedPointIds.value.length > 0 &&
-    selectedCount.value >= 1 &&
-    selectedCount.value <= 5 &&
+    countsValid.value &&
+    countRangeValid.value &&
     !props.creating,
 );
 
@@ -93,8 +129,18 @@ function changeSubject(): void {
 function submit(): void {
   localError.value = "";
   if (!canSubmit.value || !selectedSubjectId.value) {
-    localError.value = "请选择课程和至少一个考点";
+    localError.value =
+      selectedPointIds.value.length === 0
+        ? "请选择课程和至少一个考点"
+        : "题型数量或总题量不符合要求";
     return;
+  }
+  const questionCounts: Partial<Record<ObjectiveQuestionType, number>> = {};
+  for (const type of OBJECTIVE_QUESTION_TYPES) {
+    const count = selectedCounts.value[type];
+    if (typeof count === "number" && count > 0) {
+      questionCounts[type] = count;
+    }
   }
   const orderedBloom = BLOOM_OPTIONS.map((option) => option.value).filter(
     (level) => selectedBloomLevels.value.includes(level),
@@ -102,7 +148,7 @@ function submit(): void {
   emit("submit", {
     subjectId: selectedSubjectId.value,
     knowledgePointIds: [...selectedPointIds.value].sort(),
-    singleChoiceCount: selectedCount.value,
+    questionCounts,
     difficulty: selectedDifficulty.value,
     bloomLevels: orderedBloom,
   });
@@ -116,7 +162,7 @@ function submit(): void {
         <p class="section-label">生成条件</p>
         <h2 id="generation-form-title">选择练习范围</h2>
       </div>
-      <span class="tag indigo">单选题</span>
+      <span class="tag indigo">五种客观题</span>
     </header>
 
     <p v-if="loading" class="loading-line" aria-live="polite">正在加载课程与考点…</p>
@@ -171,18 +217,43 @@ function submit(): void {
         </div>
       </fieldset>
 
-      <div class="generation-form-row">
-        <label class="knowledge-field" for="generation-count">
-          <span>题量</span>
-          <select
-            id="generation-count"
-            v-model.number="selectedCount"
-            name="count"
-            :disabled="creating"
+      <fieldset class="generation-counts-fieldset">
+        <legend>题型与题量</legend>
+        <p class="field-hint">题目会按题型顺序与考点顺序轮流生成。</p>
+        <div class="generation-count-grid">
+          <label
+            v-for="type in OBJECTIVE_QUESTION_TYPES"
+            :key="type"
+            class="knowledge-field generation-count-field"
+            :for="`generation-count-${type}`"
           >
-            <option v-for="count in 5" :key="count" :value="count">{{ count }} 题</option>
-          </select>
-        </label>
+            <span>{{ QUESTION_TYPE_LABELS[type] }}</span>
+            <span class="generation-count-input">
+              <input
+                :id="`generation-count-${type}`"
+                v-model.number="selectedCounts[type]"
+                type="number"
+                :name="`count-${type}`"
+                min="0"
+                max="20"
+                step="1"
+                :disabled="creating"
+              />
+              <span>题</span>
+            </span>
+          </label>
+        </div>
+        <p
+          class="field-hint generation-count-summary"
+          :class="{ 'generation-count-summary--invalid': !countsValid || !countRangeValid }"
+          data-testid="generation-count-summary"
+          role="status"
+        >
+          合计 {{ totalCount }} 题（需 5–20 题）<template v-if="!countsValid">；每种题型数量需为 0 到 20 的整数</template>
+        </p>
+      </fieldset>
+
+      <div class="generation-form-row generation-form-row--single">
         <label class="knowledge-field" for="generation-difficulty">
           <span>难度</span>
           <select
