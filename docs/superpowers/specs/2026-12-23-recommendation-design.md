@@ -55,6 +55,8 @@
 - 该考点最近一次作答时间（不限 14 天），无作答按距今 30 天计；
 - 该考点目标层次上**最近一条**带归因的作答记录中的 `attribution`（`current_kp_id` 与 `bloom_level` 同时匹配）。只读取，不重算、不修改。
 
+“最近”统一按 `answer_records.created_at` 降序、`exercise_items.seq` 降序、`answer_records.id` 降序判定，保证同一次提交内多题共用时间戳时顺序稳定；最近 14 天窗口与最近一次作答时间使用同一排序口径。
+
 ### 4.2 目标层次与汇总掌握度
 
 - 目标层次：按 Bloom 顺序取该考点**第一个未饱和**（掌握度 `< 0.80`）的允许层次；全部允许层次均饱和时取最后一个允许层次。
@@ -86,12 +88,13 @@ score = 0.6 × (1 - overall)
 
 | 路径 | 适用条件（applicable） | 推荐优先级 |
 |---|---|---|
-| `prerequisite` | 目标层次最近一条归因的 `conclusion == "prerequisite_weak"`，且 `suspect_kp_id` 对应考点仍启用、属于同一课程且在候选数据集中 | 最高 |
+| `prerequisite` | 目标层次最近一条归因的 `conclusion == "prerequisite_weak"`，且 `suspect_kp_id` 对应考点仍启用（课程、章节、考点均启用）并属于同一课程 | 最高 |
 | `current` | 目标层次掌握度 `< 0.60` 或 `overall < 0.60` | 次之 |
 | `consolidate` | 目标层次掌握度 `>= 0.60` 且最近 14 天正确率存在且 `< 0.70` | 最低 |
 
 - 推荐路径取“适用路径中优先级最高者”，同一考点恰好标一条 `recommended=true`；候选集合内至少一条路径适用（由候选条件保证）。
 - `prerequisite` 适用时仍可同时适用 `current`，但不改变推荐标记：归因判定前驱薄弱时优先推荐补前驱。
+- 前驱是否有效只要求它在本次加载的启用考点集合内（课程、章节、考点均启用），不要求它自己满足候选条件或进入 Top 3；失效（停用、章节或课程停用、找不到）时 `prerequisite` 不适用并给出对应文案。
 - 归因为 `self_weak`、`not_triggered`、`insufficient_data` 或没有同层归因时，`prerequisite` 不适用。
 
 ### 4.5 理由文案
@@ -211,7 +214,7 @@ score = 0.6 × (1 - overall)
 - `generation_tasks.task_type = "generate"`，`task_group = "generation"`，复用 Worker、SSE、取消、用量与结果结构；
 - 任务参数追加 `recommendation_context`：`target_kp_id`（被推荐的考点）、`path`、`scope_kp_id`、`bloom_level`、`count=10`；
 - 练习 `source = "recommendation"`，`status = "preparing"`，`total_count = 10`，`kp_scope_hash` 按生成考点集合（仅一个考点）写入，参与同范围未完成练习校验；
-- 幂等操作名 `recommendation.create`，有效期 24 小时；请求哈希覆盖 `kp_id`、`path`、生成考点、层次、题量 10、模型与来源。
+- 幂等操作名 `recommendation.create`，有效期 24 小时；请求哈希只覆盖请求方可控的入参：`kp_id`、`path`、题量 10、模型与来源，不包含服务端解析出的生成考点与层次。幂等重放直接返回首次创建的任务，不重新校验当前路径是否仍适用；生成范围以首次任务保存的 `recommendation_context` 为准。
 
 ## 6. 模块边界
 
