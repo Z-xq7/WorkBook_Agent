@@ -99,6 +99,15 @@ test("student selects five objective types and answers the mixed exercise", asyn
   await expect(page.getByTestId("generation-count-summary")).toContainText(
     "合计 5 题",
   );
+  for (const width of [1366, 375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   const createResponse = page.waitForResponse(
     (response) =>
@@ -171,6 +180,15 @@ test("student selects five objective types and answers the mixed exercise", asyn
   await expect(page.locator("textarea.exercise-code-input")).toHaveCount(2);
   await page.getByLabel("第 1 空").fill("break");
   await page.getByLabel("第 2 空").fill("continue");
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("button", { name: "提交整卷" }).click();
   await expect(page).toHaveURL(/\/exercises\/[^/]+\/result/);
