@@ -3,12 +3,20 @@ import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
+import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
 import { useExerciseStore } from "@/stores/exercise";
 
 const route = useRoute();
 const router = useRouter();
 const store = useExerciseStore();
 const current = computed(() => store.currentItem);
+const sourceLabel = computed(() => {
+  const source = current.value?.paper_source;
+  if (source === "preset" || source === "personal_weak") {
+    return PRESET_SOURCE_LABELS[source];
+  }
+  return "";
+});
 const answer = computed(() => current.value ? store.answers[current.value.id] ?? { keys: [], judge_value: null, blanks: [""], text: null } : { keys: [], judge_value: null, blanks: [""], text: null });
 
 function toggleOption(key: string): void {
@@ -74,7 +82,7 @@ onBeforeUnmount(() => { void store.flushPending(); });
         <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
       </section>
       <section v-else-if="current" class="kb-card exercise-question">
-        <header class="workspace-section-heading"><div><p class="section-label">{{ current.seq }} / {{ store.items.length }} · {{ QUESTION_TYPE_LABELS[current.type] ?? current.type }}</p><h2>第 {{ current.seq }} 题</h2></div><button class="quiet-button" type="button" @click="store.toggleMark()">{{ store.marks[current.id] ? "取消标记" : "标记疑难" }}</button></header>
+        <header class="workspace-section-heading"><div><p class="section-label">{{ current.seq }} / {{ store.items.length }} · {{ QUESTION_TYPE_LABELS[current.type] ?? current.type }}<span v-if="sourceLabel" class="tag indigo exercise-source-tag">{{ sourceLabel }}</span></p><h2>第 {{ current.seq }} 题</h2></div><button class="quiet-button" type="button" @click="store.toggleMark()">{{ store.marks[current.id] ? "取消标记" : "标记疑难" }}</button></header>
         <h3>{{ current.stem }}</h3>
         <fieldset v-if="current.type === 'judge'" class="exercise-options">
           <legend class="visually-hidden">请选择判断结果</legend>

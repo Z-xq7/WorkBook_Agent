@@ -137,6 +137,7 @@ export interface ExerciseItem {
   knowledge_point_codes: string[];
   primary_knowledge_point_code: string;
   disclaimer: string;
+  paper_source?: string | null;
   draft_answer?: SubmittedAnswer | null;
   marked_for_review?: boolean;
   draft_updated_at?: string | null;

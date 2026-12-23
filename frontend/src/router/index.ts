@@ -9,6 +9,10 @@ import KnowledgeBaseView from "@/views/KnowledgeBaseView.vue";
 import KnowledgeManagementView from "@/views/KnowledgeManagementView.vue";
 import LoginView from "@/views/LoginView.vue";
 import NotFoundView from "@/views/NotFoundView.vue";
+import PresetManagementView from "@/views/PresetManagementView.vue";
+import PresetPaperDetailView from "@/views/PresetPaperDetailView.vue";
+import PresetPaperEditorView from "@/views/PresetPaperEditorView.vue";
+import PresetShelfView from "@/views/PresetShelfView.vue";
 import ReviewView from "@/views/ReviewView.vue";
 import GenerationView from "@/views/GenerationView.vue";
 import ExerciseView from "@/views/ExerciseView.vue";
@@ -47,6 +51,16 @@ export const routes: RouteRecordRaw[] = [
         name: "workbook-new",
         component: WorkbookView,
       },
+      {
+        path: "preset-papers",
+        name: "preset-papers",
+        component: PresetShelfView,
+      },
+      {
+        path: "preset-papers/:id",
+        name: "preset-paper-detail",
+        component: PresetPaperDetailView,
+      },
       { path: "history", name: "history", component: HistoryView },
       { path: "mastery", name: "mastery", component: MasteryView },
       {
@@ -79,6 +93,24 @@ export const routes: RouteRecordRaw[] = [
         path: "admin/review",
         name: "admin-review",
         component: ReviewView,
+        meta: { roles: ["admin"] },
+      },
+      {
+        path: "admin/preset-papers",
+        name: "admin-preset-papers",
+        component: PresetManagementView,
+        meta: { roles: ["admin"] },
+      },
+      {
+        path: "admin/preset-papers/new",
+        name: "admin-preset-paper-new",
+        component: PresetPaperEditorView,
+        meta: { roles: ["admin"] },
+      },
+      {
+        path: "admin/preset-papers/:id",
+        name: "admin-preset-paper-edit",
+        component: PresetPaperEditorView,
         meta: { roles: ["admin"] },
       },
     ],

@@ -16,5 +16,13 @@
         进入知识体系管理
       </RouterLink>
     </div>
+    <div class="status-card">
+      <span class="status-card__index">预置卷管理</span>
+      <h2>编排四类预置练习卷，校验后上架</h2>
+      <p>按考点专项、章节综合、题型专练、期末模拟四类维护预置卷，校验通过后上架供学生秒开练习。</p>
+      <RouterLink class="primary-link status-card__link" to="/admin/preset-papers">
+        进入预置卷管理
+      </RouterLink>
+    </div>
   </section>
 </template>

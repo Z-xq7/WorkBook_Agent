@@ -116,4 +116,41 @@ describe("练习作答页多题型展示", () => {
     expect(store.answers["item-fill"]?.blanks).toEqual(["4"]);
     wrapper.unmount();
   });
+
+  it("does not show a source tag when paper_source is absent", async () => {
+    const wrapper = await mountView();
+
+    expect(wrapper.find(".exercise-source-tag").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("预置题");
+    expect(wrapper.text()).not.toContain("个人薄弱题");
+  });
+
+  it("shows preset and personal weak source tags only for matching items", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      source: "preset_paper",
+      total_count: 3,
+      items: [
+        { ...detail.items[0]!, paper_source: "preset" },
+        { ...detail.items[1]!, paper_source: "personal_weak" },
+        {
+          ...detail.items[0]!,
+          id: "item-other",
+          seq: 3,
+          question_id: "question-other",
+          paper_source: "other",
+        },
+      ],
+    });
+    const wrapper = await mountView();
+
+    expect(wrapper.find(".exercise-source-tag").text()).toBe("预置题");
+    await wrapper.findAll("button").find((button) => button.text() === "下一题")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".exercise-source-tag").text()).toBe("个人薄弱题");
+    await wrapper.findAll("button").find((button) => button.text() === "下一题")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".exercise-source-tag").exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

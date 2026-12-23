@@ -29,6 +29,14 @@ const auth = useAuthStore();
         </RouterLink>
       </section>
       <section class="status-card status-card--review">
+        <span class="status-card__index">预置练习册</span>
+        <h2>从成套预置卷开始，秒开练习</h2>
+        <p>成套预置、秒开不调用模型；可按需追加我的薄弱题。</p>
+        <RouterLink class="secondary-action status-card__link" to="/preset-papers">
+          进入预置书架
+        </RouterLink>
+      </section>
+      <section class="status-card status-card--review">
         <span class="status-card__index">薄弱点推荐</span>
         <h2>按学情找出最值得先练的 3 个考点</h2>
         <p>结合分层掌握度、近 14 天正确率与前序归因，给出补前驱、攻当前、巩固三条路径。</p>

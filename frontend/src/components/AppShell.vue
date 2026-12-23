@@ -39,6 +39,7 @@ async function logout(): Promise<void> {
         </RouterLink>
         <RouterLink to="/generate">智能出题</RouterLink>
         <RouterLink to="/workbook/new">自动组卷</RouterLink>
+        <RouterLink to="/preset-papers">预置练习册</RouterLink>
         <RouterLink to="/history">练习记录</RouterLink>
         <RouterLink to="/mastery">掌握度</RouterLink>
         <RouterLink to="/recommendations">薄弱点推荐</RouterLink>
@@ -51,6 +52,9 @@ async function logout(): Promise<void> {
         </RouterLink>
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/review">
           题目审核
+        </RouterLink>
+        <RouterLink v-if="auth.user.role === 'admin'" to="/admin/preset-papers">
+          预置卷管理
         </RouterLink>
       </nav>
       <div v-if="auth.user" class="account">

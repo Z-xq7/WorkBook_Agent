@@ -46,14 +46,25 @@ describe("练习历史来源", () => {
           started_at: "2026-12-15T00:00:00Z",
           submitted_at: "2026-12-15T00:01:00Z",
         },
+        {
+          id: "exercise-preset",
+          subject: { id: "subject-1", code: "python", name: "Python" },
+          source: "preset_paper",
+          status: "submitted",
+          item_count: 5,
+          answered_count: 5,
+          correct_count: 4,
+          started_at: "2026-12-16T00:00:00Z",
+          submitted_at: "2026-12-16T00:10:00Z",
+        },
       ],
-      total: 3,
+      total: 4,
       page: 1,
       size: 20,
     });
   });
 
-  it("maps generation variant and review sources to Chinese labels", async () => {
+  it("maps generation variant review and preset paper sources to Chinese labels", async () => {
     const wrapper = mount(HistoryView, {
       global: {
         stubs: {
@@ -67,5 +78,6 @@ describe("练习历史来源", () => {
     expect(articles[0]!.text()).toContain("智能生成");
     expect(articles[1]!.text()).toContain("错题变式");
     expect(articles[2]!.text()).toContain("错题复习");
+    expect(articles[3]!.text()).toContain("预置练习册");
   });
 });

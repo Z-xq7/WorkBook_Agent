@@ -154,4 +154,50 @@ describe("role routes", () => {
     await router.push("/admin/review");
     expect(router.currentRoute.value.name).toBe("admin-review");
   });
+
+  it("requires login for preset paper shelf and detail routes", async () => {
+    const router = createAppRouter();
+    await router.push("/preset-papers");
+    expect(router.currentRoute.value.name).toBe("login");
+    await router.push("/preset-papers/paper-1");
+    expect(router.currentRoute.value.name).toBe("login");
+
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    await router.push("/preset-papers");
+    expect(router.currentRoute.value.name).toBe("preset-papers");
+    await router.push("/preset-papers/paper-1");
+    expect(router.currentRoute.value.name).toBe("preset-paper-detail");
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/preset-papers");
+    expect(router.currentRoute.value.name).toBe("preset-papers");
+  });
+
+  it("protects preset paper management routes with the administrator role", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    for (const path of [
+      "/admin/preset-papers",
+      "/admin/preset-papers/new",
+      "/admin/preset-papers/paper-1",
+    ]) {
+      await router.push(path);
+      expect(router.currentRoute.value.name).toBe("home");
+    }
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/admin/preset-papers");
+    expect(router.currentRoute.value.name).toBe("admin-preset-papers");
+    await router.push("/admin/preset-papers/new");
+    expect(router.currentRoute.value.name).toBe("admin-preset-paper-new");
+    await router.push("/admin/preset-papers/paper-1");
+    expect(router.currentRoute.value.name).toBe("admin-preset-paper-edit");
+  });
 });
