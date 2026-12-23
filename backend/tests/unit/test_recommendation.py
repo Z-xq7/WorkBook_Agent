@@ -197,6 +197,33 @@ def test_candidate_requires_overall_below_sixty_or_recent_accuracy_below_seventy
     assert items[0].recent_accuracy == 0.6
 
 
+def test_candidate_and_current_use_unrounded_overall_mean() -> None:
+    # 四层均值 0.59975 未舍入时低于 0.60；输出 overall 按三位小数展示为 0.60
+    point = make_point(
+        kp_id=uid(1),
+        bloom_levels=(
+            BloomLevel.REMEMBER,
+            BloomLevel.UNDERSTAND,
+            BloomLevel.APPLY,
+            BloomLevel.ANALYZE,
+        ),
+        masteries={
+            BloomLevel.REMEMBER: 0.60,
+            BloomLevel.UNDERSTAND: 0.60,
+            BloomLevel.APPLY: 0.60,
+            BloomLevel.ANALYZE: 0.599,
+        },
+    )
+    items = recommend([point], now=NOW)
+    assert [item.kp_id for item in items] == [uid(1)]
+    item = items[0]
+    assert item.overall == 0.60
+    assert item.recommended_path is RecommendationPath.CURRENT
+    assert path_option(item, RecommendationPath.CURRENT).reason == (
+        "「for 循环」汇总掌握度 0.60，低于 0.60 干预阈值，建议集中攻当前考点。"
+    )
+
+
 def test_current_path_uses_overall_reason_when_target_mastery_reaches_sixty() -> None:
     point = make_point(
         kp_id=uid(1),

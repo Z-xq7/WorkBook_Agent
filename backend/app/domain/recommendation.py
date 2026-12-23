@@ -171,17 +171,19 @@ def _evaluate(
         (level for level in levels if values[level] < SATURATED_THRESHOLD),
         levels[-1],
     )
-    mastery = round(values[target], 3)
-    overall = round(sum(values.values()) / len(values), 3)
+    mastery_raw = values[target]
+    overall_raw = sum(values.values()) / len(values)
+    mastery = round(mastery_raw, 3)
+    overall = round(overall_raw, 3)
     accuracy = (
         point.recent_correct / point.recent_sample_count if point.recent_sample_count > 0 else None
     )
-    if overall >= INTERVENTION_THRESHOLD and not (
+    if overall_raw >= INTERVENTION_THRESHOLD and not (
         accuracy is not None and accuracy < RECENT_ACCURACY_THRESHOLD
     ):
         return None
     score_raw = _score(
-        overall=overall,
+        overall=overall_raw,
         accuracy=accuracy,
         last_practiced_at=point.last_practiced_at,
         now=now,
@@ -223,13 +225,15 @@ def _evaluate(
         prerequisite_scope_bloom = None
 
     level_label = BLOOM_LEVEL_LABELS[target]
-    current_applicable = mastery < INTERVENTION_THRESHOLD or overall < INTERVENTION_THRESHOLD
-    if mastery < INTERVENTION_THRESHOLD:
+    current_applicable = (
+        mastery_raw < INTERVENTION_THRESHOLD or overall_raw < INTERVENTION_THRESHOLD
+    )
+    if mastery_raw < INTERVENTION_THRESHOLD:
         current_reason = (
             f"「{point.kp_name}」{level_label}层掌握度 {mastery:.2f}，"
             "低于 0.60 干预阈值，建议集中攻当前考点。"
         )
-    elif overall < INTERVENTION_THRESHOLD:
+    elif overall_raw < INTERVENTION_THRESHOLD:
         current_reason = (
             f"「{point.kp_name}」汇总掌握度 {overall:.2f}，低于 0.60 干预阈值，建议集中攻当前考点。"
         )
@@ -240,7 +244,7 @@ def _evaluate(
         )
 
     consolidate_applicable = (
-        mastery >= INTERVENTION_THRESHOLD
+        mastery_raw >= INTERVENTION_THRESHOLD
         and accuracy is not None
         and accuracy < RECENT_ACCURACY_THRESHOLD
     )
@@ -251,7 +255,7 @@ def _evaluate(
             f"但近 14 天正确率仅 {accuracy:.0%}（{point.recent_sample_count} 次作答），"
             "建议巩固。"
         )
-    elif mastery < INTERVENTION_THRESHOLD:
+    elif mastery_raw < INTERVENTION_THRESHOLD:
         consolidate_reason = (
             f"「{point.kp_name}」{level_label}层掌握度 {mastery:.2f} 低于 0.60，应先补强再巩固。"
         )
@@ -330,7 +334,7 @@ def _evaluate(
         reason=next(option.reason for option in paths if option.recommended),
         paths=paths,
     )
-    return _Evaluation(point=point, overall=overall, score_raw=score_raw, item=item)
+    return _Evaluation(point=point, overall=overall_raw, score_raw=score_raw, item=item)
 
 
 def _ordered_levels(levels: Iterable[BloomLevel]) -> tuple[BloomLevel, ...]:

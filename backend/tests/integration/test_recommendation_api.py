@@ -1461,6 +1461,15 @@ async def test_start_validation_not_found_and_path_errors(
     assert invalid_key.status_code == 400
     assert invalid_key.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
 
+    for bad_key in ("a" * 65, "recommendation key 0001", "recommendation/key/0001"):
+        malformed_key = await start_recommendation(
+            harness,
+            scope.kp_for,
+            key=bad_key,
+        )
+        assert malformed_key.status_code == 400
+        assert malformed_key.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
+
     invalid_path = await start_recommendation(
         harness,
         scope.kp_for,
