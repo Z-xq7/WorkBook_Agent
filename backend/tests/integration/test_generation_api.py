@@ -448,6 +448,36 @@ async def test_rejects_unsupported_types_counts_and_invalid_scope(
 
 
 @pytest.mark.asyncio
+async def test_accepts_lower_and_upper_bound_question_totals(
+    generation_api: GenerationApiHarness,
+) -> None:
+    harness = generation_api
+    cases = (
+        ("generation-request-lower", harness.first_student, 5),
+        ("generation-request-upper", harness.second_student, 20),
+    )
+    for key, headers, total in cases:
+        response = await create_via_api(
+            harness,
+            key=key,
+            headers=headers,
+            body=payload(harness, question_counts={"single_choice": total}),
+        )
+        assert response.status_code == 202, response.text
+        async with harness.app.state.session_factory() as session:
+            task = await session.get(
+                GenerationTaskRecord, UUID(response.json()["task_id"])
+            )
+            exercise = await session.get(
+                ExerciseRecord, UUID(response.json()["exercise_id"])
+            )
+            assert task is not None and exercise is not None
+            assert task.params["question_counts"] == {"single_choice": total}
+            assert task.progress["target"] == total
+            assert exercise.total_count == total
+
+
+@pytest.mark.asyncio
 async def test_completed_task_cannot_be_cancelled(
     generation_api: GenerationApiHarness,
 ) -> None:

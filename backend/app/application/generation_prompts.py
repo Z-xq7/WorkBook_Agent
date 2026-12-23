@@ -52,14 +52,14 @@ _TYPE_RULES: dict[QuestionType, str] = {
         "answer.judge_value 必须为布尔值 true 或 false，answer.correct_keys 必须为空。"
     ),
     QuestionType.FILL_BLANK: (
-        "只生成填空题：options 必须为空数组；题干用 ____ 标出空格；"
-        "answer.blank_answers 必须逐空给出非空等价答案列表，每空至少一个答案，"
+        "只生成填空题：options 必须为空数组；题干用 ____ 标出空格，建议 1–4 空；"
+        "answer.blank_answers 必须逐空给出非空等价答案列表，每空至少两个等价写法（如有），"
         "并覆盖常见等价写法。"
     ),
     QuestionType.CODE_FILL: (
-        "只生成代码填空题：options 必须为空数组；题干包含代码片段并用 ____ 标出空格；"
-        "answer.blank_answers 必须逐空给出非空等价代码答案列表，"
-        "答案区分大小写，并覆盖常见等价写法。"
+        "只生成代码填空题：options 必须为空数组；题干包含代码片段并用 ____ 标出空格，"
+        "建议 1–4 空；answer.blank_answers 必须逐空给出非空等价代码答案列表，"
+        "每空至少两个等价写法（如有），答案区分大小写，并覆盖常见等价写法。"
     ),
 }
 
@@ -206,7 +206,7 @@ def _output_example(target: GenerationTarget) -> dict[str, object]:
         base["stem"] = "阅读代码：\nx = ____\nprint(x) 输出 1"
         base["options"] = []
         base["answer"] = {
-            "blank_answers": [["1", "int('1')"], ["break"]]
+            "blank_answers": [["1", "int('1')"]]
         }
     return base
 

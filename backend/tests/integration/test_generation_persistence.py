@@ -505,6 +505,26 @@ async def test_create_task_rejects_unsupported_type_count_scope_and_model(
         assert task.progress["target"] == 15
         assert task.progress["succeeded"] == 0
 
+    async with harness.sessions() as session:
+        upper = await SqlAlchemyGenerationTaskStore(session).create_task(
+            user_id=harness.ids.users[1],
+            idempotency_key="generation-request-upper-bound",
+            request_hash="f" * 64,
+            command=CreateGenerationTaskCommand(
+                subject_id=base.subject_id,
+                knowledge_point_ids=base.knowledge_point_ids,
+                question_counts={"single_choice": 20},
+                difficulty=None,
+                bloom_levels=(),
+                model="deepseek-flash",
+            ),
+            global_limit=5,
+        )
+        upper_task = await session.get(GenerationTaskRecord, upper.task_id)
+        assert upper_task is not None
+        assert upper_task.params["question_counts"] == {"single_choice": 20}
+        assert upper_task.progress["target"] == 20
+
 
 @pytest.mark.asyncio
 async def test_claim_is_unique_global_limit_is_enforced_and_ownership_checks_hold(

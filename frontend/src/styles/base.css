@@ -1584,6 +1584,10 @@ textarea {
   gap: 12px;
 }
 
+.generation-form-row--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .generation-bloom-options {
   display: flex;
   min-height: 42px;

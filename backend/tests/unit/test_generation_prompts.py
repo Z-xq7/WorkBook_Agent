@@ -121,7 +121,7 @@ _TYPE_MARKERS = {
     ),
     QuestionType.CODE_FILL: (
         "题型规则: 只生成代码填空题",
-        '"blank_answers":[["1","int(\'1\')"],["break"]]',
+        '"blank_answers":[["1","int(\'1\')"]]',
     ),
 }
 
@@ -164,6 +164,23 @@ def test_generation_prompt_defines_exact_nested_json_contract() -> None:
     assert '"options":[{"key":"A","text":"选项内容"},' in contract
     assert '"answer":{"correct_keys":["A"]}' in contract
     assert "self_assessed_difficulty 只能填写 basic、intermediate 或 advanced" in contract
+
+
+@pytest.mark.parametrize(
+    "question_type",
+    [QuestionType.FILL_BLANK, QuestionType.CODE_FILL],
+)
+def test_fill_prompt_example_blank_count_matches_answers(
+    question_type: QuestionType,
+) -> None:
+    example_line = next(
+        line
+        for line in build_generation_messages(target(question_type), ())[1].content.splitlines()
+        if line.startswith('{"type":')
+    )
+    example = json.loads(example_line)
+
+    assert example["stem"].count("____") == len(example["answer"]["blank_answers"])
 
 
 def test_selfcheck_and_scorecard_prompts_include_question_and_version() -> None:

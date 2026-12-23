@@ -148,6 +148,7 @@ def test_legacy_single_choice_only_task_still_parses() -> None:
         {"unknown_type": 5},
         {"single_choice": -1, "judge": 6},
         {"single_choice": True, "judge": 4},
+        {"single_choice": 21},
         {},
         None,
     ],
@@ -155,3 +156,8 @@ def test_legacy_single_choice_only_task_still_parses() -> None:
 def test_invalid_question_counts_raise_internal_error(counts: object) -> None:
     with pytest.raises(ValueError, match="生成任务"):
         build_targets(counts, 5)
+
+
+def test_single_type_over_twenty_is_rejected_even_when_total_matches() -> None:
+    with pytest.raises(ValueError, match="生成任务题型数量无效"):
+        build_targets({"single_choice": 21}, 21)

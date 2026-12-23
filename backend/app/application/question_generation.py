@@ -405,6 +405,7 @@ class QuestionGenerator:
                 isinstance(count, bool)
                 or not isinstance(count, int)
                 or count < 0
+                or count > 20
             ):
                 raise ValueError("生成任务题型数量无效")
             if count > 0:
