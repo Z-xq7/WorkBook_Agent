@@ -49,7 +49,7 @@ test("administrator edits, publishes, suspends and restores a generated question
     data: {
       subject_id: subjectId,
       knowledge_point_ids: [(await point.json()).id],
-      question_counts: { single_choice: 1 },
+      question_counts: { single_choice: 5 },
       difficulty: "basic",
       bloom_levels: ["understand"],
     },
@@ -72,7 +72,10 @@ test("administrator edits, publishes, suspends and restores a generated question
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("link", { name: "题目审核" }).click();
   await expect(page.getByRole("heading", { name: "题目审核" })).toBeVisible();
-  const row = page.locator(".review-table tbody tr").filter({ hasText: pointName });
+  const row = page
+    .locator(".review-table tbody tr")
+    .filter({ hasText: pointName })
+    .first();
   await expect(row).toBeVisible({ timeout: 15_000 });
   await row.click();
   await page.locator('[data-action="edit"]').click();

@@ -55,7 +55,7 @@ async function createWrongQuestion(
     data: {
       subject_id: subjectId,
       knowledge_point_ids: [(await point.json()).id],
-      question_counts: { single_choice: 1 },
+      question_counts: { single_choice: 5 },
       difficulty: "basic",
       bloom_levels: ["understand"],
     },

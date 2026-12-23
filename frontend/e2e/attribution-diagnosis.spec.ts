@@ -126,7 +126,7 @@ async function createScenario(request: APIRequestContext) {
       data: {
         subject_id: subjectId,
         knowledge_point_ids: [pointIds[index]],
-        question_counts: { single_choice: 1 },
+        question_counts: { single_choice: 5 },
         difficulty: "basic",
         bloom_levels: ["understand"],
       },
@@ -242,9 +242,10 @@ test("浏览器展示双阈值诊断、证据和历史错题立即诊断", async
   ).toContainText("疑似前驱薄弱");
 
   await page.goto(`/exercises/${scenario.cases[0]!.exerciseId}/result`);
-  await expect(page.locator(".attribution-panel")).toContainText("错因诊断");
-  await expect(page.locator(".attribution-panel")).toContainText("干预阈值 60%");
-  await expect(page.locator(".attribution-panel")).toContainText("归因阈值 40%");
+  const resultPanel = page.locator(".attribution-panel").first();
+  await expect(resultPanel).toContainText("错因诊断");
+  await expect(resultPanel).toContainText("干预阈值 60%");
+  await expect(resultPanel).toContainText("归因阈值 40%");
 
   await page.goto("/wrong");
   await page.getByLabel("搜索错题").fill(scenario.cases[1]!.stem);

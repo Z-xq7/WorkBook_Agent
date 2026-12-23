@@ -39,7 +39,7 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
     data: {
       subject_id: subjectId,
       knowledge_point_ids: [(await point.json()).id],
-      question_counts: { single_choice: 2 },
+      question_counts: { single_choice: 5 },
       difficulty: "basic",
       bloom_levels: ["understand"],
     },
@@ -69,7 +69,7 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "提交整卷" }).click();
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
-  await expect(page.locator(".result-summary")).toContainText("1 / 2");
+  await expect(page.locator(".result-summary")).toContainText("1 / 5");
   await expect(page.locator(".mastery-changes")).toContainText("本次掌握度变化");
   await page.goto("/mastery");
   await expect(page.getByRole("heading", { name: "分层掌握度" })).toBeVisible();
@@ -79,5 +79,9 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
   await expect(page.getByRole("dialog", { name: "掌握度历史" })).toContainText("→");
   await page.getByRole("button", { name: "关闭" }).click();
   await page.goto("/history");
-  await expect(page.locator(".history-item").filter({ hasText: "1 / 2" })).toBeVisible();
+  const historyItem = page
+    .locator(".history-item")
+    .filter({ hasText: `作答课程-${suffix}` });
+  await expect(historyItem).toHaveCount(1);
+  await expect(historyItem).toContainText("1 / 5");
 });

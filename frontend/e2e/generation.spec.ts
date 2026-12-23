@@ -85,6 +85,8 @@ test("student creates, watches and reopens a generated exercise", async ({
     .filter({ hasText: pointName })
     .locator('input[type="checkbox"]')
     .check();
+  await page.locator('input[name="count-single_choice"]').fill("5");
+  await expect(page.getByTestId("generation-count-summary")).toContainText("合计 5 题");
 
   const createResponse = page.waitForResponse(
     (response) =>
@@ -99,11 +101,11 @@ test("student creates, watches and reopens a generated exercise", async ({
   await expect(
     page.getByRole("heading", { name: "生成完成" }),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".ready-question")).toHaveCount(1);
-  await expect(page.locator(".ready-question__option")).toHaveCount(4);
-  const stem = await page.locator(".ready-question h3").textContent();
+  await expect(page.locator(".ready-question")).toHaveCount(5);
+  await expect(page.locator(".ready-question__option")).toHaveCount(20);
+  const stem = await page.locator(".ready-question h3").first().textContent();
   expect(stem).toBeTruthy();
-  expect(await page.locator(".ready-question").textContent()).not.toContain(
+  expect(await page.locator(".ready-question").first().textContent()).not.toContain(
     "正确答案",
   );
 
@@ -136,7 +138,7 @@ test("student creates, watches and reopens a generated exercise", async ({
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "生成完成" })).toBeVisible();
-  await expect(page.locator(".ready-question h3")).toHaveText(stem ?? "");
+  await expect(page.locator(".ready-question h3").first()).toHaveText(stem ?? "");
 });
 
 test("student can cancel a pending generation without leaving a partial exercise", async ({
