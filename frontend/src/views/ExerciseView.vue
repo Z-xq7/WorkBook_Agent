@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { useExerciseStore } from "@/stores/exercise";
 
 const route = useRoute();
@@ -73,7 +74,7 @@ onBeforeUnmount(() => { void store.flushPending(); });
         <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
       </section>
       <section v-else-if="current" class="kb-card exercise-question">
-        <header class="workspace-section-heading"><div><p class="section-label">{{ current.seq }} / {{ store.items.length }} · {{ current.type }}</p><h2>第 {{ current.seq }} 题</h2></div><button class="quiet-button" type="button" @click="store.toggleMark()">{{ store.marks[current.id] ? "取消标记" : "标记疑难" }}</button></header>
+        <header class="workspace-section-heading"><div><p class="section-label">{{ current.seq }} / {{ store.items.length }} · {{ QUESTION_TYPE_LABELS[current.type] ?? current.type }}</p><h2>第 {{ current.seq }} 题</h2></div><button class="quiet-button" type="button" @click="store.toggleMark()">{{ store.marks[current.id] ? "取消标记" : "标记疑难" }}</button></header>
         <h3>{{ current.stem }}</h3>
         <fieldset v-if="current.type === 'judge'" class="exercise-options">
           <legend class="visually-hidden">请选择判断结果</legend>
@@ -91,7 +92,21 @@ onBeforeUnmount(() => { void store.flushPending(); });
           <legend class="visually-hidden">请填写答案</legend>
           <label v-for="index in current.blank_count ?? 1" :key="index">
             第 {{ index }} 空
-            <input :value="answer.blanks[index - 1] ?? ''" :aria-label="`第 ${index} 空`" @input="setBlank(index - 1, ($event.target as HTMLInputElement).value)" />
+            <textarea
+              v-if="current.type === 'code_fill'"
+              :value="answer.blanks[index - 1] ?? ''"
+              :aria-label="`第 ${index} 空`"
+              class="exercise-code-input"
+              rows="4"
+              spellcheck="false"
+              @input="setBlank(index - 1, ($event.target as HTMLTextAreaElement).value)"
+            />
+            <input
+              v-else
+              :value="answer.blanks[index - 1] ?? ''"
+              :aria-label="`第 ${index} 空`"
+              @input="setBlank(index - 1, ($event.target as HTMLInputElement).value)"
+            />
           </label>
         </fieldset>
         <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
