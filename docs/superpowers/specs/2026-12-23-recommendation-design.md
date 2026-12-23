@@ -209,7 +209,7 @@ score = 0.6 × (1 - overall)
 - 成功返回 202，响应体沿用 `GenerationTaskCreatedResponse`：`task_id`、`exercise_id`、`status`、`queued`、`queue_position`。
 - 错误：
   - 考点不存在、已停用或所属课程停用：404 `KNOWLEDGE_POINT_NOT_FOUND`；
-  - 路径在当前数据下不适用：409 `RECOMMENDATION_PATH_UNAVAILABLE`；
+  - 路径在当前数据下不适用（含启用考点不在当前推荐 Top 3，或跨用户请求时按请求者学情复核不适用）：409 `RECOMMENDATION_PATH_UNAVAILABLE`；
   - 同一用户已有进行中的生成、变式或推荐任务，或同一范围有未完成练习：409 `GENERATION_ACTIVE_SCOPE_EXISTS`；
   - 相同幂等键不同请求：409 `IDEMPOTENCY_KEY_CONFLICT`。
 
@@ -279,7 +279,7 @@ score = 0.6 × (1 - overall)
 ## 10. 测试与验收
 
 - 领域单测（字面值）：候选条件边界、0.60 阈值、打分公式与排序、Top 3 截断、目标层次升层与全饱和、三路径适用性真值表、推荐优先级、前驱停用降级、无同层归因、固定文案数值、生成范围解析。
-- 后端集成（真实测试库）：多考点查询与最近 14 天统计、最新归因只取同层、查询次数不随考点数增长；`start` 成功创建混合题型配比 10 题 `recommendation` 练习与 `generate` 任务（校验 `question_counts` 4/2/2/1/1、`total_count=10`、`source=recommendation`）、返回 202；幂等重放返回首次结果（含数据变化后重放）；同键不同请求 409；路径不适用 409；跨用户/停用考点 404；与进行中生成任务及同范围未完成练习冲突 409；普通 `/generation-tasks` 与推荐 `start` 均复用同一题量题型校验（例如总量 21、非法题型 `short_answer` 被拒绝），确认不存在推荐专属题量分支。
+- 后端集成（真实测试库）：多考点查询与最近 14 天统计、最新归因只取同层、查询次数不随考点数增长；`start` 成功创建混合题型配比 10 题 `recommendation` 练习与 `generate` 任务（校验 `question_counts` 4/2/2/1/1、`total_count=10`、`source=recommendation`）、返回 202；幂等重放返回首次结果（含数据变化后重放）；同键不同请求 409；路径不适用 409；停用或不存在考点 404；跨用户对启用考点发起 `start` 按请求者学情复核，不适用时返回 409（启用考点全局共享，不按资源归属返回 404）；与进行中生成任务及同范围未完成练习冲突 409；普通 `/generation-tasks` 与推荐 `start` 均复用同一题量题型校验（例如总量 21、非法题型 `short_answer` 被拒绝），确认不存在推荐专属题量分支。
 - 前端：接口类型与幂等键复用单测；页面加载、错误、空状态、三路径展示与禁用、点击生成跳转、失败提示单测（含角色与可访问标签）。
 - Chromium E2E：真实后端与测试库，构造前驱薄弱与当前薄弱数据，验证 Top 3 排序、三路径理由与禁用态、一键生成后跳转进度页并出现题目、历史来源显示“薄弱点推荐”，并检查 375/320 无横向溢出。
 - 全量后端 `pytest`、Ruff、mypy，前端 Vitest、类型检查、生产构建与 Chromium E2E。
