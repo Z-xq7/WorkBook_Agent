@@ -43,8 +43,8 @@ class PaperPreviewRequest(StrictSchema):
         ge=TOTAL_COUNT_MIN,
         le=TOTAL_COUNT_MAX,
     )
-    chapter_ids: list[UUID] = Field(default_factory=list)
-    knowledge_point_ids: list[UUID] = Field(default_factory=list)
+    chapter_ids: list[UUID] = Field(default_factory=list, max_length=200)
+    knowledge_point_ids: list[UUID] = Field(default_factory=list, max_length=200)
 
 
 class WorkbookCreateRequest(PaperPreviewRequest):

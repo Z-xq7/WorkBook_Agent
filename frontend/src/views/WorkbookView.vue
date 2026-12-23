@@ -354,7 +354,7 @@ onMounted(() => {
     </div>
 
     <p v-if="treeLoading" class="loading-line" role="status">
-      正在加载课程与考点…
+      正在加载组卷条件…
     </p>
 
     <div v-else-if="treeError" class="workbook-load-error">
@@ -378,7 +378,7 @@ onMounted(() => {
         <header class="workspace-section-heading">
           <div>
             <p class="section-label">组卷条件</p>
-            <h2 id="workbook-form-title">设置范围与策略</h2>
+            <h2 id="workbook-form-title">配置组卷条件</h2>
           </div>
           <span class="tag indigo">不调用模型</span>
         </header>
@@ -730,7 +730,7 @@ onMounted(() => {
             "
             class="workbook-note-block workbook-gaps"
           >
-            <h3>缺口与警告</h3>
+            <h3>缺口提示</h3>
             <ul v-if="preview.report.warnings.length > 0">
               <li v-for="warning in preview.report.warnings" :key="warning">
                 {{ warning }}

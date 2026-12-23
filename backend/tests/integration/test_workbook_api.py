@@ -1061,6 +1061,14 @@ async def test_preview_scope_resolution_and_validation_errors(
         {"subject_id": str(scope.subject), "strategy": "unknown"},
         {"subject_id": str(scope.subject), "unknown_field": 1},
         {"subject_id": "not-a-uuid"},
+        {
+            "subject_id": str(scope.subject),
+            "chapter_ids": [str(uuid4()) for _ in range(201)],
+        },
+        {
+            "subject_id": str(scope.subject),
+            "knowledge_point_ids": [str(uuid4()) for _ in range(201)],
+        },
     ):
         invalid_request = await _preview(harness, invalid_body)
         assert invalid_request.status_code == 422, invalid_request.text
@@ -1947,6 +1955,87 @@ async def test_confirm_allows_recently_answered_and_partial_selection(
         assert len(items) == 1
         assert items[0].question_id == scope.questions["a1_basic_und"]
         assert items[0].seq == 1
+
+
+@pytest.mark.asyncio
+async def test_preview_difficulty_gradient_enforces_ratio_and_ignores_mastery(
+    workbook_api: WorkbookApiHarness,
+) -> None:
+    harness = workbook_api
+    scope = harness.scope
+    preview = await _preview(
+        harness,
+        {
+            "subject_id": str(scope.subject),
+            "strategy": "difficulty_gradient",
+            "total_count": 10,
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["strategy"] == "difficulty_gradient"
+    assert len(body["items"]) == 10
+    report = body["report"]
+    assert report["difficulty"] == {
+        "enforced": True,
+        "target": {"basic": 6, "intermediate": 3, "advanced": 1},
+        "actual": {"basic": 6, "intermediate": 3, "advanced": 1},
+        "satisfied": True,
+    }
+    assert report["warnings"] == []
+    allocations = {
+        item["knowledge_point_id"]: item for item in report["kp_allocations"]
+    }
+    point_ids = (scope.kp_a1, scope.kp_a2, scope.kp_b1)
+    assert [allocations[str(kp_id)]["quota"] for kp_id in point_ids] == [4, 3, 3]
+    assert {
+        allocations[str(kp_id)]["weight"] for kp_id in point_ids
+    } == {1.0}
+    assert {
+        allocations[str(kp_id)]["prerequisite_boosted"] for kp_id in point_ids
+    } == {False}
+
+
+@pytest.mark.asyncio
+async def test_confirm_preserves_submitted_order_as_item_seq(
+    workbook_api: WorkbookApiHarness,
+) -> None:
+    harness = workbook_api
+    scope = harness.scope
+    preview = await _preview(
+        harness,
+        {"subject_id": str(scope.subject), "total_count": 5},
+    )
+    assert preview.status_code == 200, preview.text
+    ordered = [item["question_id"] for item in preview.json()["items"]]
+    assert len(ordered) == 5
+    submitted = list(reversed(ordered))
+
+    response = await _confirm(
+        harness,
+        {
+            "subject_id": str(scope.subject),
+            "strategy": "mastery_driven",
+            "total_count": 5,
+            "question_ids": submitted,
+        },
+        key="workbook-submit-order-0001",
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["item_count"] == 5
+    async with harness.app.state.session_factory() as session:
+        items = list(
+            await session.scalars(
+                select(ExerciseItemRecord)
+                .where(
+                    ExerciseItemRecord.exercise_id == UUID(body["exercise_id"])
+                )
+                .order_by(ExerciseItemRecord.seq)
+            )
+        )
+    assert [row.seq for row in items] == [1, 2, 3, 4, 5]
+    assert [str(row.question_id) for row in items] == submitted
 
 
 @pytest.mark.asyncio

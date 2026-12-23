@@ -320,7 +320,7 @@ describe("自动组卷页", () => {
     await nextTick();
 
     expect(wrapper.find('[role="status"]').text()).toContain(
-      "正在加载课程与考点",
+      "正在加载组卷条件",
     );
     expect(wrapper.find("form").exists()).toBe(false);
 

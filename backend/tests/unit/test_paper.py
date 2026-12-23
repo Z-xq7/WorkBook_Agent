@@ -764,6 +764,35 @@ def test_all_saturated_levels_fall_back_to_last_allowed_level() -> None:
     )
 
 
+def test_cosine_dedupe_accepts_exactly_threshold_and_rejects_just_below() -> None:
+    point = make_point(kp_id=uid(1), masteries={BloomLevel.UNDERSTAND: 0.5})
+    candidates = [
+        make_candidate(uid(1), primary_kp_id=uid(1), stem_hash="h1", embedding=(1.0, 0.0)),
+        make_candidate(
+            uid(2),
+            primary_kp_id=uid(1),
+            stem_hash="h2",
+            embedding=(DEDUPE_COSINE_THRESHOLD, math.sqrt(1 - DEDUPE_COSINE_THRESHOLD**2)),
+        ),
+        make_candidate(
+            uid(3),
+            primary_kp_id=uid(1),
+            stem_hash="h3",
+            embedding=(0.8499, math.sqrt(1 - 0.8499**2)),
+        ),
+    ]
+
+    plan = build_paper(
+        points=[point],
+        candidates=candidates,
+        constraints=constraints(2, uid(1)),
+        strategy=PaperStrategy.MASTERY_DRIVEN,
+    )
+
+    assert [item.question_id for item in plan.items] == [uid(1), uid(3)]
+    assert plan.report.dedup_skipped == 1
+
+
 def test_evaluate_selection_validates_count_duplicates_similarity_and_availability() -> None:
     points = [
         make_point(kp_id=uid(1), masteries={BloomLevel.UNDERSTAND: 0.5}),
@@ -825,3 +854,9 @@ def test_evaluate_selection_validates_count_duplicates_similarity_and_availabili
     assert report.pool.available == 4
     assert report.pool.excluded_recent == 1
     assert report.warnings[0] == "题量缺口：目标 5 题，当前题库只能组出 1 题。"
+
+    # 确认阶段报告中的去重跳过数统计未选中的重复候选。
+    anchored = evaluate_selection(**request, selected_question_ids=(uid(1),))
+    assert anchored.actual_count == 1
+    assert anchored.dedup_skipped == 2
+    assert anchored.pool.available == 4

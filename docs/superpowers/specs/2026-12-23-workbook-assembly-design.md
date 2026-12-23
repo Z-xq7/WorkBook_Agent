@@ -63,7 +63,7 @@
 - `subject_id`：必填，必须存在且启用，否则 `404 SUBJECT_NOT_FOUND`。
 - `strategy`：`mastery_driven`（默认）| `difficulty_gradient` | `random`。
 - `total_count`：整数 5–30，默认 15；越界由请求校验返回 `422 VALIDATION_ERROR`。
-- `chapter_ids`、`knowledge_point_ids`：可选，允许只给其中一类或同时给出；重复 ID 去重。
+- `chapter_ids`、`knowledge_point_ids`：可选，允许只给其中一类或同时给出；重复 ID 去重；各自最多 200 项，超出由请求校验返回 `422 VALIDATION_ERROR`。
 
 范围解析：
 
@@ -148,6 +148,8 @@ w_i = (1 - overall_i) ^ 1.5 × (1 + 0.5 × wrong_ratio_i)
 1. 分配考点＝所选范围考点（不含前驱补强），配额同样用等权最大余数法分配。
 2. 按考点规范顺序，对该考点的候选（排除近 30 天已答）用同一随机数发生器生成的洗牌顺序取题至配额，边选边去重。
 3. 若总题数不足 `total_count`，把所有剩余候选（未排除、未入选）再次洗牌后补题至目标或候选耗尽，边选边去重。
+
+种子派生：对规范化 JSON（`user_id`、`subject_id`、`strategy`、`total_count`、去重排序后的 `chapter_ids` 与 `knowledge_point_ids`，键排序、紧凑分隔）取 SHA-256 前 8 字节大端整数再对 `2^31` 取模。同一用户同一请求条件得到相同种子，重复预览结果一致，预览与确认不因种子变化；任一条件变化即改变种子。种子只写入 `params_snapshot.selection_seed`，不随响应返回。
 
 ### 4.7 卷内去重
 
@@ -306,7 +308,7 @@ Content-Type: application/json
 不新增表与迁移，复用现有结构：
 
 - `exercises`：`source='workbook'`、`status='ongoing'`、`total_count=实际题数`、`kp_scope_hash=NULL`、`offline_mode=true`、`started_at=now`。`kp_scope_hash` 保持为空，表示题目已确定，不参与生成/推荐的“同范围未完成练习”唯一约束，学生可以同时保留多份组卷练习。
-- `exercise_items`：每题一行，`seq` 按 4.8 节顺序编号；`snapshot` 与生成题快照同构：题目 Schema 字段（`type`、`stem`、`options`、`answer`、`analysis`、`error_cause_hint`、`difficulty`、`bloom_level`、`self_assessed_difficulty`、`knowledge_point_codes`、`primary_knowledge_point_code`）加 `quality_score`、`quality_detail`、`source_model`、`subject_code`、`disclaimer`（缺失时用“AI 生成，仅供练习参考”）。快照在成卷时复制，后续题目被修改或停用不影响已建练习。
+- `exercise_items`：每题一行，`seq` 按提交的 `question_ids` 顺序编号（正常预览→确认流程即 4.8 节顺序；3.2 节约定提交顺序即期望题序）；`snapshot` 与生成题快照同构：题目 Schema 字段（`type`、`stem`、`options`、`answer`、`analysis`、`error_cause_hint`、`difficulty`、`bloom_level`、`self_assessed_difficulty`、`knowledge_point_codes`、`primary_knowledge_point_code`）加 `quality_score`、`quality_detail`、`source_model`、`subject_code`、`disclaimer`（缺失时用“AI 生成，仅供练习参考”）。快照在成卷时复制，后续题目被修改或停用不影响已建练习。
 - `exercises.params_snapshot`：
 
 ```json
@@ -342,7 +344,7 @@ Content-Type: application/json
 - 知识树加载：进入页面调用既有 `listTree()` 获取启用课程、章节与考点；加载中显示 `role=status` 文案，失败显示 `role=alert` 与“重新加载”按钮。
 - 组卷表单（`fieldset`/`label` 完整关联）：
   - 课程选择（默认第一门启用课程）。
-  - 范围：`全课程` / `按章节` / `按考点` 三选一；按章节列出所选课程启用章节复选；按考点按章节分组列出启用考点复选；对应模式至少选 1 项。
+  - 范围：`全课程` / `按章节` / `按考点` 三选一；按章节列出所选课程中含启用考点的启用章节复选（无启用考点的章节不展示，避免必然 422）；按考点按章节分组列出启用考点复选；对应模式至少选 1 项。
   - 策略：三选一卡片，显示中文名称与一句说明：
     - `mastery_driven` 掌握度驱动：“薄弱考点优先分配题量，结合难度梯度、认知层次与前驱补强（推荐）”
     - `difficulty_gradient` 难度梯度：“忽略掌握度，按基础 50%、提高 35%、综合 15% 配比选题”
@@ -354,7 +356,7 @@ Content-Type: application/json
   - 约束校验四块：题量（实际/目标/缺口）、难度配比（实际与目标；`enforced=false` 时显示“随机策略不约束难度配比”；`satisfied` 显示“达标/有偏差”）、考点覆盖（已覆盖/范围内考点数，列出 `uncovered_kps` 名称与编码）、卷内去重（“已跳过重复候选 {n} 题”或“卷内无重复”）。
   - 前驱补强提示：列出 `prerequisite_boosted` 考点，标注是否来自范围外并入（“已并入前驱考点：…”）。
   - 层次替代提示：列出 `bloom_substitutions`（“「考点」目标层次题量不足，已用其他层次补足 N 题”）。
-  - 缺口与警告：逐条展示 `warnings`；存在题量缺口或未覆盖考点时显示“前往智能出题”链接（`RouterLink to="/generate"`）。
+  - 缺口提示：逐条展示 `warnings`；存在题量缺口或未覆盖考点时显示“前往智能出题”链接（`RouterLink to="/generate"`）。
   - 题目预览列表：按 `seq` 依次展示题号、题型中文标签、难度中文标签、Bloom 中文标签、主考点名称、来源标签（共享题库/个人题库）与题干；不展示答案与解析，不提供手动调整。
   - 空态：`items` 为空时显示“当前条件下暂无可组题目”，提供“前往智能出题”入口，确认按钮禁用。
   - 确认区：主按钮“确认创建并开始作答”（可附实际题量）；提交中禁用全部确认与预览按钮并显示“正在创建…”；确认失败在页面提示区以 `role=alert` 显示 `ApiError.message`：错误码为 `PAPER_QUESTION_UNAVAILABLE` 时清空预览与幂等键并提示重新预览（原题已不可用）；其他失败保留预览与已生成的幂等键，重试沿用同一键；重新预览生成新的幂等键。
