@@ -53,8 +53,10 @@ from app.application.variant_ports import (
     VariantSourceTypeUnsupported,
     VariantSourceUnavailable,
 )
+from app.application.workbook_ports import PaperScopeInvalid, SubjectNotFound
 from app.domain.grading import UnsupportedGradingType
 from app.domain.knowledge import InvalidKnowledgeValue
+from app.domain.paper import PaperQuestionUnavailable, PaperSelectionInvalid
 from app.domain.review import (
     QuestionStateInvalid,
     QuestionValidationFailed,
@@ -301,6 +303,36 @@ def install_error_handlers(app: FastAPI) -> None:
             409,
             error.code,
             error.message,
+        )
+
+    @app.exception_handler(SubjectNotFound)
+    async def handle_subject_not_found(
+        request: Request, error: SubjectNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(PaperScopeInvalid)
+    async def handle_paper_scope_invalid(
+        request: Request, error: PaperScopeInvalid
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(PaperSelectionInvalid)
+    async def handle_paper_selection_invalid(
+        request: Request, error: PaperSelectionInvalid
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(PaperQuestionUnavailable)
+    async def handle_paper_question_unavailable(
+        request: Request, error: PaperQuestionUnavailable
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            409,
+            error.code,
+            error.message,
+            {"question_ids": [str(value) for value in error.question_ids]},
         )
 
     @app.exception_handler(VariantCauseRequired)

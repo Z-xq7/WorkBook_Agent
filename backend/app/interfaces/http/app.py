@@ -22,6 +22,7 @@ from app.interfaces.http import (
     mastery,
     recommendations,
     review,
+    workbooks,
     wrong_review,
 )
 from app.interfaces.http import variants as variants_http
@@ -98,6 +99,7 @@ def create_app(
     app.include_router(review.router, prefix="/api/v1")
     app.include_router(mastery.router, prefix="/api/v1")
     app.include_router(recommendations.router, prefix="/api/v1")
+    app.include_router(workbooks.router, prefix="/api/v1")
     app.include_router(wrong_review.router, prefix="/api/v1")
     app.include_router(variants_http.router, prefix="/api/v1")
 

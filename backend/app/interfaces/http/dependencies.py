@@ -20,6 +20,7 @@ from app.application.knowledge_service import KnowledgeService
 from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
 from app.application.variant_task_service import VariantTaskService
+from app.application.workbook_service import WorkbookService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
@@ -35,6 +36,7 @@ from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
+from app.infrastructure.workbook_store import SqlAlchemyWorkbookStore
 from app.infrastructure.wrong_review_store import WrongReviewStore
 from app.interfaces.http.errors import ApiError
 
@@ -184,6 +186,16 @@ async def get_exercise_query_service(
 ) -> AsyncIterator[ExerciseQueryService]:
     async with request.app.state.session_factory() as session:
         yield ExerciseQueryService(SqlAlchemyExerciseStore(session))
+
+
+async def get_workbook_service(
+    request: Request,
+) -> AsyncIterator[WorkbookService]:
+    async with request.app.state.session_factory() as session:
+        yield WorkbookService(
+            store=SqlAlchemyWorkbookStore(session),
+            clock=request.app.state.clock,
+        )
 
 
 async def get_review_service(
