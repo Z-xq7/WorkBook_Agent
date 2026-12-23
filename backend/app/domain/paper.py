@@ -236,17 +236,24 @@ class _PaperContext:
 
 
 class _SelectionState:
-    __slots__ = ("selected", "skipped")
+    __slots__ = ("selected", "skipped", "existing")
 
     selected: dict[UUID, PaperCandidate]
     skipped: set[UUID]
+    existing: tuple[PaperCandidate, ...]
 
-    def __init__(self) -> None:
+    def __init__(self, existing: Sequence[PaperCandidate] = ()) -> None:
         self.selected = {}
         self.skipped = set()
+        self.existing = tuple(existing)
 
     def add(self, candidate: PaperCandidate) -> bool:
         if candidate.question_id in self.selected:
+            return False
+        if any(
+            _is_duplicate(candidate, existing) for existing in self.existing
+        ):
+            self.skipped.add(candidate.question_id)
             return False
         if any(_is_duplicate(candidate, existing) for existing in self.selected.values()):
             self.skipped.add(candidate.question_id)
@@ -283,19 +290,23 @@ def build_paper(
     prerequisite_links: Mapping[UUID, UUID] | None = None,
     relations: Iterable[tuple[UUID, UUID]] = (),
     seed: int | None = None,
+    existing_candidates: Sequence[PaperCandidate] = (),
 ) -> PaperPlan:
     """按策略从候选池选题并生成题序与报告。"""
 
     points_tuple = tuple(points)
     candidates_tuple = tuple(candidates)
+    existing_tuple = tuple(existing_candidates)
     context = _build_context(points_tuple, constraints, strategy, prerequisite_links)
     if strategy is PaperStrategy.RANDOM:
         if seed is None:
             raise ValueError("随机组卷必须提供随机种子")
-        state = _random_select(context, candidates_tuple, seed)
+        state = _random_select(
+            context, candidates_tuple, seed, existing_tuple
+        )
         plan_seed: int | None = seed
     else:
-        state = _priority_select(context, candidates_tuple)
+        state = _priority_select(context, candidates_tuple, existing_tuple)
         plan_seed = None
     ordered_candidates = _order_selected(context, state.selected.values(), relations)
     items = tuple(
@@ -636,8 +647,9 @@ def _preference_rank(preference: Sequence[BloomLevel]) -> dict[BloomLevel, int]:
 def _priority_select(
     context: _PaperContext,
     candidates: Sequence[PaperCandidate],
+    existing_candidates: Sequence[PaperCandidate] = (),
 ) -> _SelectionState:
-    state = _SelectionState()
+    state = _SelectionState(existing_candidates)
     grouped = _available_by_point(context, candidates)
     counts: dict[UUID, int] = {point.kp_id: 0 for point in context.allocated_points}
     for point in context.allocated_points:
@@ -703,8 +715,9 @@ def _random_select(
     context: _PaperContext,
     candidates: Sequence[PaperCandidate],
     seed: int,
+    existing_candidates: Sequence[PaperCandidate] = (),
 ) -> _SelectionState:
-    state = _SelectionState()
+    state = _SelectionState(existing_candidates)
     rng = random.Random(seed)
     grouped = _available_by_point(context, candidates)
     for point in context.allocated_points:
