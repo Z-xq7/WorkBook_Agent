@@ -181,6 +181,32 @@ describe("预置练习册书架", () => {
     expect(third).not.toContain("最近成绩");
   });
 
+  it("最新练习已放弃且未完成时显示已放弃", async () => {
+    vi.mocked(listPresetPapers).mockResolvedValue(
+      makePage([
+        makePaper({
+          attempt_count: 1,
+          completed: false,
+          latest_attempt: {
+            exercise_id: "exercise-abandoned",
+            mode: "preset",
+            exercise_status: "abandoned",
+            correct_count: null,
+            correct_rate: null,
+            submitted_at: null,
+            created_at: "2026-12-23T10:00:00Z",
+          },
+        }),
+      ]),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    const card = wrapper.find(".preset-card").text();
+    expect(card).toContain("已放弃");
+    expect(card).not.toContain("尚未练习");
+  });
+
   it("加载失败展示错误信息并支持重新加载", async () => {
     vi.mocked(listPresetPapers)
       .mockRejectedValueOnce(new ApiError(500, "INTERNAL", "书架暂时不可用"))

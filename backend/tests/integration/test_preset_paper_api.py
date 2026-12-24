@@ -1409,6 +1409,149 @@ async def test_publish_enforces_count_coverage_difficulty_duplicates_and_availab
     assert persisted.last_validated_at is not None
 
 
+async def test_copy_rejects_invalid_scope(preset_api: PresetHarness) -> None:
+    h = preset_api
+    scope = h.scope
+    kp_paper = await _create_paper(
+        h,
+        _kp_payload(
+            h,
+            "考点复制源卷",
+            _basic_ids(h, 0, 5),
+            ratio=_basic_ratio(),
+        ),
+    )
+    async with h.app.state.session_factory() as session:
+        await session.execute(
+            update(KnowledgePointRecord)
+            .where(KnowledgePointRecord.id == scope.kp_loops)
+            .values(is_active=False)
+        )
+        await session.commit()
+    kp_copy = await h.client.post(
+        f"/api/v1/admin/preset-papers/{kp_paper['id']}/copy",
+        headers=h.admin_auth,
+    )
+    assert kp_copy.status_code == 422, kp_copy.text
+    assert kp_copy.json()["code"] == "PRESET_PAPER_SCOPE_INVALID"
+    assert kp_copy.json()["message"] == "预置卷范围不可用：考点停用。"
+    async with h.app.state.session_factory() as session:
+        await session.execute(
+            update(KnowledgePointRecord)
+            .where(KnowledgePointRecord.id == scope.kp_loops)
+            .values(is_active=True)
+        )
+        await session.commit()
+
+    chapter_paper = await _create_paper(
+        h,
+        {
+            "title": "章节复制源卷",
+            "subject_id": str(scope.subject),
+            "kind": "chapter",
+            "chapter_id": str(scope.chapter_loops),
+            "target_count": 5,
+            "difficulty_ratio": _basic_ratio(),
+            "items": _items(
+                h,
+                "loops_basic_00",
+                "loops_basic_01",
+                "loops_basic_02",
+                "nested_00",
+                "nested_01",
+            ),
+        },
+    )
+    async with h.app.state.session_factory() as session:
+        await session.execute(
+            update(ChapterRecord)
+            .where(ChapterRecord.id == scope.chapter_loops)
+            .values(is_active=False)
+        )
+        await session.commit()
+    chapter_copy = await h.client.post(
+        f"/api/v1/admin/preset-papers/{chapter_paper['id']}/copy",
+        headers=h.admin_auth,
+    )
+    assert chapter_copy.status_code == 422, chapter_copy.text
+    assert chapter_copy.json()["code"] == "PRESET_PAPER_SCOPE_INVALID"
+    assert chapter_copy.json()["message"] == "预置卷范围不可用：章节停用。"
+
+
+async def test_missing_primary_kp_is_unavailable_and_keeps_repair(
+    preset_api: PresetHarness,
+) -> None:
+    h = preset_api
+    published = await _create_and_publish(
+        h,
+        _kp_payload(
+            h,
+            "缺主考点上架卷",
+            _basic_ids(h, 0, 5),
+            ratio=_basic_ratio(),
+        ),
+    )
+    published_id = UUID(str(published["id"]))
+    async with h.app.state.session_factory() as session:
+        await session.execute(
+            update(QuestionKnowledgePointRecord)
+            .where(
+                QuestionKnowledgePointRecord.question_id == h.q("loops_basic_00"),
+                QuestionKnowledgePointRecord.is_primary.is_(True),
+            )
+            .values(is_primary=False)
+        )
+        await session.commit()
+    started = await _start(
+        h,
+        str(published_id),
+        key="preset-missing-primary-0001",
+        append_weak_count=0,
+    )
+    assert started.status_code == 409, started.text
+    assert started.json()["code"] == "PRESET_PAPER_UNAVAILABLE"
+    row = await _paper_row(h, published_id)
+    assert row.status == "maintenance"
+    assert row.version == 3
+    assert await _attempt_rows(h) == []
+
+    draft = await _create_paper(
+        h,
+        _kp_payload(
+            h,
+            "缺主考点草稿",
+            _basic_ids(h, 5, 5),
+            ratio=_basic_ratio(),
+        ),
+    )
+    draft_id = UUID(str(draft["id"]))
+    async with h.app.state.session_factory() as session:
+        await session.execute(
+            update(QuestionKnowledgePointRecord)
+            .where(
+                QuestionKnowledgePointRecord.question_id == h.q("loops_basic_05"),
+                QuestionKnowledgePointRecord.is_primary.is_(True),
+            )
+            .values(is_primary=False)
+        )
+        await session.commit()
+    validated = await h.client.post(
+        f"/api/v1/admin/preset-papers/{draft_id}/validate",
+        headers=h.admin_auth,
+    )
+    assert validated.status_code == 200, validated.text
+    body = validated.json()
+    assert body["status"] == "draft"
+    assert body["version"] == 1
+    assert body["invalid_count"] == 1
+    assert body["validation"]["passed"] is False
+    assert any(
+        issue["code"] == "question_unavailable"
+        and issue["message"] == "第 1 题不可用：题目缺少主考点。"
+        for issue in body["validation"]["issues"]
+    ), body["validation"]["issues"]
+
+
 async def test_copy_delete_ordering_and_audit(preset_api: PresetHarness) -> None:
     h = preset_api
     scope = h.scope
@@ -2847,6 +2990,18 @@ async def test_admin_questions_filters_exclusions_and_order(
     assert {
         item["question_id"] for item in by_type.json()["items"]
     } == {str(h.q(f"loops_judge_{index:02d}")) for index in range(3)}
+
+    for invalid_type in ("short_answer", "bogus"):
+        bad_type = await h.client.get(
+            "/api/v1/admin/questions",
+            headers=h.admin_auth,
+            params={
+                "subject_id": str(scope.subject),
+                "question_type": invalid_type,
+            },
+        )
+        assert bad_type.status_code == 422, bad_type.text
+        assert bad_type.json()["code"] == "VALIDATION_ERROR"
 
     by_difficulty = await h.client.get(
         "/api/v1/admin/questions",

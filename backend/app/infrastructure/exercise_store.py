@@ -34,6 +34,7 @@ from app.application.exercise_ports import (
 from app.core.beijing_time import beijing_today
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
+from app.domain.preset import attempt_correct_rate
 from app.domain.questions import ChoiceOption, QuestionType
 from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
 from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
@@ -396,9 +397,7 @@ class SqlAlchemyExerciseStore:
             )
             if attempt is not None:
                 attempt.correct_count = correct
-                attempt.correct_rate = round(
-                    Decimal(correct) / Decimal(len(items)), 3
-                )
+                attempt.correct_rate = attempt_correct_rate(correct, len(items))
                 attempt.duration_ms = max(
                     0,
                     int((now - exercise.started_at).total_seconds() * 1000),

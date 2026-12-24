@@ -41,6 +41,10 @@ import {
   type PresetValidationIssue,
   type PresetValidationReport,
 } from "@/api/presetPapers";
+import {
+  presetAvailabilityReasonLabel,
+  presetDuplicateReasonLabel,
+} from "@/utils/presetDisplay";
 
 interface SelectedItem {
   question_id: string;
@@ -148,6 +152,7 @@ const saveError = ref("");
 const itemErrorIds = ref<string[]>([]);
 const versionConflict = ref(false);
 const statusMessage = ref("");
+const baselineSnapshot = ref("");
 
 const candidateKpId = ref("");
 const candidateType = ref<ObjectiveQuestionType | "">("");
@@ -283,6 +288,13 @@ const canSave = computed(
 const canValidate = computed(
   () => !isNew.value && !isLocked.value && Boolean(detail.value),
 );
+const hasLocalChanges = computed(() => {
+  if (isNew.value || !detail.value) {
+    return false;
+  }
+  const payload = buildPayload();
+  return payload === null || JSON.stringify(payload) !== baselineSnapshot.value;
+});
 
 const atItemLimit = computed(() => selectedItems.value.length >= MAX_ITEMS);
 
@@ -339,12 +351,18 @@ const validationIssues = computed<PresetValidationIssue[]>(
 );
 const duplicateSummary = computed(() =>
   duplicatePairs.value
-    .map((pair) => `${pairLabel(pair)}（${pair.reason}）`)
+    .map(
+      (pair) =>
+        `${pairLabel(pair)}（${presetDuplicateReasonLabel(pair.reason)}）`,
+    )
     .join("；"),
 );
 const availabilitySummary = computed(() =>
   availabilityProblems.value
-    .map((problem) => `第 ${problem.seq} 题（${problem.reason}）`)
+    .map(
+      (problem) =>
+        `第 ${problem.seq} 题（${presetAvailabilityReasonLabel(problem.reason)}）`,
+    )
     .join("；"),
 );
 
@@ -407,6 +425,7 @@ function resetNewForm(): void {
   estTouched.value = false;
   titleTouched.value = false;
   selectedItems.value = [];
+  baselineSnapshot.value = "";
   candidateKpId.value = "";
   candidateType.value = "";
   candidateDifficulty.value = "";
@@ -440,8 +459,8 @@ function applyDetail(result: PresetPaperAdminDetail): void {
     result.difficulty_ratio.intermediate ?? 0,
   );
   ratioAdvancedInput.value = String(result.difficulty_ratio.advanced ?? 0);
-  targetTouched.value = true;
-  estTouched.value = true;
+  targetTouched.value = false;
+  estTouched.value = false;
   titleTouched.value = false;
   selectedItems.value = result.items.map((item) => ({
     question_id: item.question_id,
@@ -456,6 +475,7 @@ function applyDetail(result: PresetPaperAdminDetail): void {
     result.kind === "type_drill" && result.question_type
       ? (result.question_type as ObjectiveQuestionType)
       : "";
+  baselineSnapshot.value = snapshotPayload();
 }
 
 async function loadTree(): Promise<void> {
@@ -555,6 +575,8 @@ async function reloadPaper(): Promise<void> {
 
 function onSubjectChange(event: Event): void {
   subjectId.value = (event.target as HTMLSelectElement).value;
+  chapterId.value = "";
+  knowledgePointId.value = "";
   candidateKpId.value = "";
   candidatePage.value = 1;
   void loadCandidates(1);
@@ -562,6 +584,15 @@ function onSubjectChange(event: Event): void {
 
 function onKindChange(event: Event): void {
   kind.value = (event.target as HTMLSelectElement).value as PresetKind;
+  if (kind.value !== "kp_drill") {
+    knowledgePointId.value = "";
+  }
+  if (kind.value !== "chapter") {
+    chapterId.value = "";
+  }
+  if (kind.value !== "type_drill") {
+    questionType.value = "";
+  }
   if (!targetTouched.value) {
     const nextTarget = PRESET_DEFAULT_TARGETS[kind.value];
     targetCountInput.value = String(nextTarget);
@@ -712,6 +743,11 @@ function buildPayload(): PresetPaperSaveRequest | null {
   };
 }
 
+function snapshotPayload(): string {
+  const payload = buildPayload();
+  return payload === null ? "" : JSON.stringify(payload);
+}
+
 function handleActionError(reason: unknown, fallback: string): void {
   if (reason instanceof ApiError) {
     if (reason.code === "PRESET_PAPER_VERSION_CONFLICT") {
@@ -763,6 +799,14 @@ async function saveDraft(): Promise<void> {
 async function validatePaper(): Promise<void> {
   if (!canValidate.value) {
     return;
+  }
+  if (hasLocalChanges.value) {
+    const confirmed = window.confirm(
+      "当前有未保存的改动，校验并更新会用服务端结果覆盖本地内容，是否继续？",
+    );
+    if (!confirmed) {
+      return;
+    }
   }
   clearSaveFeedback();
   validating.value = true;

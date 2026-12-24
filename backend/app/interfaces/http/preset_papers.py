@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -42,6 +42,13 @@ from app.interfaces.http.preset_paper_schemas import (
 router = APIRouter(prefix="/preset-papers", tags=["预置练习册"])
 admin_router = APIRouter(prefix="/admin/preset-papers", tags=["预置练习册管理"])
 questions_router = APIRouter(prefix="/admin", tags=["预置练习册管理"])
+ObjectiveQuestionType = Literal[
+    "single_choice",
+    "multiple_choice",
+    "judge",
+    "fill_blank",
+    "code_fill",
+]
 
 
 def _write_from_request(
@@ -294,7 +301,7 @@ async def list_admin_questions(
     service: Annotated[PresetPaperService, Depends(get_preset_paper_service)],
     subject_id: UUID,
     knowledge_point_id: UUID | None = None,
-    question_type: str | None = Query(default=None, max_length=24),
+    question_type: ObjectiveQuestionType | None = None,
     difficulty: Difficulty | None = None,
     search: str | None = Query(default=None, max_length=64),
     page: int = Query(default=1, ge=1),

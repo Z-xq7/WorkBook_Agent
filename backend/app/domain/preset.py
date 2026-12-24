@@ -9,6 +9,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from uuid import UUID
 
@@ -86,6 +87,7 @@ class AvailabilityReason(StrEnum):
     VERSION_CHANGED = "version_changed"
     SUBJECT_MISMATCH = "subject_mismatch"
     TYPE_UNSUPPORTED = "type_unsupported"
+    PRIMARY_KP_MISSING = "primary_kp_missing"
 
 
 class ScopeInvalidReason(StrEnum):
@@ -122,6 +124,7 @@ AVAILABILITY_REASON_LABELS: dict[AvailabilityReason, str] = {
     AvailabilityReason.VERSION_CHANGED: "题目已修订",
     AvailabilityReason.SUBJECT_MISMATCH: "题目不属于当前课程",
     AvailabilityReason.TYPE_UNSUPPORTED: "题型不支持",
+    AvailabilityReason.PRIMARY_KP_MISSING: "题目缺少主考点",
 }
 
 SCOPE_REASON_LABELS: dict[ScopeInvalidReason, str] = {
@@ -442,7 +445,21 @@ def availability_reason(
         return AvailabilityReason.NOT_SHARED
     if question.version != question_version:
         return AvailabilityReason.VERSION_CHANGED
+    if question.primary_kp_id is None:
+        return AvailabilityReason.PRIMARY_KP_MISSING
     return None
+
+
+def attempt_correct_rate(correct_count: int, item_count: int) -> Decimal:
+    """提交回写正确率：四舍五入到三位小数。"""
+    if item_count <= 0:
+        raise ValueError("题目数量必须为正整数")
+    if correct_count < 0 or correct_count > item_count:
+        raise ValueError("正确题数须在 0 到题目数量之间")
+    return (Decimal(correct_count) / Decimal(item_count)).quantize(
+        Decimal("0.001"),
+        rounding=ROUND_HALF_UP,
+    )
 
 
 def append_mode(appended_count: int) -> str:

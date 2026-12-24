@@ -714,9 +714,9 @@ describe("预置卷编排页", () => {
     expect(reportSection.text()).toContain("重复对 1 组");
     expect(reportSection.text()).toContain("不可用题 1 题");
     expect(reportSection.text()).toContain(
-      "重复对：第 1 题 / 第 2 题（high_similarity）",
+      "重复对：第 1 题 / 第 2 题（高度相似）",
     );
-    expect(reportSection.text()).toContain("不可用题：第 2 题（deleted）");
+    expect(reportSection.text()).toContain("不可用题：第 2 题（题目已删除）");
     const issues = reportSection.findAll(".preset-issue-list li");
     expect(issues.map((item) => item.text())).toEqual([
       "题量不符：目标 5 题，当前 2 题。",
@@ -827,6 +827,141 @@ describe("预置卷编排页", () => {
     alert = wrapper.find('[role="alert"]');
     expect(alert.text()).toContain("章节已停用");
     expect(alert.text()).not.toContain("q-missing");
+  });
+
+  it("编辑已有卷切换课程或卷种时回填默认题量并清空隐藏范围字段", async () => {
+    routeState.params = { id: "paper-1" };
+    const tree = makeTree();
+    tree.subjects.push({
+      id: "subject-2",
+      code: "data",
+      name: "数据结构",
+      description: null,
+      sort_order: 2,
+      is_active: true,
+      chapters: [
+        {
+          id: "chapter-s2",
+          subject_id: "subject-2",
+          code: "stack",
+          name: "栈",
+          description: null,
+          sort_order: 0,
+          is_active: true,
+          knowledge_points: [
+            {
+              id: "kp-s2",
+              subject_id: "subject-2",
+              chapter_id: "chapter-s2",
+              code: "stack.push",
+              name: "入栈",
+              description: null,
+              reference_difficulty: "basic",
+              bloom_levels: ["remember"],
+              sort_order: 0,
+              is_active: true,
+            },
+          ],
+        },
+      ],
+    });
+    vi.mocked(listTree).mockResolvedValue(tree);
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(
+      (wrapper.find("#preset-target-count").element as HTMLInputElement).value,
+    ).toBe("5");
+    expect(
+      (wrapper.find("#preset-knowledge-point").element as HTMLSelectElement)
+        .value,
+    ).toBe("kp-1");
+
+    await wrapper.find("#preset-kind").setValue("chapter");
+    await flushPromises();
+    expect(
+      (wrapper.find("#preset-target-count").element as HTMLInputElement).value,
+    ).toBe("20");
+    expect(
+      (wrapper.find("#preset-est-minutes").element as HTMLInputElement).value,
+    ).toBe("40");
+    await wrapper.find("#preset-chapter").setValue("chapter-1");
+
+    await wrapper.find("#preset-kind").setValue("kp_drill");
+    await flushPromises();
+    expect(wrapper.find("#preset-chapter").exists()).toBe(false);
+    expect(
+      (wrapper.find("#preset-knowledge-point").element as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    await wrapper.find("#preset-knowledge-point").setValue("kp-2");
+    await wrapper.find("#preset-kind").setValue("type_drill");
+    await flushPromises();
+    await wrapper.find("#preset-question-type").setValue("single_choice");
+    await wrapper.find("#preset-kind").setValue("kp_drill");
+    await flushPromises();
+    expect(wrapper.find("#preset-question-type").exists()).toBe(false);
+    expect(
+      (wrapper.find("#preset-knowledge-point").element as HTMLSelectElement)
+        .value,
+    ).toBe("");
+
+    await wrapper.find("#preset-subject").setValue("subject-2");
+    await flushPromises();
+    expect(
+      (wrapper.find("#preset-knowledge-point").element as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    await wrapper.find("#preset-knowledge-point").setValue("kp-s2");
+    await wrapper.find("form.preset-editor__form").trigger("submit");
+    await flushPromises();
+    expect(updateAdminPresetPaper).toHaveBeenCalledWith(
+      "paper-1",
+      expect.objectContaining({
+        subject_id: "subject-2",
+        kind: "kp_drill",
+        question_type: null,
+        chapter_id: null,
+        knowledge_point_ids: ["kp-s2"],
+        target_count: 15,
+        est_minutes: 30,
+      }),
+    );
+  });
+
+  it("本地有未保存改动时校验并更新需确认覆盖", async () => {
+    routeState.params = { id: "paper-1" };
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const wrapper = mountView();
+    await flushPromises();
+
+    await buttonByText(
+      wrapper.find(".preset-editor__actions"),
+      "校验并更新",
+    ).trigger("click");
+    await flushPromises();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(validateAdminPresetPaper).toHaveBeenCalledTimes(1);
+
+    confirmSpy.mockClear();
+    vi.mocked(validateAdminPresetPaper).mockClear();
+    await wrapper.find("#preset-title").setValue("改过的标题");
+    await buttonByText(
+      wrapper.find(".preset-editor__actions"),
+      "校验并更新",
+    ).trigger("click");
+    await flushPromises();
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(validateAdminPresetPaper).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    await buttonByText(
+      wrapper.find(".preset-editor__actions"),
+      "校验并更新",
+    ).trigger("click");
+    await flushPromises();
+    expect(validateAdminPresetPaper).toHaveBeenCalledWith("paper-1");
+    confirmSpy.mockRestore();
   });
 
   it("校验并更新刷新条目顺序、替换结果与校验报告", async () => {

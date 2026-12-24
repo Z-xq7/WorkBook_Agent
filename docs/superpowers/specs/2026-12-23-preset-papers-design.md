@@ -158,7 +158,7 @@ ORM 放在 `backend/app/infrastructure/preset_models.py`（与 `preset_models` �
 - `kp_drill`：范围为该唯一考点；若课程、章节或考点任一停用/不存在，范围失效。
 - `chapter`：范围为该章节下全部启用考点，按课程顺序→章节顺序→考点顺序排列；章节无启用考点则范围失效。
 - `type_drill` / `mock`：范围为该课程全部启用考点（课程、章节、考点均启用），同样按规范顺序排列。
-- 管理端保存/更新/复制/发布遇到范围失效返回 `422 PRESET_PAPER_SCOPE_INVALID`。既有预置卷在详情、开练、管理员校验或发布时发现范围失效：已上架卷转 `maintenance`（待维护）并自动下架；草稿/下架卷保持原状态并在校验报告给出 `scope_unavailable` 问题。`status=maintenance` 的卷不再出现在学生书架和详情，必须由管理员处理后重新发布。
+- 管理端保存/更新/复制遇到范围失效返回 `422 PRESET_PAPER_SCOPE_INVALID`；发布校验未通过（含范围失效，统一以校验报告 `scope_unavailable` 体现）提交修复后返回 `422 PRESET_PAPER_INVALID`（见 6.2）。既有预置卷在详情、开练、管理员校验或发布时发现范围失效：已上架卷转 `maintenance`（待维护）并自动下架；草稿/下架卷保持原状态并在校验报告给出 `scope_unavailable` 问题。`status=maintenance` 的卷不再出现在学生书架和详情，必须由管理员处理后重新发布。
 
 ### 5.3 内容校验
 
@@ -219,7 +219,7 @@ ORM 放在 `backend/app/infrastructure/preset_models.py`（与 `preset_models` �
    `难度配比偏差过大：当前基础 {b} 题、提高 {i} 题、综合 {a} 题，目标比例为基础 {rb}%、提高 {ri}%、综合 {ra}%。`
    `actual_ratio` 保留三位小数展示；判定用未舍入值。
 4. **卷内去重**：对所有 `i < j` 的组合判定重复，任意一条成立即重复：相同 `question_id`；相同 `normalized_stem_hash`；两题向量均存在且余弦相似度 `>= 0.85 - 1e-12`（与自动组卷一致）。每对记录一次 `pairs`，问题 `duplicate_questions` 只产生一条，文案 `卷内存在 {pair_count} 组重复或高度相似题目。`（`details.pairs` 可带配对明细）。
-5. **题目可用性**：逐题检查题目存在、`is_deleted=false`、`subject_id` 等于卷课程、`type` 为五种客观题、`status='active'`、`visibility='public'`、`questions.version == item.question_version`；`type_drill` 还要求 `type == question_type`。每个不满足的题目记入 `availability.issues`，问题 `code=question_unavailable`，文案 `第 {seq} 题不可用：{reason_label}。`；`reason_label` 固定为：不存在→`题目不存在`；已删除→`题目已删除`；非共享可用→`题目未处于共享可用状态`；版本不一致→`题目已修订`；课程不一致→`题目不属于当前课程`；题型不支持→`题型不支持`。
+5. **题目可用性**：逐题检查题目存在、`is_deleted=false`、`subject_id` 等于卷课程、`type` 为五种客观题、`status='active'`、`visibility='public'`、`questions.version == item.question_version`、存在 `is_primary=true` 的主考点关联；`type_drill` 还要求 `type == question_type`。每个不满足的题目记入 `availability.issues`，问题 `code=question_unavailable`，文案 `第 {seq} 题不可用：{reason_label}。`；`reason_label` 固定为：不存在→`题目不存在`；已删除→`题目已删除`；非共享可用→`题目未处于共享可用状态`；版本不一致→`题目已修订`；课程不一致→`题目不属于当前课程`；题型不支持→`题型不支持`；缺少主考点→`题目缺少主考点`（按以上顺序取第一个命中原因）。
 6. **范围**：范围解析失败时 `scope.passed=false`，问题 `scope_unavailable`，文案 `预置卷范围不可用：{reason_label}。`；`reason_label` 固定为课程停用、章节停用、考点停用、范围为空。
 7. `passed = count.passed && coverage.passed && difficulty.passed && duplicates.passed && availability.passed && scope.passed`。`issues` 按 count → coverage → difficulty → duplicates → availability（按 seq 升序）→ scope 顺序输出。前端只依赖 `issues[].message` 与 `passed`，不得依赖 `messages` 顺序以外的隐藏字段。
 
@@ -325,7 +325,7 @@ ORM 放在 `backend/app/infrastructure/preset_models.py`（与 `preset_models` �
 
 ### 5.7 开练记录与提交回写
 
-- `SqlAlchemyExerciseStore.submit` 在练习提交事务末尾按 `exercise_id` 查询 `preset_paper_attempts`（若存在）：写 `correct_count=correct`、`correct_rate=round(Decimal(correct)/Decimal(len(items)), 3)`（四舍五入到三位小数，保持 0—1）、`duration_ms=max(0, int((now - exercise.started_at).total_seconds() * 1000))`、`finished_at=now`。练习提交成功与 attempt 回写同事务；非预置卷无记录时直接跳过。放弃练习不回写，attempt 仍保持未完成，书架通过关联练习状态显示“已放弃”。
+- `SqlAlchemyExerciseStore.submit` 在练习提交事务末尾按 `exercise_id` 查询 `preset_paper_attempts`（若存在）：写 `correct_count=correct`、`correct_rate=attempt_correct_rate(correct, len(items))`（`Decimal` 相除后按 `ROUND_HALF_UP` 四舍五入到三位小数，保持 0—1；如 `1/16 → 0.063`）、`duration_ms=max(0, int((now - exercise.started_at).total_seconds() * 1000))`、`finished_at=now`。练习提交成功与 attempt 回写同事务；非预置卷无记录时直接跳过。放弃练习不回写，attempt 仍保持未完成，书架通过关联练习状态显示“已放弃”。
 - 学生书架与详情展示按当前用户聚合：
   - `attempt_count`：该用户对该卷的全部 attempt 数。
   - `completed`：存在任一关联 `exercises.status='submitted'` 的 attempt。
@@ -426,7 +426,7 @@ Body `{"expected_version": int}`。仅 `published` 可下架为目标 `offline`�
 
 #### `GET /api/v1/admin/questions`
 
-管理员编排选题用。Query：`subject_id` 必填 UUID；`knowledge_point_id` 可选（按任一行程主/从考点匹配，`question_kp` 存在即可）；`question_type` 可选；`difficulty` 可选；`search` 可选 ≤64 字（题干模糊搜索转义）；`page` 默认 1；`size` 默认 20、1—50。仅返回该课程、`is_deleted=false`、`status='active'`、`visibility='public'`、五种客观题，且主考点、章节、课程均启用的题目；按 `quality_score` 降序空值靠后、`created_at` 降序、`id` 升序；`knowledge_point_id` 筛选用 `question_kp` 任意关联匹配（不限于主考点）。响应 `{items, total, page, size}`，item 含 `question_id`、`type`、`stem`、`options`、`answer`、`analysis`、`error_cause_hint`、`difficulty`、`bloom_level`、`primary_knowledge_point{id,code,name}`、`version`、`quality_score`、`created_at`。不返回学生私有 `auto_passed` 题。
+管理员编排选题用。Query：`subject_id` 必填 UUID；`knowledge_point_id` 可选（按任一行程主/从考点匹配，`question_kp` 存在即可）；`question_type` 可选（仅五种客观题之一，其他值返回 `422 VALIDATION_ERROR`）；`difficulty` 可选；`search` 可选 ≤64 字（题干模糊搜索转义）；`page` 默认 1；`size` 默认 20、1—50。仅返回该课程、`is_deleted=false`、`status='active'`、`visibility='public'`、五种客观题，且主考点、章节、课程均启用的题目；按 `quality_score` 降序空值靠后、`created_at` 降序、`id` 升序；`knowledge_point_id` 筛选用 `question_kp` 任意关联匹配（不限于主考点）。响应 `{items, total, page, size}`，item 含 `question_id`、`type`、`stem`、`options`、`answer`、`analysis`、`error_cause_hint`、`difficulty`、`bloom_level`、`primary_knowledge_point{id,code,name}`、`version`、`quality_score`、`created_at`。不返回学生私有 `auto_passed` 题。
 
 ### 6.3 复用与影响面
 
@@ -450,7 +450,7 @@ Body `{"expected_version": int}`。仅 `published` 可下架为目标 `offline`�
 | 409 | `PRESET_PAPER_VERSION_CONFLICT` | 管理员 `expected_version` 与当前版本不符 |
 | 409 | `PRESET_PAPER_STATE_INVALID` | 编辑已上架卷；发布已上架卷；下架非已上架卷等非法状态迁移 |
 | 409 | `PRESET_PAPER_IN_USE` | 删除已上架卷或已有 attempt 的卷 |
-| 422 | `PRESET_PAPER_SCOPE_INVALID` | 范围字段/卷种不匹配、课程/章节/考点停用或不属于课程、题型非法、模拟卷配比非固定值 |
+| 422 | `PRESET_PAPER_SCOPE_INVALID` | 保存/更新/复制时范围字段/卷种不匹配、课程/章节/考点停用或不属于课程、题型非法、模拟卷配比非固定值 |
 | 422 | `PRESET_PAPER_ITEM_INVALID` | 条目指向不存在/跨课程/非客观题题目（`details.question_ids`） |
 | 422 | `PRESET_PAPER_INVALID` | 发布校验未通过（`details.issues`） |
 | 422 | `VALIDATION_ERROR` | 请求 Schema 校验失败（越界、缺字段、多余字段等） |
@@ -471,7 +471,7 @@ Body `{"expected_version": int}`。仅 `published` 可下架为目标 `offline`�
 
 - 标题区 `.section-label`“预置练习册”、`h1`“预置练习册书架”、说明“成套预置、秒开不调用模型；可按需追加我的薄弱题。”。
 - 筛选条：课程（来自 `listTree()` 的启用课程，含“全部课程”）、卷种、难度、搜索输入（label“搜索预置卷”，占位“输入标题关键词”）；改变条件后回到第 1 页重新加载（搜索输入使用表单提交或防抖，不重复请求）。加载中 `role="status"`“正在加载预置练习册…”，失败 `role="alert"` 展示 `ApiError.message` 与“重新加载”按钮；无课程/无结果给出空态文案“当前条件下暂无可练预置卷。”，并可跳转 `/workbook/new`。
-- 卡片网格：`<article class="preset-card">` 展示卷种标签、标题（链接到详情）、课程、简介（若有）、`共 {target_count} 题 · 预计 {est_minutes} 分钟`、难度配比文案 `基础 {b}% / 提高 {i}% / 综合 {a}%`、进度文案：未开始→“尚未练习”；有进行中→“进行中”；有已完成→“已完成 · 最近成绩 {correct}/{item_count}（{rate}%）”；`latest_score` 无则不显示成绩；按钮/链接“查看详情”（`RouterLink`），若有 `active_exercise_id` 显示“继续作答”链接到 `/exercises/{id}`。
+- 卡片网格：`<article class="preset-card">` 展示卷种标签、标题（链接到详情）、课程、简介（若有）、`共 {target_count} 题 · 预计 {est_minutes} 分钟`、难度配比文案 `基础 {b}% / 提高 {i}% / 综合 {a}%`、进度文案：未开始→“尚未练习”；有进行中→“进行中”；有已完成→“已完成 · 最近成绩 {correct}/{item_count}（{rate}%）”；`latest_score` 无则不显示成绩；无进行中且未完成但 `latest_attempt.exercise_status='abandoned'`→“已放弃”；按钮/链接“查看详情”（`RouterLink`），若有 `active_exercise_id` 显示“继续作答”链接到 `/exercises/{id}`。
 - 分页与既有历史页风格一致（`total > size` 显示上一页/下一页）。
 
 ### 7.3 学生详情 `/preset-papers/:id`
@@ -501,14 +501,14 @@ Body `{"expected_version": int}`。仅 `published` 可下架为目标 `offline`�
 - 页面结构：标题区（新建“新建预置卷”/编辑“编辑预置卷”+ 卷标题）；返回列表链接；若编辑时卷状态为 `published` 显示只读提示与“复制改卷”入口（列表中已限制编辑，路由直达时也应提示并禁用保存）。
 - 元数据表单（所有字段有 `<label for>`，中文标签）：
   - 标题（必填 1—128）、课程（启用课程下拉，来自 `listTree()`）、卷种（四选）、简介（textarea ≤1000）、题量（number 5—30，卷种变化时若用户未手动改过题量则填入该卷种默认值 15/20/15/30）、预估时长（number 1—600，默认题量×2）、排序值（number 0—9999）。
-  - 按卷种条件显示：`kp_drill`→考点下拉（启用考点，按章节分组）；`chapter`→章节下拉（启用章节）；`type_drill`→题型下拉（单选/多选/判断/填空/代码填空）；`mock`→显示固定配比说明“期末模拟固定基础 50%、提高 35%、综合 15%”。
+  - 按卷种条件显示：`kp_drill`→考点下拉（启用考点，按章节分组）；`chapter`→章节下拉（启用章节）；`type_drill`→题型下拉（单选/多选/判断/填空/代码填空）；`mock`→显示固定配比说明“期末模拟固定基础 50%、提高 35%、综合 15%”。切换课程时清空章节与考点选择；切换卷种时清空不再适用的章节、考点、题型选择。
   - 难度配比三输入框（基础/提高/综合百分比，0—100 整数，合计 100）；`mock` 时禁用并固定 50/35/15；非法合计时行内提示“三项配比须为非负整数且合计 100%。”并禁用保存。
 - 题目编排区：
   - 候选题目筛选：考点（可选，当前课程启用考点）、题型（可选，含卷种限定题型）、难度（可选）、题干搜索（label“搜索题目”）；调用 `listAdminQuestions`，分页展示候选（题干、题型、难度、Bloom、主考点、质量分），加载/失败/空态；每项按钮“加入”（已在卷内时显示“已加入”并禁用）。
   - 已选题目列表：按当前顺序显示序号、题干、题型、难度、主考点、`add_way` 标签（手工/校验替换/待补题）；每项“上移”“下移”“移除”按钮（首项禁上移、末项禁下移，键盘可操作）；重新排序只更新本地列表，保存时按当前顺序提交。超过 50 题禁止加入并提示。
   - 页面提示草稿保存成功后的 `validation` 报告：显示通过/未通过、五类检查摘要、`issues` 逐条文案、题量实际/目标、覆盖率命中、难度实际/目标、重复对、不可用题序号。保存草稿成功 `role="status"`“草稿已保存。”并更新 `validation`；校验问题用 `role="alert"` 或带标题的问题列表展示（不阻断草稿保存）。
 - 保存：新建调用 `createAdminPresetPaper(payload)`，返回后 `router.replace(\`/admin/preset-papers/${id}\`)` 并保留展示返回的校验报告；编辑调用 `updateAdminPresetPaper(id, {...payload, expected_version})`，成功后用响应更新表单与报告；版本冲突 `409 PRESET_PAPER_VERSION_CONFLICT` 显示“该预置卷已被更新，请刷新后再编辑。”并提供重新加载按钮；`422 PRESET_PAPER_SCOPE_INVALID`/`PRESET_PAPER_ITEM_INVALID` 显示错误信息（`details.question_ids` 可列出）。
-  - 保存按钮文案“保存草稿”/“正在保存…”；校验按钮（编辑已有卷时）“校验并更新”，调用 `validateAdminPresetPaper(id)` 后用响应刷新条目顺序/元数据与校验报告（替换后的题目 ID 与版本来自服务端，需更新本地已选列表）；新建未保存时只提示“保存草稿后由系统校验。”，不提供未持久化校验接口。
+  - 保存按钮文案“保存草稿”/“正在保存…”；校验按钮（编辑已有卷时）“校验并更新”，调用 `validateAdminPresetPaper(id)` 后用响应刷新条目顺序/元数据与校验报告（替换后的题目 ID 与版本来自服务端，需更新本地已选列表）；若本地存在未保存改动，先 `window.confirm` 提示“当前有未保存的改动，校验并更新会用服务端结果覆盖本地内容，是否继续？”再执行。新建未保存时只提示“保存草稿后由系统校验。”，不提供未持久化校验接口。
 - 布局三档视口（1366 / 375 / 320）不横向溢出；表单字段在窄屏单列，已选题目操作按钮可换行，长题干自动换行。
 
 ### 7.6 作答页来源标签

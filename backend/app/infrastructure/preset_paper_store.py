@@ -1102,35 +1102,39 @@ class SqlAlchemyPresetPaperStore:
             if not outcome.scope_data.scope.valid or paper.status != "published":
                 unavailable = True
             else:
-                view, response_snapshot = await self._create_exercise_locked(
+                created = await self._create_exercise_locked(
                     user_id=user_id,
                     paper=paper,
                     outcome=outcome,
                     append_weak_count=append_weak_count,
                     now=now,
                 )
-                if existing_record is None:
-                    self._session.add(
-                        IdempotencyRecord(
-                            id=uuid4(),
-                            user_id=user_id,
-                            operation=PRESET_START_OPERATION,
-                            idempotency_key=idempotency_key,
-                            request_hash=request_hash,
-                            resource_type="exercise",
-                            resource_id=view.exercise_id,
-                            response_snapshot=response_snapshot,
-                            created_at=now,
-                            expires_at=now + IDEMPOTENCY_TTL,
-                        )
-                    )
+                if created is None:
+                    unavailable = True
                 else:
-                    existing_record.request_hash = request_hash
-                    existing_record.resource_type = "exercise"
-                    existing_record.resource_id = view.exercise_id
-                    existing_record.response_snapshot = response_snapshot
-                    existing_record.created_at = now
-                    existing_record.expires_at = now + IDEMPOTENCY_TTL
+                    view, response_snapshot = created
+                    if existing_record is None:
+                        self._session.add(
+                            IdempotencyRecord(
+                                id=uuid4(),
+                                user_id=user_id,
+                                operation=PRESET_START_OPERATION,
+                                idempotency_key=idempotency_key,
+                                request_hash=request_hash,
+                                resource_type="exercise",
+                                resource_id=view.exercise_id,
+                                response_snapshot=response_snapshot,
+                                created_at=now,
+                                expires_at=now + IDEMPOTENCY_TTL,
+                            )
+                        )
+                    else:
+                        existing_record.request_hash = request_hash
+                        existing_record.resource_type = "exercise"
+                        existing_record.resource_id = view.exercise_id
+                        existing_record.response_snapshot = response_snapshot
+                        existing_record.created_at = now
+                        existing_record.expires_at = now + IDEMPOTENCY_TTL
         if unavailable or view is None:
             raise PresetPaperUnavailable()
         return view
@@ -1143,10 +1147,10 @@ class SqlAlchemyPresetPaperStore:
         outcome: _RepairOutcome,
         append_weak_count: int,
         now: datetime,
-    ) -> tuple[PresetStartView, dict[str, object]]:
+    ) -> tuple[PresetStartView, dict[str, object]] | None:
         subject = await self._session.get(SubjectRecord, paper.subject_id)
         if subject is None:
-            raise PresetPaperUnavailable()
+            return None
         preset_ids = [item.question_id for item in outcome.items]
         details = await self._load_question_details(preset_ids)
         codes_map = await self._load_kp_codes(preset_ids, subject_id=paper.subject_id)
@@ -1155,7 +1159,7 @@ class SqlAlchemyPresetPaperStore:
         for item in outcome.items:
             detail = details.get(item.question_id)
             if detail is None or detail.primary_kp is None:
-                raise PresetPaperUnavailable()
+                return None
             record = detail.record
             primary = detail.primary_kp
             loaded_codes = codes_map.get(record.id, [])
@@ -1894,9 +1898,15 @@ class SqlAlchemyPresetPaperStore:
         now: datetime,
     ) -> PresetAdminDetailView:
         async with self._session.begin():
-            source = await self._session.get(PresetPaperRecord, paper_id)
-            if source is None:
-                raise PresetPaperNotFound()
+            source = await self._lock_paper(paper_id)
+            scope_data = await self._load_scope_for_record(source)
+            if not scope_data.scope.valid:
+                reason = (
+                    scope_data.scope.reason or ScopeInvalidReason.EMPTY_SCOPE
+                )
+                raise PresetPaperScopeInvalid(
+                    f"预置卷范围不可用：{SCOPE_REASON_LABELS[reason]}。"
+                )
             new_title = _copy_title(source.title, title)
             copied = PresetPaperRecord(
                 id=uuid4(),

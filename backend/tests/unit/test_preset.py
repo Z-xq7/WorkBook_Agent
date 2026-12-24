@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -33,6 +34,7 @@ from app.domain.preset import (
     ReplacementTarget,
     ScopeInvalidReason,
     append_mode,
+    attempt_correct_rate,
     availability_reason,
     choose_replacement,
     default_est_minutes,
@@ -614,6 +616,12 @@ def test_duplicates_and_availability_and_scope_issues() -> None:
             AvailabilityReason.VERSION_CHANGED,
             "题目已修订",
         ),
+        (
+            make_question(uid(5300), primary_kp_id=None),
+            1,
+            AvailabilityReason.PRIMARY_KP_MISSING,
+            "题目缺少主考点",
+        ),
     ]
     for question, version, expected_reason, expected_label in reason_cases:
         assert (
@@ -661,6 +669,21 @@ def test_duplicates_and_availability_and_scope_issues() -> None:
     ]
     assert report.issues[-1].message == "预置卷范围不可用：考点停用。"
     assert report.issues[-1].to_dict()["details"] == {"reason": "point_inactive"}
+
+
+def test_attempt_correct_rate_rounds_half_up() -> None:
+    assert attempt_correct_rate(0, 5) == Decimal("0.000")
+    assert attempt_correct_rate(3, 5) == Decimal("0.600")
+    assert attempt_correct_rate(1, 16) == Decimal("0.063")
+    assert attempt_correct_rate(1, 3) == Decimal("0.333")
+    assert attempt_correct_rate(2, 3) == Decimal("0.667")
+    assert attempt_correct_rate(5, 5) == Decimal("1.000")
+    with pytest.raises(ValueError):
+        attempt_correct_rate(3, 2)
+    with pytest.raises(ValueError):
+        attempt_correct_rate(-1, 5)
+    with pytest.raises(ValueError):
+        attempt_correct_rate(0, 0)
 
 
 def test_choose_replacement_ordering_and_constraints() -> None:

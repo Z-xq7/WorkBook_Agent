@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，以及不调用模型的自动组卷。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，以及不调用模型的自动组卷与预置练习册。
 
 ## 本地前置条件
 
@@ -296,6 +296,28 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 本模块不新增迁移；不包含手动增删题目与调整顺序、缺口一键补题回填、预置练习册（FR-26）、题目卷/答案卷导出（`/workbooks` 留给异步导出）及简答题组卷。
 
+## 预置练习册
+
+迁移 `0011_preset_papers` 新增 `preset_papers`、`preset_paper_items`、`preset_paper_attempts` 三张表。管理员在 `/admin/preset-papers` 管理四类预置卷（考点专项、章节综合、题型专练、期末模拟），在 `/admin/preset-papers/new` 与 `/admin/preset-papers/:id` 编排配置与题目；学生从导航“预置练习册”或首页“进入预置书架”进入 `/preset-papers` 书架，在 `/preset-papers/:id` 查看范围、题目预览与开练。整个模块不调用模型，恒为离线模式。
+
+- 卷种与范围：考点专项选 1 个启用考点；章节综合选 1 个启用章节，范围取章节下全部启用考点；题型专练选 1 个受支持客观题型（单选、多选、判断、填空、代码填空），范围为课程全部启用考点；期末模拟不指定范围且难度配比固定为基础 50%、提高 35%、综合 15%。题量 5—30（默认 15/20/15/30），预估时长 1—600 分钟（默认题量×2），排序 0—9999；难度配比三项 0—100 整数且合计 100，可配置。
+- 校验与上架：保存草稿后系统校验题量、考点覆盖（考点专项 ≥80% 命中所选考点、章节综合覆盖章节全部启用考点、题型专练全部为所选题型、模拟卷无额外覆盖约束）、难度配比偏差（每项 ≤0.10）、卷内去重（相同题目、相同规范化题干哈希、向量余弦 ≥0.85）、题目可用性（存在、未删除、同课程、五种客观题、启用共享、版本一致、题型一致、存在主考点）与范围有效性。发布、下架、复制改卷均带 `expected_version` 校验并写审计；发布前必须通过校验且修复后仍通过，否则 `422 PRESET_PAPER_INVALID`（`details.issues`），通过后版本递增。已上架卷不可编辑；删除已上架或已有 attempt 的卷返回 `409 PRESET_PAPER_IN_USE`。复制支持在草稿、下架、待维护、已上架卷上发起，默认标题追加“（副本）”且截断至 128 字，生成新的草稿卷（版本 1、排序 0）。
+- 有效性修复与待维护：学生打开详情、开练、管理员校验或发布时，对不可用题目按原题主考点与难度从同课程启用共享客观题中选取替换题，排除当前卷全部题目与重复/相似题；有替换时更新条目版本与 `add_way='replaced'`，无可用替换或范围失效时已上架卷自动转 `maintenance`（待维护）并下架。修复、下架与审计在事务内提交，提交后再向学生返回 `409 PRESET_PAPER_UNAVAILABLE` 或向管理员返回校验报告；修复后的详情/开练响应携带 `replaced_count`，详情页提示“本卷已更新 N 道题。”。
+- 混合追加薄弱题：开练请求体 `append_weak_count` 为 0—10 整数（默认 5）。追加数大于 0 时复用掌握度组卷引擎，从课程/章节/考点范围内按掌握度权重选个人薄弱题，排除预置题、近 30 天已答题与重复/相似题，题型专练仅追加同题型；预置题在前、追加题在后，追加题快照标 `paper_source='personal_weak'`，`mode='hybrid'`；追加数为 0 时 `mode='preset'`。候选不足时按实际追加数落库并返回 `appended_count`，开练成功不调用模型。
+- 幂等与快照：`POST /api/v1/preset-papers/{ID}/start` 必须携带 16—64 位 `Idempotency-Key`，操作名 `preset_paper.start`，有效期 24 小时；请求哈希覆盖卷 ID 与追加数；同键同请求重放首次响应，同键不同请求 `409 IDEMPOTENCY_KEY_CONFLICT`，过期同键覆盖。开练创建 `source='preset_paper'`、`offline_mode=true`、`kp_scope_hash=NULL` 的练习与逐题不可变快照；前置题与追加题在作答页显示“预置题”“个人薄弱题”来源标签。
+- 提交回写与书架进度：提交练习时同事务回写对应 attempt 的 `correct_count`、`correct_rate`（`ROUND_HALF_UP` 四舍五入到三位小数）、`duration_ms` 与 `finished_at`；放弃不回写。书架与详情按当前学生聚合 `attempt_count`、`completed`、`latest_attempt`、`latest_score`、`active_exercise_id`；进度文案依次显示“进行中”“已完成 · 最近成绩 c/n（rate%）”“已放弃”“尚未练习”。历史页来源显示“预置练习册”。
+
+接口：
+
+- `GET /api/v1/preset-papers`：学生书架分页，可按课程、卷种、难度、标题/简介搜索筛选，仅返回启用课程且已上架的卷。
+- `GET /api/v1/preset-papers/{预置卷ID}`：学生详情与题目预览（不含答案与解析），可能触发有效性修复并返回 `replaced_count`。
+- `POST /api/v1/preset-papers/{预置卷ID}/start`：幂等开练，成功 `201` 返回 `exercise_id`、`source`、`mode`、`item_count`、`append_requested`、`appended_count`、`replaced_count`、`offline_mode`。
+- `GET /api/v1/admin/preset-papers`、`POST /api/v1/admin/preset-papers`、`GET/PUT/DELETE /api/v1/admin/preset-papers/{预置卷ID}`：管理端列表、创建草稿、详情、更新与删除。
+- `POST /api/v1/admin/preset-papers/{预置卷ID}/copy`、`/publish`、`/offline`、`/validate`：复制改卷、上架、下架与校验并修复。
+- `GET /api/v1/admin/questions`：编排页候选题查询，支持课程、考点、客观题型、难度、题干搜索与分页，仅返回启用共享客观题。
+
+本模块不包含 Word/PDF 双卷导出、AI 补齐缺口与缺口回写、学生端导出按钮、简答题、手动调整自动组卷、配置中心接入及预置卷内直接编辑题目内容；不调用模型，无新增第三方依赖。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -362,6 +384,19 @@ npm run e2e -- --project=chromium
 - `GET /api/v1/generation-tasks/{任务ID}/stream` 订阅实时生成进度
 - `POST /api/v1/exercises/preview` 自动组卷只读预览
 - `POST /api/v1/exercises` 确认创建自动组卷练习
+- `GET /api/v1/preset-papers` 学生预置练习册书架
+- `GET /api/v1/preset-papers/{预置卷ID}` 学生预置卷详情与题目预览
+- `POST /api/v1/preset-papers/{预置卷ID}/start` 预置卷幂等开练
+- `GET /api/v1/admin/preset-papers` 管理员预置卷分页查询
+- `POST /api/v1/admin/preset-papers` 管理员创建预置卷草稿
+- `GET /api/v1/admin/preset-papers/{预置卷ID}` 管理员查看预置卷详情
+- `PUT /api/v1/admin/preset-papers/{预置卷ID}` 管理员更新预置卷
+- `DELETE /api/v1/admin/preset-papers/{预置卷ID}` 管理员删除预置卷
+- `POST /api/v1/admin/preset-papers/{预置卷ID}/copy` 管理员复制改卷
+- `POST /api/v1/admin/preset-papers/{预置卷ID}/publish` 管理员上架预置卷
+- `POST /api/v1/admin/preset-papers/{预置卷ID}/offline` 管理员下架预置卷
+- `POST /api/v1/admin/preset-papers/{预置卷ID}/validate` 管理员校验并修复预置卷
+- `GET /api/v1/admin/questions` 管理员编排候选题查询
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
 - `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
 - `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核
