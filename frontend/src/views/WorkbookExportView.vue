@@ -183,7 +183,10 @@ onUnmounted(() => {
       </div>
     </template>
     <template v-else>
-      <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
+      <div v-if="error" class="inline-actions">
+        <p class="form-notice" role="alert">{{ error }}</p>
+        <button class="secondary-action" type="button" @click="load()">重新加载</button>
+      </div>
       <p v-if="actionError" class="form-notice" role="alert">{{ actionError }}</p>
 
       <div v-if="items.length === 0" class="kb-card export-empty">

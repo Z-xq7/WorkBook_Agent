@@ -70,6 +70,11 @@ def _lock_key(user_id: UUID, idempotency_key: str) -> int:
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
+def _user_lock_key(user_id: UUID) -> int:
+    digest = hashlib.sha256(f"workbook.export.user:{user_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
 def _created_from_mapping(raw: object) -> WorkbookExportCreatedView:
     if not isinstance(raw, Mapping):
         raise ValueError("导出幂等快照无效")
@@ -273,6 +278,10 @@ class SqlAlchemyWorkbookExportStore:
             async with self._session.begin():
                 await self._session.execute(
                     text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                    {"lock_key": _user_lock_key(user_id)},
+                )
+                await self._session.execute(
+                    text("SELECT pg_advisory_xact_lock(:lock_key)"),
                     {"lock_key": _lock_key(user_id, idempotency_key)},
                 )
                 existing = await self._session.scalar(
@@ -440,52 +449,60 @@ class SqlAlchemyWorkbookExportStore:
         workbook_id: UUID,
         now: datetime,
     ) -> WorkbookExportCreatedView:
-        async with self._session.begin():
-            workbook = await self._session.scalar(
-                select(WorkbookRecord)
-                .where(
-                    WorkbookRecord.id == workbook_id,
-                    WorkbookRecord.user_id == user_id,
+        try:
+            async with self._session.begin():
+                await self._session.execute(
+                    text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                    {"lock_key": _user_lock_key(user_id)},
                 )
-                .with_for_update()
-            )
-            if workbook is None:
-                raise WorkbookNotFound()
-            task = await self._session.scalar(
-                select(GenerationTaskRecord)
-                .where(GenerationTaskRecord.id == workbook.task_id)
-                .with_for_update()
-            )
-            if task is None or task.task_type != "export":
-                raise WorkbookNotFound()
-            if task.status != "failed":
-                raise WorkbookStateInvalid("仅失败的导出任务可以重试")
-            active_task = await self._session.scalar(
-                select(GenerationTaskRecord.id)
-                .where(
-                    GenerationTaskRecord.user_id == user_id,
-                    GenerationTaskRecord.task_group == "export",
-                    GenerationTaskRecord.status.in_(_RUNNING_STATES),
-                    GenerationTaskRecord.id != task.id,
+                workbook = await self._session.scalar(
+                    select(WorkbookRecord)
+                    .where(
+                        WorkbookRecord.id == workbook_id,
+                        WorkbookRecord.user_id == user_id,
+                    )
+                    .with_for_update()
                 )
-                .limit(1)
-            )
-            if active_task is not None:
-                raise ExportActiveExists()
-            formats = _formats_from_workbook(workbook)
-            task.status = "pending"
-            task.worker_id = None
-            task.heartbeat_at = None
-            task.timeout_at = None
-            task.started_at = None
-            task.finished_at = None
-            task.result = None
-            task.error_code = None
-            task.error_message = None
-            task.progress = {"done": 0, "total": 2 * len(formats)}
-            return WorkbookExportCreatedView(
-                workbook_id=workbook.id, task_id=task.id
-            )
+                if workbook is None:
+                    raise WorkbookNotFound()
+                task = await self._session.scalar(
+                    select(GenerationTaskRecord)
+                    .where(GenerationTaskRecord.id == workbook.task_id)
+                    .with_for_update()
+                )
+                if task is None or task.task_type != "export":
+                    raise WorkbookNotFound()
+                if task.status != "failed":
+                    raise WorkbookStateInvalid("仅失败的导出任务可以重试")
+                active_task = await self._session.scalar(
+                    select(GenerationTaskRecord.id)
+                    .where(
+                        GenerationTaskRecord.user_id == user_id,
+                        GenerationTaskRecord.task_group == "export",
+                        GenerationTaskRecord.status.in_(_RUNNING_STATES),
+                        GenerationTaskRecord.id != task.id,
+                    )
+                    .limit(1)
+                )
+                if active_task is not None:
+                    raise ExportActiveExists()
+                formats = _formats_from_workbook(workbook)
+                task.status = "pending"
+                task.worker_id = None
+                task.heartbeat_at = None
+                task.timeout_at = None
+                task.started_at = None
+                task.finished_at = None
+                task.result = None
+                task.error_code = None
+                task.error_message = None
+                task.progress = {"done": 0, "total": 2 * len(formats)}
+                await self._session.flush()
+                return WorkbookExportCreatedView(
+                    workbook_id=workbook.id, task_id=task.id
+                )
+        except IntegrityError as error:
+            raise ExportActiveExists() from error
 
     async def get_download_target(
         self,

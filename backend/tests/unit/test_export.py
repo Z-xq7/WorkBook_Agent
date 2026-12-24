@@ -230,3 +230,40 @@ def test_sanitize_text_filename_and_helpers() -> None:
         fmt=ExportFormat.DOCX,
     )
     assert len(long_name.split("_")[1]) == 40
+
+def test_judge_snapshot_accepts_standard_options() -> None:
+    for keys in (["正确", "错误"], ["T", "F"]):
+        item = build_item_snapshot(
+            seq=1,
+            question_id=uuid4(),
+            paper_source=None,
+            question_type="judge",
+            stem="判断下列说法。",
+            options=[
+                {"key": keys[0], "text": keys[0]},
+                {"key": keys[1], "text": keys[1]},
+            ],
+            answer={"judge_value": True},
+            analysis="解析",
+            difficulty="basic",
+            bloom_level="remember",
+            knowledge_point_codes=["kp"],
+            primary_knowledge_point_code="kp",
+        )
+        assert [option.key for option in item.options] == keys
+        assert format_answer_text(item) == "正确"
+    with pytest.raises(ExportSnapshotInvalid):
+        build_item_snapshot(
+            seq=1,
+            question_id=uuid4(),
+            paper_source=None,
+            question_type="judge",
+            stem="判断",
+            options=[{"key": "A", "text": "甲"}, {"key": "B", "text": "乙"}],
+            answer={"judge_value": True},
+            analysis="解析",
+            difficulty="basic",
+            bloom_level="remember",
+            knowledge_point_codes=["kp"],
+            primary_knowledge_point_code="kp",
+        )

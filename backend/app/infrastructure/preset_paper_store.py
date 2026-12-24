@@ -24,6 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.application.export_ports import WorkbookSourceInvalid
 from app.application.generation_ports import IdempotencyKeyConflict
 from app.application.preset_paper_ports import (
     PresetAdminDetailView,
@@ -849,6 +850,8 @@ class SqlAlchemyPresetPaperStore:
         now: datetime,
     ) -> tuple[ExportSnapshot, UUID] | None:
         """提交修复后冻结导出快照；范围失效或已转待维护时返回 None。"""
+        frozen: tuple[ExportSnapshot, UUID] | None = None
+        invalid_content = False
         async with self._session.begin():
             paper = await self._lock_paper(paper_id)
             if paper.status != "published":
@@ -889,23 +892,28 @@ class SqlAlchemyPresetPaperStore:
                         )
                     )
                 except ExportSnapshotInvalid:
+                    invalid_content = True
+                    break
+            if not invalid_content:
+                if not snapshot_items:
                     return None
-            if not snapshot_items:
-                return None
-            return (
-                ExportSnapshot(
-                    title=paper.title,
-                    subject_name=subject.name,
-                    source=ExportSource.PRESET_PAPER.value,
-                    source_id=paper.id,
-                    replaced_count=outcome.replaced_count,
-                    difficulty_mix=format_ratio_mix(
-                        _ratio_from_record(paper.difficulty_ratio)
+                frozen = (
+                    ExportSnapshot(
+                        title=paper.title,
+                        subject_name=subject.name,
+                        source=ExportSource.PRESET_PAPER.value,
+                        source_id=paper.id,
+                        replaced_count=outcome.replaced_count,
+                        difficulty_mix=format_ratio_mix(
+                            _ratio_from_record(paper.difficulty_ratio)
+                        ),
+                        items=tuple(snapshot_items),
                     ),
-                    items=tuple(snapshot_items),
-                ),
-                paper.subject_id,
-            )
+                    paper.subject_id,
+                )
+        if invalid_content:
+            raise WorkbookSourceInvalid("当前预置卷内容不支持导出")
+        return frozen
 
     # ------------------------------------------------------------------
     # 学生书架与详情

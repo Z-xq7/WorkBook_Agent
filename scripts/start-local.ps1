@@ -221,7 +221,7 @@ try {
     @{ processes = @($started) } | ConvertTo-Json -Depth 4 |
         Set-Content -LiteralPath $stateFile -Encoding UTF8
     Write-Host "Backend:  http://127.0.0.1:$BackendPort"
-    Write-Host "Worker:   polling document and generation tasks"
+    Write-Host "Worker:   polling document, generation and export tasks"
     Write-Host "Frontend: http://127.0.0.1:$FrontendPort"
     Write-Host "Logs and process IDs are stored under .local/."
 }

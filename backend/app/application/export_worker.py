@@ -137,7 +137,7 @@ async def _heartbeat_loop(
                 worker_id,
                 type(error).__name__,
             )
-            return
+            continue
 
 
 async def process_next_export_task(
@@ -227,11 +227,15 @@ async def process_next_export_task(
                             total=total,
                             now=datetime.now(UTC),
                         )
+            if lost.is_set():
+                raise GenerationJobLost()
             artifacts: list[
                 tuple[UUID, ExportKind, ExportFormat, str, int]
             ] = []
             result_files: list[tuple[str, str]] = []
             for item in rendered:
+                if lost.is_set():
+                    raise GenerationJobLost()
                 key = export_storage_key(
                     user_id=user_id,
                     workbook_id=workbook_id,
@@ -255,7 +259,7 @@ async def process_next_export_task(
             written_keys.clear()
         return True
     except GenerationJobLost:
-        await _delete_keys(storage, written_keys)
+        # 所有权已丢失时不得删除固定键，避免误删新任务重试后写入的产物。
         logger.info(
             "export_task_ownership_lost task_id=%s worker_id=%s",
             task_id,

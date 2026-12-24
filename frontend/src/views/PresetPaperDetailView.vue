@@ -185,6 +185,12 @@ async function exportBook(): Promise<void> {
 }
 
 watch([appendWeak, appendCountInput], changeCondition);
+watch([exportWord, exportPdf], () => {
+  exportError.value = "";
+});
+watch([exportWord, exportPdf], () => {
+  exportError.value = "";
+});
 
 watch(
   () => route.params.id,

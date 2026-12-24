@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，以及不调用模型的自动组卷与预置练习册。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，以及不调用模型的自动组卷、预置练习册与 Word/PDF 双卷导出。
 
 ## 本地前置条件
 
@@ -80,7 +80,7 @@ Set-Location backend
 - 存活检查：`GET /healthz`
 - 数据库就绪检查：`GET /readyz`
 
-脚本会启动并监控三个进程：FastAPI 后端、独立知识库 Worker、Vite 前端。启动日志和进程记录位于 `.local/logs/` 与 `.local/run/`。脚本会拒绝重复启动，也不会结束占用目标端口的其他程序。停止：
+脚本会启动并监控三个进程：FastAPI 后端、独立 Worker（资料处理、题目生成、导出三条循环）、Vite 前端。启动日志和进程记录位于 `.local/logs/` 与 `.local/run/`。脚本会拒绝重复启动，也不会结束占用目标端口的其他程序。停止：
 
 ```powershell
 .\scripts\stop-local.ps1
@@ -161,7 +161,7 @@ Set-Location ..
 
 `DELETE /api/v1/generation-tasks/{task_id}` 取消任务。待处理任务直接转 `cancelled`；运行中任务允许当前模型请求自然结束后记录真实用量，但不再落库候选题目。其他用户查询或取消任务统一返回 `404`。终态响应不包含 Prompt、完整模型原始响应、密钥或内部 Worker 详情。
 
-`app.worker` 已并行运行资料处理与题目生成两个循环，可使用 `python -m app.worker` 单独启动。真实模型验证必须至少完成一次真实任务并核对题目、用量与日志；未配置真实密钥时不得把确定性假适配器的结果表述为真实模型联通。
+`app.worker` 已并行运行资料处理、题目生成与练习册导出三个循环，可使用 `python -m app.worker` 单独启动。真实模型验证必须至少完成一次真实任务并核对题目、用量与日志；未配置真实密钥时不得把确定性假适配器的结果表述为真实模型联通。
 
 ## 实时生成体验
 
@@ -316,7 +316,27 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 - `POST /api/v1/admin/preset-papers/{预置卷ID}/copy`、`/publish`、`/offline`、`/validate`：复制改卷、上架、下架与校验并修复。
 - `GET /api/v1/admin/questions`：编排页候选题查询，支持课程、考点、客观题型、难度、题干搜索与分页，仅返回启用共享客观题。
 
-本模块不包含 Word/PDF 双卷导出、AI 补齐缺口与缺口回写、学生端导出按钮、简答题、手动调整自动组卷、配置中心接入及预置卷内直接编辑题目内容；不调用模型，无新增第三方依赖。
+本模块不包含 AI 补齐缺口与缺口回写、简答题、手动调整自动组卷、配置中心接入及预置卷内直接编辑题目内容；不调用模型。Word/PDF 双卷导出见下一节。
+
+## Word/PDF 双卷导出
+
+迁移 `0012_workbook_exports` 新增 `workbooks` 与 `workbook_files` 两表，复用 `generation_tasks` 的 `task_type='export'`、`task_group='export'`。同一份不可变快照生成题目卷、答案卷，题号严格对应；题目卷不出现答案、解析、考点，答案卷逐题包含答案、解析、全部关联考点（主考点在前）。导出链路不调用模型，后端新增 `jinja2` 依赖，无新增前端依赖。
+
+- 题源：预置卷导出在行锁下执行既有有效性修复，修复后范围失效或已转待维护时提交修复再返回 `409 PRESET_PAPER_UNAVAILABLE`，不创建导出记录；已提交练习导出直接冻结 `exercise_items.snapshot`，不重新查询题库。准备中、作答中、已放弃练习返回 `409 WORKBOOK_SOURCE_INVALID`；非本人预置卷、练习、导出记录统一 404。
+- 格式：请求 `formats` 为 `docx`、`pdf` 非空子集，默认两者；重复项去重并按固定顺序处理。每次按所选格式各生成题目卷、答案卷，下载文件名格式为 `{题目卷|答案卷}_{课程名}_{北京日期}_{导出ID前8位}.{docx|pdf}`。
+- 异步：`POST /api/v1/preset-papers/{ID}/export` 与 `POST /api/v1/workbooks` 需登录并携带 16—64 位 `Idempotency-Key`（操作 `workbook.export`，有效期 24 小时），返回 `202 {workbook_id, task_id}`。同键同请求重放原记录，同键不同请求 `409 IDEMPOTENCY_KEY_CONFLICT`，过期同键覆盖；同一用户同时最多一个活动导出任务，冲突 `409 EXPORT_ACTIVE_EXISTS`。导出 Worker 作为 `app.worker` 第三条并发循环运行，领取 `task_type='export'` 待处理任务，心跳、超时扫描仅作用于导出任务；生成任务查询、领取、取消、并发计数与队列位置均排除导出任务。
+- 渲染校验：HTML 中间模板强制 `autoescape=True`；Word 由 `python-docx` 生成，使用微软雅黑、代码填空题干 Consolas 灰底、题目块表格行 `cantSplit`、页脚 PAGE/NUMPAGES 域与 AI 提示；PDF 优先 WeasyPrint，Windows 本地回退无头 Edge/Chrome，可用 `EXPORT_BROWSER_PATH` 指定浏览器路径。产物先在内存中校验（可打开、标题/题号/AI 提示完整、题目卷无答案关键词、答案卷逐题含答案/解析/考点、Word 等宽字体与防截断），全部通过后按 `exports/{user_id}/{workbook_id}/{kind}.{format}` 原子写入，单事务写 `workbook_files` 并置任务成功；失败清理已写键、任务置 `failed`、`error_code='EXPORT_FAILED'` 与固定中文提示，不产生可下载文件。
+- 重试恢复：`POST /api/v1/workbooks/{ID}/retry` 仅允许本人失败任务，复用同一导出记录与任务并重置进度；重复或并发重试返回 `409 WORKBOOK_STATE_INVALID`，受用户级咨询锁与活动任务限制保护。心跳超时或 `timeout_at` 过期由导出 Worker 置失败“导出超时，请重试”，重试覆盖同键。
+- 下载：`GET /api/v1/workbooks/{ID}/download?kind=question|answer&format=docx|pdf` 仅登录本人可访问，响应包含中文文件名 `Content-Disposition`（`filename*`）、`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`；任务未完成 `409 EXPORT_NOT_READY`，失败 `409 EXPORT_FAILED`，文件不存在 `404 WORKBOOK_FILE_NOT_FOUND`。
+- 页面：`/workbooks` 展示导出来源、标题、课程、题量、格式、状态、进度、替换提示、失败原因与文件下载，进行中每 1.5 秒轮询并在终态或卸载后停止，失败可重试；预置卷详情、练习结果页提供格式勾选（默认双格式，至少选一种）与“导出练习册”；练习历史仅已提交记录提供“导出”。1366、375、320 三档视口无横向溢出。
+- 接口：
+  - `POST /api/v1/preset-papers/{预置卷ID}/export`：预置卷双卷导出别名；
+  - `POST /api/v1/workbooks`：统一创建导出（`source=preset_paper|exercise`、`source_id`、`formats`）；
+  - `GET /api/v1/workbooks`、`GET /api/v1/workbooks/{导出ID}`：本人导出记录分页、详情，不返回 `snapshot`；
+  - `GET /api/v1/workbooks/{导出ID}/download`：鉴权下载；
+  - `POST /api/v1/workbooks/{导出ID}/retry`：失败重试。
+
+本模块不包含 Anki TSV/Markdown、HMAC 免登录短链、导出取消、文件自动过期清理、同参数 10 分钟复用、AI 补齐缺口、简答题与手动调整自动组卷。
 
 ## 自动化检查
 
@@ -397,6 +417,12 @@ npm run e2e -- --project=chromium
 - `POST /api/v1/admin/preset-papers/{预置卷ID}/offline` 管理员下架预置卷
 - `POST /api/v1/admin/preset-papers/{预置卷ID}/validate` 管理员校验并修复预置卷
 - `GET /api/v1/admin/questions` 管理员编排候选题查询
+- `POST /api/v1/preset-papers/{预置卷ID}/export` 预置卷双卷导出
+- `POST /api/v1/workbooks` 创建练习册双卷导出任务
+- `GET /api/v1/workbooks` 分页查询本人导出记录
+- `GET /api/v1/workbooks/{导出ID}` 查看导出记录详情
+- `GET /api/v1/workbooks/{导出ID}/download` 鉴权下载导出文件
+- `POST /api/v1/workbooks/{导出ID}/retry` 重试失败的导出任务
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
 - `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
 - `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核

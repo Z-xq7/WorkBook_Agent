@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from uuid import uuid4
 
 import fitz
@@ -16,7 +17,11 @@ from app.domain.export import (
 )
 from app.infrastructure.export.docx_renderer import render_docx
 from app.infrastructure.export.html_renderer import render_html
-from app.infrastructure.export.pdf_renderer import ChromiumPdfRenderer
+from app.infrastructure.export.pdf_renderer import (
+    ChromiumPdfRenderer,
+    WeasyPrintPdfRenderer,
+    create_pdf_renderer,
+)
 from app.infrastructure.export.validation import (
     ExportRenderFailed,
     validate_rendered_export,
@@ -158,6 +163,15 @@ def test_docx_structure_and_markers() -> None:
         for run in paragraph.runs
     ]
     assert any(run.font.name == "Consolas" for run in all_runs)
+    question_text = "\n".join(
+        paragraph.text
+        for table in question_doc.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+    )
+    assert "total += 40" in question_text
+    assert "return total" in question_text
     assert any("cantSplit" in table.rows[0]._tr.xml for table in question_doc.tables[1:])
     assert "PAGE" in question_doc.sections[0].footer.paragraphs[0]._p.xml
     assert "NUMPAGES" in question_doc.sections[0].footer.paragraphs[0]._p.xml
@@ -247,3 +261,29 @@ def test_validation_rejects_bad_or_leaking_outputs() -> None:
         validate_rendered_export(
             ExportKind.QUESTION, ExportFormat.DOCX, buffer.getvalue(), question_view
         )
+
+def test_pdf_renderer_factory_prefers_weasyprint_then_chromium(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = type("FakeSettings", (), {"export_browser_path": None})()
+    monkeypatch.setattr(WeasyPrintPdfRenderer, "available", lambda self: True)
+    monkeypatch.setattr(ChromiumPdfRenderer, "available", lambda self: True)
+    assert isinstance(create_pdf_renderer(settings), WeasyPrintPdfRenderer)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(WeasyPrintPdfRenderer, "available", lambda self: False)
+    assert isinstance(create_pdf_renderer(settings), ChromiumPdfRenderer)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ChromiumPdfRenderer, "available", lambda self: False)
+    assert create_pdf_renderer(settings) is None  # type: ignore[arg-type]
+
+def test_pdf_validation_handles_wrapped_long_title() -> None:
+    renderer = ChromiumPdfRenderer()
+    if not renderer.available():
+        pytest.skip("本机没有可用的 Chromium/Edge")
+    snapshot = replace(
+        _snapshot(),
+        title="Python 循环结构与嵌套循环综合能力强化训练专题练习册（基础提高综合分层训练专用版）",
+    )
+    view = build_export_view(snapshot, ExportKind.QUESTION, "2026-12-24")
+    data = renderer.render(render_html(view))
+    validate_rendered_export(ExportKind.QUESTION, ExportFormat.PDF, data, view)

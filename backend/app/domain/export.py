@@ -249,7 +249,13 @@ def _validate_options(raw: object, question_type: str) -> tuple[ExportOption, ..
         options.append(ExportOption(key=key, text=text))
     if question_type in _EXPORT_ITEM_OPTION_KEYS and len(options) < 2:
         raise ExportSnapshotInvalid("选择题至少需要两个选项")
-    if question_type not in _EXPORT_ITEM_OPTION_KEYS and options:
+    if question_type == QuestionType.JUDGE.value:
+        if options and [option.key for option in options] not in (
+            ["正确", "错误"],
+            ["T", "F"],
+        ):
+            raise ExportSnapshotInvalid("判断题选项结构无效")
+    elif question_type not in _EXPORT_ITEM_OPTION_KEYS and options:
         raise ExportSnapshotInvalid("该题型不应包含选项")
     return tuple(options)
 
@@ -533,4 +539,3 @@ def export_storage_key(
     fmt: ExportFormat,
 ) -> str:
     return f"exports/{user_id}/{workbook_id}/{kind.value}.{fmt.value}"
-

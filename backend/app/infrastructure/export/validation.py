@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 
 import fitz
 from docx import Document
@@ -41,22 +42,26 @@ def _docx_text(document: object) -> str:
     return "\n".join(parts)
 
 
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
 def _validate_markers(text: str, view: ExportView) -> None:
-    title = view.meta.title
-    if title not in text:
+    compact = _compact(text)
+    if _compact(view.meta.title) not in compact:
         raise ExportRenderFailed("导出文件缺少标题")
-    if view.meta.ai_notice not in text:
+    if _compact(view.meta.ai_notice) not in compact:
         raise ExportRenderFailed("导出文件缺少 AI 提示")
     for item in view.items:
-        if f"第 {item.index} 题" not in text:
+        if f"第{item.index}题" not in compact:
             raise ExportRenderFailed("导出文件题号不完整")
     if view.meta.kind is ExportKind.QUESTION:
         for forbidden in ("答案：", "解析：", "考点："):
-            if forbidden in text:
+            if forbidden in compact:
                 raise ExportRenderFailed("题目卷不得包含答案信息")
         return
     for label in ("答案：", "解析：", "考点："):
-        if text.count(label) < len(view.items):
+        if compact.count(label) < len(view.items):
             raise ExportRenderFailed("答案卷信息不完整")
 
 

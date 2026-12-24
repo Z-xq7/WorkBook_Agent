@@ -1323,6 +1323,7 @@ class SqlAlchemyGenerationTaskStore:
                 .select_from(GenerationTaskRecord)
                 .where(
                     GenerationTaskRecord.status == TaskStatus.PENDING.value,
+                    GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
                     tuple_(
                         GenerationTaskRecord.created_at,
                         GenerationTaskRecord.id,

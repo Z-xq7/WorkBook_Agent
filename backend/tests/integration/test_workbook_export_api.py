@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import os
@@ -25,7 +26,10 @@ from app.core.security import PasswordHasher
 from app.infrastructure.db import UserRecord
 from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.export.pdf_renderer import create_pdf_renderer
-from app.infrastructure.generation_models import GenerationTaskRecord
+from app.infrastructure.generation_models import (
+    GenerationTaskRecord,
+    IdempotencyRecord,
+)
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_models import (
     ChapterRecord,
@@ -478,6 +482,30 @@ async def test_preset_export_success_download_idempotency_and_isolation(
     assert (
         await _create_export(h, preset_paper_id=paper_id, formats=["html"])
     ).status_code == 422
+    missing_paper = await _create_export(
+        h,
+        preset_paper_id=uuid4(),
+        formats=["docx"],
+        key="missing-paper-000001",
+    )
+    assert missing_paper.status_code == 404
+    assert missing_paper.json()["code"] == "PRESET_PAPER_NOT_FOUND"
+    other_listing = await h.client.get("/api/v1/workbooks", headers=h.other_auth)
+    assert other_listing.status_code == 200
+    assert other_listing.json()["total"] == 0
+    assert other_listing.json()["items"] == []
+    missing_paper = await _create_export(
+        h,
+        preset_paper_id=uuid4(),
+        formats=["docx"],
+        key="missing-paper-000001",
+    )
+    assert missing_paper.status_code == 404
+    assert missing_paper.json()["code"] == "PRESET_PAPER_NOT_FOUND"
+    other_listing = await h.client.get("/api/v1/workbooks", headers=h.other_auth)
+    assert other_listing.status_code == 200
+    assert other_listing.json()["total"] == 0
+    assert other_listing.json()["items"] == []
 
     listing = await h.client.get("/api/v1/workbooks", headers=h.student_auth)
     assert listing.status_code == 200
@@ -489,11 +517,24 @@ async def test_preset_export_success_download_idempotency_and_isolation(
     assert item["formats"] == ["docx", "pdf"]
     assert item["source"] == "preset_paper"
 
+    not_ready = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "question", "format": "docx"},
+        headers=h.student_auth,
+    )
+    assert not_ready.status_code == 409
+    assert not_ready.json()["code"] == "EXPORT_NOT_READY"
+
     other = await h.client.get(
         f"/api/v1/workbooks/{workbook_id}", headers=h.other_auth
     )
     assert other.status_code == 404
     assert other.json()["code"] == "WORKBOOK_NOT_FOUND"
+    other_retry = await h.client.post(
+        f"/api/v1/workbooks/{workbook_id}/retry", headers=h.other_auth
+    )
+    assert other_retry.status_code == 404
+    assert other_retry.json()["code"] == "WORKBOOK_NOT_FOUND"
 
     renderer = create_pdf_renderer(h.settings)
     if renderer is None:
@@ -581,6 +622,20 @@ async def test_preset_export_success_download_idempotency_and_isolation(
     assert retry_done.status_code == 409
     assert retry_done.json()["code"] == "WORKBOOK_STATE_INVALID"
 
+    async with h.sessions() as session:
+        idempotency = await session.scalar(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.user_id == h.scope.student,
+                IdempotencyRecord.idempotency_key == "export-key-00000001",
+            )
+        )
+        assert idempotency is not None
+        idempotency.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await session.commit()
+    renewed = await _create_export(h, preset_paper_id=paper_id)
+    assert renewed.status_code == 202, renewed.text
+    assert renewed.json()["workbook_id"] != workbook_id
+
 
 @pytest.mark.asyncio
 async def test_exercise_export_validation_snapshot_freeze_and_worker_docx(
@@ -588,15 +643,18 @@ async def test_exercise_export_validation_snapshot_freeze_and_worker_docx(
 ) -> None:
     h = export_api
     ongoing = await _insert_exercise(h, user_id=h.scope.student, status="ongoing")
+    abandoned = await _insert_exercise(h, user_id=h.scope.student, status="abandoned")
     submitted = await _insert_exercise(h, user_id=h.scope.student, status="submitted")
     foreign = await _insert_exercise(h, user_id=h.scope.other, status="submitted")
-    for exercise_id, expected in ((ongoing, 409), (foreign, 404)):
+    for index, (exercise_id, expected) in enumerate(
+        ((ongoing, 409), (abandoned, 409), (foreign, 404))
+    ):
         response = await _create_export(
             h,
             source="exercise",
             source_id=exercise_id,
             formats=["docx"],
-            key=f"exercise-bad-{expected:04d}",
+            key=f"exercise-bad-{index}-{expected:04d}",
         )
         assert response.status_code == expected, response.text
         assert response.json()["code"] == (
@@ -661,6 +719,13 @@ async def test_exercise_export_validation_snapshot_freeze_and_worker_docx(
     assert "预置题" in text and "个人薄弱题" in text
     assert "基础 1 题 / 提高 1 题 / 综合 0 题" in text
     assert "第 1 空" not in text
+    missing_file = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "answer", "format": "pdf"},
+        headers=h.student_auth,
+    )
+    assert missing_file.status_code == 404
+    assert missing_file.json()["code"] == "WORKBOOK_FILE_NOT_FOUND"
 
 
 @pytest.mark.asyncio
@@ -860,3 +925,74 @@ async def test_worker_failure_retry_expiry_and_generation_isolation(
             )
         )
         assert len(files) == 2
+
+@pytest.mark.asyncio
+async def test_concurrent_retry_only_creates_one_pending_task(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    paper_id = await _publish_paper(h, list(h.scope.questions[:5]))
+    created = await _create_export(
+        h,
+        preset_paper_id=paper_id,
+        formats=["pdf"],
+        key="concurrent-retry-001",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = created.json()["workbook_id"]
+    assert await _run_export_once(h, use_real_pdf=False) is True
+    failed = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == "PDF 渲染器不可用，请检查运行环境"
+
+    responses = await asyncio.gather(
+        h.client.post(
+            f"/api/v1/workbooks/{workbook_id}/retry", headers=h.student_auth
+        ),
+        h.client.post(
+            f"/api/v1/workbooks/{workbook_id}/retry", headers=h.student_auth
+        ),
+    )
+    assert sorted(response.status_code for response in responses) == [202, 409]
+    rejected = next(response for response in responses if response.status_code == 409)
+    assert rejected.json()["code"] == "WORKBOOK_STATE_INVALID"
+
+@pytest.mark.asyncio
+async def test_preset_export_maps_malformed_content_to_source_invalid(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    paper_id = await _publish_paper(h, list(h.scope.questions[:5]))
+    async with h.sessions() as session:
+        broken = await session.get(QuestionRecord, h.scope.questions[0])
+        assert broken is not None
+        broken.answer = {
+            "correct_keys": ["Z"],
+            "blank_answers": [],
+            "judge_value": None,
+            "reference_points": [],
+        }
+        await session.commit()
+    response = await _create_export(
+        h,
+        preset_paper_id=paper_id,
+        formats=["docx"],
+        key="malformed-preset-001",
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "WORKBOOK_SOURCE_INVALID"
+    async with h.sessions() as session:
+        count = len(
+            list(
+                await session.scalars(
+                    select(WorkbookRecord).where(
+                        WorkbookRecord.user_id == h.scope.student
+                    )
+                )
+            )
+        )
+        assert count == 0

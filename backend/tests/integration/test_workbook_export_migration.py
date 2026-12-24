@@ -84,6 +84,7 @@ async def test_workbook_exports_migration_round_trip(
         "uq_workbook_files_kind_format",
         "ck_workbooks_source",
         "ck_workbooks_item_count",
+        "ck_workbooks_replaced_count",
         "ck_workbook_files_kind",
         "ck_workbook_files_format",
         "ck_workbook_files_size",
