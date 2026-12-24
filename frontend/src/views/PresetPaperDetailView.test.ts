@@ -23,7 +23,12 @@ vi.mock("@/api/presetPapers", async (importOriginal) => {
   };
 });
 
+vi.mock("@/api/workbookExports", () => ({
+  exportPresetPaper: vi.fn(),
+}));
+
 import { getPresetPaper, startPresetPaper } from "@/api/presetPapers";
+import { exportPresetPaper } from "@/api/workbookExports";
 import PresetPaperDetailView from "./PresetPaperDetailView.vue";
 
 const RouterLinkStub = {
@@ -118,6 +123,10 @@ describe("预置卷详情与开练", () => {
     vi.resetAllMocks();
     vi.mocked(getPresetPaper).mockResolvedValue(makeDetail());
     vi.mocked(startPresetPaper).mockResolvedValue(startResult);
+    vi.mocked(exportPresetPaper).mockResolvedValue({
+      workbook_id: "workbook-1",
+      task_id: "task-1",
+    });
   });
 
   it("加载详情并渲染元数据、范围标签与题目预览", async () => {
@@ -377,5 +386,82 @@ describe("预置卷详情与开练", () => {
     resolveStart(startResult);
     await flushPromises();
     expect(pushMock).toHaveBeenCalledWith("/exercises/exercise-new");
+  });
+
+  it("默认勾选双格式并校验至少选择一种导出格式", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const word = wrapper.find('input[name="export_docx"]');
+    const pdf = wrapper.find('input[name="export_pdf"]');
+    expect((word.element as HTMLInputElement).checked).toBe(true);
+    expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    const findExport = () =>
+      wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
+    expect(findExport().attributes("disabled")).toBeUndefined();
+
+    await word.setValue(false);
+    await pdf.setValue(false);
+    expect(wrapper.text()).toContain("请至少选择一种导出格式。");
+    expect(findExport().attributes("disabled")).toBeDefined();
+  });
+
+  it("提交导出请求后跳转导出记录，失败重试复用幂等键且格式变化换新键", async () => {
+    vi.mocked(exportPresetPaper)
+      .mockRejectedValueOnce(new ApiError(500, "INTERNAL_ERROR", "服务暂时不可用"))
+      .mockResolvedValueOnce({ workbook_id: "workbook-1", task_id: "task-1" })
+      .mockResolvedValueOnce({ workbook_id: "workbook-2", task_id: "task-2" });
+    const wrapper = mountView();
+    await flushPromises();
+    const findExport = () =>
+      wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
+
+    await findExport().trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("服务暂时不可用");
+    expect(pushMock).not.toHaveBeenCalled();
+
+    await findExport().trigger("click");
+    await flushPromises();
+    expect(pushMock).toHaveBeenCalledWith("/workbooks");
+    const firstKey = vi.mocked(exportPresetPaper).mock.calls[0]?.[2];
+    const secondKey = vi.mocked(exportPresetPaper).mock.calls[1]?.[2];
+    expect(firstKey).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(secondKey).toBe(firstKey);
+    expect(vi.mocked(exportPresetPaper).mock.calls[1]?.[1]).toEqual(["docx", "pdf"]);
+
+    await wrapper.find('input[name="export_pdf"]').setValue(false);
+    await findExport().trigger("click");
+    await flushPromises();
+    const thirdKey = vi.mocked(exportPresetPaper).mock.calls[2]?.[2];
+    expect(thirdKey).not.toBe(firstKey);
+    expect(vi.mocked(exportPresetPaper).mock.calls[2]?.[1]).toEqual(["docx"]);
+  });
+
+  it("PRESET_PAPER_UNAVAILABLE 时清空导出幂等键并重新加载详情", async () => {
+    vi.mocked(exportPresetPaper)
+      .mockRejectedValueOnce(
+        new ApiError(409, "PRESET_PAPER_UNAVAILABLE", "预置卷已下架待维护"),
+      )
+      .mockResolvedValueOnce({ workbook_id: "workbook-1", task_id: "task-1" });
+    vi.mocked(getPresetPaper)
+      .mockResolvedValueOnce(makeDetail())
+      .mockResolvedValueOnce(makeDetail({ replaced_count: 1 }));
+    const wrapper = mountView();
+    await flushPromises();
+    const findExport = () =>
+      wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
+
+    await findExport().trigger("click");
+    await flushPromises();
+    expect(getPresetPaper).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[role="alert"]').text()).toContain("预置卷已下架待维护");
+    expect(wrapper.text()).toContain("本卷已更新 1 道题。");
+
+    await findExport().trigger("click");
+    await flushPromises();
+    const firstKey = vi.mocked(exportPresetPaper).mock.calls[0]?.[2];
+    const secondKey = vi.mocked(exportPresetPaper).mock.calls[1]?.[2];
+    expect(secondKey).not.toBe(firstKey);
+    expect(pushMock).toHaveBeenCalledWith("/workbooks");
   });
 });

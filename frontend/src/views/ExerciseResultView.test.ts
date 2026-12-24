@@ -2,14 +2,23 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as exercisesApi from "@/api/exercises";
+import * as exportsApi from "@/api/workbookExports";
+import { ApiError } from "@/api/http";
 import ExerciseResultView from "./ExerciseResultView.vue";
+
+const pushMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/api/exercises", () => ({
   getExerciseResult: vi.fn(),
 }));
 
+vi.mock("@/api/workbookExports", () => ({
+  createWorkbookExport: vi.fn(),
+}));
+
 vi.mock("vue-router", () => ({
   useRoute: () => ({ params: { id: "exercise-1" } }),
+  useRouter: () => ({ push: pushMock }),
 }));
 
 describe("练习结果诊断展示", () => {
@@ -71,6 +80,10 @@ describe("练习结果诊断展示", () => {
         },
       ],
     });
+    vi.mocked(exportsApi.createWorkbookExport).mockResolvedValue({
+      workbook_id: "workbook-1",
+      task_id: "task-1",
+    });
   });
 
   it("提交后的结果项展示诊断结论和证据入口", async () => {
@@ -86,5 +99,54 @@ describe("练习结果诊断展示", () => {
     expect(wrapper.text()).toContain("当前考点薄弱");
     expect(wrapper.text()).toContain("干预阈值 60%");
     expect(wrapper.text()).toContain("归因阈值 40%");
+  });
+
+  it("结果页默认导出双格式并在成功后跳转导出记录", async () => {
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const word = wrapper.find('input[name="result_export_docx"]');
+    const pdf = wrapper.find('input[name="result_export_pdf"]');
+    expect((word.element as HTMLInputElement).checked).toBe(true);
+    expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    const button = () =>
+      wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
+    await button().trigger("click");
+    await flushPromises();
+    expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
+      "exercise",
+      "exercise-1",
+      ["docx", "pdf"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+    expect(pushMock).toHaveBeenCalledWith("/workbooks");
+
+    await word.setValue(false);
+    await pdf.setValue(false);
+    expect(wrapper.text()).toContain("请至少选择一种导出格式。");
+    expect(button().attributes("disabled")).toBeDefined();
+  });
+
+  it("结果页导出失败时展示错误并复用幂等键", async () => {
+    vi.mocked(exportsApi.createWorkbookExport)
+      .mockRejectedValueOnce(new ApiError(409, "EXPORT_ACTIVE_EXISTS", "已有进行中的导出任务"))
+      .mockResolvedValueOnce({ workbook_id: "workbook-1", task_id: "task-1" });
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const button = () =>
+      wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
+    await button().trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("已有进行中的导出任务");
+    expect(pushMock).not.toHaveBeenCalled();
+    await button().trigger("click");
+    await flushPromises();
+    const firstKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[0]?.[3];
+    const secondKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[1]?.[3];
+    expect(secondKey).toBe(firstKey);
+    expect(pushMock).toHaveBeenCalledWith("/workbooks");
   });
 });

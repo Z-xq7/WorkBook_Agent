@@ -21,6 +21,7 @@ import HistoryView from "@/views/HistoryView.vue";
 import MasteryView from "@/views/MasteryView.vue";
 import RecommendationView from "@/views/RecommendationView.vue";
 import WrongReviewView from "@/views/WrongReviewView.vue";
+import WorkbookExportView from "@/views/WorkbookExportView.vue";
 import WorkbookView from "@/views/WorkbookView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
 
@@ -62,6 +63,7 @@ export const routes: RouteRecordRaw[] = [
         component: PresetPaperDetailView,
       },
       { path: "history", name: "history", component: HistoryView },
+      { path: "workbooks", name: "workbooks", component: WorkbookExportView },
       { path: "mastery", name: "mastery", component: MasteryView },
       {
         path: "recommendations",

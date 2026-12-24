@@ -15,6 +15,8 @@ import {
   startPresetPaper,
   type PresetPaperDetail,
 } from "@/api/presetPapers";
+import type { ExportFormat } from "@/api/workbookExports";
+import { exportPresetPaper } from "@/api/workbookExports";
 import { presetProgressText, presetRatioText } from "@/utils/presetDisplay";
 
 const route = useRoute();
@@ -30,6 +32,12 @@ const appendCountInput = ref(String(PRESET_APPEND_DEFAULT));
 const starting = ref(false);
 const startError = ref("");
 const idempotencyKey = ref("");
+const exportWord = ref(true);
+const exportPdf = ref(true);
+const exporting = ref(false);
+const exportError = ref("");
+const exportIdempotencyKey = ref("");
+const exportKeyFormats = ref("");
 let loadSerial = 0;
 
 const appendCount = computed<number | null>(() => {
@@ -52,6 +60,17 @@ const canStart = computed(
     Boolean(detail.value && detail.value.items.length > 0) &&
     appendCount.value !== null &&
     !starting.value,
+);
+
+const selectedFormats = computed<ExportFormat[]>(() => {
+  const formats: ExportFormat[] = [];
+  if (exportWord.value) formats.push("docx");
+  if (exportPdf.value) formats.push("pdf");
+  return formats;
+});
+
+const canExport = computed(
+  () => selectedFormats.value.length > 0 && !exporting.value,
 );
 
 const startButtonText = computed(() => {
@@ -134,6 +153,37 @@ function changeCondition(): void {
   idempotencyKey.value = "";
 }
 
+async function exportBook(): Promise<void> {
+  if (!detail.value || !canExport.value) {
+    return;
+  }
+  const formats = selectedFormats.value;
+  const signature = formats.join(",");
+  exporting.value = true;
+  exportError.value = "";
+  if (!exportIdempotencyKey.value || exportKeyFormats.value !== signature) {
+    exportIdempotencyKey.value = freshIdempotencyKey();
+    exportKeyFormats.value = signature;
+  }
+  try {
+    await exportPresetPaper(detail.value.id, formats, exportIdempotencyKey.value);
+    await router.push("/workbooks");
+  } catch (reason) {
+    exportError.value =
+      reason instanceof ApiError ? reason.message : "创建导出任务失败，请稍后重试";
+    if (
+      reason instanceof ApiError &&
+      reason.code === "PRESET_PAPER_UNAVAILABLE"
+    ) {
+      exportIdempotencyKey.value = "";
+      exportKeyFormats.value = "";
+      await loadDetail();
+    }
+  } finally {
+    exporting.value = false;
+  }
+}
+
 watch([appendWeak, appendCountInput], changeCondition);
 
 watch(
@@ -141,6 +191,9 @@ watch(
   () => {
     idempotencyKey.value = "";
     startError.value = "";
+    exportIdempotencyKey.value = "";
+    exportKeyFormats.value = "";
+    exportError.value = "";
     void loadDetail();
   },
 );
@@ -290,6 +343,49 @@ onMounted(() => {
             @click="start"
           >
             {{ startButtonText }}
+          </button>
+        </div>
+      </section>
+
+      <section
+        class="kb-card preset-conditions preset-export"
+        aria-labelledby="preset-export-title"
+      >
+        <header class="workspace-section-heading">
+          <div>
+            <p class="section-label">导出练习册</p>
+            <h2 id="preset-export-title">选择导出格式</h2>
+          </div>
+          <span class="tag indigo">双卷异步生成</span>
+        </header>
+
+        <fieldset class="export-format-fieldset">
+          <legend>导出格式</legend>
+          <label class="preset-check">
+            <input v-model="exportWord" type="checkbox" name="export_docx" />
+            <span>Word（.docx）</span>
+          </label>
+          <label class="preset-check">
+            <input v-model="exportPdf" type="checkbox" name="export_pdf" />
+            <span>PDF</span>
+          </label>
+        </fieldset>
+        <p v-if="selectedFormats.length === 0" class="field-error" role="alert">
+          请至少选择一种导出格式。
+        </p>
+        <p v-else class="field-hint">
+          同时生成题目卷与答案卷，两卷题号严格对应；导出在后台异步完成。
+        </p>
+        <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
+
+        <div class="preset-conditions__actions">
+          <button
+            class="primary-action"
+            type="button"
+            :disabled="!canExport"
+            @click="exportBook"
+          >
+            {{ exporting ? "正在创建导出任务…" : "导出练习册" }}
           </button>
         </div>
       </section>

@@ -47,6 +47,26 @@ export interface StreamOptions {
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+export interface DownloadResult {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+}
+
+function parseContentDisposition(value: string | null): string {
+  if (!value) return "";
+  const extended = /filename\*=UTF-8''([^;]+)/i.exec(value);
+  if (extended?.[1]) {
+    try {
+      return decodeURIComponent(extended[1].trim());
+    } catch {
+      return "";
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(value);
+  return plain?.[1]?.trim() ?? "";
+}
+
 export class HttpClient {
   private bridge: AuthBridge = {};
   private refreshInFlight: Promise<boolean> | null = null;
@@ -154,6 +174,45 @@ export class HttpClient {
         throw await this.apiError(response);
       }
       return response;
+    }
+  }
+
+  async download(path: string, signal?: AbortSignal): Promise<DownloadResult> {
+    let retried = false;
+    while (true) {
+      const headers = new Headers({ Accept: "*/*" });
+      const accessToken = this.bridge.getAccessToken?.();
+      if (accessToken) {
+        headers.set("Authorization", `Bearer ${accessToken}`);
+      }
+      const response = await this.fetchImpl(`/api/v1${path}`, {
+        method: "GET",
+        headers,
+        credentials: "include",
+        signal,
+      });
+      if (response.status === 401 && !retried) {
+        if (await this.refreshSession()) {
+          retried = true;
+          continue;
+        }
+      }
+      if (response.status === 401 && retried) {
+        this.bridge.onSessionExpired?.();
+      }
+      if (!response.ok) {
+        throw await this.apiError(response);
+      }
+      const headerName = parseContentDisposition(
+        response.headers.get("Content-Disposition"),
+      );
+      const filename =
+        headerName ||
+        `workbook-export.${response.headers.get("Content-Type") === "application/pdf" ? "pdf" : "docx"}`;
+      const contentType =
+        response.headers.get("Content-Type") ?? "application/octet-stream";
+      const blob = await response.blob();
+      return { blob, filename, contentType };
     }
   }
 

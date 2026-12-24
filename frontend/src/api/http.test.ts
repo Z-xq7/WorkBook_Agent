@@ -233,4 +233,54 @@ describe("http client", () => {
       details: { existing_task_id: "task-current" },
     });
   });
+
+  it("downloads binary files with auth and parses UTF-8 file names", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(new Blob(["binary"]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition":
+            "attachment; filename=\"workbook-1.pdf\"; filename*=UTF-8''%E7%AD%94%E6%A1%88%E5%8D%B7.pdf",
+        },
+      }),
+    );
+    const client = createHttpClient(fetchImpl);
+    client.configure({ getAccessToken: () => "download-token" });
+
+    const result = await client.download("/workbooks/w1/download?kind=answer&format=pdf");
+    expect(result.filename).toBe("答案卷.pdf");
+    expect(result.contentType).toBe("application/pdf");
+    expect(result.blob.size).toBeGreaterThan(0);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("/api/v1/workbooks/w1/download?kind=answer&format=pdf");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer download-token");
+  });
+
+  it("refreshes once for an expired download and maps download errors", async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(401, { code: "AUTH_TOKEN_EXPIRED", message: "expired", trace_id: "a" }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Blob(["binary"]), {
+          status: 200,
+          headers: { "Content-Disposition": 'attachment; filename="workbook-2.docx"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(409, { code: "EXPORT_FAILED", message: "导出失败，请重试", trace_id: "b" }),
+      );
+    const client = createHttpClient(fetchImpl);
+    client.configure({
+      getAccessToken: () => "token",
+      refreshAccessToken: vi.fn().mockResolvedValue(true),
+    });
+    const result = await client.download("/workbooks/w2/download");
+    expect(result.filename).toBe("workbook-2.docx");
+    await expect(client.download("/workbooks/w3/download")).rejects.toMatchObject({
+      status: 409,
+      code: "EXPORT_FAILED",
+    });
+  });
 });

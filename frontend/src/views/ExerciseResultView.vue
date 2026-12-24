@@ -1,13 +1,62 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import { getExerciseResult, type ExerciseResult } from "@/api/exercises";
+import { ApiError } from "@/api/http";
+import {
+  createWorkbookExport,
+  type ExportFormat,
+} from "@/api/workbookExports";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 
 const route = useRoute();
+const router = useRouter();
 const result = ref<ExerciseResult | null>(null);
 const error = ref("");
+const exportWord = ref(true);
+const exportPdf = ref(true);
+const exporting = ref(false);
+const exportError = ref("");
+const exportKey = ref("");
+const exportKeyFormats = ref("");
+
+const selectedFormats = computed<ExportFormat[]>(() => {
+  const formats: ExportFormat[] = [];
+  if (exportWord.value) formats.push("docx");
+  if (exportPdf.value) formats.push("pdf");
+  return formats;
+});
+const canExport = computed(
+  () => Boolean(result.value) && selectedFormats.value.length > 0 && !exporting.value,
+);
+
+function freshKey(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) return uuid.replaceAll("-", "");
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 64);
+}
+
+async function exportBook(): Promise<void> {
+  if (!result.value || !canExport.value) return;
+  const formats = selectedFormats.value;
+  const signature = formats.join(",");
+  exporting.value = true;
+  exportError.value = "";
+  if (!exportKey.value || exportKeyFormats.value !== signature) {
+    exportKey.value = freshKey();
+    exportKeyFormats.value = signature;
+  }
+  try {
+    await createWorkbookExport("exercise", result.value.exercise_id, formats, exportKey.value);
+    await router.push("/workbooks");
+  } catch (reason) {
+    exportError.value =
+      reason instanceof ApiError ? reason.message : "创建导出任务失败，请稍后重试";
+  } finally {
+    exporting.value = false;
+  }
+}
 function formatSubmitted(answer: ExerciseResult["items"][number]["submitted_answer"]): string {
   if (answer.keys.length) return answer.keys.join("、");
   if (answer.blanks.some((value) => value.trim())) return answer.blanks.join("、");
@@ -45,6 +94,40 @@ onMounted(async () => {
         <strong>{{ result.correct_count }} / {{ result.total }}</strong>
         <div><span>正确题数 · 共 {{ result.total }} 题</span><small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small></div>
         <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
+      </section>
+      <section class="kb-card export-entry-card" aria-labelledby="result-export-title">
+        <div class="workspace-section-heading">
+          <div>
+            <p class="section-label">导出练习册</p>
+            <h2 id="result-export-title">选择导出格式</h2>
+          </div>
+          <span class="tag indigo">双卷异步生成</span>
+        </div>
+        <fieldset class="export-format-fieldset">
+          <legend>导出格式</legend>
+          <label class="preset-check">
+            <input v-model="exportWord" type="checkbox" name="result_export_docx" />
+            <span>Word（.docx）</span>
+          </label>
+          <label class="preset-check">
+            <input v-model="exportPdf" type="checkbox" name="result_export_pdf" />
+            <span>PDF</span>
+          </label>
+        </fieldset>
+        <p v-if="selectedFormats.length === 0" class="field-error" role="alert">
+          请至少选择一种导出格式。
+        </p>
+        <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
+        <div class="inline-actions">
+          <button
+            class="primary-action"
+            type="button"
+            :disabled="!canExport"
+            @click="exportBook"
+          >
+            {{ exporting ? "正在创建导出任务…" : "导出练习册" }}
+          </button>
+        </div>
       </section>
       <section v-if="result.mastery_changes?.length" class="kb-card mastery-changes">
         <h2>本次掌握度变化</h2>

@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
 import { ApiError } from "@/api/http";
+import { createWorkbookExport } from "@/api/workbookExports";
 
+const router = useRouter();
 const history = ref<ExerciseHistory | null>(null);
 const status = ref("");
+const exportingId = ref("");
+const exportError = ref("");
+const exportKeys = new Map<string, string>();
 const page = ref(1);
 const error = ref("");
 const totalPages = computed(() => Math.max(1, Math.ceil((history.value?.total ?? 0) / 20)));
@@ -25,6 +31,33 @@ async function load(): Promise<void> {
   catch (reason) { error.value = reason instanceof ApiError ? reason.message : "练习记录加载失败"; }
 }
 function changeStatus(): void { page.value = 1; void load(); }
+
+function freshKey(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) return uuid.replaceAll("-", "");
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 64);
+}
+
+async function exportItem(item: ExerciseHistory["items"][number]): Promise<void> {
+  if (item.status !== "submitted" || exportingId.value) return;
+  exportingId.value = item.id;
+  exportError.value = "";
+  let key = exportKeys.get(item.id);
+  if (!key) {
+    key = freshKey();
+    exportKeys.set(item.id, key);
+  }
+  try {
+    await createWorkbookExport("exercise", item.id, ["docx", "pdf"], key);
+    exportKeys.delete(item.id);
+    await router.push("/workbooks");
+  } catch (reason) {
+    exportError.value = reason instanceof ApiError ? reason.message : "创建导出任务失败，请稍后重试";
+  } finally {
+    exportingId.value = "";
+  }
+}
+
 onMounted(() => { void load(); });
 </script>
 
@@ -33,6 +66,7 @@ onMounted(() => { void load(); });
     <p class="section-label">学习记录</p><h1>练习记录</h1>
     <label class="knowledge-field history-filter"><span>状态筛选</span><select v-model="status" @change="changeStatus"><option value="">全部状态</option><option value="ongoing">作答中</option><option value="submitted">已提交</option><option value="abandoned">已放弃</option></select></label>
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
+    <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
     <div v-if="history" class="history-list">
       <article v-for="item in history.items" :key="item.id" class="kb-card history-item">
         <div>
@@ -40,7 +74,17 @@ onMounted(() => { void load(); });
           <h2>{{ item.status === "submitted" ? `${item.correct_count ?? 0} / ${item.item_count} 正确` : `已答 ${item.answered_count} / ${item.item_count}` }}</h2>
           <small>{{ statusLabels[item.status] ?? item.status }} · 开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
         </div>
-        <RouterLink v-if="item.status === 'submitted'" class="secondary-action" :to="`/exercises/${item.id}/result`">查看结果</RouterLink>
+        <div v-if="item.status === 'submitted'" class="history-item__actions">
+          <RouterLink class="secondary-action" :to="`/exercises/${item.id}/result`">查看结果</RouterLink>
+          <button
+            class="secondary-action"
+            type="button"
+            :disabled="Boolean(exportingId)"
+            @click="exportItem(item)"
+          >
+            {{ exportingId === item.id ? "正在创建…" : "导出" }}
+          </button>
+        </div>
         <RouterLink v-else-if="item.status === 'ongoing'" class="primary-action" :to="`/exercises/${item.id}`">继续作答</RouterLink>
         <span v-else class="tag">不可继续</span>
       </article>

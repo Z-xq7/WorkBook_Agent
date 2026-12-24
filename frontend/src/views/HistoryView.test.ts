@@ -2,10 +2,22 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as exercisesApi from "@/api/exercises";
+import * as exportsApi from "@/api/workbookExports";
+import { ApiError } from "@/api/http";
 import HistoryView from "./HistoryView.vue";
+
+const pushMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/api/exercises", () => ({
   listExercises: vi.fn(),
+}));
+
+vi.mock("@/api/workbookExports", () => ({
+  createWorkbookExport: vi.fn(),
+}));
+
+vi.mock("vue-router", () => ({
+  useRouter: () => ({ push: pushMock }),
 }));
 
 describe("练习历史来源", () => {
@@ -62,6 +74,10 @@ describe("练习历史来源", () => {
       page: 1,
       size: 20,
     });
+    vi.mocked(exportsApi.createWorkbookExport).mockResolvedValue({
+      workbook_id: "workbook-1",
+      task_id: "task-1",
+    });
   });
 
   it("maps generation variant review and preset paper sources to Chinese labels", async () => {
@@ -79,5 +95,49 @@ describe("练习历史来源", () => {
     expect(articles[1]!.text()).toContain("错题变式");
     expect(articles[2]!.text()).toContain("错题复习");
     expect(articles[3]!.text()).toContain("预置练习册");
+  });
+
+  it("仅已提交记录显示导出按钮，点击默认导出双格式并跳转", async () => {
+    const wrapper = mount(HistoryView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const articles = wrapper.findAll(".history-item");
+    expect(articles[1]!.text()).not.toContain("导出");
+    expect(articles[0]!.text()).toContain("导出");
+    expect(articles[2]!.text()).toContain("导出");
+    expect(articles[3]!.text()).toContain("导出");
+
+    const exportButton = articles[0]!.findAll("button").find((b) => b.text() === "导出")!;
+    await exportButton.trigger("click");
+    await flushPromises();
+    expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
+      "exercise",
+      "exercise-generation",
+      ["docx", "pdf"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+    expect(pushMock).toHaveBeenCalledWith("/workbooks");
+  });
+
+  it("历史页导出失败展示错误并复用同一行的幂等键", async () => {
+    vi.mocked(exportsApi.createWorkbookExport)
+      .mockRejectedValueOnce(new ApiError(409, "EXPORT_ACTIVE_EXISTS", "已有进行中的导出任务"))
+      .mockResolvedValueOnce({ workbook_id: "workbook-1", task_id: "task-1" });
+    const wrapper = mount(HistoryView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const article = wrapper.findAll(".history-item")[0]!;
+    await article.findAll("button").find((b) => b.text() === "导出")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("已有进行中的导出任务");
+    expect(pushMock).not.toHaveBeenCalled();
+    await article.findAll("button").find((b) => b.text() === "导出")!.trigger("click");
+    await flushPromises();
+    const firstKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[0]?.[3];
+    const secondKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[1]?.[3];
+    expect(secondKey).toBe(firstKey);
+    expect(pushMock).toHaveBeenCalledWith("/workbooks");
   });
 });

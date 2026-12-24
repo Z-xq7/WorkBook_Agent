@@ -200,4 +200,17 @@ describe("role routes", () => {
     await router.push("/admin/preset-papers/paper-1");
     expect(router.currentRoute.value.name).toBe("admin-preset-paper-edit");
   });
+
+  it("requires login for the export records route", async () => {
+    const router = createAppRouter();
+    await router.push("/workbooks");
+    expect(router.currentRoute.value.name).toBe("login");
+
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    await router.push("/workbooks");
+    expect(router.currentRoute.value.name).toBe("workbooks");
+  });
 });

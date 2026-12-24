@@ -41,6 +41,7 @@ async function logout(): Promise<void> {
         <RouterLink to="/workbook/new">自动组卷</RouterLink>
         <RouterLink to="/preset-papers">预置练习册</RouterLink>
         <RouterLink to="/history">练习记录</RouterLink>
+        <RouterLink to="/workbooks">导出记录</RouterLink>
         <RouterLink to="/mastery">掌握度</RouterLink>
         <RouterLink to="/recommendations">薄弱点推荐</RouterLink>
         <RouterLink to="/wrong">错题复习</RouterLink>

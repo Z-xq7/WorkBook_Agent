@@ -5041,6 +5041,124 @@ textarea {
   }
 }
 
+/* 导出记录与双卷导出入口 */
+.export-records {
+  display: grid;
+  max-width: 920px;
+  gap: 16px;
+}
+
+.export-records > .workspace-heading {
+  display: grid;
+  gap: 2px;
+}
+
+.export-list {
+  display: grid;
+  gap: 12px;
+}
+
+.export-card,
+.export-empty,
+.export-entry-card {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.export-card__head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.export-card__title {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.export-card__title h2,
+.export-card .form-notice {
+  overflow-wrap: anywhere;
+}
+
+.export-card__title h2 {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+
+.export-meta {
+  display: grid;
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px 16px;
+}
+
+.export-meta div {
+  min-width: 0;
+}
+
+.export-meta dt {
+  color: var(--c-text-3);
+  font-size: 12px;
+}
+
+.export-meta dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.export-file-actions,
+.history-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.export-file-actions button {
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.export-format-fieldset {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.export-format-fieldset legend {
+  width: 100%;
+  margin-bottom: 2px;
+  color: var(--c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 680px) {
+  .export-card,
+  .export-empty,
+  .export-entry-card {
+    padding: 16px;
+  }
+
+  .export-card__title {
+    flex-basis: 100%;
+  }
+
+  .export-file-actions > button,
+  .history-item__actions > * {
+    flex: 1 1 auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
