@@ -14,6 +14,7 @@ from app.application.auth_ports import (
 )
 from app.application.auth_service import AuthService
 from app.application.exercise_query import ExerciseQueryService
+from app.application.export_service import WorkbookExportService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
@@ -38,6 +39,7 @@ from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
+from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
 from app.infrastructure.workbook_store import SqlAlchemyWorkbookStore
 from app.infrastructure.wrong_review_store import WrongReviewStore
 from app.interfaces.http.errors import ApiError
@@ -206,6 +208,19 @@ async def get_preset_paper_service(
     async with request.app.state.session_factory() as session:
         yield PresetPaperService(
             store=SqlAlchemyPresetPaperStore(session),
+            clock=request.app.state.clock,
+        )
+
+
+async def get_workbook_export_service(
+    request: Request,
+) -> AsyncIterator[WorkbookExportService]:
+    settings = request.app.state.settings
+    async with request.app.state.session_factory() as session:
+        yield WorkbookExportService(
+            store=SqlAlchemyWorkbookExportStore(session),
+            preset_store=SqlAlchemyPresetPaperStore(session),
+            storage=LocalDocumentStorage(settings.storage_root),
             clock=request.app.state.clock,
         )
 

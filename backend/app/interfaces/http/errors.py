@@ -13,6 +13,15 @@ from app.application.exercise_ports import (
     ExerciseNotSubmitted,
     ExerciseStateInvalid,
 )
+from app.application.export_ports import (
+    ExportActiveExists,
+    ExportFailed,
+    ExportNotReady,
+    WorkbookFileNotFound,
+    WorkbookNotFound,
+    WorkbookSourceInvalid,
+    WorkbookStateInvalid,
+)
 from app.application.generation_ports import (
     GenerationActiveScopeExists,
     GenerationCountNotSupported,
@@ -377,6 +386,48 @@ def install_error_handlers(app: FastAPI) -> None:
             "VARIANT_SOURCE_TYPE_UNSUPPORTED",
             error.message,
         )
+
+    @app.exception_handler(WorkbookNotFound)
+    async def handle_workbook_not_found(
+        request: Request, error: WorkbookNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(WorkbookFileNotFound)
+    async def handle_workbook_file_not_found(
+        request: Request, error: WorkbookFileNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(WorkbookSourceInvalid)
+    async def handle_workbook_source_invalid(
+        request: Request, error: WorkbookSourceInvalid
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(ExportActiveExists)
+    async def handle_export_active_exists(
+        request: Request, error: ExportActiveExists
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(WorkbookStateInvalid)
+    async def handle_workbook_state_invalid(
+        request: Request, error: WorkbookStateInvalid
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(ExportNotReady)
+    async def handle_export_not_ready(
+        request: Request, error: ExportNotReady
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(ExportFailed)
+    async def handle_export_failed(
+        request: Request, error: ExportFailed
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(GenerationTaskNotFound)
     async def handle_generation_task_not_found(

@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     trusted_hosts: str = "localhost,127.0.0.1,testserver"
     storage_root: Path = PROJECT_ROOT / ".local" / "storage"
+    export_browser_path: str | None = None
     embedding_provider: Literal["volcengine_multimodal", "deterministic_fake"] = (
         "volcengine_multimodal"
     )

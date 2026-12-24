@@ -51,6 +51,13 @@ from app.application.preset_paper_ports import (
     PresetValidationReportView,
 )
 from app.application.workbook_ports import PaperRequest, PaperScopeInvalid, SubjectNotFound
+from app.domain.export import (
+    ExportSnapshot,
+    ExportSnapshotInvalid,
+    ExportSource,
+    format_ratio_mix,
+)
+from app.domain.export import build_item_snapshot as build_export_item_snapshot
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.paper import (
     CandidateSource,
@@ -835,6 +842,70 @@ class SqlAlchemyPresetPaperStore:
             invalid_count=invalid_count,
             scope_invalid=scope_invalid,
         )
+
+    async def freeze_export_snapshot(
+        self,
+        paper_id: UUID,
+        now: datetime,
+    ) -> tuple[ExportSnapshot, UUID] | None:
+        """提交修复后冻结导出快照；范围失效或已转待维护时返回 None。"""
+        async with self._session.begin():
+            paper = await self._lock_paper(paper_id)
+            if paper.status != "published":
+                raise PresetPaperNotFound()
+            outcome = await self._repair_locked(paper, now)
+            if not outcome.scope_data.scope.valid or paper.status != "published":
+                return None
+            subject = await self._session.get(SubjectRecord, paper.subject_id)
+            if subject is None:
+                return None
+            ordered_items = sorted(outcome.items, key=lambda item: item.seq)
+            question_ids = [item.question_id for item in ordered_items]
+            details = await self._load_question_details(question_ids)
+            codes_map = await self._load_kp_codes(
+                question_ids, subject_id=paper.subject_id
+            )
+            snapshot_items = []
+            for item in ordered_items:
+                detail = details.get(item.question_id)
+                if detail is None or detail.primary_kp is None:
+                    return None
+                record = detail.record
+                try:
+                    snapshot_items.append(
+                        build_export_item_snapshot(
+                            seq=item.seq,
+                            question_id=record.id,
+                            paper_source=None,
+                            question_type=record.type,
+                            stem=record.stem,
+                            options=record.options,
+                            answer=record.answer,
+                            analysis=record.analysis,
+                            difficulty=record.difficulty,
+                            bloom_level=record.bloom_level,
+                            knowledge_point_codes=codes_map.get(record.id, []),
+                            primary_knowledge_point_code=detail.primary_kp.code,
+                        )
+                    )
+                except ExportSnapshotInvalid:
+                    return None
+            if not snapshot_items:
+                return None
+            return (
+                ExportSnapshot(
+                    title=paper.title,
+                    subject_name=subject.name,
+                    source=ExportSource.PRESET_PAPER.value,
+                    source_id=paper.id,
+                    replaced_count=outcome.replaced_count,
+                    difficulty_mix=format_ratio_mix(
+                        _ratio_from_record(paper.difficulty_ratio)
+                    ),
+                    items=tuple(snapshot_items),
+                ),
+                paper.subject_id,
+            )
 
     # ------------------------------------------------------------------
     # 学生书架与详情

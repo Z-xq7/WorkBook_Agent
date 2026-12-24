@@ -79,6 +79,7 @@ VARIANT_IDEMPOTENCY_OPERATION = "variant.create"
 RECOMMENDATION_IDEMPOTENCY_OPERATION = "recommendation.create"
 IDEMPOTENCY_TTL = timedelta(hours=24)
 GENERATION_CLAIM_LOCK = 7_465_432_109_321
+GENERATION_TASK_TYPES = (TaskType.GENERATE.value, TaskType.VARIANT.value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -617,6 +618,7 @@ class SqlAlchemyGenerationTaskStore:
                 select(GenerationTaskRecord).where(
                     GenerationTaskRecord.id == task_id,
                     GenerationTaskRecord.user_id == user_id,
+                    GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
                 )
             )
             if record is None:
@@ -630,6 +632,7 @@ class SqlAlchemyGenerationTaskStore:
                 .where(
                     GenerationTaskRecord.id == task_id,
                     GenerationTaskRecord.user_id == user_id,
+                    GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
                 )
                 .with_for_update()
             )
@@ -669,7 +672,10 @@ class SqlAlchemyGenerationTaskStore:
                 await self._session.scalar(
                     select(func.count())
                     .select_from(GenerationTaskRecord)
-                    .where(GenerationTaskRecord.status == TaskStatus.RUNNING.value)
+                    .where(
+                        GenerationTaskRecord.status == TaskStatus.RUNNING.value,
+                        GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
+                    )
                 )
                 or 0
             )
@@ -677,7 +683,10 @@ class SqlAlchemyGenerationTaskStore:
                 return None
             task = await self._session.scalar(
                 select(GenerationTaskRecord)
-                .where(GenerationTaskRecord.status == TaskStatus.PENDING.value)
+                .where(
+                    GenerationTaskRecord.status == TaskStatus.PENDING.value,
+                    GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
+                )
                 .order_by(
                     GenerationTaskRecord.created_at,
                     GenerationTaskRecord.id,
@@ -715,6 +724,7 @@ class SqlAlchemyGenerationTaskStore:
                     select(GenerationTaskRecord)
                     .where(
                         GenerationTaskRecord.status == TaskStatus.RUNNING.value,
+                        GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
                         func.coalesce(
                             GenerationTaskRecord.heartbeat_at,
                             GenerationTaskRecord.started_at,
@@ -1298,7 +1308,10 @@ class SqlAlchemyGenerationTaskStore:
             await self._session.scalar(
                 select(func.count())
                 .select_from(GenerationTaskRecord)
-                .where(GenerationTaskRecord.status == TaskStatus.RUNNING.value)
+                .where(
+                    GenerationTaskRecord.status == TaskStatus.RUNNING.value,
+                    GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
+                )
             )
             or 0
         )
@@ -1332,6 +1345,7 @@ class SqlAlchemyGenerationTaskStore:
                 GenerationTaskRecord.id == task_id,
                 GenerationTaskRecord.worker_id == worker_id,
                 GenerationTaskRecord.status == TaskStatus.RUNNING.value,
+                GenerationTaskRecord.task_type.in_(GENERATION_TASK_TYPES),
             )
             .with_for_update()
         )
