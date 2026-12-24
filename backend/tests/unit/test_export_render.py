@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import io
+import subprocess
+import threading
+import time
 from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 import fitz
@@ -15,6 +19,7 @@ from app.domain.export import (
     build_export_view,
     build_item_snapshot,
 )
+from app.infrastructure.export import pdf_renderer as pdf_renderer_module
 from app.infrastructure.export.docx_renderer import render_docx
 from app.infrastructure.export.html_renderer import render_html
 from app.infrastructure.export.pdf_renderer import (
@@ -287,3 +292,124 @@ def test_pdf_validation_handles_wrapped_long_title() -> None:
     view = build_export_view(snapshot, ExportKind.QUESTION, "2026-12-24")
     data = renderer.render(render_html(view))
     validate_rendered_export(ExportKind.QUESTION, ExportFormat.PDF, data, view)
+
+
+def _print_target(command: list[str]) -> str:
+    for argument in command:
+        if argument.startswith("--print-to-pdf="):
+            return argument.split("=", 1)[1]
+    raise AssertionError("命令缺少 --print-to-pdf 参数")
+
+
+def test_chromium_pdf_renderer_waits_for_delayed_pdf_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_browser = tmp_path / "fake-browser.exe"
+    fake_browser.write_bytes(b"")
+    commands: list[list[str]] = []
+    threads: list[threading.Thread] = []
+
+    def fake_run(
+        self: ChromiumPdfRenderer, command: list[str], timeout: float
+    ) -> None:
+        commands.append(list(command))
+        target = _print_target(command)
+
+        def write_later() -> None:
+            time.sleep(0.15)
+            Path(target).write_bytes(b"%PDF-1.4\n%delayed\n")
+
+        thread = threading.Thread(target=write_later, daemon=True)
+        thread.start()
+        threads.append(thread)
+
+    monkeypatch.setattr(ChromiumPdfRenderer, "_run_command", fake_run)
+    renderer = ChromiumPdfRenderer(
+        browser_path=str(fake_browser),
+        timeout_seconds=5.0,
+        poll_interval=0.01,
+    )
+    monkeypatch.setattr(renderer, "find_browsers", lambda: [str(fake_browser)])
+    content = renderer.render("<html><body>延迟写入</body></html>")
+    for thread in threads:
+        thread.join(timeout=5)
+    assert content == b"%PDF-1.4\n%delayed\n"
+    assert len(commands) == 1
+    assert any(
+        argument.startswith("--user-data-dir=") for argument in commands[0]
+    )
+    assert "--no-first-run" in commands[0]
+
+
+def test_chromium_pdf_renderer_falls_back_to_next_browser(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first = tmp_path / "first-browser.exe"
+    second = tmp_path / "second-browser.exe"
+    first.write_bytes(b"")
+    second.write_bytes(b"")
+    attempts: list[str] = []
+
+    def fake_run(
+        self: ChromiumPdfRenderer, command: list[str], timeout: float
+    ) -> None:
+        attempts.append(command[0])
+        if command[0] == str(first):
+            raise subprocess.CalledProcessError(1, command)
+        Path(_print_target(command)).write_bytes(b"%PDF-1.4\n%fallback\n")
+
+    monkeypatch.setattr(ChromiumPdfRenderer, "_run_command", fake_run)
+    renderer = ChromiumPdfRenderer(
+        browser_path=str(first), timeout_seconds=1.0, poll_interval=0.01
+    )
+    monkeypatch.setattr(renderer, "find_browsers", lambda: [str(first), str(second)])
+    assert renderer.render("<html></html>") == b"%PDF-1.4\n%fallback\n"
+    assert attempts == [str(first), str(second)]
+
+
+def test_chromium_pdf_renderer_times_out_waiting_for_pdf(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    browser = tmp_path / "fake-browser.exe"
+    browser.write_bytes(b"")
+    monkeypatch.setattr(
+        ChromiumPdfRenderer,
+        "_run_command",
+        lambda self, command, timeout: None,
+    )
+    renderer = ChromiumPdfRenderer(
+        browser_path=str(browser),
+        timeout_seconds=0.12,
+        poll_interval=0.02,
+    )
+    monkeypatch.setattr(renderer, "find_browsers", lambda: [str(browser)])
+    with pytest.raises(RuntimeError, match="PDF 渲染未生成文件"):
+        renderer.render("<html></html>")
+
+
+def test_chromium_pdf_renderer_survives_temp_cleanup_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    browser = tmp_path / "fake-browser.exe"
+    browser.write_bytes(b"")
+
+    def fake_run(
+        self: ChromiumPdfRenderer, command: list[str], timeout: float
+    ) -> None:
+        Path(_print_target(command)).write_bytes(b"%PDF-1.4\n%cleanup\n")
+
+    cleanup_flags: list[bool] = []
+
+    def fail_rmtree(path: object, ignore_errors: bool = False) -> None:
+        cleanup_flags.append(ignore_errors)
+        if not ignore_errors:
+            raise PermissionError("资源占用")
+
+    monkeypatch.setattr(ChromiumPdfRenderer, "_run_command", fake_run)
+    monkeypatch.setattr(pdf_renderer_module.shutil, "rmtree", fail_rmtree)
+    renderer = ChromiumPdfRenderer(
+        browser_path=str(browser), timeout_seconds=1.0, poll_interval=0.01
+    )
+    monkeypatch.setattr(renderer, "find_browsers", lambda: [str(browser)])
+    assert renderer.render("<html></html>") == b"%PDF-1.4\n%cleanup\n"
+    assert cleanup_flags == [True]

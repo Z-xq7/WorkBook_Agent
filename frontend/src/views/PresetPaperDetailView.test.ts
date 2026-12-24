@@ -464,4 +464,53 @@ describe("预置卷详情与开练", () => {
     expect(secondKey).not.toBe(firstKey);
     expect(pushMock).toHaveBeenCalledWith("/workbooks");
   });
+
+  it("导出遇预置卷不可用且详情重新加载失败时保留原始提示", async () => {
+    vi.mocked(exportPresetPaper).mockRejectedValueOnce(
+      new ApiError(409, "PRESET_PAPER_UNAVAILABLE", "预置卷已下架待维护"),
+    );
+    vi.mocked(getPresetPaper)
+      .mockResolvedValueOnce(makeDetail())
+      .mockRejectedValueOnce(
+        new ApiError(404, "PRESET_PAPER_NOT_FOUND", "预置练习卷不存在或未上架"),
+      );
+    const wrapper = mountView();
+    await flushPromises();
+    const findExport = () =>
+      wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
+
+    await findExport().trigger("click");
+    await flushPromises();
+
+    expect(getPresetPaper).toHaveBeenCalledTimes(2);
+    const alert = wrapper.find('[role="alert"]');
+    expect(alert.text()).toContain("预置卷已下架待维护");
+    expect(alert.text()).toContain("请返回预置书架刷新。");
+    expect(wrapper.text()).toContain("返回预置书架");
+  });
+
+  it("开练遇预置卷不可用且详情重新加载失败时保留原始提示", async () => {
+    vi.mocked(startPresetPaper).mockRejectedValueOnce(
+      new ApiError(
+        409,
+        "PRESET_PAPER_UNAVAILABLE",
+        "该预置卷存在无法替换的失效题，已自动下架待维护。",
+      ),
+    );
+    vi.mocked(getPresetPaper)
+      .mockResolvedValueOnce(makeDetail())
+      .mockRejectedValueOnce(
+        new ApiError(404, "PRESET_PAPER_NOT_FOUND", "预置练习卷不存在或未上架"),
+      );
+    const wrapper = mountView();
+    await flushPromises();
+
+    await startButton(wrapper).trigger("click");
+    await flushPromises();
+
+    expect(getPresetPaper).toHaveBeenCalledTimes(2);
+    const alert = wrapper.find('[role="alert"]');
+    expect(alert.text()).toContain("该预置卷存在无法替换的失效题，已自动下架待维护。");
+    expect(alert.text()).toContain("请返回预置书架刷新。");
+  });
 });

@@ -75,3 +75,22 @@
 ## 合并建议
 
 无未解决的 P0、P1、P2 问题。建议提交审查修复、审查记录与文档同步后，以快进方式将 `codex/double-volume-export` 合并到 `master` 并推送，保持工作区干净（仅保留未跟踪 `docs/imports/`）。
+
+## 用户复核发现与修复（合并后）
+
+用户检查合并后的实现，整理 3 项疑似问题。逐项核对代码与实测后确认均为真实缺陷，已在分支 `codex/export-fixes` 修复并补测：
+
+| 级别 | 发现问题 | 核实与修复 |
+|---|---|---|
+| P0 | `pdf_renderer.py` 在 `subprocess.run` 返回后立即判断 `pdf_path.is_file()`；Windows 浏览器启动器可能提前退出、后台进程延迟写盘，导致合法 PDF 被误判“未生成文件”，PDF 导出整体失败；临时目录清理还可能因进程占用抛 `PermissionError` | `ChromiumPdfRenderer` 为每次渲染创建独立临时 `--user-data-dir` profile；子进程返回后在剩余超时预算内每 50 毫秒轮询 PDF，文件存在、大小大于 0 且连续两次大小稳定后才读取；按候选顺序逐个尝试浏览器，单个失败自动回退下一个；临时目录清理 `ignore_errors=True` 容忍占用错误。新增 4 个单测：模拟启动器提前返回、后台线程 150 毫秒后写 PDF 仍成功并校验 `--user-data-dir` 与 `--no-first-run`；首选浏览器失败后回退次选；文件始终不出现时在超时预算内失败；清理抛 `PermissionError` 时仍返回产物 |
+| P2 | `frontend/src/utils/download.ts` 在 `anchor.click()` 后同步 `URL.revokeObjectURL`，Firefox/Safari 或慢设备可能取消下载或得到空文件 | 改为点击后延迟 1000 毫秒回收 object URL；新增 `download.test.ts` 断言点击后未同步回收、999 毫秒仍未回收、1000 毫秒后回收 |
+| P2 | `PresetPaperDetailView.vue` 导出遇 `PRESET_PAPER_UNAVAILABLE` 后先写 `exportError` 再重载详情；重载返回 404 时进入加载失败态，原具体提示被通用加载错误覆盖；同文件还重复注册了两次相同的格式监听 | 抽出 `reloadAfterUnavailable`：重载失败时把原始不可用提示与“请返回预置书架刷新。”写入页面错误提示，不被覆盖；开练入口同样处理；删除重复 `watch`。新增 2 个测试覆盖导出/开练重载失败时保留原始提示 |
+
+同步文档：`README.md`、`docs/开发交接文档.md`、`docs/superpowers/specs/2026-12-24-double-volume-export-design.md` 更新 PDF 渲染等待与回退、Blob URL 延迟回收、不可用提示保留口径。
+
+验证结果（修复后重新执行）：
+
+- 后端 `pytest -q`：515 passed（新增 4 项）；`ruff check app tests alembic` 通过；`mypy app` 128 个源文件通过；
+- 前端 `npm test -- --run`：45 个文件、233 项通过（新增 1 个文件 3 项）；`npm run type-check`、`npm run build` 通过（CSS 97.36 kB、JS 402.06 kB）；
+- Playwright `npx playwright test --trace off`：15 passed；
+- 针对 `PDF` 的真实无头 Edge 渲染用例与延迟写盘、回退、超时、清理容忍单测全部通过；工作区仅保留未跟踪 `docs/imports/`。

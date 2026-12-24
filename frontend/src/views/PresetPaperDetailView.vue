@@ -122,6 +122,15 @@ async function loadDetail(): Promise<void> {
   }
 }
 
+async function reloadAfterUnavailable(notice: string): Promise<void> {
+  await loadDetail();
+  if (loadError.value) {
+    const trimmed = notice.trim() || "该预置卷已不可用";
+    const base = trimmed.endsWith("。") ? trimmed : `${trimmed}。`;
+    loadError.value = `${base}请返回预置书架刷新。`;
+  }
+}
+
 async function start(): Promise<void> {
   if (!detail.value || !canStart.value) {
     return;
@@ -135,14 +144,15 @@ async function start(): Promise<void> {
     const created = await startPresetPaper(detail.value.id, weakCount, key);
     await router.push(`/exercises/${created.exercise_id}`);
   } catch (reason) {
-    startError.value =
+    const message =
       reason instanceof ApiError ? reason.message : "创建练习失败，请稍后重试";
+    startError.value = message;
     if (
       reason instanceof ApiError &&
       reason.code === "PRESET_PAPER_UNAVAILABLE"
     ) {
       idempotencyKey.value = "";
-      await loadDetail();
+      await reloadAfterUnavailable(message);
     }
   } finally {
     starting.value = false;
@@ -169,15 +179,16 @@ async function exportBook(): Promise<void> {
     await exportPresetPaper(detail.value.id, formats, exportIdempotencyKey.value);
     await router.push("/workbooks");
   } catch (reason) {
-    exportError.value =
+    const message =
       reason instanceof ApiError ? reason.message : "创建导出任务失败，请稍后重试";
+    exportError.value = message;
     if (
       reason instanceof ApiError &&
       reason.code === "PRESET_PAPER_UNAVAILABLE"
     ) {
       exportIdempotencyKey.value = "";
       exportKeyFormats.value = "";
-      await loadDetail();
+      await reloadAfterUnavailable(message);
     }
   } finally {
     exporting.value = false;
@@ -185,9 +196,6 @@ async function exportBook(): Promise<void> {
 }
 
 watch([appendWeak, appendCountInput], changeCondition);
-watch([exportWord, exportPdf], () => {
-  exportError.value = "";
-});
 watch([exportWord, exportPdf], () => {
   exportError.value = "";
 });

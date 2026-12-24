@@ -205,7 +205,7 @@
 
 - 应用层定义 `PdfRenderer` 协议：`name`、`available() -> bool`、`render(html: str) -> bytes`。
 - `WeasyPrintRenderer`：能导入 `weasyprint` 时优先使用（Linux/Docker 生产路径，支持 `@page` 边距盒）。
-- `ChromiumPdfRenderer`：按顺序探测 `settings.export_browser_path`（可选配置，环境变量 `EXPORT_BROWSER_PATH`）、常见 Edge/Chrome 安装路径；将 HTML 写入系统临时目录，以无头参数 `--headless=new --disable-gpu --no-pdf-header-footer --run-all-compositor-stages-before-draw --virtual-time-budget=5000 --print-to-pdf=<临时 PDF>` 执行，子进程 60 秒超时、捕获输出、结束后清理临时目录；本机 Chrome/Edge 实测支持 `@page` 页脚与页码。
+- `ChromiumPdfRenderer`：按顺序探测 `settings.export_browser_path`（可选配置，环境变量 `EXPORT_BROWSER_PATH`）、常见 Edge/Chrome 安装路径及可执行名候选；将 HTML 写入系统临时目录，并为每次渲染创建独立 `--user-data-dir` 临时 profile，以无头参数 `--headless=new --disable-gpu --no-pdf-header-footer --no-first-run --no-default-browser-check --user-data-dir=<临时 profile> --run-all-compositor-stages-before-draw --virtual-time-budget=5000 --print-to-pdf=<临时 PDF>` 执行。子进程 60 秒超时、捕获输出；进程返回后在剩余超时预算内每 50 毫秒轮询临时 PDF，文件存在、大小大于 0 且连续两次大小稳定后才读取，避免 Windows 浏览器启动器提前返回、后台进程延迟落盘导致误判。单个浏览器失败（启动失败、超时、未生成文件或空文件）自动按候选顺序尝试下一个浏览器；临时目录清理容忍子进程占用导致的 `PermissionError`；本机 Chrome/Edge 实测支持 `@page` 页脚与页码。
 - 工厂 `create_pdf_renderer()` 按 WeasyPrint → Chromium 选择；都不可用返回 `None`，请求了 `pdf` 时任务失败并给出固定中文提示“PDF 渲染器不可用，请检查运行环境”。
 - 不依赖网络资源，模板内联 CSS；渲染进程不接触数据库会话。
 
@@ -290,7 +290,7 @@
 - 新建 `frontend/src/api/workbookExports.ts`:
   - 类型：`ExportFormat`、`ExportKind`、`ExportSource`、`ExportStatus`、`WorkbookExportFile`、`WorkbookExportItem`、`WorkbookExportPage`、`WorkbookExportCreated`。
   - 函数：`createWorkbookExport(source, sourceId, formats, idempotencyKey)`、`exportPresetPaper(id, formats, idempotencyKey)`、`listWorkbookExports(params)`、`getWorkbookExport(id)`、`retryWorkbookExport(id)`、`downloadWorkbookExportFile(id, kind, format)`。
-- `http.ts` 增加鉴权二进制下载辅助（沿用现有 401 刷新重试逻辑）：返回 `{blob, filename}`，解析 `Content-Disposition` 的 `filename*`/`filename`；错误时按 JSON `ApiError` 抛出。前端不直接拼接公开下载地址；下载通过 Blob + 临时 `<a download>` 触发并释放 object URL。
+- `http.ts` 增加鉴权二进制下载辅助（沿用现有 401 刷新重试逻辑）：返回 `{blob, filename}`，解析 `Content-Disposition` 的 `filename*`/`filename`；错误时按 JSON `ApiError` 抛出。前端不直接拼接公开下载地址；下载通过 Blob + 临时 `<a download>` 触发，点击后延迟 1 秒回收 object URL，避免跨浏览器取消下载或文件为空。
 
 ### 8.2 导出记录页 `/workbooks`
 
@@ -306,7 +306,7 @@
 
 ### 8.3 导出入口
 
-- **预置卷详情 `/preset-papers/:id`**：在“练习条件”卡片（或独立导出区）增加格式复选框“Word（.docx）”“PDF”默认均勾选（至少选一种，否则禁用按钮并提示“请至少选择一种导出格式。”）与按钮“导出练习册”；点击调用 `exportPresetPaper(id, formats, key)`。幂等键规则：按当前 `formats` 组合生成/复用键，格式变化换新键；网络/未知失败保留同键重试；`PRESET_PAPER_UNAVAILABLE` 清空键并重新加载详情；其他错误 `role="alert"` 展示 `ApiError.message`；成功 `router.push("/workbooks")`。提交中显示“正在创建导出任务…”并禁用按钮；导出与开练互不阻塞。
+- **预置卷详情 `/preset-papers/:id`**：在“练习条件”卡片（或独立导出区）增加格式复选框“Word（.docx）”“PDF”默认均勾选（至少选一种，否则禁用按钮并提示“请至少选择一种导出格式。”）与按钮“导出练习册”；点击调用 `exportPresetPaper(id, formats, key)`。幂等键规则：按当前 `formats` 组合生成/复用键，格式变化换新键；网络/未知失败保留同键重试；`PRESET_PAPER_UNAVAILABLE` 清空键并重新加载详情，若重新加载失败则保留原始不可用提示并补充“请返回预置书架刷新。”，不被通用加载错误覆盖（开练入口同样处理）；其他错误 `role="alert"` 展示 `ApiError.message`；成功 `router.push("/workbooks")`。提交中显示“正在创建导出任务…”并禁用按钮；导出与开练互不阻塞。
 - **练习结果页 `/exercises/:id/result`**：在结果概要卡增加同样的格式复选框与“导出练习册”按钮，调用 `createWorkbookExport("exercise", id, formats, key)`；交互与错误处理同上（不触发预置重载）；成功跳转 `/workbooks`。
 - **练习历史 `/history`**：仅 `status === "submitted"` 的行显示“导出”按钮（默认请求 Word+PDF，失败重试复用键），提交中显示“正在创建…”并禁用该行按钮；成功跳转 `/workbooks`；失败在页面 `role="alert"` 展示原因。按钮与“查看结果”并列，窄屏换行。
 - 学生端与管理员端均可使用上述学生能力（与既有练习、预置卷一致）。
@@ -319,7 +319,7 @@
 - HTML 模板：`autoescape=True` 转义验证；题目卷不含 `答案：`/`解析：`/`考点：`，答案卷含答案/解析/考点；`@page` 页脚与 AI 提示；`break-inside: avoid`、`break-after: avoid`、代码块等宽样式。
 - Word 渲染：可被 python-docx 打开；标题、副标题、题号、选项、作答区结构；答案卷答案/解析/考点；页脚含 PAGE/NUMPAGES 域代码与 AI 提示；`code_fill` 代码段落 Consolas、灰底；题目表格行 `cantSplit`；超长题干与 40 行代码完整性。
 - 产物校验：构造缺题号/泄露答案/坏 zip/空 PDF 等失败样本抛出校验异常；正常样本通过。
-- 渲染器选择：伪造 `available()` 验证 WeasyPrint 优先、Chromium 回退、均不可用返回失败；Chromium 参数与临时目录清理（使用替身或真实本机浏览器的集成校验）。
+- 渲染器选择：伪造 `available()` 验证 WeasyPrint 优先、Chromium 回退、均不可用返回失败；Chromium 参数与临时目录清理（使用替身或真实本机浏览器的集成校验）；模拟浏览器启动器提前返回、后台线程延迟写 PDF 仍成功；文件始终不出现时在超时预算内失败；首选浏览器失败自动回退次选；临时目录清理 `PermissionError` 被容忍。
 
 ### 9.2 后端集成测试（`backend/tests/integration/test_workbook_export_api.py`）
 
@@ -338,7 +338,8 @@
 
 - `api/workbookExports.test.ts`：创建/预置导出/列表/详情/重试请求路径、头与体；下载请求头、Blob 与文件名解析；错误抛出 `ApiError`。
 - `WorkbookExportView.test.ts`：加载/失败重试/空态；状态与进度、替换提示、来源/格式中文；成功记录仅展示已请求文件并调用下载；失败记录展示重试并调用重试接口后刷新；轮询启动、终态停止与卸载清理；分页；三档视口不溢出的样式类与断言（组件结构）。
-- `PresetPaperDetailView.test.ts`：默认双格式勾选、取消全部禁用与提示；提交体 `formats` 与幂等键格式变化换键/失败复用/成功跳转 `/workbooks`；`PRESET_PAPER_UNAVAILABLE` 清键重载。
+- `PresetPaperDetailView.test.ts`：默认双格式勾选、取消全部禁用与提示；提交体 `formats` 与幂等键格式变化换键/失败复用/成功跳转 `/workbooks`；`PRESET_PAPER_UNAVAILABLE` 清键重载，以及重载失败时保留导出/开练原始提示。
+- `utils/download.test.ts`：点击下载后不立即回收 object URL，延迟 1 秒再回收。
 - `ExerciseResultView.test.ts`：导出格式选择、请求、成功跳转、错误提示。
 - `HistoryView.test.ts`：仅已提交行显示导出按钮、点击默认双格式、提交中禁用、成功跳转与错误提示。
 - `router/index.test.ts` / `AppShell` 相关测试：`/workbooks` 路由需登录、导航“导出记录”可见。
