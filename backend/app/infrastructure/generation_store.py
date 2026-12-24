@@ -706,6 +706,17 @@ class SqlAlchemyGenerationTaskStore:
             await self._session.flush()
             return self._map_task(task)
 
+    async def set_runtime_model(
+        self,
+        task_id: UUID,
+        worker_id: str,
+        model: str,
+    ) -> None:
+        async with self._session.begin():
+            task = await self._task_for_worker(task_id, worker_id)
+            if task.model != model:
+                task.model = model
+
     async def heartbeat(
         self,
         task_id: UUID,
@@ -768,6 +779,7 @@ class SqlAlchemyGenerationTaskStore:
                     task_id=usage.task_id,
                     feature=usage.feature,
                     model=usage.model,
+                    model_source=usage.model_source,
                     input_tokens=usage.input_tokens,
                     output_tokens=usage.output_tokens,
                     cached_input_tokens=usage.cached_input_tokens,

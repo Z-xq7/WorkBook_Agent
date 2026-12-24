@@ -12,7 +12,7 @@
 
 | 主题 | 选择 | 说明 |
 |---|---|---|
-| 导出题源 | 预置卷 + 已提交练习 | 预置卷详情可随时导出，导出前先完成有效性修复并冻结快照；已提交练习可从结果页、历史页导出；进行中的练习不可导出，避免作答前答案外泄。 |
+| 导出题源 | 预置卷 + 已提交练习 | 预置卷详情可随时导出，导出前先完成有效性修复并冻结快照；已提交练习可从结果页、历史页导出；进行中的练习不可导出，避免作答前答案外泄（例外：AI 学习助手的“组卷并导出”会在同一确认动作内创建 `source=workbook` 的进行中练习并立即导出，其题目快照已由组卷冻结，详见 4.2）。 |
 | 导出格式 | 按请求选择格式 | 请求 `formats` 为 `docx`、`pdf` 的非空子集（可同时选）；每次按所选格式生成题目卷与答案卷各一份；未传 `formats` 时默认同时生成两种格式。 |
 | 入口与历史 | 新增 `/workbooks` 导出记录页 | 新增导航入口与导出历史页；预置详情、练习结果页与历史页提供导出按钮；完成后在导出记录页下载。 |
 | 下载鉴权 | 仅登录鉴权下载 | 下载必须登录并校验导出记录归属；不提供免登录公开地址与 HMAC 签名短链。 |
@@ -153,7 +153,7 @@
 `SqlAlchemyWorkbookExportStore.freeze_exercise(user_id, exercise_id)`：
 
 1. 按 `(id, user_id)` 读取 `exercises`；不存在或不属于当前用户抛 `ExerciseNotFound`（404）。
-2. 仅 `status == 'submitted'` 可导出；`preparing/ongoing/abandoned` 抛 `WorkbookSourceInvalid`（409，文案“仅已提交的练习可以导出”）。
+2. 仅 `status == 'submitted'`，或 `source == 'workbook' and status == 'ongoing'`（AI 学习助手确认组卷后立即导出）可导出；其他 `preparing/ongoing/abandoned` 抛 `WorkbookSourceInvalid`（409，文案“仅已提交的练习可以导出”）。
 3. 读取该练习按 `seq` 排序的 `exercise_items`，直接读取不可变 `snapshot` 中所需字段并冻结，不重新查询当前题目；题目后续编辑或停用不影响已提交练习的导出内容。
 4. 标题：`params_snapshot` 含非空 `paper_title`（预置卷开练）时使用该标题，否则使用 `{subject.name}练习册`；`difficulty_mix` 按快照题目实际难度计数格式化为 `基础 b 题 / 提高 i 题 / 综合 a 题`；`replaced_count=0`。
 5. 条目 `paper_source` 为 `preset`/`personal_weak` 时保留，渲染为“预置题”“个人薄弱题”标签；其他来源为空不显示。
@@ -324,7 +324,7 @@
 ### 9.2 后端集成测试（`backend/tests/integration/test_workbook_export_api.py`）
 
 - 创建预置卷导出：发布预置卷 → 导出 `202` → 任务与 workbook 记录写入、快照冻结；未上架/不存在 404；范围失效/无替换修复后 `maintenance` 返回 409 `PRESET_PAPER_UNAVAILABLE` 且不创建 workbook；修复替换后快照为替换后题目并记录 `replaced_count`。
-- 创建练习导出：仅已提交可导出（进行中/已放弃 409，非本人/不存在 404）；快照冻结后修改/删除题目不影响导出内容；来源标签与标题规则。
+- 创建练习导出：仅已提交或 `source=workbook` 的进行中练习可导出（其他进行中/已放弃 409，非本人/不存在 404）；快照冻结后修改/删除题目不影响导出内容；来源标签与标题规则。
 - 幂等与并发：缺键/非法键 400；同键同请求重放返回相同 ID 且只一条 workbook/task；同键不同格式/题源 409；过期键可新建；同用户已有活动导出时新键 409 `EXPORT_ACTIVE_EXISTS`；并发生成只创建一次（`asyncio.gather` 或串行事务验证）。
 - Worker 成功：请求 `["docx","pdf"]` 生成 4 个文件（真实 Word 渲染 + 真实 PDF 渲染器或可控替身；至少一个用例用真实 PDF 并用 pymupdf 验证页数与文本）；验证题号一致、题目卷无答案/解析/考点、答案卷有答案/解析/考点、AI 提示、Word 等宽字体与 `cantSplit`；`workbook_files` 与存储对象一致；任务 `succeeded`、`result`、`progress`。
 - 失败与重试：注入失败渲染器/校验失败 → 任务 `failed`、无 `workbook_files`、残留键被清理；列表展示失败信息；`POST /retry` 仅 failed 允许，重试成功后同一 workbook 产出文件；非本人/非 failed 409/404。

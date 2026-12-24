@@ -371,6 +371,7 @@ async def _insert_exercise(
     user_id: UUID,
     status: str,
     title: str = "循环专项开练",
+    source: str = "preset_paper",
 ) -> UUID:
     exercise_id = uuid4()
     async with h.sessions() as session:
@@ -379,7 +380,7 @@ async def _insert_exercise(
                 id=exercise_id,
                 user_id=user_id,
                 subject_id=h.scope.subject,
-                source="preset_paper",
+                source=source,
                 params_snapshot={"paper_title": title},
                 status=status,
                 total_count=2,
@@ -726,6 +727,69 @@ async def test_exercise_export_validation_snapshot_freeze_and_worker_docx(
     )
     assert missing_file.status_code == 404
     assert missing_file.json()["code"] == "WORKBOOK_FILE_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_ongoing_workbook_exercise_exports_but_other_ongoing_sources_stay_blocked(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    ongoing_workbook = await _insert_exercise(
+        h,
+        user_id=h.scope.student,
+        status="ongoing",
+        title="自动组卷练习册",
+        source="workbook",
+    )
+    created = await _create_export(
+        h,
+        source="exercise",
+        source_id=ongoing_workbook,
+        formats=["docx"],
+        key="workbook-ongoing-0001",
+    )
+    assert created.status_code == 202, created.text
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{created.json()['workbook_id']}",
+            headers=h.student_auth,
+        )
+    ).json()
+    assert detail["title"] == "自动组卷练习册"
+    assert detail["item_count"] == 2
+    assert await _run_export_once(h, use_real_pdf=False) is True
+
+    for index, source in enumerate(("generation", "recommendation", "preset_paper")):
+        blocked_exercise = await _insert_exercise(
+            h,
+            user_id=h.scope.student,
+            status="ongoing",
+            source=source,
+        )
+        blocked = await _create_export(
+            h,
+            source="exercise",
+            source_id=blocked_exercise,
+            formats=["docx"],
+            key=f"other-ongoing-{index}-0001",
+        )
+        assert blocked.status_code == 409, (source, blocked.text)
+        assert blocked.json()["code"] == "WORKBOOK_SOURCE_INVALID"
+
+    submitted_workbook = await _insert_exercise(
+        h,
+        user_id=h.scope.student,
+        status="submitted",
+        source="workbook",
+    )
+    submitted = await _create_export(
+        h,
+        source="exercise",
+        source_id=submitted_workbook,
+        formats=["docx"],
+        key="workbook-submitted-0001",
+    )
+    assert submitted.status_code == 202, submitted.text
 
 
 @pytest.mark.asyncio

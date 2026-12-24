@@ -148,6 +148,7 @@ class ModelUsage:
     latency_ms: int | None
     status: Literal["success", "failed"]
     error_code: str | None
+    model_source: str = "official"
 
 
 class GenerationTaskStore(Protocol):

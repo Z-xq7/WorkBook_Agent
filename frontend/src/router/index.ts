@@ -5,6 +5,7 @@ import type { RouteRecordRaw, Router, RouterHistory } from "vue-router";
 import AppShell from "@/components/AppShell.vue";
 import { useAuthStore, homeForRole } from "@/stores/auth";
 import AdminHomeView from "@/views/AdminHomeView.vue";
+import AssistantView from "@/views/AssistantView.vue";
 import KnowledgeBaseView from "@/views/KnowledgeBaseView.vue";
 import KnowledgeManagementView from "@/views/KnowledgeManagementView.vue";
 import LoginView from "@/views/LoginView.vue";
@@ -19,6 +20,7 @@ import ExerciseView from "@/views/ExerciseView.vue";
 import ExerciseResultView from "@/views/ExerciseResultView.vue";
 import HistoryView from "@/views/HistoryView.vue";
 import MasteryView from "@/views/MasteryView.vue";
+import ModelSettingsView from "@/views/ModelSettingsView.vue";
 import RecommendationView from "@/views/RecommendationView.vue";
 import WrongReviewView from "@/views/WrongReviewView.vue";
 import WorkbookExportView from "@/views/WorkbookExportView.vue";
@@ -46,6 +48,12 @@ export const routes: RouteRecordRaw[] = [
         path: "generate",
         name: "generate",
         component: GenerationView,
+      },
+      { path: "assistant", name: "assistant", component: AssistantView },
+      {
+        path: "settings/model",
+        name: "model-settings",
+        component: ModelSettingsView,
       },
       {
         path: "workbook/new",

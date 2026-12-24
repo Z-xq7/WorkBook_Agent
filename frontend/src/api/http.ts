@@ -45,6 +45,11 @@ export interface StreamOptions {
   signal?: AbortSignal;
 }
 
+export interface PostStreamOptions extends StreamOptions {
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export interface DownloadResult {
@@ -148,18 +153,43 @@ export class HttpClient {
     path: string,
     options: StreamOptions = {},
   ): Promise<Response> {
+    return this.stream("GET", path, {
+      signal: options.signal,
+    });
+  }
+
+  async postEventStream(
+    path: string,
+    options: PostStreamOptions = {},
+  ): Promise<Response> {
+    return this.stream("POST", path, options);
+  }
+
+  private async stream(
+    method: "GET" | "POST",
+    path: string,
+    options: PostStreamOptions = {},
+  ): Promise<Response> {
     let retried = false;
     while (true) {
       const headers = new Headers({ Accept: "text/event-stream" });
+      for (const [name, value] of Object.entries(options.headers ?? {})) {
+        headers.set(name, value);
+      }
+      if (options.body !== undefined) {
+        headers.set("Content-Type", "application/json");
+      }
       const accessToken = this.bridge.getAccessToken?.();
       if (accessToken) {
         headers.set("Authorization", `Bearer ${accessToken}`);
       }
       const response = await this.fetchImpl(`/api/v1${path}`, {
-        method: "GET",
+        method,
         headers,
         credentials: "include",
         signal: options.signal,
+        body:
+          options.body === undefined ? undefined : JSON.stringify(options.body),
       });
       if (response.status === 401 && !retried) {
         if (await this.refreshSession()) {

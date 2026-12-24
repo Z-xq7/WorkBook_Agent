@@ -284,3 +284,104 @@ describe("http client", () => {
     });
   });
 });
+
+describe("http postEventStream", () => {
+  it("posts a JSON body and accepts an event stream with bearer auth", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response("event: done\ndata: {}\n\n", {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+    const client = createHttpClient(fetchImpl);
+    client.configure({ getAccessToken: () => "assistant-token" });
+
+    const response = await client.postEventStream(
+      "/assistant/conversations/conv-1/messages",
+      { body: { content: "查一下我的学情" } },
+    );
+
+    expect(response.status).toBe(200);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("/api/v1/assistant/conversations/conv-1/messages");
+    expect(init?.method).toBe("POST");
+    expect(init?.credentials).toBe("include");
+    expect(init?.body).toBe(JSON.stringify({ content: "查一下我的学情" }));
+    const headers = new Headers(init?.headers);
+    expect(headers.get("accept")).toBe("text/event-stream");
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("authorization")).toBe("Bearer assistant-token");
+  });
+
+  it("refreshes once on 401, forwards abort signals and maps JSON errors", async () => {
+    const abort = new DOMException("aborted", "AbortError");
+    const stream = new Response("data: ok\n\n", {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          code: "AUTH_TOKEN_EXPIRED",
+          message: "expired",
+          trace_id: "t1",
+        }),
+      )
+      .mockResolvedValueOnce(stream);
+    const refresh = vi.fn().mockResolvedValue(true);
+    const client = createHttpClient(fetchImpl);
+    client.configure({
+      getAccessToken: () => "old",
+      refreshAccessToken: refresh,
+    });
+    const controller = new AbortController();
+
+    const response = await client.postEventStream("/assistant/path", {
+      body: { content: "hi" },
+      signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][1]?.signal).toBe(controller.signal);
+    expect(fetchImpl.mock.calls[1][1]?.signal).toBe(controller.signal);
+
+    const failing = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(429, {
+        code: "ASSISTANT_DAILY_LIMIT_REACHED",
+        message: "今日新建会话数已达上限，请明天再试",
+        trace_id: "t2",
+      }),
+    );
+    const failingClient = createHttpClient(failing);
+    await expect(
+      failingClient.postEventStream("/assistant/path", { body: {} }),
+    ).rejects.toMatchObject({
+      status: 429,
+      code: "ASSISTANT_DAILY_LIMIT_REACHED",
+      message: "今日新建会话数已达上限，请明天再试",
+    });
+
+    const aborted = vi.fn<typeof fetch>().mockRejectedValue(abort);
+    const abortedClient = createHttpClient(aborted);
+    await expect(
+      abortedClient.postEventStream("/assistant/path", {
+        body: {},
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(abort);
+  });
+
+  it("supports custom headers and missing body without content-type", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response("", { status: 200 }),
+    );
+    const client = createHttpClient(fetchImpl);
+    await client.postEventStream("/assistant/path", {
+      headers: { "X-Trace": "abc" },
+    });
+    const headers = new Headers(fetchImpl.mock.calls[0][1]?.headers);
+    expect(headers.get("x-trace")).toBe("abc");
+    expect(headers.get("content-type")).toBeNull();
+    expect(fetchImpl.mock.calls[0][1]?.body).toBeUndefined();
+  });
+});

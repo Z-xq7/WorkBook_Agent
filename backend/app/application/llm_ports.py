@@ -7,9 +7,18 @@ from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
+class LlmToolCall:
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True)
 class LlmMessage:
     role: str
     content: str
+    tool_call_id: str | None = None
+    tool_calls: tuple[LlmToolCall, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +35,7 @@ class LlmResult:
     usage: LlmUsage | None
     latency_ms: int
     provider_request_id: str | None = None
+    tool_calls: tuple[LlmToolCall, ...] = ()
 
 
 class LlmServiceError(Exception):
@@ -62,6 +72,9 @@ class LlmProvider(Protocol):
         temperature: float,
         response_format: dict[str, object] | None,
         timeout_seconds: float,
+        tools: tuple[dict[str, object], ...] | None = None,
+        tool_choice: str | dict[str, object] | None = None,
+        max_tokens: int | None = None,
     ) -> LlmResult: ...
 
     async def close(self) -> None: ...

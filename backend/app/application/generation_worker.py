@@ -21,6 +21,7 @@ from app.application.knowledge_base_ports import (
     EmbeddingProvider,
 )
 from app.application.llm_ports import LlmProvider
+from app.application.model_gateway import resolve_generation_llm
 from app.application.question_generation import (
     GenerationRuntimeConfig,
     QuestionGenerator,
@@ -29,6 +30,10 @@ from app.application.variant_ports import VariantSourceUnavailable
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
 from app.domain.generation import TaskStatus
+from app.domain.model_settings import (
+    CustomModelUnavailable,
+    ModelSettingsInvalid,
+)
 from app.infrastructure.embedding_providers import create_embedding_provider
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
@@ -169,23 +174,41 @@ async def _process_task(
     heartbeat_interval: float,
     task_timeout_seconds: float,
 ) -> None:
+    try:
+        resolved = await resolve_generation_llm(
+            settings=settings,
+            sessions=sessions,
+            user_id=task.user_id,
+            shared_llm=llm,
+        )
+    except (CustomModelUnavailable, ModelSettingsInvalid):
+        await _finish_interrupted_task(
+            store,
+            task,
+            worker_id,
+            status_code="CUSTOM_MODEL_UNAVAILABLE",
+            message="自定义模型配置不可用，请重新保存模型设置或恢复平台默认模型后重试",
+            target=task.progress.get("target", 0),
+        )
+        return
     documents: DocumentStore = SqlAlchemyDocumentStore(session)
     generator = QuestionGenerator(
         store=store,
         documents=documents,
         embeddings=embeddings,
-        llm=llm,
+        llm=resolved.provider,
         config=GenerationRuntimeConfig(
-            llm_model=settings.llm_model,
+            llm_model=resolved.model,
             embedding_model=settings.embedding_model,
             embedding_dimension=settings.embedding_dimension,
             dedup_threshold=settings.generation_dedup_threshold,
             scorecard_threshold=settings.generation_scorecard_threshold,
             rag_top_k=settings.generation_rag_top_k,
-            max_transient_retries=settings.llm_max_transient_retries,
-            question_timeout_seconds=settings.llm_question_timeout_seconds,
-            input_price_yuan_per_million=settings.llm_input_price_yuan_per_million,
-            output_price_yuan_per_million=settings.llm_output_price_yuan_per_million,
+            max_transient_retries=resolved.max_transient_retries,
+            question_timeout_seconds=resolved.timeout_seconds,
+            input_price_yuan_per_million=resolved.input_price_yuan_per_million,
+            output_price_yuan_per_million=resolved.output_price_yuan_per_million,
+            model_source=resolved.source.value,
         ),
     )
     heartbeat = asyncio.create_task(
@@ -197,6 +220,7 @@ async def _process_task(
         )
     )
     try:
+        await store.set_runtime_model(task.id, worker_id, resolved.model)
         async with asyncio.timeout(task_timeout_seconds):
             await generator.generate(task, worker_id)
     except TimeoutError:
@@ -242,6 +266,7 @@ async def _process_task(
         heartbeat.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await heartbeat
+        await resolved.close()
 
 
 async def _heartbeat_loop(

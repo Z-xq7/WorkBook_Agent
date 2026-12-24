@@ -63,8 +63,22 @@ from app.application.variant_ports import (
     VariantSourceUnavailable,
 )
 from app.application.workbook_ports import PaperScopeInvalid, SubjectNotFound
+from app.domain.assistant import (
+    AssistantConversationBusy,
+    AssistantConversationEnded,
+    AssistantConversationNotFound,
+    AssistantDailyLimitReached,
+    AssistantToolCallBusy,
+    AssistantToolCallNotFound,
+    AssistantToolCallStateInvalid,
+)
 from app.domain.grading import UnsupportedGradingType
 from app.domain.knowledge import InvalidKnowledgeValue
+from app.domain.model_settings import (
+    ModelSettingsIncomplete,
+    ModelSettingsInvalid,
+    ModelTestRateLimited,
+)
 from app.domain.paper import PaperQuestionUnavailable, PaperSelectionInvalid
 from app.domain.preset import (
     PresetPaperInUse,
@@ -612,6 +626,66 @@ def install_error_handlers(app: FastAPI) -> None:
             "IDEMPOTENCY_KEY_CONFLICT",
             "同一 Idempotency-Key 不能用于不同请求",
         )
+
+    @app.exception_handler(AssistantConversationNotFound)
+    async def handle_assistant_conversation_not_found(
+        request: Request, error: AssistantConversationNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(AssistantConversationEnded)
+    async def handle_assistant_conversation_ended(
+        request: Request, error: AssistantConversationEnded
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(AssistantConversationBusy)
+    async def handle_assistant_conversation_busy(
+        request: Request, error: AssistantConversationBusy
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(AssistantDailyLimitReached)
+    async def handle_assistant_daily_limit(
+        request: Request, error: AssistantDailyLimitReached
+    ) -> JSONResponse:
+        return error_response(request, 429, error.code, error.message)
+
+    @app.exception_handler(AssistantToolCallNotFound)
+    async def handle_assistant_tool_not_found(
+        request: Request, error: AssistantToolCallNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(AssistantToolCallStateInvalid)
+    async def handle_assistant_tool_state_invalid(
+        request: Request, error: AssistantToolCallStateInvalid
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(AssistantToolCallBusy)
+    async def handle_assistant_tool_busy(
+        request: Request, error: AssistantToolCallBusy
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(ModelSettingsInvalid)
+    async def handle_model_settings_invalid(
+        request: Request, error: ModelSettingsInvalid
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, str(error))
+
+    @app.exception_handler(ModelSettingsIncomplete)
+    async def handle_model_settings_incomplete(
+        request: Request, error: ModelSettingsIncomplete
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, str(error))
+
+    @app.exception_handler(ModelTestRateLimited)
+    async def handle_model_test_rate_limited(
+        request: Request, error: ModelTestRateLimited
+    ) -> JSONResponse:
+        return error_response(request, 429, error.code, str(error))
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:

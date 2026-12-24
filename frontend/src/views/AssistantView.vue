@@ -1,0 +1,761 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from "vue";
+
+import {
+  confirmToolCall,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  streamAssistantMessage,
+  type AssistantConversation,
+  type AssistantConversationDetail,
+  type AssistantConversationStatus,
+  type AssistantDoneEventData,
+  type AssistantMessage,
+  type AssistantModelSource,
+  type AssistantStreamEvent,
+  type AssistantToolCallRecord,
+} from "@/api/assistant";
+import { ApiError } from "@/api/http";
+import { getModelSettings } from "@/api/modelSettings";
+import AssistantToolCard from "@/components/AssistantToolCard.vue";
+
+interface PendingStream {
+  userContent: string;
+  assistantContent: string;
+  cards: AssistantToolCallRecord[];
+  done: AssistantDoneEventData | null;
+}
+
+interface QuickPrompt {
+  label: string;
+  text: string;
+}
+
+const quickPrompts: QuickPrompt[] = [
+  { label: "查一下我的学情", text: "查一下我的学情" },
+  { label: "帮我找一下循环的题", text: "帮我找一下循环的题" },
+  { label: "生成 8 道关于 for 循环的练习题", text: "生成 8 道关于 for 循环的练习题" },
+  { label: "帮我组卷导出练习册，6 道，只要 Word", text: "帮我组卷导出练习册，6 道，只要 Word" },
+];
+
+const conversations = ref<AssistantConversation[]>([]);
+const listLoading = ref(true);
+const listError = ref("");
+const creating = ref(false);
+const createError = ref("");
+const deleteConfirmId = ref("");
+const deletingId = ref("");
+const actionError = ref("");
+
+const currentId = ref("");
+const detail = ref<AssistantConversationDetail | null>(null);
+const detailLoading = ref(false);
+const detailError = ref("");
+const historyOpen = ref(false);
+
+const modelSource = ref<AssistantModelSource>("official");
+const modelName = ref("deepseek-flash");
+
+const draft = ref("");
+const sending = ref(false);
+const sendError = ref("");
+const pending = ref<PendingStream | null>(null);
+const textareaRef = ref<HTMLTextAreaElement | null>(null);
+
+const confirmingId = ref("");
+const confirmingAction = ref<"" | "confirm" | "cancel">("");
+const confirmError = ref("");
+
+const messages = computed<AssistantMessage[]>(() => detail.value?.messages ?? []);
+const activeConversation = computed<AssistantConversation | null>(() => {
+  if (detail.value) return detail.value;
+  return conversations.value.find((item) => item.id === currentId.value) ?? null;
+});
+const isEnded = computed(() => activeConversation.value?.status === "ended");
+const turnLabel = computed(() =>
+  activeConversation.value
+    ? `第 ${activeConversation.value.turn_count} / ${activeConversation.value.max_turns} 轮`
+    : "",
+);
+const statusLabel = computed(() => (isEnded.value ? "已结束" : "进行中"));
+const assistantModelText = computed(() =>
+  modelSource.value === "custom"
+    ? `助手模型：自定义模型 ${modelName.value}`
+    : `助手模型：平台默认模型 ${modelName.value}`,
+);
+const showWelcome = computed(
+  () =>
+    !listLoading.value &&
+    !detailLoading.value &&
+    !detailError.value &&
+    !pending.value &&
+    messages.value.length === 0,
+);
+
+function errorMessage(reason: unknown, fallback: string): string {
+  return reason instanceof ApiError && reason.message ? reason.message : fallback;
+}
+
+function formatTime(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16).replace("T", " ");
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+async function loadModelSettings(): Promise<void> {
+  try {
+    const response = await getModelSettings();
+    const view = response.scopes.assistant;
+    if (view) {
+      modelSource.value = view.effective;
+      modelName.value = view.effective_model || "deepseek-flash";
+    }
+  } catch {
+    modelSource.value = "official";
+    modelName.value = "deepseek-flash";
+  }
+}
+
+function resetChatState(): void {
+  pending.value = null;
+  sendError.value = "";
+  confirmError.value = "";
+  confirmingId.value = "";
+  confirmingAction.value = "";
+}
+
+async function loadConversations(initial = false): Promise<void> {
+  listLoading.value = true;
+  listError.value = "";
+  try {
+    const page = await listConversations(1, 20);
+    conversations.value = page.items;
+    if (initial) {
+      if (page.items.length > 0) {
+        await selectConversation(page.items[0]!.id);
+      } else {
+        currentId.value = "";
+        detail.value = null;
+        resetChatState();
+      }
+    }
+  } catch (reason) {
+    listError.value = errorMessage(reason, "会话列表加载失败");
+  } finally {
+    listLoading.value = false;
+  }
+}
+
+async function refreshListQuietly(): Promise<void> {
+  try {
+    const page = await listConversations(1, 20);
+    conversations.value = page.items;
+  } catch {
+    // 会话列表刷新失败不影响已完成的当前会话展示。
+  }
+}
+
+async function selectConversation(conversationId: string): Promise<void> {
+  if (sending.value) return;
+  if (
+    conversationId === currentId.value &&
+    detail.value?.id === conversationId &&
+    !detailError.value
+  ) {
+    historyOpen.value = false;
+    return;
+  }
+  historyOpen.value = false;
+  currentId.value = conversationId;
+  resetChatState();
+  deleteConfirmId.value = "";
+  actionError.value = "";
+  detailLoading.value = true;
+  detailError.value = "";
+  try {
+    const full = await getConversation(conversationId);
+    if (currentId.value === conversationId) {
+      detail.value = full;
+    }
+  } catch (reason) {
+    if (currentId.value === conversationId) {
+      detail.value = null;
+      detailError.value = errorMessage(reason, "会话加载失败");
+    }
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+async function createNewConversation(): Promise<void> {
+  if (creating.value || sending.value) return;
+  creating.value = true;
+  createError.value = "";
+  actionError.value = "";
+  try {
+    const created = await createConversation();
+    conversations.value = [created, ...conversations.value.filter((item) => item.id !== created.id)];
+    currentId.value = created.id;
+    detail.value = { ...created, messages: [] };
+    detailError.value = "";
+    resetChatState();
+    deleteConfirmId.value = "";
+    historyOpen.value = false;
+  } catch (reason) {
+    createError.value = errorMessage(reason, "新建会话失败，请稍后重试");
+  } finally {
+    creating.value = false;
+  }
+}
+
+function askDelete(conversationId: string): void {
+  if (deletingId.value || sending.value) return;
+  actionError.value = "";
+  deleteConfirmId.value = conversationId;
+}
+
+async function confirmDelete(conversationId: string): Promise<void> {
+  if (deletingId.value || sending.value) return;
+  deletingId.value = conversationId;
+  actionError.value = "";
+  const index = conversations.value.findIndex((item) => item.id === conversationId);
+  try {
+    await deleteConversation(conversationId);
+    conversations.value = conversations.value.filter((item) => item.id !== conversationId);
+    deleteConfirmId.value = "";
+    if (currentId.value === conversationId) {
+      const next = conversations.value[Math.min(Math.max(index, 0), conversations.value.length - 1)];
+      if (next) {
+        currentId.value = "";
+        detail.value = null;
+        await selectConversation(next.id);
+      } else {
+        currentId.value = "";
+        detail.value = null;
+        detailError.value = "";
+        resetChatState();
+      }
+    }
+  } catch (reason) {
+    actionError.value = errorMessage(reason, "删除会话失败，请稍后重试");
+  } finally {
+    deletingId.value = "";
+  }
+}
+
+function liveRecordFromTool(data: Extract<AssistantStreamEvent, { type: "tool_call" }>["data"]): AssistantToolCallRecord {
+  const card =
+    data.card ??
+    (data.status === "failed"
+      ? {
+          type: "result",
+          status: "failed",
+          message: data.error_message || "操作执行失败，请稍后重试。",
+          alternatives: [],
+        }
+      : null);
+  return {
+    id: data.tool_call_id,
+    tool_call_id: data.tool_call_id,
+    seq: 0,
+    tool: data.tool,
+    tool_name: data.tool,
+    args: data.args,
+    status: data.status,
+    refusal_reason: null,
+    card,
+    result_summary: null,
+    error_message: data.error_message,
+    latency_ms: null,
+    cost_yuan: 0,
+    created_at: new Date().toISOString(),
+    confirmed_at: null,
+  };
+}
+
+function liveRecordFromConfirm(
+  data: Extract<AssistantStreamEvent, { type: "confirm_card" }>["data"],
+): AssistantToolCallRecord {
+  return {
+    id: data.tool_call_id,
+    tool_call_id: data.tool_call_id,
+    seq: 0,
+    tool: data.tool,
+    tool_name: data.tool,
+    args: {},
+    status: "awaiting_confirm",
+    refusal_reason: null,
+    card: {
+      ...(data.card ?? {}),
+      type: "confirm",
+      status: "awaiting_confirm",
+      title: data.title,
+      detail: data.detail,
+      estimate: data.estimate,
+    },
+    result_summary: null,
+    error_message: null,
+    latency_ms: null,
+    cost_yuan: 0,
+    created_at: new Date().toISOString(),
+    confirmed_at: null,
+  };
+}
+
+function applyDone(done: AssistantDoneEventData): void {
+  modelSource.value = done.model_source;
+  modelName.value = done.model;
+  conversations.value = conversations.value.map((item) =>
+    item.id === done.conversation_id
+      ? {
+          ...item,
+          turn_count: done.turn,
+          status: done.status,
+          tokens_in: done.tokens_in,
+          tokens_out: done.tokens_out,
+          cost_yuan: done.cost_yuan,
+        }
+      : item,
+  );
+  if (detail.value && detail.value.id === done.conversation_id) {
+    detail.value = {
+      ...detail.value,
+      turn_count: done.turn,
+      status: done.status,
+      tokens_in: done.tokens_in,
+      tokens_out: done.tokens_out,
+      cost_yuan: done.cost_yuan,
+    };
+  }
+}
+
+function handleStreamEvent(event: AssistantStreamEvent): void {
+  const stream = pending.value;
+  if (!stream) return;
+  if (event.type === "tool_call") {
+    stream.cards.push(liveRecordFromTool(event.data));
+    return;
+  }
+  if (event.type === "confirm_card") {
+    stream.cards.push(liveRecordFromConfirm(event.data));
+    return;
+  }
+  if (event.type === "message_delta") {
+    stream.assistantContent += event.data.delta;
+    return;
+  }
+  stream.done = event.data;
+  applyDone(event.data);
+}
+
+function fallbackLocalTurn(
+  conversationId: string,
+  content: string,
+  stream: PendingStream,
+): void {
+  const base = detail.value;
+  if (!base || base.id !== conversationId) return;
+  const nextSeq = base.messages.reduce((max, item) => Math.max(max, item.seq), 0);
+  const now = new Date().toISOString();
+  const assistantText = stream.assistantContent;
+  const userMessage: AssistantMessage = {
+    id: `local-user-${now}`,
+    seq: nextSeq + 1,
+    role: "user",
+    content,
+    created_at: now,
+    tool_calls: [],
+  };
+  const assistantMessage: AssistantMessage = {
+    id: stream.done?.message_id ?? `local-assistant-${now}`,
+    seq: nextSeq + 2,
+    role: "assistant",
+    content: assistantText,
+    created_at: now,
+    tool_calls: stream.cards.map((item, index) => ({ ...item, seq: index + 1 })),
+  };
+  detail.value = {
+    ...base,
+    turn_count: stream.done?.turn ?? base.turn_count + 1,
+    status: (stream.done?.status ?? base.status) as AssistantConversationStatus,
+    messages: [...base.messages, userMessage, assistantMessage],
+  };
+}
+
+async function sendContent(raw: string): Promise<void> {
+  const content = raw.trim();
+  if (!content || sending.value) return;
+  if (content.length > 1000) {
+    sendError.value = "消息不能超过 1000 字";
+    return;
+  }
+  if (detail.value?.status === "ended") return;
+  sending.value = true;
+  sendError.value = "";
+  confirmError.value = "";
+  const stream: PendingStream = {
+    userContent: content,
+    assistantContent: "",
+    cards: [],
+    done: null,
+  };
+  pending.value = stream;
+  let conversationId = currentId.value;
+  try {
+    if (!conversationId) {
+      const created = await createConversation();
+      conversationId = created.id;
+      conversations.value = [created, ...conversations.value.filter((item) => item.id !== created.id)];
+      currentId.value = created.id;
+      detail.value = { ...created, messages: [] };
+    }
+    await streamAssistantMessage(conversationId, content, {
+      onEvent: handleStreamEvent,
+    });
+    if (currentId.value === conversationId) {
+      let full: AssistantConversationDetail | null = null;
+      try {
+        full = await getConversation(conversationId);
+      } catch {
+        full = null;
+      }
+      if (full) {
+        detail.value = full;
+        draft.value = "";
+      } else if (stream.done) {
+        fallbackLocalTurn(conversationId, content, stream);
+        draft.value = "";
+        sendError.value = "消息已发送，但会话刷新失败，可重新选择会话查看。";
+      } else {
+        draft.value = "";
+      }
+      await refreshListQuietly();
+    }
+  } catch (reason) {
+    sendError.value = errorMessage(reason, "消息发送失败，请稍后重试");
+  } finally {
+    sending.value = false;
+    pending.value = null;
+  }
+}
+
+async function sendCurrent(): Promise<void> {
+  await sendContent(draft.value);
+}
+
+function handleEnter(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  event.preventDefault();
+  void sendCurrent();
+}
+
+function applySuggestion(text: string): void {
+  if (sending.value || isEnded.value) return;
+  draft.value = text;
+  void nextTick(() => textareaRef.value?.focus());
+}
+
+function handleExplain(questionId: string): void {
+  if (sending.value || isEnded.value) return;
+  const text = `请讲解题目：${questionId}`;
+  draft.value = text;
+  void sendContent(text);
+}
+
+function applyUpdatedToolCall(updated: AssistantToolCallRecord): void {
+  if (!detail.value) return;
+  detail.value = {
+    ...detail.value,
+    messages: detail.value.messages.map((message) => ({
+      ...message,
+      tool_calls: message.tool_calls.map((record) =>
+        record.tool_call_id === updated.tool_call_id
+          ? { ...record, ...updated }
+          : record,
+      ),
+    })),
+  };
+}
+
+async function resolveToolCall(toolCallId: string, confirm: boolean): Promise<void> {
+  if (confirmingId.value || sending.value) return;
+  confirmingId.value = toolCallId;
+  confirmingAction.value = confirm ? "confirm" : "cancel";
+  confirmError.value = "";
+  try {
+    const updated = await confirmToolCall(toolCallId, confirm);
+    applyUpdatedToolCall(updated);
+  } catch (reason) {
+    confirmError.value = errorMessage(reason, "操作未能完成，请稍后重试");
+  } finally {
+    confirmingId.value = "";
+    confirmingAction.value = "";
+  }
+}
+
+function handleConfirm(toolCallId: string): void {
+  void resolveToolCall(toolCallId, true);
+}
+
+function handleCancel(toolCallId: string): void {
+  void resolveToolCall(toolCallId, false);
+}
+
+onMounted(() => {
+  void Promise.all([loadModelSettings(), loadConversations(true)]);
+});
+</script>
+
+<template>
+  <section class="workspace-view assistant-view" aria-labelledby="assistant-title">
+    <div class="assistant-head">
+      <div>
+        <p class="section-label">AI 学习助手</p>
+        <h1 id="assistant-title">学习助手</h1>
+        <p class="workspace-lead">
+          助手只在课程学习范围内使用白名单工具：检索题目、讲解题目、查询学情，以及在你确认后生成练习、组卷导出或生成错题变式。
+          未作答题目只给方向提示，写操作必须经过确认卡片。
+        </p>
+      </div>
+      <div class="assistant-model-line">
+        <span>{{ assistantModelText }}</span>
+        <RouterLink class="model-source-notice__link" to="/settings/model">
+          模型设置
+        </RouterLink>
+      </div>
+    </div>
+
+    <div class="assistant-layout">
+      <aside
+        class="assistant-sidebar"
+        :class="{ 'assistant-sidebar--open': historyOpen }"
+        aria-label="历史会话"
+      >
+        <div class="assistant-sidebar__head">
+          <h2>历史会话</h2>
+          <button
+            class="primary-action assistant-new-btn"
+            type="button"
+            :disabled="creating || sending"
+            @click="createNewConversation"
+          >
+            {{ creating ? "正在新建…" : "新建会话" }}
+          </button>
+        </div>
+        <p v-if="createError" class="form-notice" role="alert">{{ createError }}</p>
+        <p v-if="actionError" class="form-notice" role="alert">{{ actionError }}</p>
+        <p v-if="listLoading" class="assistant-muted" role="status">正在加载会话…</p>
+        <div v-else-if="listError" class="assistant-sidebar__error">
+          <p class="form-notice" role="alert">{{ listError }}</p>
+          <button class="secondary-action" type="button" @click="loadConversations(true)">
+            重新加载
+          </button>
+        </div>
+        <p v-else-if="!conversations.length" class="assistant-sidebar__empty">
+          还没有会话，点击“新建会话”开始提问。
+        </p>
+        <ul v-else class="assistant-conv-list">
+          <li
+            v-for="item in conversations"
+            :key="item.id"
+            class="assistant-conv-item"
+            :class="{ 'assistant-conv-item--active': item.id === currentId }"
+          >
+            <button
+              class="assistant-conv-open"
+              type="button"
+              :disabled="sending"
+              @click="selectConversation(item.id)"
+            >
+              <span class="assistant-conv-title">{{ item.title }}</span>
+              <span class="assistant-conv-meta">
+                第 {{ item.turn_count }} / {{ item.max_turns }} 轮 · {{ formatTime(item.updated_at) }}
+              </span>
+            </button>
+            <div class="assistant-conv-side">
+              <span class="tag" :class="item.status === 'ended' ? '' : 'green'">
+                {{ item.status === "ended" ? "已结束" : "进行中" }}
+              </span>
+              <template v-if="deleteConfirmId === item.id">
+                <button
+                  class="text-button"
+                  type="button"
+                  :disabled="deletingId === item.id || sending"
+                  @click="confirmDelete(item.id)"
+                >
+                  {{ deletingId === item.id ? "正在删除…" : "确认删除" }}
+                </button>
+                <button
+                  class="text-button"
+                  type="button"
+                  :disabled="deletingId === item.id"
+                  @click="deleteConfirmId = ''"
+                >
+                  取消
+                </button>
+              </template>
+              <button
+                v-else
+                class="text-button assistant-conv-delete"
+                type="button"
+                :disabled="sending"
+                @click="askDelete(item.id)"
+              >
+                删除
+              </button>
+            </div>
+          </li>
+        </ul>
+      </aside>
+
+      <section class="assistant-chat" aria-label="对话区域">
+        <header class="assistant-chat__head">
+          <div class="assistant-chat__title-wrap">
+            <button
+              class="secondary-action assistant-history-toggle"
+              type="button"
+              :aria-expanded="historyOpen"
+              @click="historyOpen = !historyOpen"
+            >
+              {{ historyOpen ? "收起历史" : "历史会话" }}
+            </button>
+            <h2>{{ activeConversation?.title ?? "新会话" }}</h2>
+            <template v-if="activeConversation">
+              <span class="tag" :class="isEnded ? '' : 'green'">{{ statusLabel }}</span>
+              <span class="assistant-turn">{{ turnLabel }}</span>
+            </template>
+          </div>
+        </header>
+
+        <div class="assistant-messages" role="log" aria-label="会话消息">
+          <p v-if="detailLoading" class="assistant-muted" role="status">正在加载会话…</p>
+          <div v-else-if="detailError" class="assistant-detail-error">
+            <p class="form-notice" role="alert">{{ detailError }}</p>
+            <button class="secondary-action" type="button" @click="selectConversation(currentId)">
+              重新加载
+            </button>
+          </div>
+          <template v-else>
+            <div v-if="showWelcome" class="assistant-welcome">
+              <h3>可以这样问</h3>
+              <p>
+                助手只会在课程学习范围内使用白名单工具；写操作会先展示确认卡片，确认后才创建任务。
+                未作答的题目只给方向提示，不展示答案与解析；检索结果仅展示题干预览。
+              </p>
+              <div class="assistant-suggestions">
+                <button
+                  v-for="item in quickPrompts"
+                  :key="item.label"
+                  class="assistant-suggestion"
+                  type="button"
+                  :disabled="sending"
+                  @click="applySuggestion(item.text)"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+              <p class="field-hint">点击示例会填入输入框，你可以修改后再发送。</p>
+              <button
+                v-if="!currentId"
+                class="primary-action"
+                type="button"
+                :disabled="creating"
+                @click="createNewConversation"
+              >
+                {{ creating ? "正在新建…" : "新建会话" }}
+              </button>
+            </div>
+
+            <template v-for="message in messages" :key="message.id">
+              <div
+                v-if="message.role === 'user'"
+                class="assistant-msg assistant-msg--user"
+              >
+                <div class="assistant-bubble assistant-bubble--user">{{ message.content }}</div>
+              </div>
+              <div v-else class="assistant-msg assistant-msg--assistant">
+                <div class="assistant-bubble assistant-bubble--assistant">
+                  {{ message.content }}
+                </div>
+                <div v-if="message.tool_calls.length" class="assistant-cards">
+                  <AssistantToolCard
+                    v-for="record in message.tool_calls"
+                    :key="record.id"
+                    :record="record"
+                    :busy="confirmingId !== '' || sending"
+                    :active-action="confirmingId === record.tool_call_id ? confirmingAction : ''"
+                    :disabled="sending"
+                    @confirm="handleConfirm"
+                    @cancel="handleCancel"
+                    @explain="handleExplain"
+                  />
+                </div>
+              </div>
+            </template>
+
+            <template v-if="pending">
+              <div class="assistant-msg assistant-msg--user">
+                <div class="assistant-bubble assistant-bubble--user">
+                  {{ pending.userContent }}
+                </div>
+              </div>
+              <div class="assistant-msg assistant-msg--assistant">
+                <div
+                  v-if="pending.assistantContent"
+                  class="assistant-bubble assistant-bubble--assistant"
+                >
+                  {{ pending.assistantContent }}
+                </div>
+                <div v-else class="assistant-thinking" role="status">正在思考…</div>
+                <div v-if="pending.cards.length" class="assistant-cards">
+                  <AssistantToolCard
+                    v-for="record in pending.cards"
+                    :key="record.id"
+                    :record="record"
+                    :busy="true"
+                    :disabled="true"
+                  />
+                </div>
+              </div>
+            </template>
+          </template>
+        </div>
+
+        <div class="assistant-composer">
+          <p v-if="sendError" class="form-notice" role="alert">{{ sendError }}</p>
+          <p v-if="confirmError" class="form-notice" role="alert">{{ confirmError }}</p>
+          <p v-if="isEnded" class="assistant-ended-note" role="status">
+            本轮会话已达上限，请新建会话继续。
+          </p>
+          <label class="visually-hidden" for="assistant-input">输入学习问题</label>
+          <textarea
+            id="assistant-input"
+            ref="textareaRef"
+            v-model="draft"
+            class="assistant-input"
+            maxlength="1000"
+            rows="3"
+            :disabled="sending || isEnded"
+            placeholder="输入课程学习问题，例如：帮我找一下循环的题"
+            @keydown.enter.exact="handleEnter"
+          ></textarea>
+          <div class="assistant-composer__foot">
+            <span class="assistant-counter">{{ draft.length }} / 1000</span>
+            <button
+              class="primary-action assistant-send"
+              type="button"
+              :disabled="sending || isEnded || !draft.trim()"
+              @click="sendCurrent"
+            >
+              {{ sending ? "正在思考…" : "发送" }}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+</template>

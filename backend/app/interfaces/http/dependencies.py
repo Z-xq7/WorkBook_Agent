@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.assistant_service import AssistantService
 from app.application.auth_ports import (
     Clock,
     ExpiredAccessToken,
@@ -18,6 +19,7 @@ from app.application.export_service import WorkbookExportService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
+from app.application.model_settings_service import ModelSettingsService
 from app.application.preset_paper_service import PresetPaperService
 from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
@@ -35,6 +37,7 @@ from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
+from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
 from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
@@ -244,3 +247,24 @@ async def get_wrong_review_store(
 ) -> AsyncIterator[WrongReviewStore]:
     async with request.app.state.session_factory() as session:
         yield WrongReviewStore(session)
+
+async def get_assistant_service(
+    request: Request,
+) -> AsyncIterator[AssistantService]:
+    yield AssistantService(
+        settings=request.app.state.settings,
+        sessions=request.app.state.session_factory,
+        clock=request.app.state.clock,
+    )
+
+
+async def get_model_settings_service(
+    request: Request,
+) -> AsyncIterator[ModelSettingsService]:
+    async with request.app.state.session_factory() as session:
+        yield ModelSettingsService(
+            settings=request.app.state.settings,
+            store=SqlAlchemyUserModelSettingsStore(session),
+            clock=request.app.state.clock,
+            sessions=request.app.state.session_factory,
+        )

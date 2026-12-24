@@ -47,6 +47,8 @@ from app.infrastructure.knowledge_models import (
     KnowledgePointRecord,
     SubjectRecord,
 )
+from app.infrastructure.model_crypto import encrypt_api_key
+from app.infrastructure.model_settings_models import UserModelSettingRecord
 from app.infrastructure.question_models import ExerciseRecord, QuestionRecord
 from app.worker import run_worker
 
@@ -509,3 +511,60 @@ async def test_task_timeout_marks_failed_and_abandons_preparing_exercise(
         assert exercise is not None
         assert exercise.status == "abandoned"
         assert exercise.total_count == 0
+
+
+@pytest.mark.asyncio
+async def test_custom_generation_model_recorded_on_task_questions_and_usage(
+    worker_harness: WorkerHarness,
+) -> None:
+    harness = worker_harness
+    now = datetime.now(UTC)
+    async with harness.sessions() as session, session.begin():
+        session.add(
+            UserModelSettingRecord(
+                id=uuid4(),
+                user_id=harness.user_id,
+                scope="generation",
+                enabled=True,
+                api_base="https://api.example.com/v1",
+                model="custom-generation-model",
+                api_key_ciphertext=encrypt_api_key(harness.settings, "sk-custom"),
+                last_tested_at=None,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+    task_id = await create_generation_task(harness, key="worker-custom-model-001")
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_generation_worker(
+            harness.settings,
+            stop,
+            worker_id="generation-worker-custom",
+            poll_interval=0.01,
+            scan_interval=60,
+            heartbeat_interval=60,
+        )
+    )
+    try:
+        assert await wait_until_terminal(harness, task_id) is TaskStatus.SUCCEEDED
+    finally:
+        stop.set()
+        await asyncio.wait_for(worker, timeout=2)
+    async with harness.sessions() as session:
+        task = await session.get(GenerationTaskRecord, task_id)
+        assert task is not None
+        assert task.model == "custom-generation-model"
+        questions = list(await session.scalars(select(QuestionRecord)))
+        assert len(questions) == 5
+        assert {question.source_model for question in questions} == {
+            "custom-generation-model"
+        }
+        usages = list(
+            await session.scalars(select(ModelUsageRecord))
+        )
+        assert usages
+        for usage in usages:
+            assert usage.model == "custom-generation-model"
+            assert usage.model_source == "custom"
+            assert float(usage.cost_yuan) == 0.0

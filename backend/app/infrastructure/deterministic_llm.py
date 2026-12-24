@@ -12,11 +12,18 @@ from app.application.llm_ports import (
     LlmPermanentError,
     LlmResult,
     LlmServiceError,
+    LlmToolCall,
     LlmUsage,
 )
 from app.core.config import Settings
 
 _FIELD_PATTERN = re.compile(r"^([a-z_]+):\s*(.+)$", re.MULTILINE)
+_UUID_PATTERN = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+_SUBJECT_PATTERN = re.compile(r"课程代码：([a-z0-9._-]+)")
+_KP_PATTERN = re.compile(r"([a-z][a-z0-9._-]*)（([^）]+)）")
+_COUNT_PATTERN = re.compile(r"(\d+)\s*道")
 
 
 class DeterministicLlmProvider:
@@ -37,15 +44,35 @@ class DeterministicLlmProvider:
         temperature: float,
         response_format: dict[str, object] | None,
         timeout_seconds: float,
+        tools: tuple[dict[str, object], ...] | None = None,
+        tool_choice: str | dict[str, object] | None = None,
+        max_tokens: int | None = None,
     ) -> LlmResult:
-        del temperature, response_format, timeout_seconds
+        del temperature, response_format, timeout_seconds, tool_choice, max_tokens
         if self._failures:
             raise self._failures.popleft()
 
         joined = "\n".join(message.content for message in messages)
         fields = dict(_FIELD_PATTERN.findall(joined))
         digest = hashlib.sha256(joined.encode("utf-8")).hexdigest()
-        if feature in {"generate", "variant"}:
+        if feature == "assistant":
+            text, tool_calls = self._assistant_result(messages, digest, tools)
+            input_tokens = max(1, len(joined) // 2)
+            output_tokens = max(1, (len(text) + sum(len(c.arguments) for c in tool_calls)) // 2)
+            return LlmResult(
+                text=text,
+                model=self._settings.assistant_llm_model,
+                usage=LlmUsage(
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                ),
+                latency_ms=0,
+                provider_request_id=f"fake-{digest[:12]}",
+                tool_calls=tool_calls,
+            )
+        if feature == "explain":
+            text = self._explain_result(joined, digest)
+        elif feature in {"generate", "variant"}:
             text = self._generation_json(fields, digest)
         elif feature == "selfcheck":
             text = json.dumps(
@@ -87,6 +114,139 @@ class DeterministicLlmProvider:
             latency_ms=0,
             provider_request_id=f"fake-{digest[:12]}",
         )
+
+    @staticmethod
+    def _explain_result(joined: str, digest: str) -> str:
+        if "【参考答案】" not in joined:
+            return (
+                "方向提示：先回顾题目涉及的核心概念与条件，再逐一核对每个选项或空格，"
+                f"尝试自己写出推理过程（提示摘要 {digest[:6]}）。"
+            )
+
+        def section(start: str, end: str | None) -> str:
+            index = joined.find(start)
+            if index < 0:
+                return ""
+            content = joined[index + len(start) :]
+            if end is not None and end in content:
+                content = content.split(end, 1)[0]
+            return content.strip()
+
+        answer = section("【参考答案】", "【解析】")
+        analysis = section("【解析】", "【参考资料】")
+        return f"完整讲解：{answer} 解析：{analysis}".strip()
+
+    def _assistant_result(
+        self,
+        messages: tuple[LlmMessage, ...],
+        digest: str,
+        tools: tuple[dict[str, object], ...] | None,
+    ) -> tuple[str, tuple[LlmToolCall, ...]]:
+        available_tools: set[str] = set()
+        for tool in tools or ():
+            if not isinstance(tool, dict):
+                continue
+            function = tool.get("function")
+            if isinstance(function, dict):
+                name = function.get("name")
+                if isinstance(name, str):
+                    available_tools.add(name)
+        last = messages[-1] if messages else LlmMessage("user", "")
+        if last.role == "tool":
+            summary = last.content.strip()
+            if len(summary) > 700:
+                summary = summary[:700] + "…"
+            return f"已根据查询结果整理如下：{summary}", ()
+        user_text = ""
+        for message in reversed(messages):
+            if message.role == "user":
+                user_text = message.content.strip()
+                break
+        if not user_text:
+            return "", ()
+        system_text = "\n".join(
+            message.content for message in messages if message.role == "system"
+        )
+        lower = user_text.lower()
+        call_id = f"fakecall-{digest[:24]}"
+
+        def call(name: str, arguments: dict[str, object]) -> tuple[str, tuple[LlmToolCall, ...]]:
+            if available_tools and name not in available_tools:
+                return "", ()
+            return (
+                "",
+                (
+                    LlmToolCall(
+                        id=call_id,
+                        name=name,
+                        arguments=json.dumps(arguments, ensure_ascii=False, sort_keys=True),
+                    ),
+                ),
+            )
+
+        if "讲解" in user_text or "解释" in user_text:
+            match = _UUID_PATTERN.search(user_text)
+            if match is not None:
+                return call("explain_question", {"question_id": match.group(0)})
+        if "变式" in user_text or "错题重练" in user_text:
+            match = _UUID_PATTERN.search(user_text)
+            if match is None:
+                match = _UUID_PATTERN.search(system_text)
+            if match is not None:
+                return call("generate_variants", {"wrong_id": match.group(0)})
+        if "组卷" in user_text or "导出练习册" in user_text:
+            subject_code = self._subject_code(system_text)
+            if subject_code:
+                arguments: dict[str, object] = {"subject_code": subject_code}
+                count = _COUNT_PATTERN.search(user_text)
+                if count is not None:
+                    arguments["total_count"] = max(5, min(30, int(count.group(1))))
+                if "只要 word" in lower or "仅 word" in lower or "仅word" in lower:
+                    arguments["formats"] = ["docx"]
+                elif "只要 pdf" in lower or "仅 pdf" in lower or "仅pdf" in lower:
+                    arguments["formats"] = ["pdf"]
+                return call("build_workbook", arguments)
+        if "生成" in user_text or "出题" in user_text or "练习题" in user_text:
+            subject_code = self._subject_code(system_text)
+            if subject_code:
+                arguments = {"subject_code": subject_code}
+                count = _COUNT_PATTERN.search(user_text)
+                arguments["total_count"] = (
+                    max(5, min(20, int(count.group(1)))) if count is not None else 10
+                )
+                kp_codes = [
+                    code
+                    for code, name in self._kp_catalog(system_text)
+                    if name and name in user_text
+                ]
+                if kp_codes:
+                    arguments["knowledge_point_codes"] = kp_codes[:5]
+                return call("generate_exercise", arguments)
+        if any(keyword in user_text for keyword in ("学情", "错题", "今日", "掌握度", "统计")):
+            return call("query_learning_state", {})
+        if any(keyword in user_text for keyword in ("找", "搜索", "搜题", "推荐几道")):
+            query = self._search_query(user_text)
+            return call("search_questions", {"query": query, "limit": 5})
+        return "", ()
+
+    @staticmethod
+    def _subject_code(system_text: str) -> str:
+        match = _SUBJECT_PATTERN.search(system_text)
+        return match.group(1) if match is not None else ""
+
+    @staticmethod
+    def _kp_catalog(system_text: str) -> list[tuple[str, str]]:
+        return [(code, name) for code, name in _KP_PATTERN.findall(system_text)]
+
+    @staticmethod
+    def _search_query(text: str) -> str:
+        cleaned = re.sub(
+            r"^(帮我|请)?(找|搜索|搜|推荐)(几道|一些|一下)?(关于)?",
+            "",
+            text,
+        )
+        cleaned = re.sub(r"(的)?(题目|题)?$", "", cleaned).strip()
+        return (cleaned or text)[:200]
 
     @staticmethod
     def _generation_json(

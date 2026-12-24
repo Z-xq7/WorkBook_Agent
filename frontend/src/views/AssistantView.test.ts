@@ -1,0 +1,540 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as assistantApi from "@/api/assistant";
+import type {
+  AssistantCardData,
+  AssistantConversation,
+  AssistantConversationDetail,
+  AssistantMessage,
+  AssistantToolCallRecord,
+} from "@/api/assistant";
+import { ApiError } from "@/api/http";
+import * as modelSettingsApi from "@/api/modelSettings";
+import AssistantView from "./AssistantView.vue";
+
+vi.mock("@/api/assistant", () => ({
+  listConversations: vi.fn(),
+  createConversation: vi.fn(),
+  getConversation: vi.fn(),
+  deleteConversation: vi.fn(),
+  confirmToolCall: vi.fn(),
+  streamAssistantMessage: vi.fn(),
+}));
+
+vi.mock("@/api/modelSettings", () => ({
+  getModelSettings: vi.fn(),
+}));
+
+const RouterLinkStub = {
+  props: ["to"],
+  template: "<a :data-to='typeof to === \"string\" ? to : \"\"'><slot /></a>",
+};
+
+function makeConversation(
+  overrides: Partial<AssistantConversation> = {},
+): AssistantConversation {
+  return {
+    id: "conv-1",
+    title: "新会话",
+    status: "active",
+    turn_count: 0,
+    max_turns: 5,
+    tokens_in: 0,
+    tokens_out: 0,
+    cost_yuan: 0,
+    created_at: "2026-12-24T00:00:00Z",
+    updated_at: "2026-12-24T00:00:00Z",
+    ended_at: null,
+    ...overrides,
+  };
+}
+
+function makeToolCall(
+  card: AssistantCardData,
+  overrides: Partial<AssistantToolCallRecord> = {},
+): AssistantToolCallRecord {
+  return {
+    id: "call-1",
+    tool_call_id: "call-1",
+    seq: 1,
+    tool: "generate_exercise",
+    tool_name: "generate_exercise",
+    args: {},
+    status: "awaiting_confirm",
+    refusal_reason: null,
+    card,
+    result_summary: null,
+    error_message: null,
+    latency_ms: null,
+    cost_yuan: 0,
+    created_at: "2026-12-24T00:00:00Z",
+    confirmed_at: null,
+    ...overrides,
+  };
+}
+
+function makeMessage(
+  overrides: Partial<AssistantMessage> = {},
+): AssistantMessage {
+  return {
+    id: "msg-1",
+    seq: 1,
+    role: "assistant",
+    content: "",
+    created_at: "2026-12-24T00:00:00Z",
+    tool_calls: [],
+    ...overrides,
+  };
+}
+
+function makeDetail(
+  conversation: AssistantConversation,
+  messages: AssistantMessage[] = [],
+): AssistantConversationDetail {
+  return { ...conversation, messages };
+}
+
+const confirmCard: AssistantCardData = {
+  type: "confirm",
+  status: "awaiting_confirm",
+  title: "生成 8 道练习题",
+  detail: ["课程：Python 程序设计", "题量：8 题"],
+  estimate: {
+    duration: "约 10—30 秒",
+    model_source: "official",
+    model: "deepseek-flash",
+    model_label: "平台默认模型 deepseek-flash",
+  },
+};
+
+function mountView() {
+  return mount(AssistantView, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+}
+
+function okModelSettings(assistantModel = "assistant-model") {
+  return {
+    scopes: {
+      generation: {
+        scope: "generation" as const,
+        enabled: false,
+        api_base: null,
+        model: null,
+        api_key_configured: false,
+        last_tested_at: null,
+        updated_at: null,
+        effective: "official" as const,
+        effective_model: "deepseek-flash",
+      },
+      assistant: {
+        scope: "assistant" as const,
+        enabled: true,
+        api_base: "https://api.example.com/v1",
+        model: assistantModel,
+        api_key_configured: true,
+        last_tested_at: null,
+        updated_at: "2026-12-24T00:00:00Z",
+        effective: "custom" as const,
+        effective_model: assistantModel,
+      },
+    },
+  };
+}
+
+describe("AssistantView", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(
+      okModelSettings(),
+    );
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+    });
+  });
+
+  it("空态展示能力说明与快捷提问，点击示例只填入输入框，并显示当前助手模型", async () => {
+    vi.mocked(assistantApi.createConversation).mockResolvedValue(
+      makeConversation({ id: "conv-new" }),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("助手模型：自定义模型 assistant-model");
+    expect(wrapper.text()).toContain("可以这样问");
+    expect(wrapper.text()).toContain("还没有会话");
+    expect(wrapper.text()).not.toMatch(/费用|价格|付费|免费|余额/);
+    const textarea = wrapper.find("#assistant-input");
+    await wrapper
+      .findAll(".assistant-suggestion")
+      .find((button) => button.text() === "查一下我的学情")!
+      .trigger("click");
+    expect((textarea.element as HTMLTextAreaElement).value).toBe("查一下我的学情");
+    expect(assistantApi.streamAssistantMessage).not.toHaveBeenCalled();
+
+    await wrapper.find(".assistant-new-btn").trigger("click");
+    await flushPromises();
+    expect(assistantApi.createConversation).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".assistant-chat__title-wrap h2").text()).toBe("新会话");
+    expect(wrapper.text()).toContain("第 0 / 5 轮");
+  });
+
+  it("加载最近会话与详情，流式追加回答并在 done 后刷新轮次与模型来源", async () => {
+    const conversation = makeConversation({
+      id: "conv-1",
+      title: "查一下我的学情",
+      turn_count: 0,
+    });
+    const initial = makeDetail(conversation, [
+      makeMessage({ id: "m0", seq: 1, role: "user", content: "你好" }),
+      makeMessage({ id: "m1", seq: 2, role: "assistant", content: "你好，请提问" }),
+    ]);
+    let releaseStream: (() => void) | undefined;
+    let seenOptions: assistantApi.StreamAssistantMessageOptions | undefined;
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValueOnce(initial);
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      async (_conversationId, _content, options) => {
+        seenOptions = options;
+        options.onEvent({
+          type: "tool_call",
+          data: {
+            tool_call_id: "call-1",
+            tool: "query_learning_state",
+            status: "succeeded",
+            args: {},
+            card: {
+              type: "learning_state",
+              sections: ["statistics"],
+              statistics: {
+                submitted_exercise_count: 1,
+                answered_count: 2,
+                correct_rate: 0.5,
+                active_wrong_count: 1,
+                recent_30d_answer_count: 2,
+              },
+            },
+            error_message: null,
+          },
+        });
+        options.onEvent({
+          type: "message_delta",
+          data: {
+            conversation_id: "conv-1",
+            message_id: "m4",
+            delta: "正在整理学情",
+          },
+        });
+        await new Promise<void>((resolve) => {
+          releaseStream = resolve;
+        });
+        options.onEvent({
+          type: "message_delta",
+          data: {
+            conversation_id: "conv-1",
+            message_id: "m4",
+            delta: "，已完成。",
+          },
+        });
+        options.onEvent({
+          type: "done",
+          data: {
+            conversation_id: "conv-1",
+            message_id: "m4",
+            turn: 1,
+            max_turns: 5,
+            status: "active",
+            tokens_in: 30,
+            tokens_out: 10,
+            cost_yuan: 0.001,
+            model_source: "official",
+            model: "deepseek-flash",
+            degraded: false,
+            fallback: false,
+          },
+        });
+      },
+    );
+    const updatedConversation = {
+      ...conversation,
+      turn_count: 1,
+      tokens_in: 30,
+      tokens_out: 10,
+    };
+    const updatedDetail = makeDetail(updatedConversation, [
+      ...initial.messages,
+      makeMessage({ id: "m3", seq: 3, role: "user", content: "查一下我的学情" }),
+      makeMessage({
+        id: "m4",
+        seq: 4,
+        role: "assistant",
+        content: "正在整理学情，已完成。",
+        tool_calls: [
+          makeToolCall(
+            {
+              type: "learning_state",
+              sections: ["statistics"],
+              statistics: {
+                submitted_exercise_count: 1,
+                answered_count: 2,
+                correct_rate: 0.5,
+                active_wrong_count: 1,
+                recent_30d_answer_count: 2,
+              },
+            },
+            { status: "succeeded", tool: "query_learning_state" },
+          ),
+        ],
+      }),
+    ]);
+    vi.mocked(assistantApi.getConversation).mockResolvedValueOnce(updatedDetail);
+    vi.mocked(assistantApi.listConversations)
+      .mockResolvedValueOnce({
+        items: [conversation],
+        total: 1,
+        page: 1,
+        size: 20,
+      })
+      .mockResolvedValue({
+        items: [updatedConversation],
+        total: 1,
+        page: 1,
+        size: 20,
+      });
+
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain("你好，请提问");
+    expect(wrapper.text()).toContain("第 0 / 5 轮");
+
+    await wrapper.find("#assistant-input").setValue("查一下我的学情");
+    await wrapper.find(".assistant-send").trigger("click");
+    await vi.waitFor(() =>
+      expect(assistantApi.streamAssistantMessage).toHaveBeenCalledTimes(1),
+    );
+    expect(assistantApi.streamAssistantMessage).toHaveBeenCalledWith(
+      "conv-1",
+      "查一下我的学情",
+      expect.any(Object),
+    );
+    // 流式过程中显示临时回答与工具卡，提交按钮禁用并显示正在思考
+    expect(wrapper.text()).toContain("正在整理学情");
+    expect(wrapper.text()).toContain("已提交练习 1 次");
+    expect(wrapper.find(".assistant-send").text()).toBe("正在思考…");
+    expect(wrapper.find(".assistant-send").attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".assistant-thinking").exists()).toBe(false);
+
+    releaseStream?.();
+    await flushPromises();
+    expect(seenOptions?.onEvent).toBeTypeOf("function");
+    expect(wrapper.text()).toContain("正在整理学情，已完成。");
+    expect(wrapper.text()).toContain("第 1 / 5 轮");
+    expect(wrapper.find("#assistant-input").element).toHaveProperty("value", "");
+    expect(wrapper.find(".assistant-send").text()).toBe("发送");
+    expect(assistantApi.getConversation).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).not.toContain("0.001");
+  });
+
+  it("发送失败时用 alert 显示错误并保留输入", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "已有会话" });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation),
+    );
+    vi.mocked(assistantApi.streamAssistantMessage).mockRejectedValue(
+      new ApiError(503, "LLM_TEMPORARY_FAILURE", "模型服务暂时不可用，请稍后重试"),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.find("#assistant-input").setValue("帮我找一下循环的题");
+    await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      "模型服务暂时不可用，请稍后重试",
+    );
+    expect(wrapper.find("#assistant-input").element).toHaveProperty(
+      "value",
+      "帮我找一下循环的题",
+    );
+    expect(wrapper.find(".assistant-send").attributes("disabled")).toBeUndefined();
+  });
+
+  it("发送卡片可确认并在执行中禁用按钮，完成后展示任务结果", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "生成练习" });
+    const detail = makeDetail(conversation, [
+      makeMessage({
+        id: "m1",
+        seq: 1,
+        role: "assistant",
+        content: "请确认是否执行“生成 8 道练习题”。",
+        tool_calls: [makeToolCall(confirmCard)],
+      }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(detail);
+    let resolveConfirm: ((record: AssistantToolCallRecord) => void) | undefined;
+    vi.mocked(assistantApi.confirmToolCall).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveConfirm = resolve;
+        }),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain("等待确认");
+    expect(wrapper.text()).toContain("生成 8 道练习题");
+
+    await wrapper.find(".assistant-confirm-btn").trigger("click");
+    await vi.waitFor(() =>
+      expect(assistantApi.confirmToolCall).toHaveBeenCalledWith("call-1", true),
+    );
+    expect(wrapper.find(".assistant-confirm-btn").text()).toBe("正在执行…");
+    expect(wrapper.find(".assistant-confirm-btn").attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".assistant-cancel-btn").attributes("disabled")).toBeDefined();
+
+    resolveConfirm?.(
+      makeToolCall(
+        {
+          type: "generation_task",
+          status: "succeeded",
+          task_id: "t-1",
+          exercise_id: "e-1",
+          task_status: "pending",
+          item_count: 8,
+          model_source: "official",
+          model: "deepseek-flash",
+          progress_url: "/generate?task=t-1",
+          exercise_url: "/exercises/e-1",
+        },
+        { status: "succeeded", confirmed_at: "2026-12-24T00:01:00Z" },
+      ),
+    );
+    await flushPromises();
+    expect(wrapper.text()).toContain("已创建生成任务");
+    expect(wrapper.find("a[data-to='/generate?task=t-1']").exists()).toBe(true);
+    expect(wrapper.find(".assistant-confirm-btn").exists()).toBe(false);
+  });
+
+  it("取消确认后展示已取消结果", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "取消练习" });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation, [
+        makeMessage({
+          id: "m1",
+          seq: 1,
+          role: "assistant",
+          content: "请确认",
+          tool_calls: [makeToolCall(confirmCard)],
+        }),
+      ]),
+    );
+    vi.mocked(assistantApi.confirmToolCall).mockResolvedValue(
+      makeToolCall(
+        { type: "result", status: "rejected", message: "已取消本次操作" },
+        { status: "rejected", confirmed_at: "2026-12-24T00:01:00Z" },
+      ),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.find(".assistant-cancel-btn").trigger("click");
+    await flushPromises();
+    expect(assistantApi.confirmToolCall).toHaveBeenCalledWith("call-1", false);
+    expect(wrapper.text()).toContain("已取消本次操作");
+  });
+
+  it("删除会话需要行内二次确认，删除当前会话后选中下一条", async () => {
+    const first = makeConversation({ id: "conv-1", title: "第一个会话" });
+    const second = makeConversation({ id: "conv-2", title: "第二个会话" });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [first, second],
+      total: 2,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation)
+      .mockResolvedValueOnce(makeDetail(first))
+      .mockResolvedValueOnce(makeDetail(second));
+    vi.mocked(assistantApi.deleteConversation).mockResolvedValue();
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-chat__title-wrap h2").text()).toBe("第一个会话");
+
+    await wrapper.find(".assistant-conv-delete").trigger("click");
+    expect(assistantApi.deleteConversation).not.toHaveBeenCalled();
+    const confirmButton = wrapper
+      .findAll(".assistant-conv-side button")
+      .find((button) => button.text() === "确认删除")!;
+    await confirmButton.trigger("click");
+    await flushPromises();
+    expect(assistantApi.deleteConversation).toHaveBeenCalledWith("conv-1");
+    expect(assistantApi.getConversation).toHaveBeenLastCalledWith("conv-2");
+    expect(wrapper.find(".assistant-chat__title-wrap h2").text()).toBe("第二个会话");
+    expect(wrapper.findAll(".assistant-conv-item")).toHaveLength(1);
+  });
+
+  it("会话达到轮次上限后禁用输入并提示新建会话", async () => {
+    const ended = makeConversation({
+      id: "conv-1",
+      title: "已结束会话",
+      status: "ended",
+      turn_count: 5,
+      ended_at: "2026-12-24T00:05:00Z",
+    });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [ended],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(ended, [
+        makeMessage({ id: "m1", seq: 1, role: "assistant", content: "历史回答" }),
+      ]),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain("本轮会话已达上限，请新建会话继续。");
+    expect(wrapper.text()).toContain("第 5 / 5 轮");
+    expect(wrapper.find("#assistant-input").attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".assistant-send").attributes("disabled")).toBeDefined();
+    expect(wrapper.text()).toContain("历史回答");
+  });
+
+  it("新建会话达到每日上限时展示 alert 错误", async () => {
+    vi.mocked(assistantApi.createConversation).mockRejectedValue(
+      new ApiError(429, "ASSISTANT_DAILY_LIMIT_REACHED", "今日新建会话数已达上限，请明天再试"),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.find(".assistant-new-btn").trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      "今日新建会话数已达上限，请明天再试",
+    );
+  });
+});

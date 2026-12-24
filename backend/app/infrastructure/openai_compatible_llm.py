@@ -1,8 +1,9 @@
-"""DeepSeek Flash 的 OpenAI 兼容 Chat Completions 适配器。"""
+"""OpenAI 兼容 Chat Completions 适配器（官方 DeepSeek 与用户自定义接口）。"""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 
 import httpx
@@ -12,26 +13,77 @@ from app.application.llm_ports import (
     LlmMessage,
     LlmPermanentError,
     LlmResult,
+    LlmToolCall,
     LlmTransientError,
     LlmUsage,
 )
 from app.core.config import Settings
 
+MAX_RESPONSE_BYTES = 1_048_576
+
 
 class OpenAICompatibleLlmProvider:
     def __init__(
         self,
-        settings: Settings,
+        settings: Settings | None = None,
         *,
         client: httpx.AsyncClient | None = None,
+        api_base: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        timeout_seconds: float | None = None,
+        is_official: bool | None = None,
+        max_concurrency: int | None = None,
     ) -> None:
         self._settings = settings
+        if api_base is None:
+            if settings is None:
+                raise ValueError("api_base is required without settings")
+            api_base = settings.llm_api_base
+        if api_key is None:
+            api_key = self._settings_api_key()
+        if model is None:
+            if settings is None:
+                raise ValueError("model is required without settings")
+            model = settings.llm_model
+        if timeout_seconds is None:
+            timeout_seconds = settings.llm_timeout_seconds if settings is not None else 30.0
+        self._api_base = api_base.rstrip("/")
+        self._api_key = api_key
+        self._model = model
+        self._timeout_seconds = timeout_seconds
+        self._is_official = bool(settings is not None) if is_official is None else is_official
         self._owns_client = client is None
-        self._client = client or httpx.AsyncClient(
-            base_url=settings.llm_api_base.rstrip("/"),
-            timeout=settings.llm_timeout_seconds,
+        if client is None:
+            if self._is_official:
+                self._client = httpx.AsyncClient(
+                    timeout=timeout_seconds,
+                    follow_redirects=False,
+                )
+            else:
+                self._client = httpx.AsyncClient(
+                    timeout=timeout_seconds,
+                    follow_redirects=False,
+                    trust_env=False,
+                )
+        else:
+            self._client = client
+        concurrency = (
+            max_concurrency
+            if max_concurrency is not None
+            else (settings.llm_max_concurrency if settings is not None else 2)
         )
-        self._semaphore = asyncio.Semaphore(settings.llm_max_concurrency)
+        self._semaphore = asyncio.Semaphore(max(1, concurrency))
+
+    def _settings_api_key(self) -> str:
+        if self._settings is None:
+            return ""
+        configured = self._settings.llm_api_key
+        return (
+            configured.get_secret_value()
+            if isinstance(configured, SecretStr)
+            else str(configured or "")
+        )
 
     async def chat(
         self,
@@ -41,42 +93,66 @@ class OpenAICompatibleLlmProvider:
         temperature: float,
         response_format: dict[str, object] | None,
         timeout_seconds: float,
+        tools: tuple[dict[str, object], ...] | None = None,
+        tool_choice: str | dict[str, object] | None = None,
+        max_tokens: int | None = None,
     ) -> LlmResult:
         del feature
-        raw_key = self._api_key()
+        if not self._api_key:
+            raise LlmPermanentError("未配置 LLM API 密钥")
         payload: dict[str, object] = {
-            "model": "deepseek-flash",
-            "messages": [
-                {"role": message.role, "content": message.content}
-                for message in messages
-            ],
+            "model": self._model,
+            "messages": [self._message_payload(message) for message in messages],
             "temperature": temperature,
-            "thinking": {"type": "disabled"},
         }
+        if self._is_official:
+            payload["thinking"] = {"type": "disabled"}
         if response_format is not None:
             payload["response_format"] = response_format
+        if tools is not None:
+            payload["tools"] = list(tools)
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
 
         async with self._semaphore:
             started = time.perf_counter()
             try:
-                response = await self._client.post(
-                    f"{self._settings.llm_api_base.rstrip('/')}/chat/completions",
-                    headers={"Authorization": f"Bearer {raw_key}"},
+                async with self._client.stream(
+                    "POST",
+                    f"{self._api_base}/chat/completions",
+                    headers={"Authorization": f"Bearer {self._api_key}"},
                     json=payload,
                     timeout=timeout_seconds,
-                )
+                ) as response:
+                    status_code = response.status_code
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > MAX_RESPONSE_BYTES:
+                            raise LlmPermanentError("模型响应内容过大")
+                        chunks.append(chunk)
+            except LlmPermanentError:
+                raise
             except httpx.TimeoutException:
                 raise LlmTransientError("LLM 请求超时") from None
             except httpx.HTTPError:
                 raise LlmTransientError("LLM 网络请求失败") from None
         latency_ms = max(0, round((time.perf_counter() - started) * 1000))
 
-        if response.status_code == 429 or response.status_code >= 500:
+        if status_code == 429:
+            raise LlmTransientError("LLM 服务请求限流")
+        if status_code >= 500:
             raise LlmTransientError("LLM 服务暂时不可用")
-        if response.status_code >= 400:
+        if status_code >= 400:
             raise LlmPermanentError("LLM 服务拒绝请求，请检查模型配置")
         try:
-            body = response.json()
+            body = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise LlmPermanentError("LLM 响应格式无效") from None
+        try:
             if not isinstance(body, dict):
                 raise ValueError("响应必须是对象")
             choices = body.get("choices")
@@ -88,7 +164,12 @@ class OpenAICompatibleLlmProvider:
             message = first.get("message")
             if not isinstance(message, dict):
                 raise ValueError("缺少 assistant 消息")
+            tool_calls = self._parse_tool_calls(message.get("tool_calls"))
             content = message.get("content")
+            if content is None:
+                if not tool_calls:
+                    raise ValueError("模型文本无效")
+                content = ""
             if not isinstance(content, str):
                 raise ValueError("模型文本无效")
             usage = self._parse_usage(body.get("usage"))
@@ -103,22 +184,56 @@ class OpenAICompatibleLlmProvider:
 
         return LlmResult(
             text=content,
-            model=response_model or self._settings.llm_model,
+            model=response_model or self._model,
             usage=usage,
             latency_ms=latency_ms,
             provider_request_id=request_id,
+            tool_calls=tool_calls,
         )
 
-    def _api_key(self) -> str:
-        configured = self._settings.llm_api_key
-        raw_key = (
-            configured.get_secret_value()
-            if isinstance(configured, SecretStr)
-            else str(configured or "")
-        )
-        if not raw_key:
-            raise LlmPermanentError("未配置 LLM API 密钥")
-        return raw_key
+    @staticmethod
+    def _message_payload(message: LlmMessage) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "role": message.role,
+            "content": message.content,
+        }
+        if message.role == "tool" and message.tool_call_id is not None:
+            payload["tool_call_id"] = message.tool_call_id
+        if message.tool_calls:
+            payload["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+                for call in message.tool_calls
+            ]
+        return payload
+
+    @staticmethod
+    def _parse_tool_calls(value: object) -> tuple[LlmToolCall, ...]:
+        if value is None:
+            return ()
+        if not isinstance(value, list):
+            raise ValueError("tool_calls 无效")
+        parsed: list[LlmToolCall] = []
+        for entry in value:
+            if not isinstance(entry, dict):
+                raise ValueError("tool_call 无效")
+            call_id = entry.get("id")
+            function = entry.get("function")
+            if not isinstance(call_id, str) or not call_id.strip():
+                raise ValueError("tool_call id 无效")
+            if len(call_id) > 128 or not isinstance(function, dict):
+                raise ValueError("tool_call function 无效")
+            name = function.get("name")
+            arguments = function.get("arguments")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("tool_call name 无效")
+            if len(name) > 64 or not isinstance(arguments, str):
+                raise ValueError("tool_call arguments 无效")
+            parsed.append(LlmToolCall(id=call_id, name=name, arguments=arguments))
+        return tuple(parsed)
 
     @staticmethod
     def _parse_usage(value: object) -> LlmUsage | None:

@@ -14,12 +14,14 @@ from app.application.auth_ports import Clock
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
 from app.interfaces.http import (
+    assistant,
     auth,
     exercises,
     generation,
     knowledge,
     knowledge_base,
     mastery,
+    model_settings,
     preset_papers,
     recommendations,
     review,
@@ -109,6 +111,8 @@ def create_app(
     app.include_router(preset_papers.questions_router, prefix="/api/v1")
     app.include_router(wrong_review.router, prefix="/api/v1")
     app.include_router(variants_http.router, prefix="/api/v1")
+    app.include_router(model_settings.router, prefix="/api/v1")
+    app.include_router(assistant.router, prefix="/api/v1")
 
     @app.get("/healthz", response_model=HealthResponse)
     async def health() -> HealthResponse:

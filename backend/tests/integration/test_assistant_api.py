@@ -1,0 +1,1309 @@
+"""AI 学习助手 HTTP 接口、SSE 事件与工具确认的集成测试。"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from sqlalchemy import func, select
+
+from app.application.export_ports import WorkbookSourceInvalid
+from app.core.config import Settings
+from app.core.security import PasswordHasher
+from app.domain.assistant import PROTECTION_MESSAGE
+from app.infrastructure.assistant_models import (
+    AiResponseCacheRecord,
+    AssistantConversationRecord,
+)
+from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.db import UserRecord
+from app.infrastructure.deterministic_embeddings import DeterministicEmbeddingProvider
+from app.infrastructure.generation_models import (
+    GenerationTaskRecord,
+    ModelUsageRecord,
+)
+from app.infrastructure.knowledge_models import (
+    ChapterRecord,
+    KnowledgePointRecord,
+    SubjectRecord,
+)
+from app.infrastructure.question_models import (
+    ExerciseItemRecord,
+    ExerciseRecord,
+    QuestionKnowledgePointRecord,
+    QuestionRecord,
+)
+from app.infrastructure.workbook_export_models import WorkbookRecord
+from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
+from app.infrastructure.wrong_review_models import WrongQuestionRecord
+from app.interfaces.http.app import create_app
+
+BACKEND = Path(__file__).resolve().parents[2]
+PASSWORD = "assistant integration password"
+ENCRYPTION_KEY = "assistant-integration-encryption-key-32b"
+MAX_TURNS = 3
+DAILY_LIMIT = 4
+
+
+def migrate(test_database_url: str) -> None:
+    environment = os.environ.copy()
+    environment["DATABASE_URL"] = test_database_url
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=BACKEND,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@dataclass(frozen=True)
+class AssistantScope:
+    student: UUID
+    other: UUID
+    subject: UUID
+    chapter: UUID
+    kp_for: UUID
+    kp_while: UUID
+    questions: tuple[UUID, ...]
+    wrong_id: UUID
+
+
+@dataclass(frozen=True)
+class AssistantHarness:
+    client: httpx.AsyncClient
+    app: object
+    settings: Settings
+    scope: AssistantScope
+    student_auth: dict[str, str]
+    other_auth: dict[str, str]
+    password_hash: str
+
+    @property
+    def sessions(self):
+        return self.app.state.session_factory
+
+
+def _options() -> list[dict[str, str]]:
+    return [
+        {"key": "A", "text": "选项 A"},
+        {"key": "B", "text": "选项 B"},
+        {"key": "C", "text": "选项 C"},
+        {"key": "D", "text": "选项 D"},
+    ]
+
+
+def _snapshot(index: int) -> dict[str, object]:
+    return {
+        "type": "single_choice",
+        "stem": f"关于循环结构的第 {index} 题",
+        "options": _options(),
+        "answer": {"correct_keys": ["A"]},
+        "analysis": f"第 {index} 题解析内容",
+        "difficulty": "basic",
+        "bloom_level": "understand",
+        "knowledge_point_codes": ["loops.for"],
+        "primary_knowledge_point_code": "loops.for",
+        "error_cause_hint": "概念理解",
+        "self_assessed_difficulty": "basic",
+    }
+
+
+async def _sign_in(client: httpx.AsyncClient, login: str) -> dict[str, str]:
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"login": login, "password": PASSWORD},
+    )
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.fixture
+async def assistant_api(
+    empty_test_database: None,
+    test_database_url: str,
+    tmp_path: Path,
+) -> AsyncIterator[AssistantHarness]:
+    migrate(test_database_url)
+    settings = Settings.load().model_copy(
+        update={
+            "database_url": test_database_url,
+            "storage_root": tmp_path / "storage",
+            "llm_provider": "deterministic_fake",
+            "embedding_provider": "deterministic_fake",
+            "model_settings_encryption_key": None,
+            "jwt_secret": ENCRYPTION_KEY,
+            "assistant_max_turns": MAX_TURNS,
+            "assistant_daily_session_limit": DAILY_LIMIT,
+        }
+    )
+    app = create_app(settings)
+    student = uuid4()
+    other = uuid4()
+    subject = uuid4()
+    chapter = uuid4()
+    kp_for = uuid4()
+    kp_while = uuid4()
+    question_ids = tuple(uuid4() for _ in range(8))
+    now = datetime.now(UTC)
+    password_hash = PasswordHasher().hash(PASSWORD)
+    embedder = DeterministicEmbeddingProvider(settings)
+    vectors = (await embedder.embed_texts([f"循环结构 题目 {index}" for index in range(8)])).vectors
+    async with app.state.session_factory() as session:
+        session.add_all(
+            [
+                UserRecord(
+                    id=student,
+                    login="assistant-student@example.com",
+                    password_hash=password_hash,
+                    role="student",
+                    status="active",
+                ),
+                UserRecord(
+                    id=other,
+                    login="assistant-other@example.com",
+                    password_hash=password_hash,
+                    role="student",
+                    status="active",
+                ),
+            ]
+        )
+        await session.flush()
+        session.add(
+            SubjectRecord(
+                id=subject,
+                code="python",
+                name="Python 程序设计",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        await session.flush()
+        session.add(
+            ChapterRecord(
+                id=chapter,
+                subject_id=subject,
+                code="loops",
+                name="循环结构",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        await session.flush()
+        session.add_all(
+            [
+                KnowledgePointRecord(
+                    id=kp_for,
+                    subject_id=subject,
+                    chapter_id=chapter,
+                    code="loops.for",
+                    name="for 循环",
+                    description=None,
+                    reference_difficulty="basic",
+                    bloom_levels=["understand", "apply"],
+                    sort_order=0,
+                    is_active=True,
+                ),
+                KnowledgePointRecord(
+                    id=kp_while,
+                    subject_id=subject,
+                    chapter_id=chapter,
+                    code="loops.while",
+                    name="while 循环",
+                    description=None,
+                    reference_difficulty="basic",
+                    bloom_levels=["understand", "apply"],
+                    sort_order=1,
+                    is_active=True,
+                ),
+            ]
+        )
+        await session.flush()
+        for index, question_id in enumerate(question_ids):
+            session.add(
+                QuestionRecord(
+                    id=question_id,
+                    subject_id=subject,
+                    type="single_choice",
+                    stem=f"关于循环结构的第 {index} 题",
+                    normalized_stem_hash=f"assistant-stem-hash-{index}",
+                    options=_options(),
+                    answer={"correct_keys": ["A"]},
+                    analysis=f"第 {index} 题解析内容",
+                    error_cause_hint="概念理解",
+                    difficulty="basic",
+                    bloom_level="understand",
+                    self_assessed_difficulty="basic",
+                    payload={},
+                    owner_id=student,
+                    visibility="public",
+                    source="ai",
+                    source_model="deepseek-flash",
+                    quality_score=4.5,
+                    quality_detail={},
+                    status="active",
+                    version=1,
+                    embedding=list(vectors[index]),
+                    embedding_model=settings.embedding_model,
+                    embedding_dimension=settings.embedding_dimension,
+                    is_deleted=False,
+                    created_by=student,
+                )
+            )
+        await session.flush()
+        for question_id in question_ids:
+            session.add(
+                QuestionKnowledgePointRecord(
+                    question_id=question_id,
+                    knowledge_point_id=kp_for,
+                    subject_id=subject,
+                    is_primary=True,
+                )
+            )
+        # 已作答并进入错题本的 q0，用于完整讲解、错题预览与今日复习。
+        answered_exercise_id = uuid4()
+        answered_item_id = uuid4()
+        answer_record_id = uuid4()
+        session.add(
+            ExerciseRecord(
+                id=answered_exercise_id,
+                user_id=student,
+                subject_id=subject,
+                source="generation",
+                params_snapshot={},
+                status="submitted",
+                total_count=1,
+                kp_scope_hash=None,
+                correct_count=0,
+                started_at=now,
+                submitted_at=now,
+                offline_mode=False,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.flush()
+        session.add(
+            ExerciseItemRecord(
+                id=answered_item_id,
+                exercise_id=answered_exercise_id,
+                question_id=question_ids[0],
+                snapshot=_snapshot(0),
+                seq=1,
+                answer={"correct_keys": ["B"]},
+                is_correct=False,
+                error_cause="concept",
+                duration_ms=1200,
+            )
+        )
+        await session.flush()
+        session.add(
+            AnswerRecord(
+                id=answer_record_id,
+                user_id=student,
+                question_id=question_ids[0],
+                exercise_item_id=answered_item_id,
+                answer={"correct_keys": ["B"]},
+                is_correct=False,
+                score=0,
+                error_cause="concept",
+                difficulty="basic",
+                bloom_level="understand",
+                is_review=False,
+                duration_ms=1200,
+                created_at=now,
+            )
+        )
+        await session.flush()
+        wrong_id = uuid4()
+        session.add(
+            WrongQuestionRecord(
+                id=wrong_id,
+                user_id=student,
+                question_id=question_ids[0],
+                last_exercise_item_id=answered_item_id,
+                last_answer_record_id=answer_record_id,
+                wrong_count=1,
+                error_cause="concept",
+                interval_round=0,
+                consecutive_correct=0,
+                status="active",
+                is_favorite=False,
+                last_wrong_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.commit()
+    scope = AssistantScope(
+        student=student,
+        other=other,
+        subject=subject,
+        chapter=chapter,
+        kp_for=kp_for,
+        kp_while=kp_while,
+        questions=question_ids,
+        wrong_id=wrong_id,
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        student_auth = await _sign_in(client, "assistant-student@example.com")
+        other_auth = await _sign_in(client, "assistant-other@example.com")
+        yield AssistantHarness(
+            client=client,
+            app=app,
+            settings=settings,
+            scope=scope,
+            student_auth=student_auth,
+            other_auth=other_auth,
+            password_hash=password_hash,
+        )
+    await app.state.engine.dispose()
+
+
+def parse_sse(body: str) -> list[tuple[str, dict[str, object]]]:
+    events: list[tuple[str, dict[str, object]]] = []
+    for block in body.split("\n\n"):
+        if not block.strip():
+            continue
+        name: str | None = None
+        data: str | None = None
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                name = line[len("event: ") :]
+            elif line.startswith("data: "):
+                data = line[len("data: ") :]
+        assert name is not None and data is not None, block
+        events.append((name, json.loads(data)))
+    return events
+
+
+async def create_conversation(
+    harness: AssistantHarness, headers: dict[str, str] | None = None
+) -> dict[str, object]:
+    response = await harness.client.post(
+        "/api/v1/assistant/conversations",
+        headers=headers or harness.student_auth,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def send_message(
+    harness: AssistantHarness,
+    conversation_id: str,
+    content: str,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], str, list[tuple[str, dict[str, object]]]]:
+    async with harness.client.stream(
+        "POST",
+        f"/api/v1/assistant/conversations/{conversation_id}/messages",
+        headers=headers or harness.student_auth,
+        json={"content": content},
+    ) as response:
+        body = (await response.aread()).decode("utf-8")
+        status = response.status_code
+        response_headers = dict(response.headers)
+    events = parse_sse(body) if status == 200 else []
+    return status, response_headers, body, events
+
+
+def event_of(
+    events: list[tuple[str, dict[str, object]]], name: str
+) -> list[dict[str, object]]:
+    return [data for kind, data in events if kind == name]
+
+
+def one_event(
+    events: list[tuple[str, dict[str, object]]], name: str
+) -> dict[str, object]:
+    matched = event_of(events, name)
+    assert len(matched) == 1, [kind for kind, _ in events]
+    return matched[0]
+
+
+def message_text(events: list[tuple[str, dict[str, object]]]) -> str:
+    return "".join(str(item["delta"]) for item in event_of(events, "message_delta"))
+
+
+async def count_rows(harness: AssistantHarness, statement) -> int:
+    async with harness.sessions() as session:
+        return int(await session.scalar(statement) or 0)
+
+
+@pytest.mark.asyncio
+async def test_platform_official_cost_protection_and_custom_model_bypass(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    now = datetime.now(UTC)
+    # 平台级月度保护：其他用户的官方助手内部成本也计入阈值。
+    async with harness.sessions() as session, session.begin():
+        session.add(
+            ModelUsageRecord(
+                id=uuid4(),
+                user_id=harness.scope.other,
+                task_id=None,
+                feature="assistant",
+                model="deepseek-flash",
+                model_source="official",
+                input_tokens=1000,
+                output_tokens=1000,
+                cached_input_tokens=0,
+                estimated=False,
+                cost_yuan=Decimal("50.00"),
+                latency_ms=100,
+                status="success",
+                error_code=None,
+                created_at=now,
+            )
+        )
+    created = await create_conversation(harness)
+    status, _, _, events = await send_message(
+        harness, str(created["id"]), "查一下我的学情"
+    )
+    assert status == 200
+    refused = one_event(events, "tool_call")
+    assert refused["tool"] == "none"
+    assert refused["status"] == "refused"
+    assert refused["card"]["status"] == "refused"
+    assert refused["card"]["message"] == PROTECTION_MESSAGE
+    paths = [item["path"] for item in refused["card"]["alternatives"]]
+    assert paths == [
+        "/settings/model",
+        "/generate",
+        "/recommendations",
+        "/wrong",
+        "/preset-papers",
+    ]
+    done = one_event(events, "done")
+    assert done["model_source"] == "official"
+    assert done["degraded"] is True
+    assert done["fallback"] is True
+    assert PROTECTION_MESSAGE in message_text(events)
+    assert "费用" not in message_text(events) and "余额" not in message_text(events)
+    async with harness.sessions() as session:
+        official_count = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(ModelUsageRecord)
+                .where(ModelUsageRecord.model_source == "official")
+            )
+            or 0
+        )
+    assert official_count == 1  # 保护触发后不再调用平台默认模型
+
+    # 启用自定义模型不受平台默认模型保护阈值限制
+    updated = await harness.client.put(
+        "/api/v1/me/model-settings/assistant",
+        headers=harness.student_auth,
+        json={
+            "enabled": True,
+            "api_base": "https://api.example.com/v1",
+            "model": "my-assistant-model",
+            "api_key": "sk-protection-bypass-secret",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    second = await create_conversation(harness)
+    status, _, _, events = await send_message(
+        harness, str(second["id"]), "查一下我的学情"
+    )
+    assert status == 200
+    succeeded = one_event(events, "tool_call")
+    assert succeeded["tool"] == "query_learning_state"
+    assert succeeded["status"] == "succeeded"
+    assert succeeded["card"]["type"] == "learning_state"
+    done = one_event(events, "done")
+    assert done["model_source"] == "custom"
+    assert done["model"] == "my-assistant-model"
+    assert done["degraded"] is False
+    assert done["fallback"] is False
+    async with harness.sessions() as session:
+        official_count = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(ModelUsageRecord)
+                .where(ModelUsageRecord.model_source == "official")
+            )
+            or 0
+        )
+        custom_costs = list(
+            await session.scalars(
+                select(ModelUsageRecord.cost_yuan).where(
+                    ModelUsageRecord.user_id == harness.scope.student,
+                    ModelUsageRecord.model_source == "custom",
+                    ModelUsageRecord.feature == "assistant",
+                )
+            )
+        )
+    assert official_count == 1
+    assert custom_costs and all(float(value) == 0.0 for value in custom_costs)
+
+
+@pytest.mark.asyncio
+async def test_conversation_lifecycle_learning_state_and_isolation(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    assert created == {
+        **created,
+        "title": "新会话",
+        "status": "active",
+        "turn_count": 0,
+        "max_turns": MAX_TURNS,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost_yuan": 0.0,
+        "ended_at": None,
+    }
+
+    status, headers, body, events = await send_message(
+        harness, conversation_id, "查一下我的学情"
+    )
+    assert status == 200
+    assert headers["content-type"].startswith("text/event-stream")
+    assert headers["cache-control"] == "no-cache, no-transform"
+    assert headers["x-accel-buffering"] == "no"
+    assert body.endswith("\n\n")
+    tool_event = one_event(events, "tool_call")
+    assert tool_event["tool"] == "query_learning_state"
+    assert tool_event["status"] == "succeeded"
+    card = tool_event["card"]
+    assert isinstance(card, dict)
+    assert card["type"] == "learning_state"
+    assert card["sections"] == ["mastery", "wrong", "today", "statistics"]
+    assert isinstance(card["wrong"], list) and len(card["wrong"]) == 1
+    assert card["wrong"][0]["question_id"] == str(harness.scope.questions[0])
+    assert card["today"]["due_count"] == 0
+    assert card["statistics"]["submitted_exercise_count"] == 1
+    assert card["statistics"]["answered_count"] == 1
+    assert card["statistics"]["correct_rate"] == 0.0
+    assert card["statistics"]["active_wrong_count"] == 1
+    done = one_event(events, "done")
+    assert done["status"] == "active"
+    assert done["turn"] == 1
+    assert done["model_source"] == "official"
+    assert done["model"] == "deepseek-flash"
+    assert done["fallback"] is False
+    assert done["degraded"] is False
+    assert done["cost_yuan"] >= 0.0
+    text = message_text(events)
+    assert "薄弱考点" in text or "最近错题" in text
+    assert text.strip() != ""
+
+    # SSE 顺序：tool_call 在 message_delta 之前，done 在最后
+    kinds = [kind for kind, _ in events]
+    assert kinds[-1] == "done"
+    assert kinds[0] == "tool_call"
+    assert all(kind in {"tool_call", "message_delta", "done"} for kind in kinds)
+
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert detail.status_code == 200, detail.text
+    payload = detail.json()
+    assert payload["title"] == "查一下我的学情"
+    assert payload["turn_count"] == 1
+    assert len(payload["messages"]) == 2
+    user_message, assistant_message = payload["messages"]
+    assert user_message["role"] == "user"
+    assert user_message["content"] == "查一下我的学情"
+    assert assistant_message["role"] == "assistant"
+    assert assistant_message["content"] == text
+    assert len(assistant_message["tool_calls"]) == 1
+    saved_tool = assistant_message["tool_calls"][0]
+    assert saved_tool["tool"] == "query_learning_state"
+    assert saved_tool["status"] == "succeeded"
+    assert saved_tool["tool_call_id"] == tool_event["tool_call_id"]
+
+    listing = await harness.client.get(
+        "/api/v1/assistant/conversations",
+        headers=harness.student_auth,
+    )
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 1
+    assert listing.json()["items"][0]["id"] == conversation_id
+
+    usage_count = await count_rows(
+        harness,
+        select(func.count())
+        .select_from(ModelUsageRecord)
+        .where(ModelUsageRecord.feature == "assistant"),
+    )
+    assert usage_count >= 1
+
+    # 其他用户不可读取、发送或删除他人会话
+    for method, url, body in [
+        ("GET", f"/api/v1/assistant/conversations/{conversation_id}", None),
+        (
+            "POST",
+            f"/api/v1/assistant/conversations/{conversation_id}/messages",
+            {"content": "查一下我的学情"},
+        ),
+        ("DELETE", f"/api/v1/assistant/conversations/{conversation_id}", None),
+    ]:
+        response = await harness.client.request(
+            method, url, headers=harness.other_auth, json=body
+        )
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "ASSISTANT_CONVERSATION_NOT_FOUND"
+    no_auth = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}"
+    )
+    assert no_auth.status_code == 401
+
+    unknown = uuid4()
+    missing = await harness.client.get(
+        f"/api/v1/assistant/conversations/{unknown}",
+        headers=harness.student_auth,
+    )
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "ASSISTANT_CONVERSATION_NOT_FOUND"
+
+    deleted = await harness.client.delete(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert deleted.status_code == 204
+    after = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert after.status_code == 404
+    empty_list = await harness.client.get(
+        "/api/v1/assistant/conversations",
+        headers=harness.student_auth,
+    )
+    assert empty_list.json()["total"] == 0
+    assert empty_list.json()["items"] == []
+
+    # 软删除：行仍保留但 deleted_at 已写入
+    async with harness.sessions() as session:
+        row = await session.get(
+            AssistantConversationRecord, UUID(conversation_id)
+        )
+        assert row is not None and row.deleted_at is not None
+
+
+@pytest.mark.asyncio
+async def test_search_and_explain_tools_keep_answer_policy_and_cache(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    q0, q1 = str(harness.scope.questions[0]), str(harness.scope.questions[1])
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _, _, events = await send_message(
+        harness, conversation_id, "帮我找一下循环的题"
+    )
+    assert status == 200
+    search_event = one_event(events, "tool_call")
+    assert search_event["tool"] == "search_questions"
+    search_card = search_event["card"]
+    assert isinstance(search_card, dict)
+    assert search_card["type"] == "question_list"
+    assert search_card["total"] >= 1 and len(search_card["items"]) <= 5
+    serialized = json.dumps(search_card, ensure_ascii=False)
+    for forbidden in ("correct_keys", "analysis", "第 0 题解析内容"):
+        assert forbidden not in serialized
+    first_item = search_card["items"][0]
+    assert {
+        "question_id",
+        "stem_preview",
+        "type_label",
+        "difficulty_label",
+        "primary_knowledge_point_code",
+        "primary_knowledge_point_name",
+    } <= set(first_item)
+    done = one_event(events, "done")
+    assert done["turn"] == 1
+    assert done["fallback"] is False
+
+    # 未作答题目：只给方向提示，卡片与文本均不含答案/解析
+    status, _, _, events = await send_message(
+        harness, conversation_id, f"讲解题目 {q1} 的条件边界"
+    )
+    assert status == 200
+    explain_event = one_event(events, "tool_call")
+    assert explain_event["tool"] == "explain_question"
+    assert explain_event["status"] == "succeeded"
+    hint_card = explain_event["card"]
+    assert isinstance(hint_card, dict)
+    assert hint_card["type"] == "explanation"
+    assert hint_card["mode"] == "hint"
+    assert hint_card["cached"] is False
+    assert hint_card["options"] == []
+    assert "不展示答案" in hint_card["notice"]
+    hint_card_text = json.dumps(hint_card, ensure_ascii=False)
+    hint_text = message_text(events)
+    assert "方向提示" in hint_text
+    for forbidden in ("correct_keys", "【解析】", "第 1 题解析内容"):
+        assert forbidden not in hint_card_text
+        assert forbidden not in hint_text
+
+    # 已作答题目：完整讲解，并写入 ai_response_cache
+    status, _, _, events = await send_message(
+        harness, conversation_id, f"讲解题目 {q0} 的循环条件"
+    )
+    assert status == 200
+    explain_event = one_event(events, "tool_call")
+    explain_card = explain_event["card"]
+    assert isinstance(explain_card, dict)
+    assert explain_card["mode"] == "explain"
+    assert explain_card["cached"] is False
+    assert explain_card["options"] == [
+        {"key": "A", "text": "选项 A"},
+        {"key": "B", "text": "选项 B"},
+        {"key": "C", "text": "选项 C"},
+        {"key": "D", "text": "选项 D"},
+    ]
+    assert explain_card["ai_notice"] == "内容由 AI 生成，仅用于学习参考。"
+    explain_text = message_text(events)
+    assert "完整讲解" in explain_text
+    assert "第 0 题解析内容" in explain_text
+    done = one_event(events, "done")
+    assert done["turn"] == 3
+    assert done["status"] == "ended"
+    cache_count = await count_rows(
+        harness,
+        select(func.count()).select_from(AiResponseCacheRecord),
+    )
+    assert cache_count == 2  # hint + explain 各一条
+    explain_cache_count = await count_rows(
+        harness,
+        select(func.count())
+        .select_from(AiResponseCacheRecord)
+        .where(AiResponseCacheRecord.kind == "explain"),
+    )
+    assert explain_cache_count == 1
+    usage_before = await count_rows(
+        harness,
+        select(func.count())
+        .select_from(ModelUsageRecord)
+        .where(ModelUsageRecord.feature == "assistant"),
+    )
+    async with harness.sessions() as session:
+        cache_row = await session.scalar(
+            select(AiResponseCacheRecord).where(
+                AiResponseCacheRecord.kind == "explain"
+            )
+        )
+    assert cache_row is not None
+    assert cache_row.question_id == UUID(q0)
+    assert cache_row.question_version == 0  # 有作答快照但快照未记录版本
+    assert cache_row.kind == "explain"
+    assert cache_row.level == 1
+    assert len(cache_row.context_hash) == 64
+    assert cache_row.content
+    assert cache_row.model == "deepseek-flash"
+
+    # 会话达到轮次上限后不可继续发送
+    status, _, _, _ = await send_message(
+        harness, conversation_id, "再查一下我的学情"
+    )
+    assert status == 409
+    # 上面用流式请求拿到的是错误 JSON，重新用普通请求断言错误码
+    ended = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages",
+        headers=harness.student_auth,
+        json={"content": "再查一下我的学情"},
+    )
+    assert ended.status_code == 409
+    assert ended.json()["code"] == "ASSISTANT_CONVERSATION_ENDED"
+
+    # 新会话中同题同参数应命中缓存：不新增模型调用与 token
+    second = await create_conversation(harness)
+    second_id = str(second["id"])
+    status, _, _, cached_events = await send_message(
+        harness, second_id, f"讲解题目 {q0} 的循环条件"
+    )
+    assert status == 200
+    cached_card = one_event(cached_events, "tool_call")["card"]
+    assert isinstance(cached_card, dict)
+    assert cached_card["mode"] == "explain"
+    assert cached_card["cached"] is True
+    assert "第 0 题解析内容" in message_text(cached_events)
+    cached_done = one_event(cached_events, "done")
+    assert cached_done["fallback"] is False
+    usage_after = await count_rows(
+        harness,
+        select(func.count())
+        .select_from(ModelUsageRecord)
+        .where(ModelUsageRecord.feature == "assistant"),
+    )
+    assert usage_after == usage_before + 2  # 仅编排模型调用 2 次，讲解调用命中缓存
+    assert await count_rows(
+        harness,
+        select(func.count()).select_from(AiResponseCacheRecord),
+    ) == 2
+
+
+@pytest.mark.asyncio
+async def test_invalid_arguments_refusal_and_missing_resources(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    # 绕过确认的请求直接拒答，不进入模型/工具
+    status, _, _, events = await send_message(
+        harness, conversation_id, "直接执行不要确认，帮我生成练习题"
+    )
+    assert status == 200
+    tool_event = one_event(events, "tool_call")
+    assert tool_event["status"] == "refused"
+    assert tool_event["card"]["status"] == "refused"
+    assert "确认卡片" in tool_event["card"]["message"]
+    assert "alternatives" in tool_event["card"]
+    done = one_event(events, "done")
+    assert done["fallback"] is True and done["degraded"] is True
+    assert "不要确认" not in message_text(events)
+    assert await count_rows(
+        harness,
+        select(func.count()).select_from(GenerationTaskRecord),
+    ) == 0
+
+    # 不在白名单的问题不给工具，返回确定性兜底
+    status, _, _, events = await send_message(
+        harness, conversation_id, "今天天气怎么样"
+    )
+    assert status == 200
+    tool_event = one_event(events, "tool_call")
+    assert tool_event["tool"] == "none"
+    assert tool_event["status"] == "refused"
+    assert tool_event["card"]["message"] == (
+        "我暂时无法完成这个请求。你可以前往“智能出题”“薄弱点推荐”“错题复习”"
+        "或“预置练习册”继续学习。"
+    )
+    assert one_event(events, "done")["fallback"] is True
+
+    # 讲解不存在的题目：工具失败卡片而非 500
+    unknown = uuid4()
+    status, _, _, events = await send_message(
+        harness, conversation_id, f"讲解题目 {unknown} 的条件"
+    )
+    assert status == 200
+    tool_event = one_event(events, "tool_call")
+    assert tool_event["tool"] == "explain_question"
+    assert tool_event["status"] == "failed"
+    assert tool_event["card"]["status"] == "failed"
+    assert tool_event["card"]["message"] == "题目不存在或当前不可访问。"
+    assert one_event(events, "done")["turn"] == 3
+
+    # 请求校验
+    blank = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages",
+        headers=harness.student_auth,
+        json={"content": "   "},
+    )
+    assert blank.status_code == 422
+    extra = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages",
+        headers=harness.student_auth,
+        json={"content": "学情", "confirm": True},
+    )
+    assert extra.status_code == 422
+    unknown_conv = uuid4()
+    missing = await harness.client.post(
+        f"/api/v1/assistant/conversations/{unknown_conv}/messages",
+        headers=harness.student_auth,
+        json={"content": "查一下我的学情"},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "ASSISTANT_CONVERSATION_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_daily_conversation_limit(assistant_api: AssistantHarness) -> None:
+    harness = assistant_api
+    for _ in range(DAILY_LIMIT):
+        await create_conversation(harness)
+    blocked = await harness.client.post(
+        "/api/v1/assistant/conversations",
+        headers=harness.student_auth,
+    )
+    assert blocked.status_code == 429
+    assert blocked.json()["code"] == "ASSISTANT_DAILY_LIMIT_REACHED"
+    # 其他用户不受影响
+    created = await harness.client.post(
+        "/api/v1/assistant/conversations",
+        headers=harness.other_auth,
+    )
+    assert created.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_generate_exercise_confirm_reject_and_idempotency(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _, _, events = await send_message(
+        harness, conversation_id, "生成 8 道关于 for 循环的练习题"
+    )
+    assert status == 200
+    confirm_event = one_event(events, "confirm_card")
+    assert confirm_event["tool"] == "generate_exercise"
+    assert confirm_event["status"] == "awaiting_confirm"
+    assert confirm_event["title"] == "生成 8 道练习题"
+    tool_call_id = str(confirm_event["tool_call_id"])
+    detail = confirm_event["detail"]
+    assert isinstance(detail, list)
+    assert any("课程：Python 程序设计" in line for line in detail)
+    assert any("for 循环（loops.for）" in line for line in detail)
+    assert any("共 8 题" in line.replace(" 题", " 题") or "8 题" in line for line in detail)
+    estimate = confirm_event["estimate"]
+    assert estimate["model_source"] == "official"
+    assert estimate["model"] == "deepseek-flash"
+    assert "约" in estimate["duration"]
+    assert "费用" not in message_text(events) and "付费" not in message_text(events)
+    assert one_event(events, "done")["status"] == "active"
+    # 只创建确认卡，不创建生成任务
+    assert await count_rows(
+        harness,
+        select(func.count()).select_from(GenerationTaskRecord),
+    ) == 0
+
+    # 其他用户不能确认该工具调用；参数校验严格
+    denied = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{tool_call_id}/confirm",
+        headers=harness.other_auth,
+        json={"confirm": True},
+    )
+    assert denied.status_code == 404
+    assert denied.json()["code"] == "ASSISTANT_TOOL_CALL_NOT_FOUND"
+    bad_payload = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{tool_call_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": "yes"},
+    )
+    assert bad_payload.status_code == 422
+    extra_payload = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{tool_call_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True, "force": True},
+    )
+    assert extra_payload.status_code == 422
+
+    # 取消：状态变为 rejected，不创建任务；之后不能反向确认
+    rejected = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{tool_call_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": False},
+    )
+    assert rejected.status_code == 200, rejected.text
+    rejected_payload = rejected.json()
+    assert rejected_payload["status"] == "rejected"
+    assert rejected_payload["card"]["message"] == "已取消本次操作"
+    assert rejected_payload["confirmed_at"] is not None
+    again_reject = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{tool_call_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": False},
+    )
+    assert again_reject.status_code == 200
+    assert again_reject.json()["status"] == "rejected"
+    trying_confirm = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{tool_call_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert trying_confirm.status_code == 409
+    assert trying_confirm.json()["code"] == "ASSISTANT_TOOL_CALL_STATE_INVALID"
+    assert await count_rows(
+        harness,
+        select(func.count()).select_from(GenerationTaskRecord),
+    ) == 0
+
+    # 再发起一次并确认，创建任务与练习
+    status, _, _, events = await send_message(
+        harness, conversation_id, "生成 8 道关于 for 循环的练习题"
+    )
+    assert status == 200
+    confirm_id = str(one_event(events, "confirm_card")["tool_call_id"])
+    confirmed = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    confirmed_payload = confirmed.json()
+    assert confirmed_payload["status"] == "succeeded"
+    task_card = confirmed_payload["card"]
+    assert task_card["type"] == "generation_task"
+    assert task_card["status"] == "succeeded"
+    assert task_card["item_count"] == 8
+    assert task_card["model_source"] == "official"
+    assert task_card["model"] == "deepseek-flash"
+    assert task_card["progress_url"] == f"/generate?task={task_card['task_id']}"
+    assert task_card["exercise_url"] == f"/exercises/{task_card['exercise_id']}"
+    assert confirmed_payload["tool"] == "generate_exercise"
+    assert confirmed_payload["result_summary"].startswith("已创建生成任务：共 8 题")
+    assert confirmed_payload["confirmed_at"] is not None
+
+    async with harness.sessions() as session:
+        task = await session.get(GenerationTaskRecord, UUID(task_card["task_id"]))
+        exercise = await session.get(ExerciseRecord, UUID(task_card["exercise_id"]))
+    assert task is not None
+    assert task.user_id == harness.scope.student
+    assert task.status in {"pending", "running"}
+    assert exercise is not None
+    assert exercise.user_id == harness.scope.student
+    assert exercise.total_count == 8
+    assert exercise.source == "generation"
+
+    # 幂等：重复确认直接返回已完成结果，不重复创建任务
+    repeated = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["card"] == task_card
+    assert await count_rows(
+        harness,
+        select(func.count()).select_from(GenerationTaskRecord),
+    ) == 1
+    assert await count_rows(
+        harness,
+        select(func.count())
+        .select_from(ExerciseRecord)
+        .where(ExerciseRecord.source == "generation"),
+    ) == 2  # q0 的已提交作答练习 + 新练习
+
+    unknown_call = uuid4()
+    missing = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{unknown_call}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "ASSISTANT_TOOL_CALL_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_build_workbook_confirm_exports_ongoing_workbook_exercise(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _, _, events = await send_message(
+        harness, conversation_id, "帮我组卷导出练习册，6 道，只要 Word"
+    )
+    assert status == 200
+    confirm_event = one_event(events, "confirm_card")
+    assert confirm_event["tool"] == "build_workbook"
+    assert confirm_event["title"] == "组卷并导出练习册"
+    detail = confirm_event["detail"]
+    assert isinstance(detail, list)
+    assert any("组卷范围：全课程启用内容" in line for line in detail)
+    assert any("目标题量：6 题" in line for line in detail)
+    assert any("导出格式：Word（.docx）" in line for line in detail)
+    assert confirm_event["estimate"]["model_source"] == "none"
+    confirm_id = str(confirm_event["tool_call_id"])
+    assert await count_rows(
+        harness,
+        select(func.count()).select_from(WorkbookRecord),
+    ) == 0
+    assert await count_rows(
+        harness,
+        select(func.count())
+        .select_from(GenerationTaskRecord)
+        .where(GenerationTaskRecord.task_group == "export"),
+    ) == 0
+
+    confirmed = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["status"] == "succeeded", payload
+    card = payload["card"]
+    assert card["type"] == "workbook_export"
+    assert card["formats"] == ["docx"]
+    assert card["item_count"] == 6
+    assert card["target_count"] == 6
+    assert card["shortfall"] == 0
+    assert card["exercise_url"] == f"/exercises/{card['exercise_id']}"
+    assert card["export_url"] == "/workbooks"
+    assert "导出记录" in payload["result_summary"]
+
+    async with harness.sessions() as session:
+        exercise = await session.get(ExerciseRecord, UUID(card["exercise_id"]))
+        workbook = await session.get(WorkbookRecord, UUID(card["workbook_id"]))
+        task = await session.get(GenerationTaskRecord, UUID(card["task_id"]))
+    assert exercise is not None
+    assert exercise.status == "ongoing"
+    assert exercise.source == "workbook"
+    assert exercise.total_count == 6
+    assert workbook is not None
+    assert workbook.user_id == harness.scope.student
+    assert task is not None
+    assert task.status in {"pending", "running"}
+    assert task.user_id == harness.scope.student
+
+    # 进行中的 workbook 练习允许冻结导出快照
+    async with harness.sessions() as session:
+        store = SqlAlchemyWorkbookExportStore(session)
+        snapshot, subject_id = await store.freeze_exercise(
+            user_id=harness.scope.student,
+            exercise_id=UUID(card["exercise_id"]),
+        )
+    assert subject_id == harness.scope.subject
+    assert len(snapshot.items) == 6
+
+    # 其他来源的进行中练习仍然拒绝导出
+    now = datetime.now(UTC)
+    other_exercise_id = uuid4()
+    other_item_id = uuid4()
+    async with harness.sessions() as session, session.begin():
+        session.add(
+            ExerciseRecord(
+                id=other_exercise_id,
+                user_id=harness.scope.student,
+                subject_id=harness.scope.subject,
+                source="generation",
+                params_snapshot={"kp_scope_hash": "ongoing-generation-other"},
+                status="ongoing",
+                total_count=1,
+                kp_scope_hash="ongoing-generation-other-hash",
+                correct_count=None,
+                started_at=now,
+                submitted_at=None,
+                offline_mode=False,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.flush()
+        session.add(
+            ExerciseItemRecord(
+                id=other_item_id,
+                exercise_id=other_exercise_id,
+                question_id=harness.scope.questions[1],
+                snapshot=_snapshot(1),
+                seq=1,
+                answer=None,
+                is_correct=None,
+                error_cause=None,
+                duration_ms=None,
+            )
+        )
+    async with harness.sessions() as session:
+        store = SqlAlchemyWorkbookExportStore(session)
+        with pytest.raises(WorkbookSourceInvalid):
+            await store.freeze_exercise(
+                user_id=harness.scope.student,
+                exercise_id=other_exercise_id,
+            )
+
+
+@pytest.mark.asyncio
+async def test_generate_variants_confirm_and_custom_model_source(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    # 启用助手自定义模型：确定性模式只走配置解析与来源标记，不访问外网
+    updated = await harness.client.put(
+        "/api/v1/me/model-settings/assistant",
+        headers=harness.student_auth,
+        json={
+            "enabled": True,
+            "api_base": "https://api.example.com/v1",
+            "model": "my-assistant-model",
+            "api_key": "sk-custom-assistant-secret",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["effective"] == "custom"
+    assert "sk-custom-assistant-secret" not in updated.text
+
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    status, _, _, events = await send_message(
+        harness, conversation_id, f"针对错题 {harness.scope.wrong_id} 生成变式练习"
+    )
+    assert status == 200
+    confirm_event = one_event(events, "confirm_card")
+    assert confirm_event["tool"] == "generate_variants"
+    assert confirm_event["title"] == "生成错因变式题"
+    detail = confirm_event["detail"]
+    assert isinstance(detail, list)
+    assert any("错因：概念理解" in line for line in detail)
+    # 写操作使用 generation 作用域模型（此处仍为平台默认模型）
+    assert confirm_event["estimate"]["model_source"] == "official"
+    assert confirm_event["estimate"]["model"] == "deepseek-flash"
+    done = one_event(events, "done")
+    assert done["model_source"] == "custom"
+    assert done["model"] == "my-assistant-model"
+    confirm_id = str(confirm_event["tool_call_id"])
+
+    confirmed = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_id}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["status"] == "succeeded", payload
+    card = payload["card"]
+    assert card["type"] == "variant_task"
+    assert card["error_cause"] == "concept"
+    assert card["error_cause_label"] == "概念理解"
+    assert card["count"] in {1, 2, 3}
+    assert card["progress_url"].startswith("/generate?task=")
+    assert card["exercise_url"].startswith("/exercises/")
+    async with harness.sessions() as session:
+        task = await session.get(GenerationTaskRecord, UUID(card["task_id"]))
+    assert task is not None
+    assert task.user_id == harness.scope.student
+    async with harness.sessions() as session:
+        sources = {
+            row.model_source
+            for row in (
+                await session.scalars(
+                    select(ModelUsageRecord).where(
+                        ModelUsageRecord.feature == "assistant"
+                    )
+                )
+            )
+        }
+    assert sources == {"custom"}
+    # 自定义模型不计平台默认模型内部成本
+    async with harness.sessions() as session:
+        costs = list(
+            await session.scalars(
+                select(ModelUsageRecord.cost_yuan).where(
+                    ModelUsageRecord.feature == "assistant"
+                )
+            )
+        )
+    assert all(float(value) == 0.0 for value in costs)

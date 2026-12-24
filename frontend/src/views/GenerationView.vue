@@ -3,6 +3,7 @@ import { onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import GenerationForm from "@/components/generation/GenerationForm.vue";
+import ModelSourceNotice from "@/components/ModelSourceNotice.vue";
 import GenerationProgress from "@/components/generation/GenerationProgress.vue";
 import ReadyQuestionList from "@/components/generation/ReadyQuestionList.vue";
 import type { GenerationInput } from "@/stores/generation";
@@ -73,6 +74,7 @@ onBeforeUnmount(() => store.stop());
       </button>
     </div>
 
+    <ModelSourceNotice scope="generation" />
     <div v-if="store.streamMode !== 'idle'" class="generation-live-line" role="status">
       <span aria-hidden="true"></span>
       {{ store.streamMode === "polling" ? "正在定时同步生成进度" : "正在接收实时生成进度" }}

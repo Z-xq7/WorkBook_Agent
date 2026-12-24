@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，以及不调用模型的自动组卷、预置练习册与 Word/PDF 双卷导出。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷、预置练习册与 Word/PDF 双卷导出，以及 AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）和按用户配置的模型设置。
 
 ## 本地前置条件
 
@@ -338,6 +338,28 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 本模块不包含 Anki TSV/Markdown、HMAC 免登录短链、导出取消、文件自动过期清理、同参数 10 分钟复用、AI 补齐缺口、简答题与手动调整自动组卷。
 
+## AI 学习助手与用户自定义模型
+
+AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用分别落库 `assistant_conversations`、`assistant_messages`、`tool_calls`，讲解缓存落库 `ai_response_cache`（迁移 `0014_assistant`）。助手只允许 6 个白名单工具：只读的 `search_questions`、`explain_question`、`query_learning_state`，以及必须经过确认卡片的 `generate_exercise`、`build_workbook`、`generate_variants`。工具描述与参数使用严格 Schema（`extra=forbid`），参数校验失败最多回灌重试一次。
+
+- 发送消息：`POST /api/v1/assistant/conversations/{ID}/messages` 返回 `text/event-stream`，事件顺序为 `tool_call`/`confirm_card` → `message_delta` → `done`；先落库后推送。完成事件携带 `turn`、`max_turns`、`status`、`model_source`、`model`、`degraded`、`fallback`，不向学生展示成本金额。
+- 确认与幂等：写工具在发送阶段只创建 `awaiting_confirm` 工具调用与确认卡；`POST /api/v1/assistant/tool-calls/{ID}/confirm` 携带 `{"confirm": true|false}`，确认后才调用既有生成、组卷与变式服务，幂等键由工具调用 ID 派生（`assistant-g-*` / `assistant-w-*` / `assistant-e-*` / `assistant-v-*`）；重复确认返回当前结果，取消后反向确认返回 409。会话级与工具调用级使用 `pg_try_advisory_lock` 防并发。
+- 答案伦理：`explain_question` 对未作答题目只进入 `hint` 模式，提示词、缓存卡片与回灌摘要均不包含答案与解析；已作答题目进入 `explain` 模式。检索题目卡片仅返回题干预览、题型、难度与考点，不返回答案。提示词版本、模式、focus、证据摘要与降级标记参与缓存键 `context_hash`。
+- 安全守卫：正文文本可识别“绕过确认”“查看他人数据”等请求并直接拒答；工具执行时按 `user_id` 复核题目、错题、课程、考点与组卷范围；自定义 Provider 失败、参数非法或不在白名单时输出固定中文兜底与跳转入口。
+- 限额与保护：默认单会话 5 轮、每日新建会话 10 个、单轮输出 800 token；平台默认模型月度内部成本达到 `ASSISTANT_MONTHLY_PROTECTION_YUAN`（默认 50，0 表示关闭）后，未启用自定义模型的助手请求不再调用平台模型，返回固定提示与“前往模型设置”入口；启用自定义模型的用户不受该阈值限制。
+- 页面：`/assistant` 提供历史会话（inline 删除确认）、新建会话、流式气泡、工具卡片、确认卡片、引用资料折叠、输入字数提示与结束态禁用；`/generate`、`/workbook/new` 与助手页展示当前生效模型来源。
+- 迁移 `0013_user_model_settings` 新增 `user_model_settings` 并给 `model_usages` 增加 `model_source`（`official`/`custom`）与 `(feature, model_source, created_at)` 索引，两作用域（`generation`/`assistant`）独立配置用户自定义模型。
+
+## 用户自定义模型设置
+
+页面 `/settings/model` 与学生顶栏“模型设置”入口提供题目生成、AI 助手两个独立卡片。接口：`GET /api/v1/me/model-settings`、`PUT /api/v1/me/model-settings/{scope}`、`DELETE /api/v1/me/model-settings/{scope}`、`POST /api/v1/me/model-settings/{scope}/test`。
+
+- 接口地址必须为 HTTPS 公网域名：拒绝 userinfo、query、fragment、IP 字面量、`localhost`、内网/本地后缀与解析到回环/私网/保留地址的主机；模型名与 API Key 有独立长度与字符校验（中文错误统一 `422 MODEL_SETTINGS_INVALID`）。
+- API Key 使用 Fernet 加密落库，密钥来自 `MODEL_SETTINGS_ENCRYPTION_KEY`（至少 32 字节，留空时由 `JWT_SECRET` 派生）；`GET/PUT` 响应仅返回 `api_key_configured` 布尔值，不回显明文或密文；留空保存保持原密钥，`enabled=false` 保留配置并恢复平台默认模型，`DELETE` 幂等清除。
+- 生成任务 Worker 与 AI 助手每轮按任务所属用户的当前作用域配置选择 Provider：未启用自定义模型时使用平台默认 `deepseek-flash`（助手使用独立 `ASSISTANT_LLM_*`，题目生成使用 `LLM_*`）；启用自定义模型时使用用户配置的 OpenAI 兼容 HTTPS 接口（不发送 DeepSeek 专有 `thinking`，禁用重定向与代理、响应体上限 1 MiB）；自定义模型用量 `model_source='custom'` 且 `cost_yuan=0`，题目来源模型、任务记录与用量记录写入实际模型名。
+- 测试连接只对已保存的完整配置调用最小 `ping` 请求：成功返回 `200 {ok:true, model, latency_ms}` 并更新 `last_tested_at`；上游失败返回 `ok:false` 中文原因（不暴露上游正文或密钥）；使用 `model_usages`（`feature='model_test'`）按最近 60 秒限制每分钟次数（默认 5，超限 `429 MODEL_TEST_RATE_LIMITED`）。测试模式（`deterministic_fake`）不访问外网。
+- Embedding 始终使用平台固定豆包 `doubao-embedding-vision-251215` 1024 维配置，不受用户自定义模型影响。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -423,6 +445,16 @@ npm run e2e -- --project=chromium
 - `GET /api/v1/workbooks/{导出ID}` 查看导出记录详情
 - `GET /api/v1/workbooks/{导出ID}/download` 鉴权下载导出文件
 - `POST /api/v1/workbooks/{导出ID}/retry` 重试失败的导出任务
+- `GET /api/v1/assistant/conversations` 分页查询本人助手会话
+- `POST /api/v1/assistant/conversations` 新建助手会话
+- `GET /api/v1/assistant/conversations/{会话ID}` 查看会话详情与历史消息
+- `DELETE /api/v1/assistant/conversations/{会话ID}` 删除本人会话
+- `POST /api/v1/assistant/conversations/{会话ID}/messages` 发送消息并订阅 SSE 事件流
+- `POST /api/v1/assistant/tool-calls/{工具调用ID}/confirm` 确认或取消写工具调用
+- `GET /api/v1/me/model-settings` 查看两作用域模型设置
+- `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
+- `DELETE /api/v1/me/model-settings/{scope}` 清除作用域模型配置
+- `POST /api/v1/me/model-settings/{scope}/test` 测试已保存的自定义模型连接
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
 - `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
 - `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核

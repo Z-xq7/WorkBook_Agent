@@ -20,6 +20,14 @@ const auth = useAuthStore();
           开始生成练习
         </RouterLink>
       </section>
+      <section class="status-card status-card--assistant">
+        <span class="status-card__index">AI 学习助手</span>
+        <h2>查学情、搜题、讲解，再经确认生成练习</h2>
+        <p>只在课程学习范围内使用白名单工具；未作答题只给方向提示，写操作需确认后执行。</p>
+        <RouterLink class="secondary-action status-card__link" to="/assistant">
+          进入 AI 助手
+        </RouterLink>
+      </section>
       <section class="status-card status-card--review">
         <span class="status-card__index">自动组卷</span>
         <h2>从题库按策略选题，秒开练习</h2>

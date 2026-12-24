@@ -58,6 +58,16 @@ class Settings(BaseSettings):
     llm_max_transient_retries: int = 2
     llm_input_price_yuan_per_million: float = 0.0
     llm_output_price_yuan_per_million: float = 0.0
+    assistant_llm_api_base: str = "https://api.deepseek.com"
+    assistant_llm_api_key: SecretStr | None = None
+    assistant_llm_model: str = "deepseek-flash"
+    assistant_llm_timeout_seconds: float = 30.0
+    assistant_max_turns: int = 5
+    assistant_daily_session_limit: int = 10
+    assistant_max_output_tokens: int = 800
+    assistant_monthly_protection_yuan: float = 50.0
+    model_settings_encryption_key: SecretStr | None = None
+    model_test_rate_limit_per_minute: int = 5
     generation_dedup_threshold: float = 0.85
     generation_scorecard_threshold: float = 4.0
     generation_rag_top_k: int = 3
@@ -125,7 +135,7 @@ class Settings(BaseSettings):
             raise ValueError("Embedding 单价不能为负数")
         return value
 
-    @field_validator("llm_api_base")
+    @field_validator("llm_api_base", "assistant_llm_api_base")
     @classmethod
     def require_llm_https_base(cls, value: str) -> str:
         clean = value.strip().rstrip("/")
@@ -133,7 +143,7 @@ class Settings(BaseSettings):
             raise ValueError("LLM_API_BASE 必须使用 HTTPS")
         return clean
 
-    @field_validator("llm_model")
+    @field_validator("llm_model", "assistant_llm_model")
     @classmethod
     def require_deepseek_flash(cls, value: str) -> str:
         if value != "deepseek-flash":
@@ -152,6 +162,7 @@ class Settings(BaseSettings):
         "llm_question_timeout_seconds",
         "llm_task_timeout_seconds",
         "llm_heartbeat_timeout_seconds",
+        "assistant_llm_timeout_seconds",
     )
     @classmethod
     def require_positive_llm_timeout(cls, value: float) -> float:
@@ -181,6 +192,53 @@ class Settings(BaseSettings):
     def require_nonnegative_llm_price(cls, value: float) -> float:
         if value < 0:
             raise ValueError("LLM 单价不能为负数")
+        return value
+
+    @field_validator("assistant_max_turns")
+    @classmethod
+    def require_assistant_max_turns(cls, value: int) -> int:
+        if not 1 <= value <= 10:
+            raise ValueError("助手单会话轮次必须在 1 到 10 之间")
+        return value
+
+    @field_validator("assistant_daily_session_limit")
+    @classmethod
+    def require_assistant_daily_limit(cls, value: int) -> int:
+        if not 1 <= value <= 100:
+            raise ValueError("助手日会话上限必须在 1 到 100 之间")
+        return value
+
+    @field_validator("assistant_max_output_tokens")
+    @classmethod
+    def require_assistant_output_tokens(cls, value: int) -> int:
+        if not 1 <= value <= 4000:
+            raise ValueError("助手输出 token 上限必须在 1 到 4000 之间")
+        return value
+
+    @field_validator("assistant_monthly_protection_yuan")
+    @classmethod
+    def require_assistant_protection(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("平台默认模型月度保护阈值不能为负数")
+        return value
+
+    @field_validator("model_test_rate_limit_per_minute")
+    @classmethod
+    def require_model_test_limit(cls, value: int) -> int:
+        if not 1 <= value <= 30:
+            raise ValueError("模型测试连接每分钟上限必须在 1 到 30 之间")
+        return value
+
+    @field_validator("model_settings_encryption_key")
+    @classmethod
+    def require_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        secret = value.get_secret_value()
+        if secret == "":
+            return None
+        if len(secret.encode("utf-8")) < 32:
+            raise ValueError("MODEL_SETTINGS_ENCRYPTION_KEY 至少需要 32 字节")
         return value
 
     @field_validator("generation_dedup_threshold")

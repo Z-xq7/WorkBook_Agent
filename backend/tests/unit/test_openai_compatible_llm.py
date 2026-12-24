@@ -10,6 +10,7 @@ from pydantic import SecretStr, ValidationError
 from app.application.llm_ports import (
     LlmMessage,
     LlmPermanentError,
+    LlmToolCall,
     LlmTransientError,
     LlmUsage,
 )
@@ -145,6 +146,8 @@ async def test_classifies_http_errors_once_without_exposing_secret(
     assert calls == 1
     assert "secret-deepseek-key" not in str(raised.value)
     assert raised.value.__cause__ is None
+    if status == 429:
+        assert "限流" in str(raised.value)
 
 
 @pytest.mark.asyncio
@@ -310,3 +313,218 @@ async def test_factory_selects_only_deepseek_flash_or_deterministic_fake() -> No
     fake = create_llm_provider(fake_settings)
     assert isinstance(fake, DeterministicLlmProvider)
     await fake.close()
+
+
+@pytest.mark.asyncio
+async def test_custom_endpoint_supports_tools_without_deepseek_thinking() -> None:
+    seen: dict[str, object] = {}
+    tools = (
+        {
+            "type": "function",
+            "function": {
+                "name": "search_questions",
+                "description": "检索题目",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["authorization"] = request.headers["authorization"]
+        seen["json"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-tool-1",
+                "model": "my-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "search_questions",
+                                        "arguments": '{"query":"循环"}',
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 12,
+                    "completion_tokens": 5,
+                    "total_tokens": 17,
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = OpenAICompatibleLlmProvider(
+            api_base="https://api.example.com/v1",
+            api_key="sk-custom-key",
+            model="my-model",
+            client=client,
+            is_official=False,
+        )
+        result = await provider.chat(
+            feature="assistant",
+            messages=(LlmMessage("system", "sys"), LlmMessage("user", "搜题")),
+            temperature=0.2,
+            response_format=None,
+            timeout_seconds=5.0,
+            tools=tools,
+            tool_choice="auto",
+            max_tokens=800,
+        )
+
+    assert seen["url"] == "https://api.example.com/v1/chat/completions"
+    assert seen["authorization"] == "Bearer sk-custom-key"
+    assert seen["json"] == {
+        "model": "my-model",
+        "messages": [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "搜题"},
+        ],
+        "temperature": 0.2,
+        "tools": list(tools),
+        "tool_choice": "auto",
+        "max_tokens": 800,
+    }
+    assert "thinking" not in seen["json"]
+    assert result.text == ""
+    assert result.model == "my-model"
+    assert result.tool_calls == (
+        LlmToolCall(
+            id="call_1",
+            name="search_questions",
+            arguments='{"query":"循环"}',
+        ),
+    )
+    assert result.usage == LlmUsage(input_tokens=12, output_tokens=5)
+
+
+@pytest.mark.asyncio
+async def test_serializes_assistant_tool_calls_and_tool_messages() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["json"] = json.loads(request.content)
+        return httpx.Response(200, json=completion("整理后的回答"))
+
+    call = LlmToolCall(id="call_9", name="query_learning_state", arguments="{}")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = OpenAICompatibleLlmProvider(
+            api_base="https://api.example.com/v1",
+            api_key="sk-custom-key",
+            model="my-model",
+            client=client,
+            is_official=False,
+        )
+        result = await provider.chat(
+            feature="assistant",
+            messages=(
+                LlmMessage("user", "查一下学情"),
+                LlmMessage("assistant", "", tool_calls=(call,)),
+                LlmMessage("tool", "薄弱考点：无", tool_call_id="call_9"),
+            ),
+            temperature=0.2,
+            response_format=None,
+            timeout_seconds=5.0,
+        )
+
+    assert seen["json"] == {
+        "model": "my-model",
+        "messages": [
+            {"role": "user", "content": "查一下学情"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call_9",
+                        "type": "function",
+                        "function": {
+                            "name": "query_learning_state",
+                            "arguments": "{}",
+                        },
+                    }
+                ],
+            },
+            {"role": "tool", "content": "薄弱考点：无", "tool_call_id": "call_9"},
+        ],
+        "temperature": 0.2,
+    }
+    assert result.text == "整理后的回答"
+    assert result.tool_calls == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"role": "assistant", "content": None},
+        {"role": "assistant", "content": "x", "tool_calls": "invalid"},
+        {
+            "role": "assistant",
+            "content": "x",
+            "tool_calls": [{"id": "", "function": {"name": "x", "arguments": "{}"}}],
+        },
+        {
+            "role": "assistant",
+            "content": "x",
+            "tool_calls": [{"id": "call_1", "function": {"name": "x"}}],
+        },
+        {
+            "role": "assistant",
+            "content": "x",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "function": {"name": "x", "arguments": {"not": "str"}},
+                }
+            ],
+        },
+    ],
+)
+async def test_rejects_invalid_tool_call_payloads(message: dict[str, object]) -> None:
+    payload = completion("x")
+    payload["choices"] = [
+        {
+            "index": 0,
+            "message": message,
+            "finish_reason": "tool_calls",
+        }
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = OpenAICompatibleLlmProvider(
+            api_base="https://api.example.com/v1",
+            api_key="sk-custom-key",
+            model="my-model",
+            client=client,
+            is_official=False,
+        )
+        with pytest.raises(LlmPermanentError, match="响应格式无效"):
+            await provider.chat(
+                feature="assistant",
+                messages=(LlmMessage("user", "test"),),
+                temperature=0.2,
+                response_format=None,
+                timeout_seconds=5.0,
+            )

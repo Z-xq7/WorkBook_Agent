@@ -194,7 +194,10 @@ class SqlAlchemyWorkbookExportStore:
             )
             if exercise is None:
                 raise ExerciseNotFound()
-            if exercise.status != "submitted":
+            if not (
+                exercise.status == "submitted"
+                or (exercise.source == "workbook" and exercise.status == "ongoing")
+            ):
                 raise WorkbookSourceInvalid("仅已提交的练习可以导出")
             subject = await self._session.get(SubjectRecord, exercise.subject_id)
             if subject is None:

@@ -94,6 +94,7 @@ class GenerationRuntimeConfig:
     question_timeout_seconds: float
     input_price_yuan_per_million: float
     output_price_yuan_per_million: float
+    model_source: str = "official"
 
 
 @dataclass(frozen=True, slots=True)
@@ -941,6 +942,7 @@ class QuestionGenerator:
             task_id=task.id,
             feature=feature,
             model=self._config.llm_model,
+            model_source=self._config.model_source,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cached_input_tokens=cached_input_tokens,

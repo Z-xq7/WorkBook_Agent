@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { ApiError } from "@/api/http";
 import { listTree } from "@/api/knowledge";
+import ModelSourceNotice from "@/components/ModelSourceNotice.vue";
 import type { BloomLevel, Difficulty, KnowledgeTree } from "@/api/knowledge";
 import {
   createWorkbookExercise,
@@ -352,6 +353,8 @@ onMounted(() => {
         </p>
       </div>
     </div>
+
+    <ModelSourceNotice scope="generation" />
 
     <p v-if="treeLoading" class="loading-line" role="status">
       正在加载组卷条件…

@@ -214,3 +214,38 @@ describe("role routes", () => {
     expect(router.currentRoute.value.name).toBe("workbooks");
   });
 });
+
+describe("assistant and model settings routes", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(authApi.refresh).mockRejectedValue(new Error("not signed in"));
+  });
+
+  it("requires login for assistant and model settings routes", async () => {
+    const router = createAppRouter();
+    await router.push("/assistant");
+    expect(router.currentRoute.value.name).toBe("login");
+    await router.push("/settings/model");
+    expect(router.currentRoute.value.name).toBe("login");
+  });
+
+  it("admits students and administrators to assistant and model settings", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/assistant");
+    expect(router.currentRoute.value.name).toBe("assistant");
+    await router.push("/settings/model");
+    expect(router.currentRoute.value.name).toBe("model-settings");
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/assistant");
+    expect(router.currentRoute.value.name).toBe("assistant");
+    await router.push("/settings/model");
+    expect(router.currentRoute.value.name).toBe("model-settings");
+  });
+});

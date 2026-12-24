@@ -161,12 +161,22 @@ class ModelUsageRecord(Base):
         ),
         CheckConstraint("cost_yuan >= 0", name="ck_model_usages_cost"),
         CheckConstraint(
+            "model_source IN ('official','custom')",
+            name="ck_model_usages_model_source",
+        ),
+        CheckConstraint(
             "latency_ms IS NULL OR latency_ms >= 0",
             name="ck_model_usages_latency",
         ),
         Index("ix_model_usages_task", "task_id"),
         Index("ix_model_usages_feature_time", "feature", "created_at"),
         Index("ix_model_usages_user_time", "user_id", "created_at"),
+        Index(
+            "ix_model_usages_feature_source_time",
+            "feature",
+            "model_source",
+            "created_at",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -184,6 +194,9 @@ class ModelUsageRecord(Base):
     )
     feature: Mapped[str] = mapped_column(String(64), nullable=False)
     model: Mapped[str] = mapped_column(String(128), nullable=False)
+    model_source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="official"
+    )
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cached_input_tokens: Mapped[int] = mapped_column(
