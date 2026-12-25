@@ -153,6 +153,23 @@ export interface SubmittedAnswer {
   text: string | null;
 }
 
+export interface WorkbookSupplementStatus {
+  task_id: string;
+  status: string;
+  requested: number;
+  succeeded: number;
+  failed: number;
+  error_code: string | null;
+  error_message: string | null;
+}
+
+export interface WorkbookInfo {
+  target_count: number;
+  shortfall: number;
+  active_supplement: WorkbookSupplementStatus | null;
+  last_supplement: WorkbookSupplementStatus | null;
+}
+
 export interface ExerciseDetail {
   id: string;
   subject: { id: string; code: string; name: string };
@@ -163,6 +180,7 @@ export interface ExerciseDetail {
   submitted_at: string | null;
   item_count?: number;
   items: ExerciseItem[];
+  workbook?: WorkbookInfo | null;
 }
 
 export function createGenerationTask(

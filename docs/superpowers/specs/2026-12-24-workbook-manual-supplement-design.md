@@ -190,7 +190,7 @@ Content-Type: application/json
    - 若填满 gap 后仍不足 `requested_count`（例如快照缺字段的异常数据），剩余槽位按报告原顺序在所有分配考点间轮转补足；
    - 无任何分配考点时抛 `SupplementUnavailable`（`code='SUPPLEMENT_UNAVAILABLE'`）。
    - `knowledge_point_ids` ＝ 按槽位顺序排列的考点 ID 列表（**允许重复**，每个元素对应一道补题的目标考点，长度 ＝ `requested_count`）；`knowledge_point_counts` 为按首次出现顺序汇总的 `(kp_id, kp_code, kp_name, count)`。
-3. **题型轮转**：五种客观题按固定顺序 `single_choice → multiple_choice → judge → fill_blank → code_fill` 循环分配，`question_counts` 仅保留数量 `> 0` 的题型，键和计数之和 ＝ `requested_count`（如补 4 题：单选 1、多选 1、判断 1、填空 1）。
+3. **题型轮转**：五种客观题按固定顺序 `single_choice → multiple_choice → judge → fill_blank → code_fill` 循环分配，`question_counts` 仅保留数量 `> 0` 的题型，键和计数之和 ＝ `requested_count`（如补 4 题：单选 1、多选 1、判断 1、填空 1）；`question_type_sequence` 为按槽位顺序排列的题型列表，随任务参数下发以保持槽位与题型一一对应。
 4. **难度**：`difficulty.enforced=true` 且存在 `target`/`actual` 时，取 `deficit[d] = max(0, target[d] - actual[d])` 最大的难度，并列按基础→提高→综合；否则取 `basic`。
 5. **认知层次**：任务参数 `bloom_levels` 固定为 `["remember","understand","apply","analyze"]`；Worker 对每个目标考点取“在此列表中第一个属于该考点允许层次的层”（与现有 `_build_targets` 逻辑一致），不另写规则。
 6. 同一练习按当前剩余缺口多次补题时，仍按首次报告 `kp_allocations` 的缺口排序分配前 `requested_count` 个槽位（不重新计算各考点已补题数）；实现简单、可预期，已在第 10 节风险登记。
@@ -251,7 +251,7 @@ Idempotency-Key: 16 到 64 位字母数字下划线连字符
   1. 取用户级咨询锁 `pg_advisory_xact_lock(sha256(f"{user_id}:generation-task-create"))`——与 `create_task` / 变式 / 推荐任务创建共用同一把锁，避免并发绕过任务组唯一限制；
   2. 锁查询幂等记录 `(user_id, 'exercise.supplement', key)`（`FOR UPDATE`）；未过期且哈希相同 → 返回快照；哈希不同 → `IdempotencyKeyConflict`；
   3. `FOR UPDATE` 锁练习行（id + user_id），不存在 → `ExerciseNotFound`；校验来源/状态；
-  4. 查询该练习活动补题任务（`generation_tasks` 中 `task_group='generation'`、status `pending/running`、`params.supplement_exercise_id = 练习 ID`）→ `SupplementInProgress`；再查该用户其他活动 `generation` 组任务 → `GenerationActiveScopeExists`（复用既有异常）；
+  4. 查询该练习活动补题任务（`generation_tasks` 中 `task_group='generation'`、status `pending/running`、`params.supplement_exercise_id = 练习 ID`）→ `SupplementInProgress`；再查该用户其他活动 `generation` 组任务 → `GenerationActiveScopeExists`（复用既有异常）；该查询使用普通读、不对任务行加锁，用户级咨询锁已串行化创建流程，避免与 Worker“任务行 → 练习行”的加锁顺序交叉；
   5. 读取当前题条数，解析参数快照报告，调用领域 `build_supplement_plan`；`SUPPLEMENT_NOT_NEEDED` / `SUPPLEMENT_UNAVAILABLE` 在此抛出；
   6. 校验计划涉及的去重后目标考点在课程内仍启用且属于该课程；否则 `SupplementUnavailable`；
   7. 写入 `generation_tasks` 一条（参数见 4.6），`INSERT` 幂等记录（操作名、资源类型 `generation_task`、资源 ID＝任务 ID、响应快照、24 小时过期；过期记录按既有模式重建覆盖），写入审计 `audit_logs`（`action='workbook_supplement_created'`，目标 `generation_task`）；
@@ -277,13 +277,14 @@ Idempotency-Key: 16 到 64 位字母数字下划线连字符
   "difficulty": "basic",
   "difficulty_mode": "fixed",
   "bloom_levels": ["remember", "understand", "apply", "analyze"],
+  "question_type_sequence": ["single_choice", "multiple_choice", "judge", "fill_blank"],
   "exercise_id": "现有练习 ID",
   "supplement_exercise_id": "现有练习 ID"
 }
 ```
 
 - `progress` 初始 `{"stage":"retrieving","target":requested_count,"succeeded":0,"failed":0,"details":[]}`。
-- `supplement_exercise_id` 是补题标记；其余键与普通生成任务同构（`_build_targets` 直接可用）。
+- `supplement_exercise_id` 是补题标记；其余键与普通生成任务同构（`_build_targets` 直接可用）；`question_type_sequence` 仅补题任务携带，Worker 校验其与 `question_counts` 一致后按槽位顺序展开题型，普通任务不携带时维持原分组展开逻辑。
 
 `generation_store.py` 中按“是否存在 `supplement_exercise_id`”区分补题任务，改动点：
 
@@ -343,7 +344,7 @@ Idempotency-Key: 16 到 64 位字母数字下划线连字符
 }
 ```
 
-- `target_count` 取参数快照 `constraints.total_count`（缺失或非法时回退当前题条数）；`shortfall = max(0, target_count - item_count)`。
+- `target_count` 取参数快照 `constraints.total_count`（5—30；缺失或非法时回退当前题条数仅用于详情展示；补题创建时缺失或非法直接 `409 SUPPLEMENT_UNAVAILABLE`）；`shortfall = max(0, target_count - item_count)`。
 - `active_supplement`：该练习当前 `pending/running` 的补题任务（实时从 `generation_tasks` 读取 `progress.target/succeeded/failed` 与错误信息）；无则 `null`。
 - `last_supplement`：`params_snapshot.supplements` 最后一条；无则 `null`。
 - 提交后的练习仍返回 `workbook` 块（`active_supplement` 为 `null`），由前端只在 `ongoing` 时展示补题区。

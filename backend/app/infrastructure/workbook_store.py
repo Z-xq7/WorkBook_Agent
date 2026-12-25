@@ -7,13 +7,21 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.application.generation_ports import IdempotencyKeyConflict
+from app.application.exercise_ports import ExerciseNotFound
+from app.application.generation_ports import (
+    GenerationActiveScopeExists,
+    IdempotencyKeyConflict,
+)
 from app.application.workbook_ports import (
+    PaperCandidateFilter,
+    PaperCandidateItemView,
+    PaperCandidatePageView,
     PaperPreviewItemView,
     PaperPreviewView,
     PaperRequest,
@@ -21,12 +29,18 @@ from app.application.workbook_ports import (
     PaperScopeView,
     PaperSubjectView,
     SubjectNotFound,
+    SupplementInProgress,
+    SupplementPointCountView,
     WorkbookCreatedView,
+    WorkbookSupplementCreatedView,
 )
 from app.domain.attribution import AttributionConclusion
+from app.domain.generation import TaskStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.paper import (
     POOL_RECENT_DAYS,
+    TOTAL_COUNT_MAX,
+    TOTAL_COUNT_MIN,
     BloomSubstitution,
     CandidateSource,
     DifficultyReport,
@@ -39,8 +53,16 @@ from app.domain.paper import (
     PaperStrategy,
     PoolStats,
     UncoveredPoint,
+    allocated_knowledge_point_ids,
     build_paper,
     evaluate_selection,
+    is_duplicate_candidate,
+)
+from app.domain.paper_supplement import (
+    SUPPLEMENT_BLOOM_LEVELS,
+    SupplementPointGap,
+    SupplementUnavailable,
+    build_supplement_plan,
 )
 from app.domain.questions import ChoiceOption, QuestionType
 from app.infrastructure.attempt_models import AnswerRecord
@@ -50,8 +72,9 @@ from app.infrastructure.exercise_snapshot import (
     QuestionSnapshotMeta,
     build_item_snapshot,
 )
-from app.infrastructure.generation_models import IdempotencyRecord
+from app.infrastructure.generation_models import GenerationTaskRecord, IdempotencyRecord
 from app.infrastructure.knowledge_models import (
+    AuditLogRecord,
     ChapterRecord,
     KnowledgePointRecord,
     KnowledgeRelationRecord,
@@ -66,12 +89,33 @@ from app.infrastructure.question_models import (
 )
 
 WORKBOOK_IDEMPOTENCY_OPERATION = "workbook.create"
+SUPPLEMENT_IDEMPOTENCY_OPERATION = "exercise.supplement"
 IDEMPOTENCY_TTL = timedelta(hours=24)
+GENERATION_GROUP_TASK_TYPES: tuple[str, ...] = (
+    TaskType.GENERATE.value,
+    TaskType.VARIANT.value,
+)
+_ACTIVE_TASK_STATUSES: tuple[str, ...] = (
+    TaskStatus.PENDING.value,
+    TaskStatus.RUNNING.value,
+)
 _DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
     Difficulty.BASIC,
     Difficulty.INTERMEDIATE,
     Difficulty.ADVANCED,
 )
+_DIFFICULTY_RANK: dict[Difficulty, int] = {
+    difficulty: index for index, difficulty in enumerate(_DIFFICULTY_ORDER)
+}
+_BLOOM_ORDER: tuple[BloomLevel, ...] = (
+    BloomLevel.REMEMBER,
+    BloomLevel.UNDERSTAND,
+    BloomLevel.APPLY,
+    BloomLevel.ANALYZE,
+)
+_BLOOM_RANK: dict[BloomLevel, int] = {
+    level: index for index, level in enumerate(_BLOOM_ORDER)
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +172,159 @@ class SqlAlchemyWorkbookStore:
                 scope=data.scope,
                 items=items,
                 report=plan.report,
+            )
+
+    async def preview_selection(
+        self,
+        *,
+        user_id: UUID,
+        command: PaperRequest,
+        question_ids: tuple[UUID, ...],
+        now: datetime,
+    ) -> PaperPreviewView:
+        async with self._session.begin():
+            data = await load_paper_data(
+                self._session,
+                user_id=user_id,
+                command=command,
+                now=now,
+            )
+            report = evaluate_selection(
+                points=data.points,
+                candidates=data.candidates,
+                constraints=PaperConstraints(
+                    total_count=command.total_count,
+                    scope_kp_ids=data.scope_point_ids,
+                ),
+                selected_question_ids=question_ids,
+                strategy=command.strategy,
+                prerequisite_links=data.prerequisite_links,
+            )
+            items = tuple(
+                _preview_item_view(
+                    seq=seq,
+                    question_id=question_id,
+                    question_meta=data.question_meta,
+                )
+                for seq, question_id in enumerate(question_ids, start=1)
+            )
+            return PaperPreviewView(
+                subject=data.subject,
+                strategy=command.strategy,
+                total_count=command.total_count,
+                scope=data.scope,
+                items=items,
+                report=report,
+            )
+
+    async def list_candidates(
+        self,
+        *,
+        user_id: UUID,
+        command: PaperRequest,
+        exclude_question_ids: tuple[UUID, ...],
+        filters: PaperCandidateFilter,
+        now: datetime,
+    ) -> PaperCandidatePageView:
+        async with self._session.begin():
+            data = await load_paper_data(
+                self._session,
+                user_id=user_id,
+                command=command,
+                now=now,
+            )
+            constraints = PaperConstraints(
+                total_count=command.total_count,
+                scope_kp_ids=data.scope_point_ids,
+            )
+            allocated_ids = allocated_knowledge_point_ids(
+                points=data.points,
+                constraints=constraints,
+                strategy=command.strategy,
+                prerequisite_links=data.prerequisite_links,
+            )
+            kp_rank = {
+                kp_id: index for index, kp_id in enumerate(allocated_ids)
+            }
+            selected_ids = set(exclude_question_ids)
+            selected_candidates = tuple(
+                candidate
+                for candidate in data.candidates
+                if candidate.question_id in selected_ids
+            )
+            keyword = (
+                None
+                if filters.keyword is None or not filters.keyword.strip()
+                else filters.keyword.strip().casefold()
+            )
+            matched: list[tuple[PaperCandidate, QuestionSnapshotMeta]] = []
+            for candidate in data.candidates:
+                if candidate.primary_kp_id not in kp_rank:
+                    continue
+                if candidate.recently_answered:
+                    continue
+                if candidate.question_id in selected_ids:
+                    continue
+                if any(
+                    is_duplicate_candidate(candidate, chosen)
+                    for chosen in selected_candidates
+                ):
+                    continue
+                meta = data.question_meta[candidate.question_id]
+                if (
+                    filters.knowledge_point_id is not None
+                    and meta.primary_knowledge_point_id
+                    != filters.knowledge_point_id
+                ):
+                    continue
+                if (
+                    filters.difficulty is not None
+                    and meta.difficulty is not filters.difficulty
+                ):
+                    continue
+                if (
+                    filters.question_type is not None
+                    and meta.type is not filters.question_type
+                ):
+                    continue
+                if keyword is not None and keyword not in meta.stem.casefold():
+                    continue
+                matched.append((candidate, meta))
+            matched.sort(
+                key=lambda entry: (
+                    kp_rank[entry[0].primary_kp_id],
+                    _DIFFICULTY_RANK[entry[1].difficulty],
+                    _BLOOM_RANK[entry[1].bloom_level],
+                    (1, 0.0)
+                    if entry[0].quality_score is None
+                    else (0, -entry[0].quality_score),
+                    -entry[0].created_at.timestamp(),
+                    str(entry[0].question_id),
+                )
+            )
+            total = len(matched)
+            start = (filters.page - 1) * filters.size
+            window = matched[start : start + filters.size]
+            items = tuple(
+                PaperCandidateItemView(
+                    question_id=meta.question_id,
+                    type=meta.type,
+                    stem=meta.stem,
+                    options=meta.options,
+                    difficulty=meta.difficulty,
+                    bloom_level=meta.bloom_level,
+                    knowledge_point_id=meta.primary_knowledge_point_id,
+                    knowledge_point_code=meta.primary_knowledge_point_code,
+                    knowledge_point_name=meta.primary_knowledge_point_name,
+                    source=meta.source,
+                )
+                for _candidate, meta in window
+            )
+            return PaperCandidatePageView(
+                total=total,
+                page=filters.page,
+                size=filters.size,
+                items=items,
             )
 
     async def create(
@@ -272,6 +469,285 @@ class SqlAlchemyWorkbookStore:
                 existing_record.created_at = now
                 existing_record.expires_at = now + IDEMPOTENCY_TTL
             return view
+
+
+    async def create_supplement(
+        self,
+        *,
+        user_id: UUID,
+        exercise_id: UUID,
+        idempotency_key: str,
+        request_hash: str,
+        model: str,
+        global_limit: int,
+        now: datetime,
+    ) -> WorkbookSupplementCreatedView:
+        async with self._session.begin():
+            lock_key = int.from_bytes(
+                hashlib.sha256(
+                    f"{user_id}:generation-task-create".encode()
+                ).digest()[:8],
+                "big",
+                signed=True,
+            )
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                {"lock_key": lock_key},
+            )
+            idempotency = await self._session.scalar(
+                select(IdempotencyRecord)
+                .where(
+                    IdempotencyRecord.user_id == user_id,
+                    IdempotencyRecord.operation == SUPPLEMENT_IDEMPOTENCY_OPERATION,
+                    IdempotencyRecord.idempotency_key == idempotency_key,
+                )
+                .with_for_update()
+            )
+            if idempotency is not None and idempotency.expires_at > now:
+                if idempotency.request_hash != request_hash:
+                    raise IdempotencyKeyConflict()
+                return _supplement_from_snapshot(idempotency.response_snapshot)
+
+            exercise = await self._session.scalar(
+                select(ExerciseRecord)
+                .where(
+                    ExerciseRecord.id == exercise_id,
+                    ExerciseRecord.user_id == user_id,
+                )
+                .with_for_update()
+            )
+            if exercise is None:
+                raise ExerciseNotFound()
+            if exercise.source != "workbook" or exercise.status != "ongoing":
+                raise SupplementUnavailable()
+
+            # 创建流程由用户级咨询锁串行化；此处不加任务行锁，避免与
+            # Worker“任务行 → 练习行”的加锁顺序形成死锁。
+            active_tasks = list(
+                await self._session.scalars(
+                    select(GenerationTaskRecord)
+                    .where(
+                        GenerationTaskRecord.user_id == user_id,
+                        GenerationTaskRecord.task_group == "generation",
+                        GenerationTaskRecord.status.in_(_ACTIVE_TASK_STATUSES),
+                    )
+                    .order_by(GenerationTaskRecord.created_at.desc())
+                )
+            )
+            for active_task in active_tasks:
+                raw_marker = active_task.params.get("supplement_exercise_id")
+                if raw_marker == str(exercise.id):
+                    raise SupplementInProgress()
+            if active_tasks:
+                active_task = active_tasks[0]
+                existing_exercise_id = exercise.id
+                raw_exercise_id = active_task.params.get("exercise_id")
+                if isinstance(raw_exercise_id, str):
+                    try:
+                        existing_exercise_id = UUID(raw_exercise_id)
+                    except ValueError:
+                        existing_exercise_id = exercise.id
+                raise GenerationActiveScopeExists(
+                    existing_exercise_id,
+                    active_task.id,
+                    "已有进行中的生成任务，请等待完成或取消后再补题",
+                )
+
+            item_count = int(
+                await self._session.scalar(
+                    select(func.count())
+                    .select_from(ExerciseItemRecord)
+                    .where(ExerciseItemRecord.exercise_id == exercise.id)
+                )
+                or 0
+            )
+            target_count = _required_snapshot_target_count(
+                exercise.params_snapshot
+            )
+            point_gaps, enforced, target_difficulty, actual_difficulty = (
+                _snapshot_supplement_inputs(exercise.params_snapshot)
+            )
+            plan = build_supplement_plan(
+                target_count=target_count,
+                actual_count=item_count,
+                point_gaps=point_gaps,
+                difficulty_enforced=enforced,
+                difficulty_target=target_difficulty,
+                difficulty_actual=actual_difficulty,
+            )
+            plan_point_ids = list(dict.fromkeys(plan.knowledge_point_ids))
+            available_points = list(
+                await self._session.scalars(
+                    select(KnowledgePointRecord.id).where(
+                        KnowledgePointRecord.id.in_(plan_point_ids),
+                        KnowledgePointRecord.subject_id == exercise.subject_id,
+                        KnowledgePointRecord.is_active.is_(True),
+                    )
+                )
+            )
+            if len(set(available_points)) != len(plan_point_ids):
+                raise SupplementUnavailable(
+                    "补题目标考点已停用或不属于该课程，请重新组卷"
+                )
+
+            task_id = uuid4()
+            question_counts = {
+                question_type.value: count
+                for question_type, count in plan.question_counts
+            }
+            task_params: dict[str, object] = {
+                "subject_id": str(exercise.subject_id),
+                "knowledge_point_ids": [
+                    str(value) for value in plan.knowledge_point_ids
+                ],
+                "primary_knowledge_point_id": str(plan.knowledge_point_ids[0]),
+                "question_counts": question_counts,
+                "difficulty": plan.difficulty.value,
+                "difficulty_mode": "fixed",
+                "bloom_levels": [
+                    level.value for level in SUPPLEMENT_BLOOM_LEVELS
+                ],
+                "question_type_sequence": [
+                    question_type.value
+                    for question_type in plan.question_type_sequence
+                ],
+                "exercise_id": str(exercise.id),
+                "supplement_exercise_id": str(exercise.id),
+            }
+            task = GenerationTaskRecord(
+                id=task_id,
+                user_id=user_id,
+                task_type=TaskType.GENERATE.value,
+                task_group="generation",
+                status=TaskStatus.PENDING.value,
+                params=task_params,
+                progress={
+                    "stage": "retrieving",
+                    "target": plan.requested_count,
+                    "succeeded": 0,
+                    "failed": 0,
+                    "details": [],
+                },
+                result=None,
+                error_code=None,
+                error_message=None,
+                idempotency_key=idempotency_key,
+                model=model,
+                tokens_in=0,
+                tokens_out=0,
+                cached_tokens_in=0,
+                cost_yuan=Decimal("0"),
+                attempts=0,
+                worker_id=None,
+                heartbeat_at=None,
+                timeout_at=None,
+                created_at=now,
+                started_at=None,
+                finished_at=None,
+            )
+            self._session.add(task)
+            await self._session.flush()
+            queued, position = await self._supplement_queue_state(
+                task,
+                global_limit=global_limit,
+            )
+            view = WorkbookSupplementCreatedView(
+                task_id=task.id,
+                exercise_id=exercise.id,
+                requested_count=plan.requested_count,
+                status=TaskStatus(task.status),
+                queued=queued,
+                queue_position=position,
+                knowledge_points=tuple(
+                    SupplementPointCountView(
+                        knowledge_point_id=item.kp_id,
+                        kp_code=item.kp_code,
+                        kp_name=item.kp_name,
+                        count=item.count,
+                    )
+                    for item in plan.knowledge_point_counts
+                ),
+                difficulty=plan.difficulty,
+                question_counts=question_counts,
+            )
+            snapshot = _supplement_created_to_snapshot(view)
+            if idempotency is None:
+                self._session.add(
+                    IdempotencyRecord(
+                        id=uuid4(),
+                        user_id=user_id,
+                        operation=SUPPLEMENT_IDEMPOTENCY_OPERATION,
+                        idempotency_key=idempotency_key,
+                        request_hash=request_hash,
+                        resource_type="generation_task",
+                        resource_id=task.id,
+                        response_snapshot=snapshot,
+                        created_at=now,
+                        expires_at=now + IDEMPOTENCY_TTL,
+                    )
+                )
+            else:
+                idempotency.request_hash = request_hash
+                idempotency.resource_type = "generation_task"
+                idempotency.resource_id = task.id
+                idempotency.response_snapshot = snapshot
+                idempotency.created_at = now
+                idempotency.expires_at = now + IDEMPOTENCY_TTL
+            self._session.add(
+                AuditLogRecord(
+                    id=uuid4(),
+                    actor_id=user_id,
+                    action="workbook_supplement_created",
+                    target_type="generation_task",
+                    target_id=task.id,
+                    before=None,
+                    after={
+                        "exercise_id": str(exercise.id),
+                        "requested_count": plan.requested_count,
+                        "difficulty": plan.difficulty.value,
+                    },
+                )
+            )
+            return view
+
+    async def _supplement_queue_state(
+        self,
+        task: GenerationTaskRecord,
+        *,
+        global_limit: int,
+    ) -> tuple[bool, int | None]:
+        if task.status != TaskStatus.PENDING.value:
+            return False, None
+        running = (
+            await self._session.scalar(
+                select(func.count())
+                .select_from(GenerationTaskRecord)
+                .where(
+                    GenerationTaskRecord.status == TaskStatus.RUNNING.value,
+                    GenerationTaskRecord.task_type.in_(GENERATION_GROUP_TASK_TYPES),
+                )
+            )
+            or 0
+        )
+        if int(running) < global_limit:
+            return False, None
+        position = (
+            await self._session.scalar(
+                select(func.count())
+                .select_from(GenerationTaskRecord)
+                .where(
+                    GenerationTaskRecord.status == TaskStatus.PENDING.value,
+                    GenerationTaskRecord.task_type.in_(GENERATION_GROUP_TASK_TYPES),
+                    tuple_(
+                        GenerationTaskRecord.created_at,
+                        GenerationTaskRecord.id,
+                    )
+                    <= (task.created_at, task.id),
+                )
+            )
+            or 1
+        )
+        return True, max(1, int(position))
 
 
 async def load_paper_data(
@@ -743,10 +1219,23 @@ def _preview_item(
     item: PaperItem,
     question_meta: Mapping[UUID, QuestionSnapshotMeta],
 ) -> PaperPreviewItemView:
-    meta = question_meta[item.question_id]
-    return PaperPreviewItemView(
-        question_id=item.question_id,
+    return _preview_item_view(
         seq=item.seq,
+        question_id=item.question_id,
+        question_meta=question_meta,
+    )
+
+
+def _preview_item_view(
+    *,
+    seq: int,
+    question_id: UUID,
+    question_meta: Mapping[UUID, QuestionSnapshotMeta],
+) -> PaperPreviewItemView:
+    meta = question_meta[question_id]
+    return PaperPreviewItemView(
+        question_id=question_id,
+        seq=seq,
         type=meta.type,
         stem=meta.stem,
         options=meta.options,
@@ -756,6 +1245,159 @@ def _preview_item(
         knowledge_point_code=meta.primary_knowledge_point_code,
         knowledge_point_name=meta.primary_knowledge_point_name,
         source=meta.source,
+    )
+
+
+def _required_snapshot_target_count(raw: object) -> int:
+    if not isinstance(raw, Mapping):
+        raise SupplementUnavailable("当前练习缺少组卷目标，无法一键补题")
+    constraints = raw.get("constraints")
+    if not isinstance(constraints, Mapping):
+        raise SupplementUnavailable("当前练习缺少组卷目标，无法一键补题")
+    target = constraints.get("total_count")
+    if (
+        isinstance(target, bool)
+        or not isinstance(target, int)
+        or not TOTAL_COUNT_MIN <= target <= TOTAL_COUNT_MAX
+    ):
+        raise SupplementUnavailable("当前练习缺少有效目标题量，无法一键补题")
+    return target
+
+
+def _snapshot_supplement_inputs(
+    raw: object,
+) -> tuple[
+    tuple[SupplementPointGap, ...],
+    bool,
+    dict[Difficulty, int] | None,
+    dict[Difficulty, int] | None,
+]:
+    if not isinstance(raw, Mapping):
+        raise SupplementUnavailable("当前练习缺少组卷报告，无法一键补题")
+    report = raw.get("report")
+    if not isinstance(report, Mapping):
+        raise SupplementUnavailable("当前练习缺少组卷报告，无法一键补题")
+    allocations = report.get("kp_allocations")
+    if not isinstance(allocations, list) or not allocations:
+        raise SupplementUnavailable("当前练习缺少考点配额信息，无法一键补题")
+    gaps: list[SupplementPointGap] = []
+    for entry in allocations:
+        if not isinstance(entry, Mapping):
+            continue
+        try:
+            kp_id = UUID(str(entry.get("knowledge_point_id")))
+        except (ValueError, TypeError):
+            continue
+        raw_gap = entry.get("gap", 0)
+        gap = (
+            0
+            if isinstance(raw_gap, bool) or not isinstance(raw_gap, int)
+            else max(0, raw_gap)
+        )
+        gaps.append(
+            SupplementPointGap(
+                kp_id=kp_id,
+                kp_code=str(entry.get("kp_code", "")),
+                kp_name=str(entry.get("kp_name", "")),
+                gap=gap,
+            )
+        )
+    if not gaps:
+        raise SupplementUnavailable("当前练习缺少考点配额信息，无法一键补题")
+    difficulty = report.get("difficulty")
+    enforced = False
+    target_difficulty: dict[Difficulty, int] | None = None
+    actual_difficulty: dict[Difficulty, int] | None = None
+    if isinstance(difficulty, Mapping):
+        raw_enforced = difficulty.get("enforced")
+        enforced = raw_enforced is True
+        target_difficulty = _difficulty_map_or_none(difficulty.get("target"))
+        actual_difficulty = _difficulty_map_or_none(difficulty.get("actual"))
+    return (
+        tuple(gaps),
+        enforced,
+        target_difficulty,
+        actual_difficulty,
+    )
+
+
+def _difficulty_map_or_none(raw: object) -> dict[Difficulty, int] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    result: dict[Difficulty, int] = {}
+    for difficulty in _DIFFICULTY_ORDER:
+        value = raw.get(difficulty.value)
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        result[difficulty] = value
+    return result
+
+
+def _supplement_created_to_snapshot(
+    view: WorkbookSupplementCreatedView,
+) -> dict[str, object]:
+    return {
+        "task_id": str(view.task_id),
+        "exercise_id": str(view.exercise_id),
+        "requested_count": view.requested_count,
+        "status": view.status.value,
+        "queued": view.queued,
+        "queue_position": view.queue_position,
+        "knowledge_points": [
+            {
+                "knowledge_point_id": str(item.knowledge_point_id),
+                "kp_code": item.kp_code,
+                "kp_name": item.kp_name,
+                "count": item.count,
+            }
+            for item in view.knowledge_points
+        ],
+        "difficulty": view.difficulty.value,
+        "question_counts": dict(view.question_counts),
+    }
+
+
+def _supplement_from_snapshot(raw: object) -> WorkbookSupplementCreatedView:
+    data = _require_mapping(raw, "补题响应")
+    points_raw = _require_list(data.get("knowledge_points"), "knowledge_points")
+    counts_raw = _require_mapping(data.get("question_counts"), "question_counts")
+    counts: dict[str, int] = {}
+    for key, value in counts_raw.items():
+        counts[str(key)] = _require_int(value, "question_counts")
+    raw_position = data.get("queue_position")
+    position = (
+        None
+        if raw_position is None
+        else _require_int(raw_position, "queue_position")
+    )
+    return WorkbookSupplementCreatedView(
+        task_id=_require_uuid(data.get("task_id"), "task_id"),
+        exercise_id=_require_uuid(data.get("exercise_id"), "exercise_id"),
+        requested_count=_require_int(
+            data.get("requested_count"), "requested_count"
+        ),
+        status=TaskStatus(_require_str(data.get("status"), "status")),
+        queued=_require_bool(data.get("queued"), "queued"),
+        queue_position=position,
+        knowledge_points=tuple(
+            _supplement_point_from_snapshot(item) for item in points_raw
+        ),
+        difficulty=Difficulty(
+            _require_str(data.get("difficulty"), "difficulty")
+        ),
+        question_counts=counts,
+    )
+
+
+def _supplement_point_from_snapshot(raw: object) -> SupplementPointCountView:
+    data = _require_mapping(raw, "补题考点")
+    return SupplementPointCountView(
+        knowledge_point_id=_require_uuid(
+            data.get("knowledge_point_id"), "knowledge_point_id"
+        ),
+        kp_code=_require_str(data.get("kp_code"), "kp_code"),
+        kp_name=_require_str(data.get("kp_name"), "kp_name"),
+        count=_require_int(data.get("count"), "count"),
     )
 
 

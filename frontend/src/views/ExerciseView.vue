@@ -18,6 +18,37 @@ const sourceLabel = computed(() => {
   return "";
 });
 const answer = computed(() => current.value ? store.answers[current.value.id] ?? { keys: [], judge_value: null, blanks: [""], text: null } : { keys: [], judge_value: null, blanks: [""], text: null });
+const workbookInfo = computed(() => store.detail?.workbook ?? null);
+const showWorkbookGap = computed(
+  () =>
+    store.detail?.source === "workbook" &&
+    store.detail?.status === "ongoing" &&
+    workbookInfo.value !== null,
+);
+const activeSupplement = computed(
+  () => workbookInfo.value?.active_supplement ?? null,
+);
+const shortfall = computed(() => workbookInfo.value?.shortfall ?? 0);
+const targetCount = computed(
+  () => workbookInfo.value?.target_count ?? store.detail?.total_count ?? 0,
+);
+const itemCount = computed(
+  () => store.detail?.item_count ?? store.items.length,
+);
+const supplementNoticeText = computed(() => {
+  if (store.supplementNotice) return store.supplementNotice;
+  const last = workbookInfo.value?.last_supplement;
+  if (!last || activeSupplement.value) return "";
+  if (last.status === "cancelled") return "上次补题已取消，已生成的题目保留。";
+  if (last.status === "partially_succeeded") {
+    const detail = last.error_message ? `（${last.error_message}）` : "";
+    return `上次补题完成：成功 ${last.succeeded} 题，失败 ${last.failed} 题。${detail}`;
+  }
+  if (last.status === "failed") {
+    return `上次补题失败：${last.error_message || "未生成可用题目"}`;
+  }
+  return "";
+});
 
 function toggleOption(key: string): void {
   if (!current.value) return;
@@ -45,6 +76,7 @@ function setBlank(index: number, value: string): void {
 }
 
 async function submit(): Promise<void> {
+  if (activeSupplement.value) return;
   const unanswered = store.items.length - store.answeredCount;
   if (unanswered > 0 && !window.confirm(`还有 ${unanswered} 题未作答，仍要提交吗？`)) return;
   const result = await store.submit();
@@ -52,6 +84,7 @@ async function submit(): Promise<void> {
 }
 
 async function abandon(): Promise<void> {
+  if (activeSupplement.value) return;
   if (!window.confirm("确定放弃本次练习吗？放弃后不计分。")) return;
   if (await store.abandon()) await router.replace("/history");
 }
@@ -61,7 +94,10 @@ onMounted(async () => {
   await store.load(id);
   if (store.detail?.status === "submitted") void router.replace(`/exercises/${id}/result`);
 });
-onBeforeUnmount(() => { void store.flushPending(); });
+onBeforeUnmount(() => {
+  store.stopSupplementPolling();
+  void store.flushPending();
+});
 </script>
 
 <template>
@@ -73,6 +109,78 @@ onBeforeUnmount(() => { void store.flushPending(); });
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
     <p v-if="!store.detail" class="loading-line">正在加载练习…</p>
     <template v-else>
+      <section
+        v-if="showWorkbookGap"
+        class="kb-card workbook-gap-banner"
+        aria-labelledby="workbook-gap-title"
+      >
+        <header class="workspace-section-heading">
+          <div>
+            <p class="section-label">练习册题量</p>
+            <h2 id="workbook-gap-title">题量缺口与补题</h2>
+          </div>
+        </header>
+
+        <p v-if="shortfall > 0" class="workbook-gap-banner__summary">
+          当前练习册目标 {{ targetCount }} 题，已有 {{ itemCount }} 题，还差
+          {{ shortfall }} 题。补题将调用模型生成并追加到本卷末尾，生成题仅本人可作答。
+        </p>
+        <p v-else class="workbook-gap-banner__summary">
+          当前练习册目标 {{ targetCount }} 题，已有 {{ itemCount }} 题，题量已补齐。
+        </p>
+
+        <div v-if="activeSupplement" class="workbook-gap-banner__active">
+          <p role="status" class="workbook-gap-banner__progress">
+            正在补题：已生成 {{ activeSupplement.succeeded }}/{{
+              activeSupplement.requested
+            }}
+            题…
+          </p>
+          <button
+            class="secondary-action"
+            type="button"
+            :disabled="store.supplementCancelling"
+            @click="store.cancelSupplement()"
+          >
+            {{ store.supplementCancelling ? "正在取消…" : "取消补题" }}
+          </button>
+        </div>
+        <div v-else-if="shortfall > 0" class="workbook-gap-banner__actions">
+          <button
+            class="primary-action"
+            type="button"
+            :disabled="store.supplementStarting || store.saving"
+            @click="store.startSupplement()"
+          >
+            {{
+              store.supplementStarting
+                ? "正在启动补题…"
+                : `一键补题（补 ${shortfall} 题）`
+            }}
+          </button>
+          <p class="helper-copy">
+            补题将调用模型生成并通过质量校验后追加到当前卷末尾，生成题仅本人可作答并进入公共化审核队列。
+          </p>
+        </div>
+
+        <p v-if="supplementNoticeText" class="helper-copy workbook-gap-banner__notice" role="status">
+          {{ supplementNoticeText }}
+        </p>
+        <p v-if="store.supplementError" class="form-notice" role="alert">
+          {{ store.supplementError }}
+        </p>
+        <div v-if="store.supplementPollFailed" class="workbook-gap-banner__poll-error">
+          <p class="form-notice" role="alert">获取补题进度失败，请刷新练习。</p>
+          <button
+            class="secondary-action"
+            type="button"
+            @click="store.refreshSupplement()"
+          >
+            刷新练习
+          </button>
+        </div>
+      </section>
+
       <nav class="exercise-numbers" aria-label="题目导航">
         <button v-for="(item, index) in store.items" :key="item.id" type="button" :class="{ active: index === store.currentIndex, marked: store.marks[item.id], answered: Boolean(store.answers[item.id]?.keys?.length || store.answers[item.id]?.judge_value !== null || store.answers[item.id]?.blanks?.some(Boolean)) }" :aria-current="index === store.currentIndex ? 'step' : undefined" @click="store.selectIndex(index)">{{ item.seq }}</button>
       </nav>
@@ -121,10 +229,13 @@ onBeforeUnmount(() => { void store.flushPending(); });
         <footer class="exercise-controls">
           <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
           <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>
-          <button class="primary-action" type="button" :disabled="store.saving" @click="submit">{{ store.saving ? "正在提交…" : "提交整卷" }}</button>
+          <button class="primary-action" type="button" :disabled="store.saving || Boolean(activeSupplement)" @click="submit">{{ store.saving ? "正在提交…" : "提交整卷" }}</button>
         </footer>
+        <p v-if="activeSupplement" class="helper-copy workbook-gap-banner__guard">
+          补题进行中，完成或取消补题后可提交 / 放弃。
+        </p>
       </section>
-      <button class="quiet-button quiet-button--danger" type="button" @click="abandon">放弃练习</button>
+      <button class="quiet-button quiet-button--danger" type="button" :disabled="Boolean(activeSupplement)" @click="abandon">放弃练习</button>
     </template>
   </section>
 </template>

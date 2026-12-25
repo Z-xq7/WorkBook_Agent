@@ -25,6 +25,7 @@ from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
 from app.application.variant_task_service import VariantTaskService
 from app.application.workbook_service import WorkbookService
+from app.application.workbook_supplement_service import WorkbookSupplementService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
@@ -202,6 +203,19 @@ async def get_workbook_service(
         yield WorkbookService(
             store=SqlAlchemyWorkbookStore(session),
             clock=request.app.state.clock,
+        )
+
+
+async def get_workbook_supplement_service(
+    request: Request,
+) -> AsyncIterator[WorkbookSupplementService]:
+    settings = request.app.state.settings
+    async with request.app.state.session_factory() as session:
+        yield WorkbookSupplementService(
+            store=SqlAlchemyWorkbookStore(session),
+            clock=request.app.state.clock,
+            model=settings.llm_model,
+            global_limit=settings.llm_global_task_concurrency,
         )
 
 

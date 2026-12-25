@@ -4,13 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as exercisesApi from "@/api/exercises";
 import * as generationApi from "@/api/generation";
-import type { ExerciseDetail } from "@/api/generation";
+import type { ExerciseDetail, WorkbookInfo } from "@/api/generation";
+import { ApiError } from "@/api/http";
+import * as workbooksApi from "@/api/workbooks";
 import { useExerciseStore } from "@/stores/exercise";
 import ExerciseView from "./ExerciseView.vue";
 
 vi.mock("@/api/generation", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/generation")>();
-  return { ...original, getExercise: vi.fn() };
+  return {
+    ...original,
+    getExercise: vi.fn(),
+    getGenerationTask: vi.fn(),
+    cancelGenerationTask: vi.fn(),
+  };
 });
 
 vi.mock("@/api/exercises", () => ({
@@ -18,6 +25,10 @@ vi.mock("@/api/exercises", () => ({
   getExerciseResult: vi.fn(),
   saveDraft: vi.fn(),
   submitExercise: vi.fn(),
+}));
+
+vi.mock("@/api/workbooks", () => ({
+  createWorkbookSupplement: vi.fn(),
 }));
 
 vi.mock("vue-router", () => ({
@@ -151,6 +162,270 @@ describe("练习作答页多题型展示", () => {
     await wrapper.findAll("button").find((button) => button.text() === "下一题")!.trigger("click");
     await flushPromises();
     expect(wrapper.find(".exercise-source-tag").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+function makeWorkbookDetail(
+  overrides: Partial<ExerciseDetail> = {},
+  workbook: Partial<WorkbookInfo> = {},
+): ExerciseDetail {
+  return {
+    ...detail,
+    source: "workbook",
+    total_count: 4,
+    item_count: 2,
+    workbook: {
+      target_count: 4,
+      shortfall: 2,
+      active_supplement: null,
+      last_supplement: null,
+      ...workbook,
+    },
+    ...overrides,
+  };
+}
+
+const activeSupplement = {
+  task_id: "task-1",
+  status: "pending",
+  requested: 2,
+  succeeded: 0,
+  failed: 0,
+  error_code: null,
+  error_message: null,
+};
+
+describe("作答页题量缺口与一键补题", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+  });
+
+  it("非 workbook 练习不展示题量缺口区", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(detail);
+    const wrapper = await mountView();
+
+    expect(wrapper.find(".workbook-gap-banner").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("展示目标与缺口，启动补题后显示进度并禁用提交与放弃", async () => {
+    const base = makeWorkbookDetail();
+    const active = makeWorkbookDetail({}, { active_supplement: activeSupplement });
+    vi.mocked(generationApi.getExercise)
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce(active);
+    vi.mocked(workbooksApi.createWorkbookSupplement).mockResolvedValue({
+      task_id: "task-1",
+      exercise_id: "exercise-1",
+      requested_count: 2,
+      status: "pending",
+      queued: false,
+      queue_position: null,
+      knowledge_points: [
+        {
+          knowledge_point_id: "kp-1",
+          kp_code: "loops.break",
+          kp_name: "break 语句",
+          count: 2,
+        },
+      ],
+      difficulty: "basic",
+      question_counts: { single_choice: 1, multiple_choice: 1 },
+    });
+    const wrapper = await mountView();
+    const banner = wrapper.find(".workbook-gap-banner");
+    expect(banner.text()).toContain("当前练习册目标 4 题，已有 2 题，还差 2 题");
+    const start = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "一键补题（补 2 题）");
+    expect(start).toBeDefined();
+
+    await start!.trigger("click");
+    await flushPromises();
+
+    expect(workbooksApi.createWorkbookSupplement).toHaveBeenCalledWith(
+      "exercise-1",
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+    expect(generationApi.getExercise).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".workbook-gap-banner").text()).toContain(
+      "正在补题：已生成 0/2 题…",
+    );
+    expect(
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "取消补题"),
+    ).toBeDefined();
+    expect(
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "提交整卷")!
+        .attributes("disabled"),
+    ).toBeDefined();
+    expect(
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "放弃练习")!
+        .attributes("disabled"),
+    ).toBeDefined();
+    expect(wrapper.text()).toContain(
+      "补题进行中，完成或取消补题后可提交 / 放弃。",
+    );
+    wrapper.unmount();
+  });
+
+  it("无缺口时只展示题量已补齐，不显示一键补题按钮", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(
+      makeWorkbookDetail(
+        { total_count: 2, item_count: 2 },
+        { target_count: 2, shortfall: 0 },
+      ),
+    );
+    const wrapper = await mountView();
+
+    expect(wrapper.find(".workbook-gap-banner").text()).toContain("题量已补齐");
+    expect(
+      wrapper
+        .findAll("button")
+        .some((button) => button.text().startsWith("一键补题")),
+    ).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("补题启动失败提示错误并在重试时复用同一幂等键", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(makeWorkbookDetail());
+    vi.mocked(workbooksApi.createWorkbookSupplement).mockRejectedValue(
+      new ApiError(500, "INTERNAL_ERROR", "启动补题失败，请稍后重试"),
+    );
+    const wrapper = await mountView();
+    const findStart = () =>
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "一键补题（补 2 题）")!;
+
+    await findStart().trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      "启动补题失败，请稍后重试",
+    );
+    await findStart().trigger("click");
+    await flushPromises();
+
+    const calls = vi.mocked(workbooksApi.createWorkbookSupplement).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]![1]).toBe(calls[0]![1]);
+    wrapper.unmount();
+  });
+
+  it("取消补题显示保留提示并恢复提交与放弃按钮", async () => {
+    const active = makeWorkbookDetail({}, { active_supplement: activeSupplement });
+    const afterCancel = makeWorkbookDetail(
+      { item_count: 3 },
+      {
+        shortfall: 1,
+        last_supplement: {
+          task_id: "task-1",
+          status: "cancelled",
+          requested: 2,
+          succeeded: 1,
+          failed: 1,
+          error_code: null,
+          error_message: "补题已取消",
+        },
+      },
+    );
+    vi.mocked(generationApi.getExercise)
+      .mockResolvedValueOnce(active)
+      .mockResolvedValueOnce(afterCancel);
+    vi.mocked(generationApi.cancelGenerationTask).mockResolvedValue({} as never);
+    const wrapper = await mountView();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "取消补题")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(generationApi.cancelGenerationTask).toHaveBeenCalledWith("task-1");
+    expect(wrapper.find(".workbook-gap-banner").text()).toContain(
+      "已取消补题，已生成的题目保留。",
+    );
+    expect(
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "提交整卷")!
+        .attributes("disabled"),
+    ).toBeUndefined();
+    expect(
+      wrapper
+        .findAll("button")
+        .find((button) => button.text() === "放弃练习")!
+        .attributes("disabled"),
+    ).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("上次补题部分成功时展示错误文案", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(
+      makeWorkbookDetail(
+        {},
+        {
+          last_supplement: {
+            task_id: "task-old",
+            status: "partially_succeeded",
+            requested: 4,
+            succeeded: 3,
+            failed: 1,
+            error_code: null,
+            error_message: "成功 3/4 题，其余题目未通过质量校验",
+          },
+        },
+      ),
+    );
+    const wrapper = await mountView();
+
+    const text = wrapper.find(".workbook-gap-banner").text();
+    expect(text).toContain("上次补题完成：成功 3 题，失败 1 题。");
+    expect(text).toContain("成功 3/4 题，其余题目未通过质量校验");
+    wrapper.unmount();
+  });
+
+  it("卸载作答页时停止补题轮询", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(
+      makeWorkbookDetail({}, { active_supplement: activeSupplement }),
+    );
+    const wrapper = await mountView();
+    const store = useExerciseStore();
+    const stop = vi.spyOn(store, "stopSupplementPolling");
+    wrapper.unmount();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it("上次补题取消时展示历史保留提示", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(
+      makeWorkbookDetail(
+        {},
+        {
+          last_supplement: {
+            task_id: "task-old",
+            status: "cancelled",
+            requested: 2,
+            succeeded: 1,
+            failed: 1,
+            error_code: null,
+            error_message: "补题已取消",
+          },
+        },
+      ),
+    );
+    const wrapper = await mountView();
+
+    expect(wrapper.find(".workbook-gap-banner").text()).toContain(
+      "上次补题已取消，已生成的题目保留。",
+    );
     wrapper.unmount();
   });
 });

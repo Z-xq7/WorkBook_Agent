@@ -6113,3 +6113,274 @@ textarea {
     border-radius: 12px;
   }
 }
+
+/* 手动组卷与缺口补题 */
+.workbook-gap-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.workbook-gap-hint {
+  flex: 1 1 220px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbook-updating {
+  margin: 0;
+}
+
+.workbook-item__actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.workbook-item__actions .quiet-button {
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.workbook-item__actions .quiet-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.workbook-item-toolbar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workbook-candidate-panel {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-bg);
+}
+
+.workbook-candidate-panel__head {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.workbook-candidate-panel__head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.workbook-candidate-panel__head .helper-copy {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbook-candidate-filters {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.workbook-candidate-filters label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--c-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workbook-candidate-filters select,
+.workbook-candidate-filters input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 8px;
+  color: var(--c-text);
+  background: var(--c-card);
+  font-size: 13px;
+}
+
+.workbook-candidate-list {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+}
+
+.workbook-candidate {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 11px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-card);
+}
+
+.workbook-candidate__body {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 260px;
+  gap: 6px;
+}
+
+.workbook-candidate h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.workbook-candidate-error {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.workbook-candidate-error .form-notice {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.workbook-candidate-empty {
+  margin: 0;
+}
+
+.workbook-candidate-pagination {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+}
+
+.workbook-candidate-pagination .quiet-button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+}
+
+.workbook-candidate-pagination .quiet-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.workbook-gap-banner {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.workbook-gap-banner .workspace-section-heading {
+  margin: 0;
+}
+
+.workbook-gap-banner__summary {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.workbook-gap-banner__active,
+.workbook-gap-banner__actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.workbook-gap-banner__actions .helper-copy {
+  flex: 1 1 240px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbook-gap-banner__progress {
+  margin: 0;
+  color: var(--c-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workbook-gap-banner__notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbook-gap-banner__poll-error {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.workbook-gap-banner__poll-error .form-notice {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.workbook-gap-banner__guard {
+  margin-top: 8px;
+}
+
+@media (max-width: 960px) {
+  .workbook-candidate-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .workbook-candidate-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workbook-candidate-filters > .secondary-action,
+  .workbook-candidate > .secondary-action,
+  .workbook-gap-banner__active .secondary-action,
+  .workbook-gap-banner__actions .primary-action,
+  .workbook-gap-banner__poll-error .secondary-action {
+    width: 100%;
+  }
+
+  .workbook-item__actions {
+    margin-left: 0;
+  }
+
+  .workbook-candidate {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

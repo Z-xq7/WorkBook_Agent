@@ -8,6 +8,8 @@ from uuid import UUID
 
 from app.application.auth_ports import Clock
 from app.application.workbook_ports import (
+    PaperCandidateFilter,
+    PaperCandidatePageView,
     PaperPreviewView,
     PaperRequest,
     WorkbookCreatedView,
@@ -37,6 +39,38 @@ class WorkbookService:
             user_id=user_id,
             command=command,
             seed=self._selection_seed(user_id, command),
+            now=now,
+        )
+
+    async def preview_selection(
+        self,
+        *,
+        user_id: UUID,
+        command: PaperRequest,
+        question_ids: tuple[UUID, ...],
+    ) -> PaperPreviewView:
+        now = self._clock.now()
+        return await self._store.preview_selection(
+            user_id=user_id,
+            command=command,
+            question_ids=question_ids,
+            now=now,
+        )
+
+    async def list_candidates(
+        self,
+        *,
+        user_id: UUID,
+        command: PaperRequest,
+        exclude_question_ids: tuple[UUID, ...],
+        filters: PaperCandidateFilter,
+    ) -> PaperCandidatePageView:
+        now = self._clock.now()
+        return await self._store.list_candidates(
+            user_id=user_id,
+            command=command,
+            exclude_question_ids=exclude_question_ids,
+            filters=filters,
             now=now,
         )
 

@@ -83,6 +83,25 @@ class ExerciseItemView:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkbookSupplementView:
+    task_id: UUID
+    status: str
+    requested: int
+    succeeded: int
+    failed: int
+    error_code: str | None
+    error_message: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkbookInfoView:
+    target_count: int
+    shortfall: int
+    active_supplement: WorkbookSupplementView | None
+    last_supplement: WorkbookSupplementView | None
+
+
+@dataclass(frozen=True, slots=True)
 class ExerciseDetailView:
     id: UUID
     subject: ExerciseSubjectView
@@ -93,6 +112,7 @@ class ExerciseDetailView:
     submitted_at: datetime | None
     item_count: int
     items: tuple[ExerciseItemView, ...]
+    workbook: WorkbookInfoView | None = None
 
 
 @dataclass(frozen=True, slots=True)

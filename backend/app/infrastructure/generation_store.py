@@ -27,6 +27,7 @@ from app.application.generation_ports import (
     GenerationTypeNotSupported,
     IdempotencyKeyConflict,
     ModelUsage,
+    SupplementExerciseClosed,
 )
 from app.application.recommendation_ports import (
     CreateRecommendationTaskCommand,
@@ -107,6 +108,26 @@ _OBJECTIVE_QUESTION_TYPES: tuple[QuestionType, ...] = (
     QuestionType.FILL_BLANK,
     QuestionType.CODE_FILL,
 )
+
+
+def _supplement_exercise_id(params: object) -> UUID | None:
+    """从任务参数读取补题标记对应的现有练习 ID；普通任务返回 None。"""
+
+    if not isinstance(params, dict):
+        return None
+    raw = params.get("supplement_exercise_id")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return UUID(raw)
+    except ValueError:
+        return None
+
+
+def _int_value(value: object, default: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value
 
 
 class SqlAlchemyGenerationTaskStore:
@@ -652,8 +673,26 @@ class SqlAlchemyGenerationTaskStore:
                 ExerciseRecord, self._exercise_id(task)
             )
             if exercise is not None:
-                exercise.status = "abandoned"
-                exercise.updated_at = now
+                if _supplement_exercise_id(task.params) is not None:
+                    exercise.total_count = await self._item_count(exercise.id)
+                    exercise.updated_at = now
+                    progress = task.progress
+                    requested = _int_value(progress.get("target"), 0)
+                    succeeded = _int_value(progress.get("succeeded"), 0)
+                    self._append_supplement_record(
+                        exercise,
+                        task_id=task.id,
+                        requested=requested,
+                        succeeded=succeeded,
+                        failed=max(0, requested - succeeded),
+                        status=TaskStatus.CANCELLED.value,
+                        error_code=None,
+                        error_message="补题已取消",
+                        now=now,
+                    )
+                else:
+                    exercise.status = "abandoned"
+                    exercise.updated_at = now
             return self._map_task(task)
 
     async def claim_task(
@@ -765,9 +804,25 @@ class SqlAlchemyGenerationTaskStore:
                     ExerciseRecord, self._exercise_id(task)
                 )
                 if exercise is not None:
-                    exercise.status = exercise_state
-                    exercise.total_count = actual_count
-                    exercise.updated_at = now
+                    if _supplement_exercise_id(task.params) is not None:
+                        exercise.total_count = await self._item_count(exercise.id)
+                        exercise.updated_at = now
+                        requested = _int_value(task.progress.get("target"), 0)
+                        self._append_supplement_record(
+                            exercise,
+                            task_id=task.id,
+                            requested=requested,
+                            succeeded=success_count,
+                            failed=max(0, requested - success_count),
+                            status=task.status,
+                            error_code=task.error_code,
+                            error_message=task.error_message,
+                            now=now,
+                        )
+                    else:
+                        exercise.status = exercise_state
+                        exercise.total_count = actual_count
+                        exercise.updated_at = now
             return len(tasks)
 
     async def record_usage(self, usage: ModelUsage) -> None:
@@ -832,17 +887,20 @@ class SqlAlchemyGenerationTaskStore:
             raw_ids = task.params.get("knowledge_point_ids")
             if not isinstance(raw_ids, list):
                 raise GenerationScopeInvalid("任务缺少考点范围")
-            point_ids = sorted(UUID(str(value)) for value in raw_ids)
+            point_ids = [UUID(str(value)) for value in raw_ids]
+            if not point_ids:
+                raise GenerationScopeInvalid("任务缺少考点范围")
+            unique_ids = sorted(set(point_ids))
             points = list(
                 await self._session.scalars(
                     select(KnowledgePointRecord).where(
-                        KnowledgePointRecord.id.in_(point_ids),
+                        KnowledgePointRecord.id.in_(unique_ids),
                         KnowledgePointRecord.subject_id == subject_id,
                     )
                 )
             )
             by_id = {point.id: point for point in points}
-            if len(by_id) != len(point_ids):
+            if len(by_id) != len(unique_ids):
                 raise GenerationScopeInvalid("任务考点范围已失效")
             return GenerationScopeContext(
                 subject_id=subject_id,
@@ -1013,6 +1071,11 @@ class SqlAlchemyGenerationTaskStore:
             )
             if exercise is None or exercise.subject_id != subject_id:
                 raise GenerationScopeInvalid("生成任务缺少有效练习会话")
+            if (
+                _supplement_exercise_id(task.params) is not None
+                and exercise.status != "ongoing"
+            ):
+                raise SupplementExerciseClosed()
             if parent_question_id is not None:
                 parent = await self._session.get(
                     QuestionRecord,
@@ -1188,19 +1251,97 @@ class SqlAlchemyGenerationTaskStore:
             task.error_code = error_code
             task.error_message = error_message
             task.finished_at = now
-            exercise = await self._session.get(
-                ExerciseRecord, self._exercise_id(task)
-            )
-            if exercise is not None:
-                succeeded = result.get("succeeded", 0)
-                actual = (
-                    succeeded
-                    if isinstance(succeeded, int) and not isinstance(succeeded, bool)
-                    else 0
+            supplement_id = _supplement_exercise_id(task.params)
+            if supplement_id is not None:
+                exercise = await self._session.scalar(
+                    select(ExerciseRecord)
+                    .where(
+                        ExerciseRecord.id == self._exercise_id(task)
+                    )
+                    .with_for_update()
                 )
-                exercise.total_count = actual
-                exercise.status = "ongoing" if actual > 0 else "abandoned"
-                exercise.updated_at = now
+            else:
+                exercise = await self._session.get(
+                    ExerciseRecord, self._exercise_id(task)
+                )
+            if exercise is not None:
+                if supplement_id is not None:
+                    exercise.total_count = await self._item_count(exercise.id)
+                    exercise.updated_at = now
+                    requested = _int_value(
+                        result.get("target"),
+                        _int_value(task.progress.get("target"), 0),
+                    )
+                    succeeded = _int_value(result.get("succeeded"), 0)
+                    failed = _int_value(
+                        result.get("failed"), max(0, requested - succeeded)
+                    )
+                    self._append_supplement_record(
+                        exercise,
+                        task_id=task.id,
+                        requested=requested,
+                        succeeded=succeeded,
+                        failed=failed,
+                        status=status.value,
+                        error_code=error_code,
+                        error_message=error_message,
+                        now=now,
+                    )
+                else:
+                    raw_succeeded = result.get("succeeded", 0)
+                    actual = (
+                        raw_succeeded
+                        if isinstance(raw_succeeded, int)
+                        and not isinstance(raw_succeeded, bool)
+                        else 0
+                    )
+                    exercise.total_count = actual
+                    exercise.status = "ongoing" if actual > 0 else "abandoned"
+                    exercise.updated_at = now
+
+    async def _item_count(self, exercise_id: UUID) -> int:
+        count = await self._session.scalar(
+            select(func.count())
+            .select_from(ExerciseItemRecord)
+            .where(ExerciseItemRecord.exercise_id == exercise_id)
+        )
+        return int(count or 0)
+
+    @staticmethod
+    def _append_supplement_record(
+        exercise: ExerciseRecord,
+        *,
+        task_id: UUID,
+        requested: int,
+        succeeded: int,
+        failed: int,
+        status: str,
+        error_code: str | None,
+        error_message: str | None,
+        now: datetime,
+    ) -> None:
+        raw_params = exercise.params_snapshot
+        params: dict[str, object] = (
+            dict(raw_params) if isinstance(raw_params, dict) else {}
+        )
+        raw_supplements = params.get("supplements")
+        supplements: list[object] = (
+            list(raw_supplements) if isinstance(raw_supplements, list) else []
+        )
+        supplements.append(
+            {
+                "task_id": str(task_id),
+                "requested": requested,
+                "succeeded": succeeded,
+                "failed": failed,
+                "status": status,
+                "error_code": error_code,
+                "error_message": error_message,
+                "finished_at": now.isoformat(),
+            }
+        )
+        params["supplements"] = supplements
+        exercise.params_snapshot = params
 
     async def _step_for_update(
         self,

@@ -62,7 +62,11 @@ from app.application.variant_ports import (
     VariantSourceTypeUnsupported,
     VariantSourceUnavailable,
 )
-from app.application.workbook_ports import PaperScopeInvalid, SubjectNotFound
+from app.application.workbook_ports import (
+    PaperScopeInvalid,
+    SubjectNotFound,
+    SupplementInProgress,
+)
 from app.domain.assistant import (
     AssistantConversationBusy,
     AssistantConversationEnded,
@@ -80,6 +84,7 @@ from app.domain.model_settings import (
     ModelTestRateLimited,
 )
 from app.domain.paper import PaperQuestionUnavailable, PaperSelectionInvalid
+from app.domain.paper_supplement import SupplementNotNeeded, SupplementUnavailable
 from app.domain.preset import (
     PresetPaperInUse,
     PresetPaperInvalid,
@@ -367,6 +372,24 @@ def install_error_handlers(app: FastAPI) -> None:
             error.message,
             {"question_ids": [str(value) for value in error.question_ids]},
         )
+
+    @app.exception_handler(SupplementUnavailable)
+    async def handle_supplement_unavailable(
+        request: Request, error: SupplementUnavailable
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(SupplementNotNeeded)
+    async def handle_supplement_not_needed(
+        request: Request, error: SupplementNotNeeded
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(SupplementInProgress)
+    async def handle_supplement_in_progress(
+        request: Request, error: SupplementInProgress
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(VariantCauseRequired)
     async def handle_variant_cause_required(

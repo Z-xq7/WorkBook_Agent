@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷、预置练习册与 Word/PDF 双卷导出，以及 AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）和按用户配置的模型设置。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，以及 AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）和按用户配置的模型设置。
 
 ## 本地前置条件
 
@@ -288,13 +288,18 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 - 卷内去重跳过同题 ID、同规范化题干哈希以及双向向量存在且余弦相似度 `>= 0.85` 的候选，并报告 `dedup_skipped`；题序按考点拓扑序、章节/考点顺序、难度、Bloom 层次与题目 ID 稳定排序。
 - 候选不足时返回部分成卷与完整缺口报告（`shortfall`、`uncovered_kps`、难度目标与实际、`warnings`），页面提示“当前条件下暂无可组题目”或显示缺口警告并提供“前往智能出题”入口。
 - 预览返回题目题干、选项、难度、层次、主考点与来源标签，不返回答案、解析与提示；确认时按当前数据重算同一报告结构，并将题目快照复制到 `exercise_items`，后续题目修改或停用不影响已创建练习。
+- 手动调整（FR-09-01）：预览题目支持上移、下移、移除，以及从“添加题目”候选面板追加；每次操作以完整 `question_ids` 顺序调用只读选择预览重算报告与题序，失败保留原预览；仅可从当前分配考点（含前驱补强考点）加题，卷内至少保留 1 题、达到目标题量后禁用添加，条件变化回到自动预览，另提供“恢复自动组卷”。
+- 缺口一键补题（FR-09-02）：进行中 `source=workbook` 练习且 `shortfall > 0` 时，可在作答页“题量缺口与补题”区一键补满当前剩余缺口（1—29 题）；补题复用 `generation_tasks`（`task_group='generation'`、`params.supplement_exercise_id` 标记）、统一 Worker 与质量闸门，按首次报告配额缺口降序轮转考点槽位、五种客观题按固定顺序轮流、难度取报告最大缺口，逐题按 `seq=max+1` 追加并保持练习 `ongoing`；生成题仍为 `auto_passed + private` 且进入审核队列；作答页轮询进度、可取消补题；补题进行中提交/放弃返回 `409 EXERCISE_STATE_INVALID`、草稿仍可保存；不新增迁移。
 
 接口：
 
-- `POST /api/v1/exercises/preview`：登录后只读预览，不需要幂等键；成功 `200`，课程不存在或停用 `404 SUBJECT_NOT_FOUND`，范围非法 `422 PAPER_SCOPE_INVALID`，请求结构/策略/题量非法 `422 VALIDATION_ERROR`。
+- `POST /api/v1/exercises/preview`：登录后只读预览，不需要幂等键；不传 `question_ids` 为自动选题，传入 `question_ids`（1—30 项）为按所选顺序的手动选择校验预览并重算报告；成功 `200`，课程不存在或停用 `404 SUBJECT_NOT_FOUND`，范围非法 `422 PAPER_SCOPE_INVALID`，请求结构/策略/题量/空选择非法 `422 VALIDATION_ERROR`。
+- `POST /api/v1/exercises/candidates`：手动加题候选列表，按分配考点、当前可见域过滤，排除已选、近 30 天已答与卷内重复（哈希/余弦 0.85）；支持 `knowledge_point_id`、`difficulty`、`type`、`keyword` 筛选与 `page`/`size` 分页，确定性排序且不返回答案解析。
 - `POST /api/v1/exercises`：登录并携带 `Idempotency-Key`（16–64 位 `[A-Za-z0-9_-]`）确认创建，成功 `201`；操作名 `workbook.create`，有效期 24 小时，同键同请求重放首次响应，同键不同请求 `409 IDEMPOTENCY_KEY_CONFLICT`；所选题目不可用、超出当前范围或不在候选池 `409 PAPER_QUESTION_UNAVAILABLE`（`details.question_ids`）；所选题目重复、相似或超过目标题量 `422 PAPER_SELECTION_INVALID`；成功创建 `source=workbook`、`status=ongoing`、`offline_mode=true`、`kp_scope_hash=NULL` 的练习与逐题条目，不改掌握度、归因、错题与复习。
+- `POST /api/v1/exercises/{练习ID}/supplement`：一键补题，携带 `Idempotency-Key`（操作 `exercise.supplement`、有效期 24 小时），成功 `202` 返回任务 ID、补题数、考点与题型计划；非本人练习 `404 EXERCISE_NOT_FOUND`；非 `workbook`/非 `ongoing`/快照缺有效报告或考点/目标考点停用 `409 SUPPLEMENT_UNAVAILABLE`；无缺口 `409 SUPPLEMENT_NOT_NEEDED`；同练习已有活动补题 `409 SUPPLEMENT_IN_PROGRESS`；已有其他活动生成任务 `409 GENERATION_ACTIVE_SCOPE_EXISTS`；进度复用 `GET /api/v1/generation-tasks/{任务ID}` 与取消接口，取消补题不放弃练习。
+- `GET /api/v1/exercises/{练习ID}`：`source=workbook` 时返回 `workbook` 块（`target_count`、实时 `shortfall`、`active_supplement`、`last_supplement`），并将其用于作答页缺口展示与补题恢复。
 
-本模块不新增迁移；不包含手动增删题目与调整顺序、缺口一键补题回填、预置练习册（FR-26）、题目卷/答案卷导出（`/workbooks` 留给异步导出）及简答题组卷。
+本模块不新增迁移；不包含预览页“创建并补题”双入口、跨分配考点加题、补题针对考点覆盖缺口或难度偏差、简答题组卷、预置卷补题与配置中心可调补题策略；预置练习册（FR-26）与题目卷/答案卷导出见后续章节。
 
 ## 预置练习册
 
@@ -424,8 +429,10 @@ npm run e2e -- --project=chromium
 - `GET /api/v1/generation-tasks/{任务ID}` 查询生成任务
 - `DELETE /api/v1/generation-tasks/{任务ID}` 取消生成任务
 - `GET /api/v1/generation-tasks/{任务ID}/stream` 订阅实时生成进度
-- `POST /api/v1/exercises/preview` 自动组卷只读预览
+- `POST /api/v1/exercises/preview` 自动组卷只读预览（可携带 `question_ids` 手动选择预览）
+- `POST /api/v1/exercises/candidates` 手动加题候选题目列表
 - `POST /api/v1/exercises` 确认创建自动组卷练习
+- `POST /api/v1/exercises/{练习ID}/supplement` 一键补题（写入既有生成任务并回填当前练习）
 - `GET /api/v1/preset-papers` 学生预置练习册书架
 - `GET /api/v1/preset-papers/{预置卷ID}` 学生预置卷详情与题目预览
 - `POST /api/v1/preset-papers/{预置卷ID}/start` 预置卷幂等开练

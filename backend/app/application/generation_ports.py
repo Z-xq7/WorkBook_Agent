@@ -68,6 +68,14 @@ class GenerationJobLost(Exception):
     code = "GENERATION_JOB_LOST"
 
 
+class SupplementExerciseClosed(Exception):
+    code = "SUPPLEMENT_EXERCISE_CLOSED"
+
+    def __init__(self, message: str = "练习已结束，补题已停止") -> None:
+        super().__init__(message)
+        self.message = message
+
+
 class IdempotencyKeyConflict(Exception):
     code = "IDEMPOTENCY_KEY_CONFLICT"
 

@@ -2,14 +2,21 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { QUESTION_TYPE_LABELS } from "@/api/generation";
+import {
+  OBJECTIVE_QUESTION_TYPES,
+  QUESTION_TYPE_LABELS,
+  type ObjectiveQuestionType,
+} from "@/api/generation";
 import { ApiError } from "@/api/http";
 import { listTree } from "@/api/knowledge";
 import ModelSourceNotice from "@/components/ModelSourceNotice.vue";
 import type { BloomLevel, Difficulty, KnowledgeTree } from "@/api/knowledge";
 import {
   createWorkbookExercise,
+  listWorkbookCandidates,
   previewWorkbook,
+  type PaperCandidateItem,
+  type PaperCandidateRequest,
   type PaperPreview,
   type PaperPreviewRequest,
   type PaperStrategy,
@@ -20,6 +27,7 @@ type ScopeMode = "all" | "chapter" | "point";
 const DEFAULT_TOTAL_COUNT = 15;
 const TOTAL_COUNT_MIN = 5;
 const TOTAL_COUNT_MAX = 30;
+const CANDIDATE_PAGE_SIZE = 20;
 
 const STRATEGY_OPTIONS: {
   value: PaperStrategy;
@@ -84,11 +92,33 @@ const totalCountInput = ref<number | string>(DEFAULT_TOTAL_COUNT);
 
 const previewing = ref(false);
 const confirming = ref(false);
+const updatingPreview = ref(false);
 const previewError = ref("");
 const confirmError = ref("");
+const adjustError = ref("");
 const preview = ref<PaperPreview | null>(null);
 const lastRequest = ref<PaperPreviewRequest | null>(null);
 const idempotencyKey = ref("");
+const manualAdjusted = ref(false);
+
+const candidatesOpen = ref(false);
+const candidatesLoading = ref(false);
+const candidatesError = ref("");
+const candidates = ref<PaperCandidateItem[]>([]);
+const candidateTotal = ref(0);
+const candidatePage = ref(1);
+const candidateKpId = ref("");
+const candidateDifficulty = ref<"" | Difficulty>("");
+const candidateType = ref<"" | ObjectiveQuestionType>("");
+const candidateKeyword = ref("");
+const appliedFilters = ref({
+  knowledgePointId: "",
+  difficulty: "" as "" | Difficulty,
+  type: "" as "" | ObjectiveQuestionType,
+  keyword: "",
+});
+let candidateRequestSerial = 0;
+let selectionSerial = 0;
 
 const activeSubjects = computed(() =>
   tree.value.subjects.filter((subject) => subject.is_active),
@@ -151,7 +181,9 @@ const scopeHint = computed(() => {
   return "";
 });
 
-const formDisabled = computed(() => previewing.value || confirming.value);
+const formDisabled = computed(
+  () => previewing.value || confirming.value || updatingPreview.value,
+);
 
 const canPreview = computed(
   () =>
@@ -165,7 +197,17 @@ const canConfirm = computed(
   () =>
     Boolean(preview.value && preview.value.items.length > 0) &&
     !confirming.value &&
-    !previewing.value,
+    !previewing.value &&
+    !updatingPreview.value,
+);
+
+const reachedTarget = computed(() => {
+  if (!preview.value) return false;
+  return preview.value.items.length >= preview.value.total_count;
+});
+
+const candidatePages = computed(() =>
+  Math.max(1, Math.ceil(candidateTotal.value / CANDIDATE_PAGE_SIZE)),
 );
 
 const coveredInScopeCount = computed(
@@ -212,12 +254,42 @@ function difficultySummary(
   ).join("、");
 }
 
+function resetCandidateFilters(): void {
+  candidateKpId.value = "";
+  candidateDifficulty.value = "";
+  candidateType.value = "";
+  candidateKeyword.value = "";
+  appliedFilters.value = {
+    knowledgePointId: "",
+    difficulty: "",
+    type: "",
+    keyword: "",
+  };
+}
+
+function closeCandidates(resetFilters = false): void {
+  candidatesOpen.value = false;
+  candidates.value = [];
+  candidateTotal.value = 0;
+  candidatePage.value = 1;
+  candidatesError.value = "";
+  candidatesLoading.value = false;
+  candidateRequestSerial += 1;
+  if (resetFilters) resetCandidateFilters();
+}
+
 function clearResult(): void {
+  selectionSerial += 1;
+  previewing.value = false;
+  updatingPreview.value = false;
   preview.value = null;
   lastRequest.value = null;
   idempotencyKey.value = "";
   previewError.value = "";
   confirmError.value = "";
+  adjustError.value = "";
+  manualAdjusted.value = false;
+  closeCandidates(true);
 }
 
 function onSubjectChange(): void {
@@ -271,15 +343,21 @@ async function runPreview(): Promise<void> {
   if (!request) {
     return;
   }
+  const current = ++selectionSerial;
   previewing.value = true;
   previewError.value = "";
   confirmError.value = "";
+  adjustError.value = "";
   try {
     const result = await previewWorkbook(request);
+    if (current !== selectionSerial) return;
     preview.value = result;
     lastRequest.value = request;
+    manualAdjusted.value = false;
     idempotencyKey.value = freshIdempotencyKey();
+    closeCandidates(true);
   } catch (reason) {
+    if (current !== selectionSerial) return;
     preview.value = null;
     lastRequest.value = null;
     idempotencyKey.value = "";
@@ -288,7 +366,195 @@ async function runPreview(): Promise<void> {
         ? reason.message
         : "组卷预览失败，请稍后重试";
   } finally {
-    previewing.value = false;
+    if (current === selectionSerial) {
+      previewing.value = false;
+    }
+  }
+}
+
+async function applySelection(questionIds: string[]): Promise<boolean> {
+  if (
+    !preview.value ||
+    !lastRequest.value ||
+    previewing.value ||
+    confirming.value ||
+    updatingPreview.value
+  ) {
+    return false;
+  }
+  const request = lastRequest.value;
+  const current = ++selectionSerial;
+  updatingPreview.value = true;
+  adjustError.value = "";
+  confirmError.value = "";
+  try {
+    const result = await previewWorkbook({ ...request, question_ids: questionIds });
+    if (current !== selectionSerial) return false;
+    preview.value = result;
+    manualAdjusted.value = true;
+    idempotencyKey.value = freshIdempotencyKey();
+    if (candidatesOpen.value) {
+      candidateRequestSerial += 1;
+      candidatesLoading.value = false;
+    }
+    return true;
+  } catch (reason) {
+    if (current !== selectionSerial) return false;
+    adjustError.value =
+      reason instanceof ApiError
+        ? reason.message
+        : "更新组卷预览失败，请稍后重试";
+    return false;
+  } finally {
+    if (current === selectionSerial) {
+      updatingPreview.value = false;
+    }
+  }
+}
+
+async function moveItem(index: number, offset: number): Promise<void> {
+  if (!preview.value) return;
+  const target = index + offset;
+  if (target < 0 || target >= preview.value.items.length) return;
+  const ids = preview.value.items.map((item) => item.question_id);
+  const current = ids[index];
+  const swap = ids[target];
+  if (!current || !swap) return;
+  ids[index] = swap;
+  ids[target] = current;
+  const ok = await applySelection(ids);
+  if (ok && candidatesOpen.value) void loadCandidates(1);
+}
+
+async function removeItem(index: number): Promise<void> {
+  if (!preview.value || preview.value.items.length <= 1) return;
+  const ids = preview.value.items.map((item) => item.question_id);
+  ids.splice(index, 1);
+  const ok = await applySelection(ids);
+  if (ok && candidatesOpen.value) void loadCandidates(1);
+}
+
+async function restoreAuto(): Promise<void> {
+  if (
+    !preview.value ||
+    !lastRequest.value ||
+    previewing.value ||
+    confirming.value ||
+    updatingPreview.value
+  ) {
+    return;
+  }
+  const request = lastRequest.value;
+  const current = ++selectionSerial;
+  updatingPreview.value = true;
+  adjustError.value = "";
+  confirmError.value = "";
+  try {
+    const result = await previewWorkbook({ ...request });
+    if (current !== selectionSerial) return;
+    preview.value = result;
+    manualAdjusted.value = false;
+    idempotencyKey.value = freshIdempotencyKey();
+    closeCandidates(true);
+  } catch (reason) {
+    if (current !== selectionSerial) return;
+    adjustError.value =
+      reason instanceof ApiError
+        ? reason.message
+        : "恢复自动组卷失败，请稍后重试";
+  } finally {
+    if (current === selectionSerial) {
+      updatingPreview.value = false;
+    }
+  }
+}
+
+function buildCandidateRequest(page: number): PaperCandidateRequest | null {
+  if (!preview.value || !lastRequest.value) return null;
+  const keyword = appliedFilters.value.keyword.trim();
+  return {
+    ...lastRequest.value,
+    question_ids: preview.value.items.map((item) => item.question_id),
+    knowledge_point_id: appliedFilters.value.knowledgePointId || null,
+    difficulty: appliedFilters.value.difficulty || null,
+    type: appliedFilters.value.type || null,
+    keyword: keyword ? keyword : null,
+    page,
+    size: CANDIDATE_PAGE_SIZE,
+  };
+}
+
+async function loadCandidates(page: number): Promise<void> {
+  const request = buildCandidateRequest(page);
+  if (!request) return;
+  const serial = ++candidateRequestSerial;
+  candidatesLoading.value = true;
+  candidatesError.value = "";
+  try {
+    const result = await listWorkbookCandidates(request);
+    if (serial !== candidateRequestSerial) return;
+    candidates.value = result.items;
+    candidateTotal.value = result.total;
+    candidatePage.value = result.page;
+  } catch (reason) {
+    if (serial !== candidateRequestSerial) return;
+    candidatesError.value =
+      reason instanceof ApiError
+        ? reason.message
+        : "加载候选题失败，请稍后重试";
+  } finally {
+    if (serial === candidateRequestSerial) {
+      candidatesLoading.value = false;
+    }
+  }
+}
+
+function toggleCandidates(): void {
+  if (!preview.value) return;
+  if (candidatesOpen.value) {
+    closeCandidates();
+    return;
+  }
+  candidatesOpen.value = true;
+  void loadCandidates(1);
+}
+
+function queryCandidates(): void {
+  appliedFilters.value = {
+    knowledgePointId: candidateKpId.value,
+    difficulty: candidateDifficulty.value,
+    type: candidateType.value,
+    keyword: candidateKeyword.value,
+  };
+  void loadCandidates(1);
+}
+
+function retryCandidates(): void {
+  void loadCandidates(candidatePage.value);
+}
+
+function previousCandidatesPage(): void {
+  if (candidatePage.value > 1) void loadCandidates(candidatePage.value - 1);
+}
+
+function nextCandidatesPage(): void {
+  if (candidatePage.value < candidatePages.value) {
+    void loadCandidates(candidatePage.value + 1);
+  }
+}
+
+async function addCandidate(item: PaperCandidateItem): Promise<void> {
+  if (!preview.value || reachedTarget.value) return;
+  if (preview.value.items.some((row) => row.question_id === item.question_id)) {
+    return;
+  }
+  const ids = [
+    ...preview.value.items.map((row) => row.question_id),
+    item.question_id,
+  ];
+  const ok = await applySelection(ids);
+  if (ok) {
+    void loadCandidates(1);
   }
 }
 
@@ -596,6 +862,9 @@ onMounted(() => {
         <p v-if="confirmError" class="form-notice" role="alert">
           {{ confirmError }}
         </p>
+        <p v-if="adjustError" class="form-notice" role="alert">
+          {{ adjustError }}
+        </p>
 
         <section
           v-if="preview"
@@ -739,13 +1008,21 @@ onMounted(() => {
                 {{ warning }}
               </li>
             </ul>
-            <RouterLink
-              v-if="hasGap && preview.items.length > 0"
-              class="secondary-action"
-              to="/generate"
-            >
-              前往智能出题
-            </RouterLink>
+            <div class="workbook-gap-actions">
+              <RouterLink
+                v-if="hasGap && preview.items.length > 0"
+                class="secondary-action"
+                to="/generate"
+              >
+                前往智能出题
+              </RouterLink>
+              <p
+                v-if="preview.report.shortfall > 0"
+                class="helper-copy workbook-gap-hint"
+              >
+                创建练习后可在作答页一键补题补齐题量缺口。
+              </p>
+            </div>
           </section>
 
           <section class="workbook-items" aria-labelledby="workbook-items-title">
@@ -767,13 +1044,21 @@ onMounted(() => {
               </RouterLink>
             </div>
 
+            <p
+              v-if="updatingPreview"
+              class="loading-line workbook-updating"
+              role="status"
+            >
+              正在更新组卷预览…
+            </p>
+
             <ol
-              v-else
+              v-if="preview.items.length > 0"
               class="workbook-item-list"
               aria-label="组卷题目预览"
             >
               <li
-                v-for="item in preview.items"
+                v-for="(item, index) in preview.items"
                 :key="item.question_id"
                 class="workbook-item"
               >
@@ -795,6 +1080,35 @@ onMounted(() => {
                     >
                       {{ SOURCE_LABELS[item.source] ?? item.source }}
                     </span>
+                  </div>
+                  <div class="workbook-item__actions">
+                    <button
+                      class="quiet-button"
+                      type="button"
+                      :aria-label="`上移第 ${item.seq} 题`"
+                      :disabled="formDisabled || index === 0"
+                      @click="moveItem(index, -1)"
+                    >
+                      上移
+                    </button>
+                    <button
+                      class="quiet-button"
+                      type="button"
+                      :aria-label="`下移第 ${item.seq} 题`"
+                      :disabled="formDisabled || index === preview.items.length - 1"
+                      @click="moveItem(index, 1)"
+                    >
+                      下移
+                    </button>
+                    <button
+                      class="quiet-button quiet-button--danger"
+                      type="button"
+                      :aria-label="`移除第 ${item.seq} 题`"
+                      :disabled="formDisabled || preview.items.length <= 1"
+                      @click="removeItem(index)"
+                    >
+                      移除
+                    </button>
                   </div>
                 </header>
                 <p class="workbook-item__kp">
@@ -818,6 +1132,190 @@ onMounted(() => {
                 </p>
               </li>
             </ol>
+
+            <template v-if="preview.items.length > 0">
+              <div class="workbook-item-toolbar">
+                <button
+                  class="secondary-action"
+                  type="button"
+                  :disabled="formDisabled"
+                  :aria-expanded="candidatesOpen"
+                  @click="toggleCandidates"
+                >
+                  添加题目
+                </button>
+                <button
+                  v-if="manualAdjusted"
+                  class="secondary-action"
+                  type="button"
+                  :disabled="formDisabled"
+                  @click="restoreAuto"
+                >
+                  恢复自动组卷
+                </button>
+              </div>
+
+              <section
+                v-if="candidatesOpen"
+                class="workbook-candidate-panel"
+                aria-label="添加题目"
+              >
+                <header class="workbook-candidate-panel__head">
+                  <h3>添加题目</h3>
+                  <p class="helper-copy">
+                    仅展示当前分配考点内的可见题目，已排除已选、近 30 天已答与卷内重复题。
+                  </p>
+                </header>
+
+                <div class="workbook-candidate-filters">
+                  <label for="candidate-kp">
+                    <span>主考点</span>
+                    <select id="candidate-kp" v-model="candidateKpId">
+                      <option value="">全部考点</option>
+                      <option
+                        v-for="kp in preview.report.kp_allocations"
+                        :key="kp.knowledge_point_id"
+                        :value="kp.knowledge_point_id"
+                      >
+                        {{ kp.kp_name }}（{{ kp.kp_code }}）
+                      </option>
+                    </select>
+                  </label>
+                  <label for="candidate-difficulty">
+                    <span>难度</span>
+                    <select id="candidate-difficulty" v-model="candidateDifficulty">
+                      <option value="">全部难度</option>
+                      <option
+                        v-for="level in DIFFICULTY_ORDER"
+                        :key="level"
+                        :value="level"
+                      >
+                        {{ DIFFICULTY_LABELS[level] }}
+                      </option>
+                    </select>
+                  </label>
+                  <label for="candidate-type">
+                    <span>题型</span>
+                    <select id="candidate-type" v-model="candidateType">
+                      <option value="">全部题型</option>
+                      <option
+                        v-for="type in OBJECTIVE_QUESTION_TYPES"
+                        :key="type"
+                        :value="type"
+                      >
+                        {{ QUESTION_TYPE_LABELS[type] ?? type }}
+                      </option>
+                    </select>
+                  </label>
+                  <label for="candidate-keyword">
+                    <span>关键词</span>
+                    <input
+                      id="candidate-keyword"
+                      v-model="candidateKeyword"
+                      type="text"
+                      maxlength="100"
+                      placeholder="按题干关键词筛选"
+                      @keyup.enter.prevent="queryCandidates"
+                    />
+                  </label>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    @click="queryCandidates"
+                  >
+                    查询
+                  </button>
+                </div>
+
+                <p v-if="reachedTarget" class="field-hint" role="status">
+                  已达目标题量 {{ preview.total_count }} 题，如需添加请先移除题目或调整总题量后重新预览。
+                </p>
+                <p v-if="candidatesLoading" class="loading-line" role="status">
+                  正在加载候选题目…
+                </p>
+                <div v-else-if="candidatesError" class="workbook-candidate-error">
+                  <p class="form-notice" role="alert">{{ candidatesError }}</p>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    @click="retryCandidates"
+                  >
+                    重试
+                  </button>
+                </div>
+                <template v-else>
+                  <p
+                    v-if="candidates.length === 0"
+                    class="helper-copy workbook-candidate-empty"
+                  >
+                    当前条件下没有可添加的题目
+                  </p>
+                  <ul v-else class="workbook-candidate-list">
+                    <li
+                      v-for="item in candidates"
+                      :key="item.question_id"
+                      class="workbook-candidate"
+                    >
+                      <div class="workbook-candidate__body">
+                        <p class="workbook-item__kp">
+                          主考点：{{ item.knowledge_point_name }}（{{
+                            item.knowledge_point_code
+                          }}）
+                        </p>
+                        <h4>{{ item.stem }}</h4>
+                        <div class="workbook-item__tags">
+                          <span class="tag">
+                            {{ QUESTION_TYPE_LABELS[item.type] ?? item.type }}
+                          </span>
+                          <span class="tag">
+                            {{ DIFFICULTY_LABELS[item.difficulty] ?? item.difficulty }}
+                          </span>
+                          <span class="tag sky">
+                            {{ BLOOM_LABELS[item.bloom_level] ?? item.bloom_level }}
+                          </span>
+                          <span
+                            class="tag"
+                            :class="item.source === 'personal' ? 'amber' : 'green'"
+                          >
+                            {{ SOURCE_LABELS[item.source] ?? item.source }}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        class="secondary-action"
+                        type="button"
+                        :disabled="reachedTarget || formDisabled"
+                        @click="addCandidate(item)"
+                      >
+                        添加
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="workbook-candidate-pagination">
+                    <button
+                      class="quiet-button"
+                      type="button"
+                      :disabled="candidatePage <= 1 || candidatesLoading"
+                      @click="previousCandidatesPage"
+                    >
+                      上一页
+                    </button>
+                    <span class="helper-copy">
+                      第 {{ candidatePage }}/{{ candidatePages }} 页，共
+                      {{ candidateTotal }} 题
+                    </span>
+                    <button
+                      class="quiet-button"
+                      type="button"
+                      :disabled="candidatePage >= candidatePages || candidatesLoading"
+                      @click="nextCandidatesPage"
+                    >
+                      下一页
+                    </button>
+                  </div>
+                </template>
+              </section>
+            </template>
           </section>
 
           <div class="workbook-confirm-bar">

@@ -1,4 +1,7 @@
-import type { ObjectiveQuestionType } from "./generation";
+import type {
+  GenerationTaskStatus,
+  ObjectiveQuestionType,
+} from "./generation";
 import { apiClient } from "./http";
 import type { BloomLevel, Difficulty } from "./knowledge";
 
@@ -10,6 +13,7 @@ export interface PaperPreviewRequest {
   total_count?: number;
   chapter_ids?: string[];
   knowledge_point_ids?: string[];
+  question_ids?: string[];
 }
 
 export interface PaperPreviewItem {
@@ -101,6 +105,55 @@ export interface WorkbookCreated {
   report: PaperReport;
 }
 
+export interface PaperCandidateRequest extends PaperPreviewRequest {
+  question_ids?: string[];
+  knowledge_point_id?: string | null;
+  difficulty?: Difficulty | null;
+  type?: ObjectiveQuestionType | null;
+  keyword?: string | null;
+  page?: number;
+  size?: number;
+}
+
+export interface PaperCandidateItem {
+  question_id: string;
+  type: ObjectiveQuestionType;
+  stem: string;
+  options: { key: string; text: string }[];
+  difficulty: Difficulty;
+  bloom_level: BloomLevel;
+  knowledge_point_id: string;
+  knowledge_point_code: string;
+  knowledge_point_name: string;
+  source: "shared" | "personal";
+}
+
+export interface PaperCandidatePage {
+  total: number;
+  page: number;
+  size: number;
+  items: PaperCandidateItem[];
+}
+
+export interface SupplementPointCount {
+  knowledge_point_id: string;
+  kp_code: string;
+  kp_name: string;
+  count: number;
+}
+
+export interface WorkbookSupplementCreated {
+  task_id: string;
+  exercise_id: string;
+  requested_count: number;
+  status: GenerationTaskStatus;
+  queued: boolean;
+  queue_position: number | null;
+  knowledge_points: SupplementPointCount[];
+  difficulty: Difficulty;
+  question_counts: Record<string, number>;
+}
+
 export function previewWorkbook(
   payload: PaperPreviewRequest,
 ): Promise<PaperPreview> {
@@ -119,4 +172,26 @@ export function createWorkbookExercise(
     headers: { "Idempotency-Key": idempotencyKey },
     body: payload,
   });
+}
+
+export function listWorkbookCandidates(
+  payload: PaperCandidateRequest,
+): Promise<PaperCandidatePage> {
+  return apiClient.request("/exercises/candidates", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function createWorkbookSupplement(
+  exerciseId: string,
+  idempotencyKey: string,
+): Promise<WorkbookSupplementCreated> {
+  return apiClient.request(
+    `/exercises/${encodeURIComponent(exerciseId)}/supplement`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+    },
+  );
 }

@@ -358,6 +358,7 @@ class QuestionGenerator:
         question_types = self._expand_question_types(
             task.params.get("question_counts"),
             target_count,
+            task.params.get("question_type_sequence"),
         )
         raw_difficulty = task.params.get("difficulty", "basic")
         difficulty = Difficulty(str(raw_difficulty))
@@ -391,6 +392,7 @@ class QuestionGenerator:
     def _expand_question_types(
         raw_counts: object,
         target_count: int,
+        raw_sequence: object = None,
     ) -> tuple[QuestionType, ...]:
         if not isinstance(raw_counts, dict) or not raw_counts:
             raise ValueError("生成任务缺少题型配比")
@@ -413,6 +415,23 @@ class QuestionGenerator:
                 counts[question_type] = count
         if sum(counts.values()) != target_count:
             raise ValueError("生成任务题型配比与目标题量不一致")
+        if raw_sequence is not None:
+            if not isinstance(raw_sequence, list) or len(raw_sequence) != target_count:
+                raise ValueError("生成任务题型序列无效")
+            explicit: list[QuestionType] = []
+            tally: dict[QuestionType, int] = {}
+            for raw_type in raw_sequence:
+                try:
+                    question_type = QuestionType(str(raw_type))
+                except ValueError as error:
+                    raise ValueError("生成任务题型序列无效") from error
+                if question_type not in _OBJECTIVE_TYPE_ORDER:
+                    raise ValueError("生成任务题型序列无效")
+                explicit.append(question_type)
+                tally[question_type] = tally.get(question_type, 0) + 1
+            if tally != counts:
+                raise ValueError("生成任务题型序列与配比不一致")
+            return tuple(explicit)
         sequence: list[QuestionType] = []
         for question_type in _OBJECTIVE_TYPE_ORDER:
             sequence.extend([question_type] * counts.get(question_type, 0))

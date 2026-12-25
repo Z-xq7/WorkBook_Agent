@@ -429,3 +429,290 @@ test("student previews and confirms an auto-assembled workbook exercise", async 
   await expect(historyItem).toContainText("/ 6 正确");
   await expect(historyItem).toContainText("已提交");
 });
+
+test("student manually adjusts a workbook preview and supplements the gap", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const suffix =
+    Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const studentLogin = `e2e.workbook.manual.${suffix}@example.com`;
+  const studentPassword = "E2E workbook manual password 2026";
+  createStudentAccount(studentLogin, studentPassword);
+
+  const adminHeaders = await loginAdmin(request);
+  const scope = await createKnowledgeScope(request, adminHeaders, suffix);
+  const generation = await createGenerationTask(
+    request,
+    adminHeaders,
+    {
+      subjectId: scope.subjectId,
+      pointIds: [scope.point1Id, scope.point2Id],
+      difficulty: "basic",
+    },
+    `e2e-workbook-manual-${suffix}`,
+  );
+  await waitForTaskSucceeded(
+    request,
+    adminHeaders,
+    generation.taskId,
+    page,
+  );
+  await submitEmptyExercise(
+    request,
+    adminHeaders,
+    generation.exerciseId,
+    `e2e-workbook-manual-${suffix}-submit`,
+  );
+
+  // 只公开 3 道共享题，目标 6 题以内留出 2 题缺口。
+  const queueResponse = await request.get(
+    `/api/v1/admin/review-queue?queue=pending&subject_id=${scope.subjectId}&size=100`,
+    { headers: adminHeaders },
+  );
+  expect(queueResponse.status()).toBe(200);
+  const queueItems = (
+    (await queueResponse.json()).items as { id: string; version: number }[]
+  )
+    .slice(0, 3)
+    .map((item) => ({ id: item.id, version: item.version }));
+  expect(queueItems).toHaveLength(3);
+  const publishResponse = await request.post(
+    "/api/v1/admin/review/resolve",
+    {
+      headers: adminHeaders,
+      data: { action: "publish", items: queueItems },
+    },
+  );
+  expect(publishResponse.status()).toBe(200);
+  expect((await publishResponse.json()).resolved).toHaveLength(3);
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/login");
+  await page.getByLabel("学号 / 邮箱").fill(studentLogin);
+  await page.getByLabel("密码").fill(studentPassword);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.goto("/workbook/new");
+  await expect(
+    page.getByRole("heading", { name: "自动组卷", exact: true }),
+  ).toBeVisible();
+  await page.locator("#workbook-subject").selectOption(scope.subjectId);
+  await page
+    .locator('input[name="workbook-scope-mode"][value="point"]')
+    .check();
+  const pointCheckbox = (name: string) =>
+    page
+      .locator(".workbook-check-option")
+      .filter({ hasText: name })
+      .locator('input[type="checkbox"]');
+  await pointCheckbox(scope.point1Name).check();
+  await pointCheckbox(scope.point2Name).check();
+  await page
+    .locator('input[name="workbook-strategy"][value="difficulty_gradient"]')
+    .check();
+  await page.locator("#workbook-total-count").fill("5");
+  await page.getByRole("button", { name: "预览组卷" }).click();
+
+  const preview = page.locator(".workbook-preview");
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText("可组 3/5 题");
+  await expect(preview).toContainText("缺口 2 题");
+  await expect(preview).toContainText(
+    "创建练习后可在作答页一键补题补齐题量缺口。",
+  );
+  const items = preview.locator('[aria-label="组卷题目预览"] .workbook-item');
+  await expect(items).toHaveCount(3);
+  const beforeStems = await items.locator("h3").allTextContents();
+
+  const moveResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/exercises/preview") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "下移第 1 题", exact: true }).click();
+  const moveResponse = await moveResponsePromise;
+  expect(moveResponse.status()).toBe(200);
+  const movedIds = (
+    moveResponse.request().postDataJSON() as { question_ids: string[] }
+  ).question_ids;
+  expect(movedIds).toHaveLength(3);
+  const afterMoveStems = await items.locator("h3").allTextContents();
+  expect(afterMoveStems[0]).toBe(beforeStems[1]);
+  expect(afterMoveStems[1]).toBe(beforeStems[0]);
+  expect(afterMoveStems[2]).toBe(beforeStems[2]);
+  await expect(
+    page.getByRole("button", { name: "恢复自动组卷", exact: true }),
+  ).toBeVisible();
+
+  const removeResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/exercises/preview") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "移除第 3 题", exact: true }).click();
+  const removeResponse = await removeResponsePromise;
+  expect(removeResponse.status()).toBe(200);
+  expect(
+    (
+      removeResponse.request().postDataJSON() as { question_ids: string[] }
+    ).question_ids,
+  ).toEqual(movedIds.slice(0, 2));
+  await expect(items).toHaveCount(2);
+  await expect(preview).toContainText("缺口 3 题");
+
+  const candidatesResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/exercises/candidates") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "添加题目", exact: true }).click();
+  const candidatesResponse = await candidatesResponsePromise;
+  expect(candidatesResponse.status()).toBe(200);
+  const candidatesBody = (await candidatesResponse.json()) as {
+    total: number;
+    items: { question_id: string; stem: string }[];
+  };
+  expect(candidatesBody.total).toBe(1);
+  expect(candidatesBody.items).toHaveLength(1);
+  const panel = page.locator('[aria-label="添加题目"]');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".workbook-candidate")).toHaveCount(1);
+  await expect(panel).toContainText("第 1/1 页，共 1 题");
+
+  const addPreviewPromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/exercises/preview") &&
+      response.request().method() === "POST",
+  );
+  const refreshCandidatesPromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/exercises/candidates") &&
+      response.request().method() === "POST",
+  );
+  await panel.getByRole("button", { name: "添加", exact: true }).click();
+  const addPreview = await addPreviewPromise;
+  expect(addPreview.status()).toBe(200);
+  const addedIds = (
+    addPreview.request().postDataJSON() as { question_ids: string[] }
+  ).question_ids;
+  expect(addedIds).toEqual([
+    movedIds[0],
+    movedIds[1],
+    candidatesBody.items[0]!.question_id,
+  ]);
+  await refreshCandidatesPromise;
+  await expect(items).toHaveCount(3);
+  await expect(panel).toContainText("当前条件下没有可添加的题目");
+
+  const createResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/exercises") &&
+      response.request().method() === "POST",
+  );
+  await page
+    .getByRole("button", { name: "确认创建并开始作答", exact: true })
+    .click();
+  const createResponse = await createResponsePromise;
+  expect(createResponse.status()).toBe(201);
+  const created = (await createResponse.json()) as {
+    exercise_id: string;
+    total_count: number;
+    item_count: number;
+  };
+  expect(created.item_count).toBe(3);
+  expect(
+    (createResponse.request().postDataJSON() as { question_ids: string[] })
+      .question_ids,
+  ).toEqual(addedIds);
+  await expect(page).toHaveURL(
+    new RegExp(`/exercises/${created.exercise_id}$`),
+  );
+
+  const banner = page.locator(".workbook-gap-banner");
+  await expect(banner).toContainText("当前练习册目标 5 题，已有 3 题，还差 2 题");
+  const submitButton = page.getByRole("button", { name: "提交整卷" });
+  await expect(submitButton).toBeEnabled();
+
+  for (const width of [1366, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
+
+  // 延迟一次详情刷新以稳定观察“补题进行中”的禁用态。
+  let delayedDetail = false;
+  await page.route(
+    `**/api/v1/exercises/${created.exercise_id}`,
+    async (route) => {
+      if (route.request().method() === "GET" && !delayedDetail) {
+        delayedDetail = true;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      await route.continue();
+    },
+  );
+  const supplementResponsePromise = page.waitForResponse(
+    (response) =>
+      response
+        .url()
+        .endsWith(`/exercises/${created.exercise_id}/supplement`) &&
+      response.request().method() === "POST",
+  );
+  await page
+    .getByRole("button", { name: "一键补题（补 2 题）", exact: true })
+    .click();
+  const supplementResponse = await supplementResponsePromise;
+  expect(supplementResponse.status()).toBe(202);
+  const supplementBody = (await supplementResponse.json()) as {
+    task_id: string;
+    requested_count: number;
+  };
+  expect(supplementBody.requested_count).toBe(2);
+  expect(supplementResponse.request().headers()["idempotency-key"]).toMatch(
+    /^[A-Za-z0-9_-]{16,64}$/,
+  );
+  await expect(banner).toContainText("正在补题：已生成 0/2 题");
+  await expect(
+    page.getByRole("button", { name: "取消补题", exact: true }),
+  ).toBeVisible();
+  await expect(submitButton).toBeDisabled();
+  await expect(page.getByRole("button", { name: "放弃练习" })).toBeDisabled();
+  await expect(
+    page.getByText("补题进行中，完成或取消补题后可提交 / 放弃。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.locator(".exercise-numbers button")).toHaveCount(5, {
+    timeout: 30_000,
+  });
+  await expect(banner).toContainText("题量已补齐", { timeout: 30_000 });
+  await expect(banner).toContainText("补题完成：已新增 2 题。", {
+    timeout: 30_000,
+  });
+  await expect(submitButton).toBeEnabled();
+
+  for (let index = 0; index < 5; index += 1) {
+    await expect(
+      page.getByRole("heading", {
+        name: `第 ${index + 1} 题`,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.locator(".exercise-option").first().click();
+    if (index < 4) {
+      await page.getByRole("button", { name: "下一题" }).click();
+    }
+  }
+  await submitButton.click();
+  await expect(page).toHaveURL(
+    new RegExp(`/exercises/${created.exercise_id}/result$`),
+  );
+  await expect(page.locator(".result-summary")).toContainText("/ 5");
+});

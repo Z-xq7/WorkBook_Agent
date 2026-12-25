@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "./http";
 import {
   createWorkbookExercise,
+  createWorkbookSupplement,
+  listWorkbookCandidates,
   previewWorkbook,
   type PaperPreview,
 } from "./workbooks";
@@ -118,5 +120,69 @@ describe("自动组卷接口", () => {
       headers: { "Idempotency-Key": "workbook-key-0001" },
       body: payload,
     });
+  });
+
+  it("按所选题目顺序请求手动选择预览", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue(previewResponse);
+    const payload = {
+      subject_id: "subject-1",
+      strategy: "mastery_driven" as const,
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: ["kp-1"],
+      question_ids: ["question-2", "question-1"],
+    };
+
+    await previewWorkbook(payload);
+
+    expect(apiClient.request).toHaveBeenCalledWith("/exercises/preview", {
+      method: "POST",
+      body: payload,
+    });
+  });
+
+  it("查询候选题目向 /exercises/candidates 提交筛选与分页", async () => {
+    const payload = {
+      subject_id: "subject-1",
+      strategy: "mastery_driven" as const,
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: [],
+      question_ids: ["question-1"],
+      knowledge_point_id: "kp-1",
+      difficulty: "basic" as const,
+      type: "single_choice" as const,
+      keyword: "循环",
+      page: 2,
+      size: 20,
+    };
+    vi.mocked(apiClient.request).mockResolvedValue({
+      total: 0,
+      page: 2,
+      size: 20,
+      items: [],
+    });
+
+    const result = await listWorkbookCandidates(payload);
+
+    expect(apiClient.request).toHaveBeenCalledWith("/exercises/candidates", {
+      method: "POST",
+      body: payload,
+    });
+    expect(result.page).toBe(2);
+  });
+
+  it("创建补题任务携带幂等键且无请求体", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue({});
+
+    await createWorkbookSupplement("exercise-1", "supplement-key-0001");
+
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/exercises/exercise-1/supplement",
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": "supplement-key-0001" },
+      },
+    );
   });
 });

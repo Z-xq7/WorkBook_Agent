@@ -12,6 +12,8 @@ from app.application.exercise_ports import (
     ExerciseHistoryPage,
     ExerciseResultView,
     SubmittedAnswerView,
+    WorkbookInfoView,
+    WorkbookSupplementView,
 )
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import QuestionType
@@ -49,6 +51,54 @@ class ExerciseItemResponse(BaseModel):
     paper_source: str | None = None
 
 
+class WorkbookSupplementResponse(BaseModel):
+    task_id: UUID
+    status: str
+    requested: int
+    succeeded: int
+    failed: int
+    error_code: str | None
+    error_message: str | None
+
+    @classmethod
+    def from_view(
+        cls, value: WorkbookSupplementView
+    ) -> WorkbookSupplementResponse:
+        return cls(
+            task_id=value.task_id,
+            status=value.status,
+            requested=value.requested,
+            succeeded=value.succeeded,
+            failed=value.failed,
+            error_code=value.error_code,
+            error_message=value.error_message,
+        )
+
+
+class WorkbookInfoResponse(BaseModel):
+    target_count: int
+    shortfall: int
+    active_supplement: WorkbookSupplementResponse | None
+    last_supplement: WorkbookSupplementResponse | None
+
+    @classmethod
+    def from_view(cls, value: WorkbookInfoView) -> WorkbookInfoResponse:
+        return cls(
+            target_count=value.target_count,
+            shortfall=value.shortfall,
+            active_supplement=(
+                None
+                if value.active_supplement is None
+                else WorkbookSupplementResponse.from_view(value.active_supplement)
+            ),
+            last_supplement=(
+                None
+                if value.last_supplement is None
+                else WorkbookSupplementResponse.from_view(value.last_supplement)
+            ),
+        )
+
+
 class ExerciseDetailResponse(BaseModel):
     id: UUID
     subject: ExerciseSubjectResponse
@@ -59,6 +109,7 @@ class ExerciseDetailResponse(BaseModel):
     submitted_at: datetime | None
     item_count: int
     items: list[ExerciseItemResponse]
+    workbook: WorkbookInfoResponse | None = None
 
     @classmethod
     def from_view(cls, value: ExerciseDetailView) -> ExerciseDetailResponse:
@@ -105,6 +156,11 @@ class ExerciseDetailResponse(BaseModel):
                 )
                 for item in value.items
             ],
+            workbook=(
+                None
+                if value.workbook is None
+                else WorkbookInfoResponse.from_view(value.workbook)
+            ),
         )
 
 

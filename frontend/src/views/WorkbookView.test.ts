@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import type { KnowledgeTree } from "@/api/knowledge";
 import type {
+  PaperCandidateItem,
+  PaperCandidatePage,
   PaperPreview,
   PaperReport,
 } from "@/api/workbooks";
@@ -29,12 +31,14 @@ vi.mock("@/api/workbooks", async (importOriginal) => {
     ...original,
     previewWorkbook: vi.fn(),
     createWorkbookExercise: vi.fn(),
+    listWorkbookCandidates: vi.fn(),
   };
 });
 
 import { listTree } from "@/api/knowledge";
 import {
   createWorkbookExercise,
+  listWorkbookCandidates,
   previewWorkbook,
   type WorkbookCreated,
 } from "@/api/workbooks";
@@ -295,6 +299,66 @@ async function mountView() {
   return wrapper;
 }
 
+
+function makeCandidate(
+  overrides: Partial<PaperCandidateItem> = {},
+): PaperCandidateItem {
+  return {
+    question_id: "q-3",
+    type: "single_choice",
+    stem: "下列哪个是 while 循环的正确写法？",
+    options: [
+      { key: "A", text: "while cond:" },
+      { key: "B", text: "while (cond) {}" },
+    ],
+    difficulty: "basic",
+    bloom_level: "understand",
+    knowledge_point_id: "kp-2",
+    knowledge_point_code: "loops.while",
+    knowledge_point_name: "while 循环",
+    source: "shared",
+    ...overrides,
+  };
+}
+
+function candidateToPreviewItem(candidate: PaperCandidateItem, seq: number) {
+  return {
+    question_id: candidate.question_id,
+    seq,
+    type: candidate.type,
+    stem: candidate.stem,
+    options: candidate.options,
+    difficulty: candidate.difficulty,
+    bloom_level: candidate.bloom_level,
+    knowledge_point_id: candidate.knowledge_point_id,
+    knowledge_point_code: candidate.knowledge_point_code,
+    knowledge_point_name: candidate.knowledge_point_name,
+    source: candidate.source,
+  };
+}
+
+function makeCandidatePage(
+  overrides: Partial<PaperCandidatePage> = {},
+): PaperCandidatePage {
+  return {
+    total: 1,
+    page: 1,
+    size: 20,
+    items: [makeCandidate()],
+    ...overrides,
+  };
+}
+
+function makeSwappedPreview(): PaperPreview {
+  const base = makePreview();
+  return makePreview({
+    items: [
+      { ...base.items[1]!, seq: 1 },
+      { ...base.items[0]!, seq: 2 },
+    ],
+  });
+}
+
 function normalizedText(element: { text: () => string }): string {
   return element.text().replace(/\s+/g, " ");
 }
@@ -475,6 +539,7 @@ describe("自动组卷页", () => {
     expect(
       preview.find('.workbook-gaps a').text(),
     ).toBe("前往智能出题");
+    expect(text).toContain("创建练习后可在作答页一键补题补齐题量缺口。");
 
     const list = preview.find('[aria-label="组卷题目预览"]');
     expect(list.findAll(".workbook-item")).toHaveLength(2);
@@ -648,6 +713,416 @@ describe("自动组卷页", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]![1]).not.toBe(firstKey);
     expect(pushMock).toHaveBeenCalledWith({ path: "/exercises/exercise-1" });
+  });
+
+  it("手动下移题目会按新题序请求选择预览并更新预览与确认顺序", async () => {
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(makePreview())
+      .mockResolvedValueOnce(makeSwappedPreview());
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    const first = wrapper.findAll(".workbook-item")[0]!;
+    expect(
+      first.find('button[aria-label="上移第 1 题"]').attributes("disabled"),
+    ).toBeDefined();
+    expect(
+      wrapper
+        .findAll(".workbook-item")[1]!
+        .find('button[aria-label="下移第 2 题"]')
+        .attributes("disabled"),
+    ).toBeDefined();
+
+    await first.find('button[aria-label="下移第 1 题"]').trigger("click");
+    await flushPromises();
+
+    expect(previewWorkbook).toHaveBeenLastCalledWith({
+      subject_id: "subject-1",
+      strategy: "mastery_driven",
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: [],
+      question_ids: ["q-2", "q-1"],
+    });
+    const items = wrapper.findAll(".workbook-item");
+    expect(items[0]!.text()).toContain("while 循环条件为假时会继续执行循环体。");
+    expect(items[1]!.text()).toContain("下列哪个是 for 循环的迭代对象？");
+    expect(wrapper.find(".workbook-item-toolbar").text()).toContain("恢复自动组卷");
+
+    await wrapper.find(".workbook-confirm-bar button").trigger("click");
+    await flushPromises();
+    expect(vi.mocked(createWorkbookExercise).mock.calls[0]![0].question_ids).toEqual([
+      "q-2",
+      "q-1",
+    ]);
+  });
+
+  it("移除题目按剩余题序预览，仅剩 1 题时禁用移除", async () => {
+    const single = makePreview({
+      items: [makePreview().items[0]!],
+      report: { ...baseReport, actual_count: 1, shortfall: 14 },
+    });
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(makePreview())
+      .mockResolvedValueOnce(single);
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    await wrapper
+      .find('button[aria-label="移除第 2 题"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(previewWorkbook).toHaveBeenLastCalledWith({
+      subject_id: "subject-1",
+      strategy: "mastery_driven",
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: [],
+      question_ids: ["q-1"],
+    });
+    expect(wrapper.findAll(".workbook-item")).toHaveLength(1);
+    expect(
+      wrapper
+        .find('button[aria-label="移除第 1 题"]')
+        .attributes("disabled"),
+    ).toBeDefined();
+    expect(wrapper.find(".workbook-preview").text()).toContain("缺口 14 题");
+  });
+
+  it("更新预览期间显示状态并禁用操作与确认，失败保留原预览", async () => {
+    let rejectPreview!: (reason: unknown) => void;
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(makePreview())
+      .mockImplementationOnce(
+        () =>
+          new Promise<PaperPreview>((_resolve, reject) => {
+            rejectPreview = reject;
+          }),
+      );
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    await wrapper
+      .find('button[aria-label="下移第 1 题"]')
+      .trigger("click");
+    await nextTick();
+
+    expect(wrapper.find(".workbook-updating").text()).toContain(
+      "正在更新组卷预览…",
+    );
+    expect(
+      wrapper.find(".workbook-confirm-bar button").attributes("disabled"),
+    ).toBeDefined();
+    expect(
+      wrapper
+        .find('button[aria-label="下移第 1 题"]')
+        .attributes("disabled"),
+    ).toBeDefined();
+
+    rejectPreview(
+      new ApiError(409, "PAPER_QUESTION_UNAVAILABLE", "所选题目已不可用"),
+    );
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toContain("所选题目已不可用");
+    const items = wrapper.findAll(".workbook-item");
+    expect(items).toHaveLength(2);
+    expect(items[0]!.text()).toContain("下列哪个是 for 循环的迭代对象？");
+    expect(wrapper.find(".workbook-item-toolbar").text()).not.toContain(
+      "恢复自动组卷",
+    );
+    expect(
+      wrapper.find(".workbook-confirm-bar button").attributes("disabled"),
+    ).toBeUndefined();
+  });
+
+  it("打开添加题目加载候选，筛选分页并添加后刷新预览与候选", async () => {
+    const candidate = makeCandidate();
+    const pageWithOne = makeCandidatePage({ total: 3 });
+    const previewWithCandidate = makePreview({
+      items: [
+        ...makePreview().items,
+        candidateToPreviewItem(candidate, 3),
+      ],
+    });
+    vi.mocked(listWorkbookCandidates).mockResolvedValue(pageWithOne);
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(makePreview())
+      .mockResolvedValueOnce(previewWithCandidate);
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加题目")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(listWorkbookCandidates).toHaveBeenLastCalledWith({
+      subject_id: "subject-1",
+      strategy: "mastery_driven",
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: [],
+      question_ids: ["q-1", "q-2"],
+      knowledge_point_id: null,
+      difficulty: null,
+      type: null,
+      keyword: null,
+      page: 1,
+      size: 20,
+    });
+    const panel = wrapper.find('[aria-label="添加题目"]');
+    expect(panel.text()).toContain("下列哪个是 while 循环的正确写法？");
+    expect(panel.text()).toContain("第 1/1 页，共 3 题");
+
+    await panel.find("#candidate-kp").setValue("kp-2");
+    await panel.find("#candidate-difficulty").setValue("basic");
+    await panel.find("#candidate-type").setValue("single_choice");
+    await panel.find("#candidate-keyword").setValue("  循环  ");
+    await panel
+      .findAll("button")
+      .find((button) => button.text() === "查询")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(listWorkbookCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        knowledge_point_id: "kp-2",
+        difficulty: "basic",
+        type: "single_choice",
+        keyword: "循环",
+        page: 1,
+      }),
+    );
+
+    await panel
+      .findAll("button")
+      .find((button) => button.text() === "添加")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(previewWorkbook).toHaveBeenLastCalledWith({
+      subject_id: "subject-1",
+      strategy: "mastery_driven",
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: [],
+      question_ids: ["q-1", "q-2", "q-3"],
+    });
+    expect(wrapper.findAll(".workbook-item")).toHaveLength(3);
+    expect(listWorkbookCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        question_ids: ["q-1", "q-2", "q-3"],
+        page: 1,
+      }),
+    );
+  });
+
+  it("候选分页使用筛选条件并支持加载失败重试", async () => {
+    vi.mocked(listWorkbookCandidates)
+      .mockRejectedValueOnce(new ApiError(500, "INTERNAL_ERROR", "候选题目加载失败"))
+      .mockResolvedValueOnce(
+        makeCandidatePage({
+          total: 45,
+          page: 1,
+          items: [makeCandidate({ question_id: "q-3" })],
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeCandidatePage({
+          total: 45,
+          page: 2,
+          items: [makeCandidate({ question_id: "q-4", stem: "第二页候选题" })],
+        }),
+      );
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加题目")!
+      .trigger("click");
+    await flushPromises();
+
+    const panel = wrapper.find('[aria-label="添加题目"]');
+    expect(panel.find('[role="alert"]').text()).toContain("候选题目加载失败");
+    await panel
+      .findAll("button")
+      .find((button) => button.text() === "重试")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(panel.text()).toContain("第 1/3 页，共 45 题");
+    await panel
+      .findAll("button")
+      .find((button) => button.text() === "下一页")!
+      .trigger("click");
+    await flushPromises();
+    expect(listWorkbookCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+    expect(panel.text()).toContain("第二页候选题");
+    expect(panel.text()).toContain("第 2/3 页，共 45 题");
+  });
+
+  it("候选面板打开时移除题目会按新的已选题目刷新候选", async () => {
+    const single = makePreview({
+      items: [makePreview().items[0]!],
+      report: { ...baseReport, actual_count: 1, shortfall: 14 },
+    });
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(makePreview())
+      .mockResolvedValueOnce(single);
+    vi.mocked(listWorkbookCandidates)
+      .mockResolvedValueOnce(makeCandidatePage({ total: 0, items: [] }))
+      .mockResolvedValueOnce(
+        makeCandidatePage({
+          total: 1,
+          items: [
+            makeCandidate({
+              question_id: "q-2",
+              stem: "刚被移除的 while 循环题",
+            }),
+          ],
+        }),
+      );
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加题目")!
+      .trigger("click");
+    await flushPromises();
+    const panel = wrapper.find('[aria-label="添加题目"]');
+    expect(panel.text()).toContain("当前条件下没有可添加的题目");
+
+    await wrapper
+      .find('button[aria-label="移除第 2 题"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(listWorkbookCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        question_ids: ["q-1"],
+        page: 1,
+      }),
+    );
+    expect(panel.text()).toContain("刚被移除的 while 循环题");
+  });
+
+  it("达到目标题量后禁用添加并提示，恢复自动组卷重新请求自动预览", async () => {
+    const full = makePreview({
+      total_count: 2,
+      report: {
+        ...baseReport,
+        target_count: 2,
+        actual_count: 2,
+        shortfall: 0,
+        warnings: [],
+      },
+    });
+    const swapped = { ...makeSwappedPreview(), total_count: 2 };
+    const restored = makePreview({
+      report: {
+        ...baseReport,
+        target_count: 2,
+        actual_count: 2,
+        shortfall: 0,
+        warnings: [],
+      },
+    });
+    vi.mocked(listWorkbookCandidates).mockResolvedValue(makeCandidatePage());
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(full)
+      .mockResolvedValueOnce(swapped)
+      .mockResolvedValueOnce(restored);
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    await wrapper
+      .find('button[aria-label="下移第 1 题"]')
+      .trigger("click");
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加题目")!
+      .trigger("click");
+    await flushPromises();
+
+    const panel = wrapper.find('[aria-label="添加题目"]');
+    expect(panel.text()).toContain(
+      "已达目标题量 2 题，如需添加请先移除题目或调整总题量后重新预览。",
+    );
+    expect(
+      panel
+        .findAll("button")
+        .find((button) => button.text() === "添加")!
+        .attributes("disabled"),
+    ).toBeDefined();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "恢复自动组卷")!
+      .trigger("click");
+    await flushPromises();
+
+    const lastRequest = vi.mocked(previewWorkbook).mock.calls.at(-1)![0];
+    expect(lastRequest).toEqual({
+      subject_id: "subject-1",
+      strategy: "mastery_driven",
+      total_count: 15,
+      chapter_ids: [],
+      knowledge_point_ids: [],
+    });
+    expect(lastRequest.question_ids).toBeUndefined();
+    expect(wrapper.find(".workbook-item-toolbar").text()).not.toContain(
+      "恢复自动组卷",
+    );
+    expect(wrapper.find('[aria-label="添加题目"]').exists()).toBe(false);
+  });
+
+  it("条件变化清空手动标记、候选面板与幂等键", async () => {
+    vi.mocked(listWorkbookCandidates).mockResolvedValue(makeCandidatePage());
+    vi.mocked(previewWorkbook)
+      .mockResolvedValueOnce(makePreview())
+      .mockResolvedValueOnce(makeSwappedPreview());
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    await wrapper
+      .find('button[aria-label="下移第 1 题"]')
+      .trigger("click");
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加题目")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[aria-label="添加题目"]').exists()).toBe(true);
+
+    await wrapper
+      .find('input[name="workbook-strategy"][value="difficulty_gradient"]')
+      .setValue();
+    await nextTick();
+
+    expect(wrapper.find(".workbook-preview").exists()).toBe(false);
+    expect(wrapper.find('[aria-label="添加题目"]').exists()).toBe(false);
+
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    const request = vi.mocked(previewWorkbook).mock.calls[2]![0];
+    expect(request.question_ids).toBeUndefined();
+    expect(wrapper.find(".workbook-item-toolbar").text()).not.toContain(
+      "恢复自动组卷",
+    );
   });
 
   it("任一表单条件变化都会清空上次预览", async () => {

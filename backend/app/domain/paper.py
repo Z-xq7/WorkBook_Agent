@@ -262,6 +262,30 @@ class _SelectionState:
         return True
 
 
+def allocated_knowledge_point_ids(
+    *,
+    points: Iterable[PaperPointState],
+    constraints: PaperConstraints,
+    strategy: PaperStrategy = PaperStrategy.MASTERY_DRIVEN,
+    prerequisite_links: Mapping[UUID, UUID] | None = None,
+) -> tuple[UUID, ...]:
+    """返回当前条件下按规范顺序排列的分配考点（含前驱补强并入）。"""
+
+    context = _build_context(
+        tuple(points),
+        constraints,
+        strategy,
+        prerequisite_links,
+    )
+    return tuple(point.kp_id for point in context.allocated_points)
+
+
+def is_duplicate_candidate(left: PaperCandidate, right: PaperCandidate) -> bool:
+    """判断两道候选是否构成卷内重复（ID、题干哈希或余弦相似度）。"""
+
+    return _is_duplicate(left, right)
+
+
 def allocate_kp_quotas(
     points: Iterable[PaperPointState],
     *,

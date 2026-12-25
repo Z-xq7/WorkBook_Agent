@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.application.generation_ports import (
     GenerationJobLost,
     GenerationTaskView,
+    SupplementExerciseClosed,
 )
 from app.application.knowledge_base_ports import (
     DocumentStore,
@@ -239,6 +240,15 @@ async def _process_task(
             worker_id,
         )
     except VariantSourceUnavailable as error:
+        await _finish_interrupted_task(
+            store,
+            task,
+            worker_id,
+            status_code=error.code,
+            message=error.message,
+            target=task.progress.get("target", 0),
+        )
+    except SupplementExerciseClosed as error:
         await _finish_interrupted_task(
             store,
             task,

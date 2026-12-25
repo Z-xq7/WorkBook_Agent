@@ -30,6 +30,8 @@ from app.application.exercise_ports import (
     SaveDraftCommand,
     SubmitExerciseCommand,
     SubmittedAnswerView,
+    WorkbookInfoView,
+    WorkbookSupplementView,
 )
 from app.core.beijing_time import beijing_today
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
@@ -38,7 +40,10 @@ from app.domain.preset import attempt_correct_rate
 from app.domain.questions import ChoiceOption, QuestionType
 from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
 from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
-from app.infrastructure.generation_models import IdempotencyRecord
+from app.infrastructure.generation_models import (
+    GenerationTaskRecord,
+    IdempotencyRecord,
+)
 from app.infrastructure.knowledge_models import KnowledgePointRecord, SubjectRecord
 from app.infrastructure.mastery_models import MasteryHistoryRecord
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
@@ -87,6 +92,13 @@ class SqlAlchemyExerciseStore:
                 )
             )
         }
+        workbook: WorkbookInfoView | None = None
+        if exercise.source == "workbook":
+            workbook = await self._workbook_info(
+                exercise,
+                item_count=len(records),
+                user_id=user_id,
+            )
         return ExerciseDetailView(
             id=exercise.id,
             subject=ExerciseSubjectView(
@@ -101,6 +113,64 @@ class SqlAlchemyExerciseStore:
             submitted_at=exercise.submitted_at,
             item_count=len(records),
             items=tuple(_map_item(record, drafts.get(record.id)) for record in records),
+            workbook=workbook,
+        )
+
+    async def _workbook_info(
+        self,
+        exercise: ExerciseRecord,
+        *,
+        item_count: int,
+        user_id: UUID,
+    ) -> WorkbookInfoView:
+        snapshot = (
+            exercise.params_snapshot
+            if isinstance(exercise.params_snapshot, dict)
+            else {}
+        )
+        target_count = _workbook_target_count(snapshot, fallback=item_count)
+        shortfall = max(0, target_count - item_count)
+        active_task = await self._active_supplement_task(exercise.id, user_id)
+        active_view = (
+            None
+            if active_task is None
+            else WorkbookSupplementView(
+                task_id=active_task.id,
+                status=active_task.status,
+                requested=_int_value(
+                    active_task.progress.get("target"),
+                    _int_value(active_task.progress.get("succeeded"), 0),
+                ),
+                succeeded=_int_value(active_task.progress.get("succeeded"), 0),
+                failed=_int_value(active_task.progress.get("failed"), 0),
+                error_code=active_task.error_code,
+                error_message=active_task.error_message,
+            )
+        )
+        last_view = _last_supplement_view(snapshot.get("supplements"))
+        return WorkbookInfoView(
+            target_count=target_count,
+            shortfall=shortfall,
+            active_supplement=active_view,
+            last_supplement=last_view,
+        )
+
+    async def _active_supplement_task(
+        self,
+        exercise_id: UUID,
+        user_id: UUID,
+    ) -> GenerationTaskRecord | None:
+        return await self._session.scalar(
+            select(GenerationTaskRecord)
+            .where(
+                GenerationTaskRecord.user_id == user_id,
+                GenerationTaskRecord.task_type == "generate",
+                GenerationTaskRecord.status.in_(("pending", "running")),
+                GenerationTaskRecord.params["supplement_exercise_id"].astext
+                == str(exercise_id),
+            )
+            .order_by(GenerationTaskRecord.created_at.desc())
+            .limit(1)
         )
 
     async def save_draft(self, command: SaveDraftCommand) -> datetime:
@@ -261,6 +331,15 @@ class SqlAlchemyExerciseStore:
                 return await self._result_in_tx(exercise)
             if exercise.status != "ongoing":
                 raise ExerciseStateInvalid("当前练习状态不能提交")
+            if (
+                await self._active_supplement_task(
+                    exercise.id, command.user_id
+                )
+                is not None
+            ):
+                raise ExerciseStateInvalid(
+                    "补题任务进行中，请等待补题完成或取消补题后再提交"
+                )
             items = list(
                 await self._session.scalars(
                     select(ExerciseItemRecord)
@@ -424,6 +503,13 @@ class SqlAlchemyExerciseStore:
             exercise = await self._owned_locked(exercise_id, user_id)
             if exercise.status == "submitted":
                 raise ExerciseStateInvalid("已提交练习不能放弃")
+            if (
+                await self._active_supplement_task(exercise_id, user_id)
+                is not None
+            ):
+                raise ExerciseStateInvalid(
+                    "补题任务进行中，请先取消补题后再放弃练习"
+                )
             if exercise.status != "abandoned":
                 exercise.status = "abandoned"
                 exercise.correct_count = None
@@ -636,3 +722,48 @@ def _blank_count(snapshot: dict[str, object]) -> int:
     if isinstance(groups, list) and groups:
         return len(groups)
     return 1
+
+
+def _int_value(value: object, default: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value
+
+
+def _optional_str(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _workbook_target_count(snapshot: dict[str, object], *, fallback: int) -> int:
+    constraints = snapshot.get("constraints")
+    if not isinstance(constraints, dict):
+        return fallback
+    raw = constraints.get("total_count")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+        return fallback
+    return raw
+
+
+def _last_supplement_view(raw: object) -> WorkbookSupplementView | None:
+    if not isinstance(raw, list) or not raw:
+        return None
+    last = raw[-1]
+    if not isinstance(last, dict):
+        return None
+    raw_task_id = last.get("task_id")
+    try:
+        task_id = UUID(str(raw_task_id))
+    except (ValueError, TypeError):
+        return None
+    raw_status = last.get("status")
+    if not isinstance(raw_status, str):
+        return None
+    return WorkbookSupplementView(
+        task_id=task_id,
+        status=raw_status,
+        requested=_int_value(last.get("requested"), 0),
+        succeeded=_int_value(last.get("succeeded"), 0),
+        failed=_int_value(last.get("failed"), 0),
+        error_code=_optional_str(last.get("error_code")),
+        error_message=_optional_str(last.get("error_message")),
+    )
