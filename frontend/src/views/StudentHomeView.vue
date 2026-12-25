@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 
 import {
   listMyFeedbacks,
@@ -10,6 +10,11 @@ import { ApiError } from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
+const greetingName = computed(() => {
+  const login = auth.user?.login ?? "";
+  if (!login) return "同学";
+  return login.includes("@") ? login.split("@")[0] || "同学" : login;
+});
 const notifications = ref<FeedbackItem[]>([]);
 const unreadCount = ref(0);
 const markingAll = ref(false);
@@ -62,7 +67,7 @@ onMounted(() => {
     <header class="home-hero">
       <div class="home-hero__copy">
         <p class="section-label">学生空间 · {{ todayLabel }}</p>
-        <h1 id="home-title">{{ auth.user?.login }}，欢迎回来</h1>
+        <h1 id="home-title">{{ greetingName }}，欢迎回来</h1>
         <p class="workspace-lead">
           从课程考点出发，逐题生成、校验并即时查看属于你的练习。
         </p>

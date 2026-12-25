@@ -193,7 +193,9 @@ describe("薄弱点推荐页", () => {
     );
     expect(prerequisite.text()).toContain("推荐路径");
     expect(prerequisite.find("button").attributes("disabled")).toBeUndefined();
-    expect(prerequisite.find("button").text()).toBe("生成 10 道专项练习");
+    expect(prerequisite.find("button").text()).toBe(
+      "生成 10 道专项练习（补前驱）",
+    );
     expect(prerequisite.text()).toContain(
       "含单选 4、多选 2、判断 2、填空 1、代码填空 1",
     );
@@ -211,7 +213,9 @@ describe("薄弱点推荐页", () => {
     );
     expect(consolidate.text()).toContain("不适用");
     expect(consolidate.find("button").attributes("disabled")).toBeDefined();
-    expect(consolidate.find("button").text()).toBe("生成 10 道专项练习");
+    expect(consolidate.find("button").text()).toBe(
+      "生成 10 道专项练习（巩固）",
+    );
 
     expect(cards[1]!.text()).toContain("近 14 天无作答");
     wrapper.unmount();
@@ -310,7 +314,7 @@ describe("薄弱点推荐页", () => {
     expect(wrapper.findAll(".recommendation-card")).toHaveLength(3);
     expect(wrapper.find(".recommendation-card").text()).toContain("for 循环");
     expect(button.attributes("disabled")).toBeUndefined();
-    expect(button.text()).toBe("生成 10 道专项练习");
+    expect(button.text()).toBe("生成 10 道专项练习（补前驱）");
     expect(pushMock).not.toHaveBeenCalled();
 
     await button.trigger("click");

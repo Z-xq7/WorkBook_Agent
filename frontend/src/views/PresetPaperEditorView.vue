@@ -936,6 +936,7 @@ onMounted(() => {
       <div class="preset-editor__layout">
         <div class="preset-editor__main">
           <form
+            id="preset-editor-form"
             class="kb-card preset-editor__form"
             aria-labelledby="preset-editor-form-title"
             novalidate
@@ -1216,26 +1217,7 @@ onMounted(() => {
               </p>
             </fieldset>
 
-            <div class="preset-editor__actions">
-              <button
-                class="primary-action"
-                type="submit"
-                :disabled="!canSave"
-              >
-                {{ saving ? "正在保存…" : "保存草稿" }}
-              </button>
-              <button
-                v-if="!isNew"
-                class="secondary-action"
-                type="button"
-                :disabled="!canValidate"
-                @click="validatePaper"
-              >
-                {{ validating ? "正在校验…" : "校验并更新" }}
-              </button>
-              <p v-else class="field-hint">保存草稿后由系统校验。</p>
-            </div>
-          </form>
+            </form>
 
           <section
             class="kb-card preset-selected"
@@ -1628,6 +1610,29 @@ onMounted(() => {
             </div>
           </template>
         </aside>
+      </div>
+
+      <div class="preset-editor__actionbar">
+        <div class="preset-editor__actions">
+          <button
+            class="primary-action"
+            type="submit"
+            form="preset-editor-form"
+            :disabled="!canSave"
+          >
+            {{ saving ? "正在保存…" : "保存草稿" }}
+          </button>
+          <button
+            v-if="!isNew"
+            class="secondary-action"
+            type="button"
+            :disabled="!canValidate"
+            @click="validatePaper"
+          >
+            {{ validating ? "正在校验…" : "校验并更新" }}
+          </button>
+          <p v-else class="field-hint">保存草稿后由系统校验。</p>
+        </div>
       </div>
     </template>
   </section>

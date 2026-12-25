@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 
+import EmptyState from "@/components/EmptyState.vue";
+
 import {
   listMyFeedbacks,
   markAllFeedbacksRead,
@@ -131,7 +133,7 @@ onMounted(() => {
     </p>
     <p v-if="notice" class="feedback-notice" role="status">{{ notice }}</p>
 
-    <div class="feedback-toolbar">
+    <div v-if="!error && items.length > 0" class="feedback-toolbar">
       <button
         class="secondary-action"
         type="button"
@@ -151,13 +153,12 @@ onMounted(() => {
     </div>
 
     <p v-if="loading" class="loading-line">正在加载反馈记录…</p>
-    <section
+    <EmptyState
       v-else-if="items.length === 0 && !error"
       class="kb-card feedback-empty"
-    >
-      <strong>还没有提交过题目反馈</strong>
-      <span>在练习作答页或结果页的题目卡片中可提交反馈。</span>
-    </section>
+      title="还没有提交过题目反馈"
+      description="在练习作答页或结果页的题目卡片中可提交反馈。"
+    />
     <template v-else>
       <ul class="feedback-list">
         <li

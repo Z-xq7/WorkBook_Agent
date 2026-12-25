@@ -45,11 +45,44 @@ const selectedCounts = ref<QuestionCounts>({
 const selectedDifficulty = ref<Difficulty | "auto">("auto");
 const selectedBloomLevels = ref<BloomLevel[]>([]);
 const localError = ref("");
+const pointQuery = ref("");
 
 const chapterOptions = computed(() =>
   props.chapters.filter(
     (chapter) =>
       chapter.is_active && (chapter.knowledge_points?.length ?? 0) > 0,
+  ),
+);
+
+const normalizedPointQuery = computed(() => pointQuery.value.trim().toLowerCase());
+
+const filteredChapters = computed(() => {
+  const keyword = normalizedPointQuery.value;
+  if (!keyword) return chapterOptions.value;
+  return chapterOptions.value
+    .map((chapter) => {
+      const activePoints = (chapter.knowledge_points ?? []).filter(
+        (point) => point.is_active,
+      );
+      if (chapter.name.toLowerCase().includes(keyword)) {
+        return { ...chapter, knowledge_points: activePoints };
+      }
+      return {
+        ...chapter,
+        knowledge_points: activePoints.filter(
+          (point) =>
+            point.name.toLowerCase().includes(keyword) ||
+            point.code.toLowerCase().includes(keyword),
+        ),
+      };
+    })
+    .filter((chapter) => (chapter.knowledge_points?.length ?? 0) > 0);
+});
+
+const filteredPointCount = computed(() =>
+  filteredChapters.value.reduce(
+    (total, chapter) => total + (chapter.knowledge_points?.length ?? 0),
+    0,
   ),
 );
 
@@ -192,29 +225,63 @@ function submit(): void {
         <p v-if="chapterOptions.length === 0" class="generation-empty-note">
           该课程还没有启用的考点。
         </p>
-        <div v-for="chapter in chapterOptions" :key="chapter.id" class="generation-chapter">
-          <h3>{{ chapter.name }}</h3>
-          <div class="generation-point-grid">
-            <label
-              v-for="point in chapter.knowledge_points"
-              :key="point.id"
-              class="generation-point-option"
-              :class="{ 'generation-point-option--selected': selectedPointIds.includes(point.id) }"
-            >
+        <template v-else>
+          <div class="generation-point-search">
+            <label class="generation-point-search__field">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 4 4" />
+              </svg>
               <input
-                v-model="selectedPointIds"
-                type="checkbox"
-                name="knowledge-point"
-                :value="point.id"
+                v-model="pointQuery"
+                type="search"
+                name="knowledge-point-search"
+                aria-label="搜索考点"
+                placeholder="搜索考点名称或编码"
+                autocomplete="off"
                 :disabled="creating"
               />
-              <span>
-                <strong>{{ point.name }}</strong>
-                <small>{{ point.code }}</small>
-              </span>
             </label>
+            <span v-if="normalizedPointQuery" class="generation-point-search__count">
+              匹配 {{ filteredPointCount }} 个考点
+            </span>
           </div>
-        </div>
+          <div class="generation-points-scroll" tabindex="-1">
+            <p
+              v-if="filteredChapters.length === 0"
+              class="generation-empty-note"
+            >
+              没有匹配的考点，请换个关键词。
+            </p>
+            <div
+              v-for="chapter in filteredChapters"
+              :key="chapter.id"
+              class="generation-chapter"
+            >
+              <h3>{{ chapter.name }}</h3>
+              <div class="generation-point-grid">
+                <label
+                  v-for="point in chapter.knowledge_points"
+                  :key="point.id"
+                  class="generation-point-option"
+                  :class="{ 'generation-point-option--selected': selectedPointIds.includes(point.id) }"
+                >
+                  <input
+                    v-model="selectedPointIds"
+                    type="checkbox"
+                    name="knowledge-point"
+                    :value="point.id"
+                    :disabled="creating"
+                  />
+                  <span>
+                    <strong>{{ point.name }}</strong>
+                    <small>{{ point.code }}</small>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </template>
       </fieldset>
 
       <fieldset class="generation-counts-fieldset">

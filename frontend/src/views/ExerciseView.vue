@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
+import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
 
@@ -210,7 +211,7 @@ onBeforeUnmount(() => {
                 {{ store.marks[current.id] ? "取消标记" : "标记疑难" }}
               </button>
             </header>
-            <h3>{{ current.stem }}</h3>
+            <QuestionStem :stem="current.stem" />
             <fieldset v-if="current.type === 'judge'" class="exercise-options">
               <legend class="visually-hidden">请选择判断结果</legend>
               <label class="exercise-option" :class="{ selected: answer.judge_value === true }">

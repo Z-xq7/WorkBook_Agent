@@ -21,6 +21,7 @@ import {
   type WrongStatus,
 } from "@/api/wrongReview";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
+import EmptyState from "@/components/EmptyState.vue";
 import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
 
 type Tab = "wrong" | "today";
@@ -708,20 +709,21 @@ onMounted(() => {
         </article>
       </div>
 
-      <div v-else-if="!loading" class="kb-card wrong-empty">
-        <span class="wrong-empty__mark" aria-hidden="true">✓</span>
-        <h2>{{ hasWrongFilters ? "当前条件下没有错题" : "这里暂时没有待复习错题" }}</h2>
-        <p>
-          {{
-            hasWrongFilters
-              ? "可以调整筛选条件，或切换到其他错题状态继续查看。"
-              : "正式练习中答错的题会自动进入错题本，并按间隔安排复习。"
-          }}
-        </p>
+      <EmptyState
+        v-else-if="!loading"
+        class="kb-card wrong-empty"
+        icon="check"
+        :title="hasWrongFilters ? '当前条件下没有错题' : '这里暂时没有待复习错题'"
+        :description="
+          hasWrongFilters
+            ? '可以调整筛选条件，或切换到其他错题状态继续查看。'
+            : '正式练习中答错的题会自动进入错题本，并按间隔安排复习。'
+        "
+      >
         <button v-if="hasWrongFilters" class="secondary-action" type="button" @click="resetFilters">
           清除筛选条件
         </button>
-      </div>
+      </EmptyState>
 
       <div v-if="wrongTotal > pageSize" class="pagination" aria-label="错题分页">
         <span>第 {{ wrongPage }} / {{ totalPages }} 页 · 共 {{ wrongTotal }} 道</span>
@@ -927,11 +929,13 @@ onMounted(() => {
         </footer>
       </article>
 
-      <div v-if="!reviews.length && !loading" class="kb-card wrong-empty">
-        <span class="wrong-empty__mark" aria-hidden="true">✓</span>
-        <h2>今天没有到期复习</h2>
-        <p>完成今日安排后，下一轮计划会按答题结果自动生成。</p>
-      </div>
+      <EmptyState
+        v-if="!reviews.length && !loading"
+        class="kb-card wrong-empty"
+        icon="check"
+        title="今天没有到期复习"
+        description="完成今日安排后，下一轮计划会按答题结果自动生成。"
+      />
     </section>
 
     <VariantGenerationDialog

@@ -128,12 +128,10 @@ describe("我的反馈页", () => {
     const wrapper = mount(FeedbackView);
     await flushPromises();
     expect(wrapper.text()).toContain("还没有提交过题目反馈");
-    expect(
-      wrapper
-        .findAll("button")
-        .find((button) => button.text() === "全部标为已读")!
-        .attributes("disabled"),
-    ).toBeDefined();
+    expect(wrapper.find(".feedback-toolbar").exists()).toBe(false);
+    expect(wrapper.find(".feedback-empty .empty-state__icon").exists()).toBe(
+      true,
+    );
     wrapper.unmount();
   });
 
