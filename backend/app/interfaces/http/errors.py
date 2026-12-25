@@ -102,6 +102,19 @@ from app.domain.review import (
     ReviewPatchInvalid,
 )
 from app.domain.review_schedule import ReviewPlanNotAvailable
+from app.domain.tutor import (
+    TutorAskLocked,
+    TutorBusy,
+    TutorError,
+    TutorFollowupLimitReached,
+    TutorHintLevelExhausted,
+    TutorHintLocked,
+    TutorLimitReached,
+    TutorModelUnavailable,
+    TutorNotAvailable,
+    TutorProtectionLimit,
+    TutorQuestionNotFound,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -691,6 +704,54 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: AssistantToolCallBusy
     ) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
+
+
+    @app.exception_handler(TutorQuestionNotFound)
+    async def handle_tutor_question_not_found(
+        request: Request, error: TutorQuestionNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(TutorNotAvailable)
+    @app.exception_handler(TutorBusy)
+    @app.exception_handler(TutorHintLocked)
+    @app.exception_handler(TutorHintLevelExhausted)
+    @app.exception_handler(TutorAskLocked)
+    @app.exception_handler(TutorFollowupLimitReached)
+    async def handle_tutor_conflict(
+        request: Request, error: TutorError
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(TutorLimitReached)
+    async def handle_tutor_limit(
+        request: Request, error: TutorLimitReached
+    ) -> JSONResponse:
+        return error_response(request, 429, error.code, error.message)
+
+    @app.exception_handler(TutorProtectionLimit)
+    async def handle_tutor_protection(
+        request: Request, error: TutorProtectionLimit
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            429,
+            error.code,
+            error.message,
+            {"alternatives": [{"label": "前往模型设置", "path": "/settings/model"}]},
+        )
+
+    @app.exception_handler(TutorModelUnavailable)
+    async def handle_tutor_model_unavailable(
+        request: Request, error: TutorModelUnavailable
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            503,
+            error.code,
+            error.message,
+            {"alternatives": [{"label": "前往模型设置", "path": "/settings/model"}]},
+        )
 
     @app.exception_handler(ModelSettingsInvalid)
     async def handle_model_settings_invalid(

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
+import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
 
 const route = useRoute();
@@ -226,6 +227,11 @@ onBeforeUnmount(() => {
           </label>
         </fieldset>
         <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
+        <QuestionTutor
+          :key="current.id"
+          :exercise-id="store.detail.id"
+          :question-id="current.question_id"
+        />
         <footer class="exercise-controls">
           <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
           <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>

@@ -2,6 +2,8 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as exercisesApi from "@/api/exercises";
+import * as tutorApi from "@/api/tutor";
+import type { TutorState } from "@/api/tutor";
 import * as exportsApi from "@/api/workbookExports";
 import { ApiError } from "@/api/http";
 import ExerciseResultView from "./ExerciseResultView.vue";
@@ -14,6 +16,12 @@ vi.mock("@/api/exercises", () => ({
 
 vi.mock("@/api/workbookExports", () => ({
   createWorkbookExport: vi.fn(),
+}));
+
+vi.mock("@/api/tutor", () => ({
+  getQuestionTutor: vi.fn(),
+  requestQuestionHint: vi.fn(),
+  askQuestionTutor: vi.fn(),
 }));
 
 vi.mock("vue-router", () => ({
@@ -35,6 +43,7 @@ describe("练习结果诊断展示", () => {
       items: [
         {
           item_id: "item-1",
+          question_id: "question-1",
           seq: 1,
           type: "single_choice",
           stem: "break 的作用是什么？",
@@ -148,5 +157,85 @@ describe("练习结果诊断展示", () => {
     const secondKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[1]?.[3];
     expect(secondKey).toBe(firstKey);
     expect(pushMock).toHaveBeenCalledWith("/workbooks");
+  });
+});
+
+describe("练习结果页题内提示入口", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 1,
+      total: 1,
+      started_at: "2026-12-25T08:00:00Z",
+      submitted_at: "2026-12-25T08:01:00Z",
+      mastery_changes: [],
+      items: [
+        {
+          item_id: "item-1",
+          question_id: "question-1",
+          seq: 1,
+          type: "single_choice",
+          stem: "break 的作用是什么？",
+          options: [],
+          submitted_answer: {
+            keys: ["A"],
+            judge_value: null,
+            blanks: [],
+            text: null,
+          },
+          is_correct: true,
+          score: 5,
+          correct_answer: { correct_keys: ["A"] },
+          analysis: "break 结束循环。",
+          error_cause_hint: "",
+          duration_ms: 1000,
+          attribution: null,
+        },
+      ],
+    });
+    const state: TutorState = {
+      exercise_id: "exercise-1",
+      question_id: "question-1",
+      mode: "explain",
+      mode_label: "完整讲解",
+      unlocked_level: 0,
+      max_level: 3,
+      next_hint_level: null,
+      can_request_hint: false,
+      can_request_explain: true,
+      hints: [],
+      explain: null,
+      followups: [],
+      followup_used: 0,
+      followup_limit: 5,
+      usage: { used: 0, limit: 10, remaining: 10 },
+      can_ask: false,
+      ai_notice: "内容由 AI 生成，仅用于学习参考。",
+    };
+    vi.mocked(tutorApi.getQuestionTutor).mockResolvedValue(state);
+  });
+
+  it("每个结果题卡挂载已提交模式的题内提示并传入题目 ID", async () => {
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    const toggles = wrapper.findAll(".question-tutor__toggle");
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]!.attributes("aria-expanded")).toBe("false");
+    await toggles[0]!.trigger("click");
+    await flushPromises();
+
+    expect(tutorApi.getQuestionTutor).toHaveBeenCalledWith(
+      "exercise-1",
+      "question-1",
+    );
+    const panel = wrapper.find(".question-tutor__panel").text();
+    expect(panel).toContain("完整讲解（已提交）");
+    expect(panel).toContain("查看完整讲解");
+    wrapper.unmount();
   });
 });

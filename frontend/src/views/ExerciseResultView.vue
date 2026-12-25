@@ -9,6 +9,7 @@ import {
   type ExportFormat,
 } from "@/api/workbookExports";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
+import QuestionTutor from "@/components/QuestionTutor.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -145,6 +146,11 @@ onMounted(async () => {
         <p>错因提示：{{ item.error_cause_hint || "—" }}</p>
         <AttributionPanel :attribution="item.attribution" />
         <small>耗时 {{ item.duration_ms ? `${Math.round(item.duration_ms / 1000)} 秒` : "未记录" }}</small>
+        <QuestionTutor
+          :key="item.item_id"
+          :exercise-id="result.exercise_id"
+          :question-id="item.question_id"
+        />
       </article>
     </template>
   </section>

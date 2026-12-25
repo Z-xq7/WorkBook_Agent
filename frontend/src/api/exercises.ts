@@ -28,6 +28,7 @@ export interface ExerciseResult {
   submitted_at: string;
   items: {
     item_id: string;
+    question_id: string;
     seq: number;
     type: string;
     stem: string;

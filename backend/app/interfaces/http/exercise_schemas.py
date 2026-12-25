@@ -267,6 +267,7 @@ class HistoryResponse(BaseModel):
 
 class ResultItemResponse(BaseModel):
     item_id: UUID
+    question_id: UUID
     seq: int
     type: QuestionType
     stem: str
@@ -307,6 +308,7 @@ class ResultResponse(BaseModel):
             items=[
                 ResultItemResponse(
                     item_id=item.item_id,
+                    question_id=item.question_id,
                     seq=item.seq,
                     type=item.type,
                     stem=item.stem,

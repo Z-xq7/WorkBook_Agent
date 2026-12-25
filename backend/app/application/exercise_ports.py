@@ -165,6 +165,7 @@ class ExerciseHistoryPage:
 @dataclass(frozen=True, slots=True)
 class ExerciseResultItemView:
     item_id: UUID
+    question_id: UUID
     seq: int
     type: QuestionType
     stem: str

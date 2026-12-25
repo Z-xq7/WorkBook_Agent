@@ -21,6 +21,7 @@ from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
 from app.application.model_settings_service import ModelSettingsService
 from app.application.preset_paper_service import PresetPaperService
+from app.application.question_tutor_service import QuestionTutorService
 from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
 from app.application.variant_task_service import VariantTaskService
@@ -266,6 +267,16 @@ async def get_assistant_service(
     request: Request,
 ) -> AsyncIterator[AssistantService]:
     yield AssistantService(
+        settings=request.app.state.settings,
+        sessions=request.app.state.session_factory,
+        clock=request.app.state.clock,
+    )
+
+
+async def get_question_tutor_service(
+    request: Request,
+) -> AsyncIterator[QuestionTutorService]:
+    yield QuestionTutorService(
         settings=request.app.state.settings,
         sessions=request.app.state.session_factory,
         clock=request.app.state.clock,

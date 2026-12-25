@@ -6,6 +6,8 @@ import * as exercisesApi from "@/api/exercises";
 import * as generationApi from "@/api/generation";
 import type { ExerciseDetail, WorkbookInfo } from "@/api/generation";
 import { ApiError } from "@/api/http";
+import * as tutorApi from "@/api/tutor";
+import type { TutorState } from "@/api/tutor";
 import * as workbooksApi from "@/api/workbooks";
 import { useExerciseStore } from "@/stores/exercise";
 import ExerciseView from "./ExerciseView.vue";
@@ -29,6 +31,12 @@ vi.mock("@/api/exercises", () => ({
 
 vi.mock("@/api/workbooks", () => ({
   createWorkbookSupplement: vi.fn(),
+}));
+
+vi.mock("@/api/tutor", () => ({
+  getQuestionTutor: vi.fn(),
+  requestQuestionHint: vi.fn(),
+  askQuestionTutor: vi.fn(),
 }));
 
 vi.mock("vue-router", () => ({
@@ -425,6 +433,71 @@ describe("作答页题量缺口与一键补题", () => {
 
     expect(wrapper.find(".workbook-gap-banner").text()).toContain(
       "上次补题已取消，已生成的题目保留。",
+    );
+    wrapper.unmount();
+  });
+});
+
+function tutorState(questionId: string): TutorState {
+  return {
+    exercise_id: "exercise-1",
+    question_id: questionId,
+    mode: "hint",
+    mode_label: "渐进提示",
+    unlocked_level: 0,
+    max_level: 3,
+    next_hint_level: 1,
+    can_request_hint: true,
+    can_request_explain: false,
+    hints: [],
+    explain: null,
+    followups: [],
+    followup_used: 0,
+    followup_limit: 5,
+    usage: { used: 0, limit: 10, remaining: 10 },
+    can_ask: false,
+    ai_notice: "内容由 AI 生成，仅用于学习参考。",
+  };
+}
+
+describe("练习作答页题内提示入口", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(generationApi.getExercise).mockResolvedValue(detail);
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+    vi.mocked(tutorApi.getQuestionTutor).mockImplementation(
+      async (_exerciseId, questionId) => tutorState(questionId),
+    );
+  });
+
+  it("当前题卡挂载题内提示，切换题目后组件重置并加载对应题目", async () => {
+    const wrapper = await mountView();
+
+    const toggle = () => wrapper.find(".question-tutor__toggle");
+    expect(toggle().attributes("aria-expanded")).toBe("false");
+    await toggle().trigger("click");
+    await flushPromises();
+    expect(tutorApi.getQuestionTutor).toHaveBeenLastCalledWith(
+      "exercise-1",
+      "question-code",
+    );
+    expect(wrapper.find(".question-tutor__panel").text()).toContain(
+      "未提交练习仅提供渐进提示，不展示答案与解析。",
+    );
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "下一题")!
+      .trigger("click");
+    await flushPromises();
+    expect(toggle().attributes("aria-expanded")).toBe("false");
+
+    await toggle().trigger("click");
+    await flushPromises();
+    expect(tutorApi.getQuestionTutor).toHaveBeenLastCalledWith(
+      "exercise-1",
+      "question-fill",
     );
     wrapper.unmount();
   });

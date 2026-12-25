@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，以及 AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）和按用户配置的模型设置。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置，以及题内三级提示与追问。
 
 ## 本地前置条件
 
@@ -365,6 +365,21 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 - 测试连接只对已保存的完整配置调用最小 `ping` 请求：成功返回 `200 {ok:true, model, latency_ms}` 并更新 `last_tested_at`；上游失败返回 `ok:false` 中文原因（不暴露上游正文或密钥）；使用 `model_usages`（`feature='model_test'`）按最近 60 秒限制每分钟次数（默认 5，超限 `429 MODEL_TEST_RATE_LIMITED`）。测试模式（`deterministic_fake`）不访问外网。
 - Embedding 始终使用平台固定豆包 `doubao-embedding-vision-251215` 1024 维配置，不受用户自定义模型影响。
 
+## 题内三级提示与追问
+
+作答页当前题卡与结果页每题卡提供可折叠的“题内提示与追问”面板（FR-17 / FR-06-06），与 AI 助手会话上下文完全隔离；错题本与复习页暂未接独立入口。模式由本次练习状态决定：`ongoing` 只提供 L1 方向引导、L2 关键步骤、L3 具体线索三级渐进提示与追问，不返回也不落库答案与解析；`submitted` 提供完整讲解与追问；`preparing`、`abandoned` 返回 `409 TUTOR_NOT_AVAILABLE`。
+
+- 次数口径：每卷提示与追问合计默认 `TUTOR_EXERCISE_LIMIT=10` 次（新增一条提示、首次完整讲解、每次追问各计 1 次，重复查看已解锁内容不扣次、不调用模型），每题追问默认 `TUTOR_FOLLOWUP_LIMIT=5` 轮；达到上限分别返回 `429 TUTOR_LIMIT_REACHED`、`409 TUTOR_FOLLOWUP_LIMIT_REACHED`。同一用户同一练习请求使用 `pg_try_advisory_lock` 串行化，并发返回 `409 TUTOR_BUSY`。
+- 接口：
+  - `GET /api/v1/exercises/{练习ID}/tutor?question_id={题目ID}`：只读查询模式、已解锁提示、完整讲解、追问历史、次数与可操作状态；
+  - `POST /api/v1/questions/{题目ID}/hint`：请求下一级提示或已提交练习的首次完整讲解，请求体 `{"exercise_id": "...", "level": 1|2|3}`（`level` 可省略；进行中跳级返回 `409 TUTOR_HINT_LOCKED`，三级用尽返回 `409 TUTOR_HINT_LEVEL_EXHAUSTED`）；
+  - `POST /api/v1/questions/{题目ID}/ask`：提交 1—200 字追问，须先有提示或完整讲解，否则 `409 TUTOR_ASK_LOCKED`。
+- 答案伦理与证据：提示词只传题干、选项、考点、参考片段与前序提示，不传答案/解析；`hint` 模式追问同样不传答案。证据按快照主考点从课程知识库检索（考点停用不限制），无主考点或 Embedding 失败时降级为空证据但仍可生成。
+- 缓存与版本：复用 `ai_response_cache`（`kind='hint'|'explain'`），缓存键包含提示词版本、题目 ID、题目版本、快照内容摘要、模式、`kind`、`level`、追问文本与历史摘要、前序内容摘要、证据摘要及降级标记；题目修订或不同快照练习之间不串用缓存。迁移 `0015_question_tutor` 新增 `question_tutor_turns` 记录每卷每题的提示、讲解与追问回合，并以部分唯一索引约束同层提示、同题完整讲解与追问轮次唯一。
+- 模型与保护：复用 AI 助手作用域的自定义模型与平台默认模型；平台保护月度成本汇总同时统计 `assistant` 与 `tutor`，官方模型触发时返回 `429 TUTOR_PROTECTION_LIMIT` 并附“前往模型设置”，自定义模型不可用或失败返回 `503 TUTOR_MODEL_UNAVAILABLE` 且不静默回退、不扣次数。
+- 前端：新增加载/重试/折叠面板，展示 AI 生成说明、剩余次数、证据折叠、追问历史与输入框（回车发送并排除输入法组合输入），错误时保留已解锁内容与输入并按错误码给出“前往模型设置”链接；1366/375/320 无横向溢出，不展示金额、余额或免费/付费文案。练习结果接口条目新增向后兼容的 `question_id`。
+- 不包含：错题本/复习页题内提示入口、提示内容人工审核或缓存管理页面、提示词在线配置、流式 SSE、跨课程检索、简答题提示与多模态。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -462,6 +477,9 @@ npm run e2e -- --project=chromium
 - `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
 - `DELETE /api/v1/me/model-settings/{scope}` 清除作用域模型配置
 - `POST /api/v1/me/model-settings/{scope}/test` 测试已保存的自定义模型连接
+- `GET /api/v1/exercises/{练习ID}/tutor?question_id={题目ID}` 查询本次练习题内提示与追问状态
+- `POST /api/v1/questions/{题目ID}/hint` 请求渐进提示或已提交练习的完整讲解
+- `POST /api/v1/questions/{题目ID}/ask` 提交题内追问
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
 - `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
 - `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核

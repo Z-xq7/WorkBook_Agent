@@ -571,6 +571,7 @@ class SqlAlchemyExerciseStore:
             result_items.append(
                 ExerciseResultItemView(
                     item_id=item.id,
+                    question_id=item.question_id,
                     seq=item.seq,
                     type=QuestionType(str(snapshot["type"])),
                     stem=str(snapshot["stem"]),

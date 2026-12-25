@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     assistant_daily_session_limit: int = 10
     assistant_max_output_tokens: int = 800
     assistant_monthly_protection_yuan: float = 50.0
+    tutor_exercise_limit: int = 10
+    tutor_followup_limit: int = 5
     model_settings_encryption_key: SecretStr | None = None
     model_test_rate_limit_per_minute: int = 5
     generation_dedup_threshold: float = 0.85
@@ -220,6 +222,20 @@ class Settings(BaseSettings):
     def require_assistant_protection(cls, value: float) -> float:
         if value < 0:
             raise ValueError("平台默认模型月度保护阈值不能为负数")
+        return value
+
+    @field_validator("tutor_exercise_limit")
+    @classmethod
+    def require_tutor_exercise_limit(cls, value: int) -> int:
+        if not 1 <= value <= 50:
+            raise ValueError("题内提示与追问每卷上限必须在 1 到 50 之间")
+        return value
+
+    @field_validator("tutor_followup_limit")
+    @classmethod
+    def require_tutor_followup_limit(cls, value: int) -> int:
+        if not 1 <= value <= 10:
+            raise ValueError("题内追问每轮上限必须在 1 到 10 之间")
         return value
 
     @field_validator("model_test_rate_limit_per_minute")

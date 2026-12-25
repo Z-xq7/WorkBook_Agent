@@ -115,7 +115,7 @@
 
 ### 3.2 既有表使用
 
-- `ai_response_cache`：写入 `kind='hint'`（L1-L3 与提示模式追问）或 `kind='explain'`（完整讲解与讲解模式追问）；`level` 取提示层级（1—3，讲解模式固定 1）；`context_hash` 包含提示词版本、题目 ID、题目版本、模式、kind、level、追问文本摘要、历史摘要、证据片段摘要与降级标记；命中不写模型用量。
+- `ai_response_cache`：写入 `kind='hint'`（L1-L3 与提示模式追问）或 `kind='explain'`（完整讲解与讲解模式追问）；`level` 取提示层级（1—3，讲解模式固定 1）；`context_hash` 包含提示词版本、题目 ID、题目版本、快照内容摘要（`context_digest`）、模式、kind、level、追问文本摘要、历史摘要、前序内容摘要、证据片段摘要与降级标记；命中不写模型用量。
 - `model_usages`：题内调用记录 `feature='tutor'`、`model_source`、token、成本、耗时与成败；Embedding 用量写入 `embedding_usages.feature='tutor'`。
 - 平台月度保护：`monthly_official_assistant_cost` 统计范围扩展为 `feature IN ('assistant','tutor') AND model_source='official'`；题内提示与助手共享阈值，触发时返回 `429 TUTOR_PROTECTION_LIMIT`（固定文案复用 `PROTECTION_MESSAGE`），自定义模型不受限。
 - `exercises` / `exercise_items` / `questions` / `knowledge_points` / `knowledge_base`：只读，不修改。
@@ -331,7 +331,7 @@
 | 未提交题泄露答案 | 服务端按练习状态强制 `hint` 模式；提示词不拼接答案/解析字段；测试断言响应、落库与 Prompt 均无答案关键词；不采用“历史作答过即可讲解” |
 | 模型成本失控 | 复用助手作用域模型与月度保护（含 tutor 成本）；每卷 10 次、每题 5 轮、三级提示上限、`ai_response_cache` 命中不调用模型、输出 token 上限复用 `assistant_max_output_tokens` |
 | 并发绕过限制 | 按用户+练习会话级咨询锁；唯一部分索引兜底；锁冲突 409；模型失败不扣次 |
-| 缓存串用 | 缓存键包含题目 ID/版本/kind/level，`context_hash` 包含提示词版本、模式、追问文本与历史摘要、证据摘要与降级标记；题目修订版本递增不复用旧缓存 |
+| 缓存串用 | 缓存键包含题目 ID/版本/kind/level，`context_hash` 包含提示词版本、题目版本、快照内容摘要（`context_digest`）、模式、追问文本与历史摘要、证据摘要与降级标记；题目修订版本递增或不同快照练习之间不复用旧缓存 |
 | 追问依赖历史 | 仅取该用户该练习该题历史（最多 5 轮），单条截断，不携带其他题目或助手会话 |
 | 自定义模型故障 | 不静默回退平台模型；返回 503 中文提示与模型设置入口 |
 | 误用内部字段/费用文案 | 接口与页面不返回/展示金额、余额、费率；仅展示 AI 生成标识与次数 |

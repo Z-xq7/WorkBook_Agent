@@ -1158,7 +1158,7 @@ class AssistantRepository:
         async with self._sessions() as session:
             total = await session.scalar(
                 select(func.coalesce(func.sum(ModelUsageRecord.cost_yuan), 0)).where(
-                    ModelUsageRecord.feature == "assistant",
+                    ModelUsageRecord.feature.in_(("assistant", "tutor")),
                     ModelUsageRecord.model_source == "official",
                     ModelUsageRecord.created_at >= month_start,
                 )

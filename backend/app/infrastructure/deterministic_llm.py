@@ -72,6 +72,8 @@ class DeterministicLlmProvider:
             )
         if feature == "explain":
             text = self._explain_result(joined, digest)
+        elif feature in {"tutor_hint", "tutor_explain", "tutor_ask"}:
+            text = self._tutor_result(feature, joined, digest)
         elif feature in {"generate", "variant"}:
             text = self._generation_json(fields, digest)
         elif feature == "selfcheck":
@@ -114,6 +116,57 @@ class DeterministicLlmProvider:
             latency_ms=0,
             provider_request_id=f"fake-{digest[:12]}",
         )
+
+    @staticmethod
+    def _tutor_result(feature: str, joined: str, digest: str) -> str:
+        if feature == "tutor_hint":
+            level_match = re.search(r"【提示层级】\s*L([123])", joined)
+            level = level_match.group(1) if level_match else "1"
+            if level == "3":
+                return (
+                    "具体线索（L3）：注意题干中的限定条件与边界情况，"
+                    "先排除与规则明显矛盾的表述，再检查剩余选项或空格是否满足全部条件；"
+                    f"最终结论请自行判断（线索摘要 {digest[:6]}）。"
+                )
+            if level == "2":
+                return (
+                    "关键步骤（L2）：第一步圈画题干条件与考查对象，"
+                    "第二步对照相关规则逐一判断选项或空格，第三步回到题干验证约束是否全部满足；"
+                    f"这里不给出最终结论（步骤摘要 {digest[:6]}）。"
+                )
+            return (
+                "方向引导（L1）：先回忆该题考查的核心概念与题干限制，"
+                "想一想可以从哪个知识点切入，暂不展开具体步骤与结论"
+                f"（引导摘要 {digest[:6]}）。"
+            )
+        if feature == "tutor_explain":
+            return DeterministicLlmProvider._explain_result(joined, digest)
+        if "【参考答案】" in joined:
+            answer = DeterministicLlmProvider._section(
+                joined, "【参考答案】", "【解析】"
+            )
+            analysis = DeterministicLlmProvider._section(
+                joined, "【解析】", "【参考资料】"
+            )
+            return (
+                f"追问讲解：结合参考答案（{answer}），"
+                f"这样判断的依据是：{analysis or '按题目约束逐步核对'}。"
+            )
+        return (
+            "追问提示：围绕你的问题，建议先回到题干条件与涉及考点，"
+            "按步骤自行核对每个选项或空格是否满足约束；这里只给思路提示，"
+            f"不直接给出答案（追问摘要 {digest[:6]}）。"
+        )
+
+    @staticmethod
+    def _section(joined: str, start: str, end: str) -> str:
+        index = joined.find(start)
+        if index < 0:
+            return ""
+        content = joined[index + len(start) :]
+        if end in content:
+            content = content.split(end, 1)[0]
+        return content.strip()
 
     @staticmethod
     def _explain_result(joined: str, digest: str) -> str:
