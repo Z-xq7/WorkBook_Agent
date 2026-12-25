@@ -32,6 +32,14 @@ const selectedFormats = computed<ExportFormat[]>(() => {
 const canExport = computed(
   () => Boolean(result.value) && selectedFormats.value.length > 0 && !exporting.value,
 );
+const accuracyPercent = computed(() => {
+  if (!result.value || result.value.total <= 0) return 0;
+  return Math.round((result.value.correct_count / result.value.total) * 100);
+});
+const ringOffset = computed(() => {
+  const circumference = 2 * Math.PI * 26;
+  return circumference - (circumference * accuracyPercent.value) / 100;
+});
 
 function freshKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
@@ -93,8 +101,33 @@ onMounted(async () => {
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <template v-if="result">
       <section class="kb-card result-summary">
-        <strong>{{ result.correct_count }} / {{ result.total }}</strong>
-        <div><span>正确题数 · 共 {{ result.total }} 题</span><small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small></div>
+        <div class="result-ring" aria-hidden="true">
+          <svg viewBox="0 0 64 64">
+            <defs>
+              <linearGradient id="resultRingGradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#3f66f6" />
+                <stop offset="55%" stop-color="#8a4df4" />
+                <stop offset="100%" stop-color="#ef3ca8" />
+              </linearGradient>
+            </defs>
+            <circle class="result-ring__track" cx="32" cy="32" r="26" />
+            <circle
+              class="result-ring__value"
+              cx="32"
+              cy="32"
+              r="26"
+              :stroke-dasharray="2 * Math.PI * 26"
+              :stroke-dashoffset="ringOffset"
+              transform="rotate(-90 32 32)"
+            />
+          </svg>
+          <strong>{{ result.correct_count }} / {{ result.total }}</strong>
+        </div>
+        <div class="result-summary__meta">
+          <p class="section-label">本次正确率 {{ accuracyPercent }}%</p>
+          <span class="result-summary__title">正确题数 · 共 {{ result.total }} 题</span>
+          <small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small>
+        </div>
         <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
       </section>
       <section class="kb-card export-entry-card" aria-labelledby="result-export-title">

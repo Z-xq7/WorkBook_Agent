@@ -37,6 +37,9 @@ const targetCount = computed(
 const itemCount = computed(
   () => store.detail?.item_count ?? store.items.length,
 );
+const markedCount = computed(
+  () => store.items.filter((item) => store.marks[item.id]).length,
+);
 const supplementNoticeText = computed(() => {
   if (store.supplementNotice) return store.supplementNotice;
   const last = workbookInfo.value?.last_supplement;
@@ -105,7 +108,10 @@ onBeforeUnmount(() => {
 <template>
   <section class="exercise-workspace" aria-labelledby="exercise-title">
     <div class="workspace-title-row">
-      <div><p class="section-label">练习作答</p><h1 id="exercise-title">{{ store.detail?.subject.name ?? "练习" }}</h1></div>
+      <div>
+        <p class="section-label">练习作答</p>
+        <h1 id="exercise-title">{{ store.detail?.subject.name ?? "练习" }}</h1>
+      </div>
       <span class="save-state" role="status">{{ store.saveState === "saving" ? "正在保存…" : store.saveState === "saved" ? "草稿已保存" : store.saveState === "error" ? "保存失败" : "" }}</span>
     </div>
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
@@ -183,71 +189,149 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <nav class="exercise-numbers" aria-label="题目导航">
-        <button v-for="(item, index) in store.items" :key="item.id" type="button" :class="{ active: index === store.currentIndex, marked: store.marks[item.id], answered: Boolean(store.answers[item.id]?.keys?.length || store.answers[item.id]?.judge_value !== null || store.answers[item.id]?.blanks?.some(Boolean)) }" :aria-current="index === store.currentIndex ? 'step' : undefined" @click="store.selectIndex(index)">{{ item.seq }}</button>
-      </nav>
-      <section v-if="store.detail.status !== 'ongoing'" class="kb-card exercise-question">
-        <h2>{{ store.detail.status === "abandoned" ? "练习已放弃" : "练习当前不可作答" }}</h2>
-        <p class="helper-copy">该练习不会计分，题目与历史快照仍保留在题库中。</p>
-        <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
-      </section>
-      <section v-else-if="current" class="kb-card exercise-question">
-        <header class="workspace-section-heading"><div><p class="section-label">{{ current.seq }} / {{ store.items.length }} · {{ QUESTION_TYPE_LABELS[current.type] ?? current.type }}<span v-if="sourceLabel" class="tag indigo exercise-source-tag">{{ sourceLabel }}</span></p><h2>第 {{ current.seq }} 题</h2></div><button class="quiet-button" type="button" @click="store.toggleMark()">{{ store.marks[current.id] ? "取消标记" : "标记疑难" }}</button></header>
-        <h3>{{ current.stem }}</h3>
-        <fieldset v-if="current.type === 'judge'" class="exercise-options">
-          <legend class="visually-hidden">请选择判断结果</legend>
-          <label class="exercise-option" :class="{ selected: answer.judge_value === true }"><input type="radio" name="judge-answer" :checked="answer.judge_value === true" @change="setJudge(true)" /><strong>正确</strong></label>
-          <label class="exercise-option" :class="{ selected: answer.judge_value === false }"><input type="radio" name="judge-answer" :checked="answer.judge_value === false" @change="setJudge(false)" /><strong>错误</strong></label>
-        </fieldset>
-        <fieldset v-else-if="current.options.length" class="exercise-options">
-          <legend class="visually-hidden">请选择答案</legend>
-          <label v-for="option in current.options" :key="option.key" class="exercise-option" :class="{ selected: answer.keys.includes(option.key) }">
-            <input :type="current.type === 'multiple_choice' ? 'checkbox' : 'radio'" :name="`answer-${current.id}`" :checked="answer.keys.includes(option.key)" @change="toggleOption(option.key)" />
-            <span><strong>{{ option.key }}</strong> {{ option.text }}</span>
-          </label>
-        </fieldset>
-        <fieldset v-else-if="current.type === 'fill_blank' || current.type === 'code_fill'" class="exercise-blank">
-          <legend class="visually-hidden">请填写答案</legend>
-          <label v-for="index in current.blank_count ?? 1" :key="index">
-            第 {{ index }} 空
-            <textarea
-              v-if="current.type === 'code_fill'"
-              :value="answer.blanks[index - 1] ?? ''"
-              :aria-label="`第 ${index} 空`"
-              class="exercise-code-input"
-              rows="4"
-              spellcheck="false"
-              @input="setBlank(index - 1, ($event.target as HTMLTextAreaElement).value)"
+      <div class="exercise-layout">
+          <section v-if="store.detail.status !== 'ongoing'" class="kb-card exercise-question exercise-question--notice">
+            <h2>{{ store.detail.status === "abandoned" ? "练习已放弃" : "练习当前不可作答" }}</h2>
+            <p class="helper-copy">该练习不会计分，题目与历史快照仍保留在题库中。</p>
+            <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
+          </section>
+          <section v-else-if="current" class="exercise-question">
+            <div class="kb-card exercise-question__card">
+            <header class="workspace-section-heading">
+              <div>
+                <p class="section-label">
+                  {{ current.seq }} / {{ store.items.length }} ·
+                  {{ QUESTION_TYPE_LABELS[current.type] ?? current.type }}
+                  <span v-if="sourceLabel" class="tag indigo exercise-source-tag">{{ sourceLabel }}</span>
+                </p>
+                <h2>第 {{ current.seq }} 题</h2>
+              </div>
+              <button class="quiet-button" type="button" @click="store.toggleMark()">
+                {{ store.marks[current.id] ? "取消标记" : "标记疑难" }}
+              </button>
+            </header>
+            <h3>{{ current.stem }}</h3>
+            <fieldset v-if="current.type === 'judge'" class="exercise-options">
+              <legend class="visually-hidden">请选择判断结果</legend>
+              <label class="exercise-option" :class="{ selected: answer.judge_value === true }">
+                <input type="radio" name="judge-answer" :checked="answer.judge_value === true" @change="setJudge(true)" />
+                <strong>正确</strong>
+              </label>
+              <label class="exercise-option" :class="{ selected: answer.judge_value === false }">
+                <input type="radio" name="judge-answer" :checked="answer.judge_value === false" @change="setJudge(false)" />
+                <strong>错误</strong>
+              </label>
+            </fieldset>
+            <fieldset v-else-if="current.options.length" class="exercise-options">
+              <legend class="visually-hidden">请选择答案</legend>
+              <label
+                v-for="option in current.options"
+                :key="option.key"
+                class="exercise-option"
+                :class="{ selected: answer.keys.includes(option.key) }"
+              >
+                <input
+                  :type="current.type === 'multiple_choice' ? 'checkbox' : 'radio'"
+                  :name="`answer-${current.id}`"
+                  :checked="answer.keys.includes(option.key)"
+                  @change="toggleOption(option.key)"
+                />
+                <span><strong>{{ option.key }}</strong> {{ option.text }}</span>
+              </label>
+            </fieldset>
+            <fieldset v-else-if="current.type === 'fill_blank' || current.type === 'code_fill'" class="exercise-blank">
+              <legend class="visually-hidden">请填写答案</legend>
+              <label v-for="index in current.blank_count ?? 1" :key="index">
+                第 {{ index }} 空
+                <textarea
+                  v-if="current.type === 'code_fill'"
+                  :value="answer.blanks[index - 1] ?? ''"
+                  :aria-label="`第 ${index} 空`"
+                  class="exercise-code-input"
+                  rows="4"
+                  spellcheck="false"
+                  @input="setBlank(index - 1, ($event.target as HTMLTextAreaElement).value)"
+                />
+                <input
+                  v-else
+                  :value="answer.blanks[index - 1] ?? ''"
+                  :aria-label="`第 ${index} 空`"
+                  @input="setBlank(index - 1, ($event.target as HTMLInputElement).value)"
+                />
+              </label>
+            </fieldset>
+            <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
+            <footer class="exercise-controls">
+              <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
+              <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>
+              <button class="primary-action" type="button" :disabled="store.saving || Boolean(activeSupplement)" @click="submit">{{ store.saving ? "正在提交…" : "提交整卷" }}</button>
+            </footer>
+            <p v-if="activeSupplement" class="helper-copy workbook-gap-banner__guard">
+              补题进行中，完成或取消补题后可提交 / 放弃。
+            </p>
+            <div class="exercise-main__foot">
+              <button
+                class="quiet-button quiet-button--danger"
+                type="button"
+                :disabled="Boolean(activeSupplement)"
+                @click="abandon"
+              >
+                放弃练习
+              </button>
+            </div>
+            </div>
+
+            <aside class="exercise-side">
+          <nav class="kb-card exercise-answer-card" aria-label="题目导航">
+            <div class="exercise-answer-card__head">
+              <h2>答题卡</h2>
+              <span class="kb-count">{{ store.answeredCount }}/{{ store.items.length }}</span>
+            </div>
+            <div class="exercise-numbers">
+              <button
+                v-for="(item, index) in store.items"
+                :key="item.id"
+                type="button"
+                :class="{
+                  active: index === store.currentIndex,
+                  marked: store.marks[item.id],
+                  answered: Boolean(
+                    store.answers[item.id]?.keys?.length ||
+                      store.answers[item.id]?.judge_value !== null ||
+                      store.answers[item.id]?.blanks?.some(Boolean),
+                  ),
+                }"
+                :aria-current="index === store.currentIndex ? 'step' : undefined"
+                @click="store.selectIndex(index)"
+              >
+                {{ item.seq }}
+              </button>
+            </div>
+            <ul class="exercise-legend" aria-label="题号图例">
+              <li><i class="is-current" aria-hidden="true"></i>当前</li>
+              <li><i class="is-answered" aria-hidden="true"></i>已答</li>
+              <li><i class="is-marked" aria-hidden="true"></i>疑难</li>
+            </ul>
+            <p class="exercise-answer-card__status">
+              已答 {{ store.answeredCount }} 题 · 疑难 {{ markedCount }} 题
+            </p>
+          </nav>
+
+          <template v-if="current && store.detail.status === 'ongoing'">
+            <QuestionTutor
+              :key="current.id"
+              :exercise-id="store.detail.id"
+              :question-id="current.question_id"
             />
-            <input
-              v-else
-              :value="answer.blanks[index - 1] ?? ''"
-              :aria-label="`第 ${index} 空`"
-              @input="setBlank(index - 1, ($event.target as HTMLInputElement).value)"
+            <QuestionFeedback
+              :key="`feedback-${current.id}`"
+              :exercise-id="store.detail.id"
+              :question-id="current.question_id"
             />
-          </label>
-        </fieldset>
-        <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
-        <QuestionTutor
-          :key="current.id"
-          :exercise-id="store.detail.id"
-          :question-id="current.question_id"
-        />
-        <QuestionFeedback
-          :key="`feedback-${current.id}`"
-          :exercise-id="store.detail.id"
-          :question-id="current.question_id"
-        />
-        <footer class="exercise-controls">
-          <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
-          <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>
-          <button class="primary-action" type="button" :disabled="store.saving || Boolean(activeSupplement)" @click="submit">{{ store.saving ? "正在提交…" : "提交整卷" }}</button>
-        </footer>
-        <p v-if="activeSupplement" class="helper-copy workbook-gap-banner__guard">
-          补题进行中，完成或取消补题后可提交 / 放弃。
-        </p>
-      </section>
-      <button class="quiet-button quiet-button--danger" type="button" :disabled="Boolean(activeSupplement)" @click="abandon">放弃练习</button>
+          </template>
+            </aside>
+          </section>
+      </div>
     </template>
   </section>
 </template>

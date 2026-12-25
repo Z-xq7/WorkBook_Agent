@@ -12,6 +12,19 @@ const history = ref<MasteryHistory | null>(null);
 const historyPoint = ref<{ id: string; name: string } | null>(null);
 const historyPage = ref(1);
 const subjects = computed(() => overview.value?.subjects.filter((subject) => !selectedSubject.value || subject.id === selectedSubject.value) ?? []);
+const masterySummary = computed(() => {
+  const points = overview.value?.subjects.flatMap((subject) => subject.knowledge_points) ?? [];
+  const total = points.length;
+  const average = total
+    ? Math.round((points.reduce((sum, point) => sum + point.overall, 0) / total) * 100)
+    : 0;
+  return {
+    total,
+    average,
+    answered: points.filter((point) => point.answered_count > 0).length,
+    candidates: points.filter((point) => point.is_recommendation_candidate).length,
+  };
+});
 async function load(): Promise<void> {
   error.value = "";
   try { overview.value = await getMasteryOverview(); }
@@ -31,7 +44,19 @@ onMounted(() => { void load(); });
 
 <template>
   <section class="mastery-workspace">
-    <div class="workspace-title-row"><div><p class="section-label">学情分析</p><h1>分层掌握度</h1><p class="workspace-lead">每个考点按 Bloom 层次独立计量；80% 为饱和、60% 以下进入推荐候选、40% 以下进入归因候选。</p></div></div>
+    <header class="home-hero mastery-hero">
+      <div class="home-hero__copy">
+        <p class="section-label">学情分析</p>
+        <h1>分层掌握度</h1>
+        <p class="workspace-lead">每个考点按 Bloom 层次独立计量；80% 为饱和、60% 以下进入推荐候选、40% 以下进入归因候选。</p>
+      </div>
+      <dl v-if="overview" class="mastery-summary" aria-label="掌握度概览">
+        <div><dt>考点总数</dt><dd>{{ masterySummary.total }}</dd></div>
+        <div><dt>平均掌握度</dt><dd>{{ masterySummary.average }}%</dd></div>
+        <div><dt>已作答考点</dt><dd>{{ masterySummary.answered }}</dd></div>
+        <div><dt>推荐候选</dt><dd>{{ masterySummary.candidates }}</dd></div>
+      </dl>
+    </header>
     <div class="mastery-filters">
       <label class="knowledge-field"><span>课程</span><select v-model="selectedSubject"><option value="">全部课程</option><option v-for="subject in overview?.subjects ?? []" :key="subject.id" :value="subject.id">{{ subject.name }}</option></select></label>
       <label class="mastery-check"><input v-model="onlyCandidates" type="checkbox" />仅看推荐候选</label>
