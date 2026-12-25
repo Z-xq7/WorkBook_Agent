@@ -1,0 +1,271 @@
+import { ApiError, apiClient } from "./http";
+
+export type StatsQuestionStatus =
+  | "generating"
+  | "auto_passed"
+  | "active"
+  | "suspended"
+  | "discarded";
+export type StatsDifficulty = "basic" | "intermediate" | "advanced";
+export type StatsSource = "ai" | "human" | "import";
+
+const STATUS_VALUES = new Set<string>([
+  "generating",
+  "auto_passed",
+  "active",
+  "suspended",
+  "discarded",
+]);
+const DIFFICULTY_VALUES = new Set<string>([
+  "basic",
+  "intermediate",
+  "advanced",
+]);
+const SOURCE_VALUES = new Set<string>(["ai", "human", "import"]);
+const VISIBILITY_VALUES = new Set<string>(["private", "public"]);
+
+export interface StatsSubject {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export interface StatsOverview {
+  pool_total: number;
+  pending_public: number;
+  revision_backlog: number;
+  pending_feedback: number;
+}
+
+export interface StatsStatusItem {
+  status: StatsQuestionStatus;
+  label: string;
+  count: number;
+}
+
+export interface StatsDifficultyItem {
+  difficulty: StatsDifficulty;
+  label: string;
+  count: number;
+}
+
+export interface StatsSourceItem {
+  source: StatsSource;
+  label: string;
+  count: number;
+}
+
+export interface StatsKnowledgePoint {
+  id: string;
+  code: string;
+  name: string;
+  chapter_id: string;
+  chapter_name: string;
+  is_active: boolean;
+  count: number;
+}
+
+export interface FeedbackHotQuestion {
+  question_id: string;
+  stem_preview: string;
+  type: string;
+  type_label: string;
+  status: StatsQuestionStatus;
+  status_label: string;
+  visibility: "private" | "public";
+  feedback_count: number;
+  pending_feedback_count: number;
+  top_feedback_type: string | null;
+  top_feedback_type_label: string | null;
+  latest_feedback_at: string;
+}
+
+export interface QuestionStats {
+  subject: StatsSubject;
+  overview: StatsOverview;
+  status_distribution: StatsStatusItem[];
+  difficulty_distribution: StatsDifficultyItem[];
+  source_distribution: StatsSourceItem[];
+  knowledge_points: StatsKnowledgePoint[];
+  feedback_top: FeedbackHotQuestion[];
+}
+
+function invalid(): ApiError {
+  return new ApiError(
+    502,
+    "STATS_RESPONSE_INVALID",
+    "题库统计响应格式异常，请稍后重试",
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function str(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== "string") throw invalid();
+  return value;
+}
+
+function nullableStr(
+  record: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = record[key];
+  if (value === null) return null;
+  if (typeof value !== "string") throw invalid();
+  return value;
+}
+
+function enumStr<T extends string>(
+  record: Record<string, unknown>,
+  key: string,
+  allowed: Set<string>,
+): T {
+  const value = str(record, key);
+  if (!allowed.has(value)) throw invalid();
+  return value as T;
+}
+
+function bool(record: Record<string, unknown>, key: string): boolean {
+  const value = record[key];
+  if (typeof value !== "boolean") throw invalid();
+  return value;
+}
+
+function count(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value < 0
+  ) {
+    throw invalid();
+  }
+  return value;
+}
+
+function list(raw: Record<string, unknown>, key: string): unknown[] {
+  const value = raw[key];
+  if (!Array.isArray(value)) throw invalid();
+  return value;
+}
+
+function parseSubject(value: unknown): StatsSubject {
+  if (!isRecord(value)) throw invalid();
+  return {
+    id: str(value, "id"),
+    code: str(value, "code"),
+    name: str(value, "name"),
+    is_active: bool(value, "is_active"),
+  };
+}
+
+function parseOverview(value: unknown): StatsOverview {
+  if (!isRecord(value)) throw invalid();
+  return {
+    pool_total: count(value, "pool_total"),
+    pending_public: count(value, "pending_public"),
+    revision_backlog: count(value, "revision_backlog"),
+    pending_feedback: count(value, "pending_feedback"),
+  };
+}
+
+function parseStatusItem(value: unknown): StatsStatusItem {
+  if (!isRecord(value)) throw invalid();
+  return {
+    status: enumStr<StatsQuestionStatus>(value, "status", STATUS_VALUES),
+    label: str(value, "label"),
+    count: count(value, "count"),
+  };
+}
+
+function parseDifficultyItem(value: unknown): StatsDifficultyItem {
+  if (!isRecord(value)) throw invalid();
+  return {
+    difficulty: enumStr<StatsDifficulty>(
+      value,
+      "difficulty",
+      DIFFICULTY_VALUES,
+    ),
+    label: str(value, "label"),
+    count: count(value, "count"),
+  };
+}
+
+function parseSourceItem(value: unknown): StatsSourceItem {
+  if (!isRecord(value)) throw invalid();
+  return {
+    source: enumStr<StatsSource>(value, "source", SOURCE_VALUES),
+    label: str(value, "label"),
+    count: count(value, "count"),
+  };
+}
+
+function parseKnowledgePoint(value: unknown): StatsKnowledgePoint {
+  if (!isRecord(value)) throw invalid();
+  return {
+    id: str(value, "id"),
+    code: str(value, "code"),
+    name: str(value, "name"),
+    chapter_id: str(value, "chapter_id"),
+    chapter_name: str(value, "chapter_name"),
+    is_active: bool(value, "is_active"),
+    count: count(value, "count"),
+  };
+}
+
+function parseHotQuestion(value: unknown): FeedbackHotQuestion {
+  if (!isRecord(value)) throw invalid();
+  return {
+    question_id: str(value, "question_id"),
+    stem_preview: str(value, "stem_preview"),
+    type: str(value, "type"),
+    type_label: str(value, "type_label"),
+    status: enumStr<StatsQuestionStatus>(value, "status", STATUS_VALUES),
+    status_label: str(value, "status_label"),
+    visibility: enumStr<"private" | "public">(
+      value,
+      "visibility",
+      VISIBILITY_VALUES,
+    ),
+    feedback_count: count(value, "feedback_count"),
+    pending_feedback_count: count(value, "pending_feedback_count"),
+    top_feedback_type: nullableStr(value, "top_feedback_type"),
+    top_feedback_type_label: nullableStr(value, "top_feedback_type_label"),
+    latest_feedback_at: str(value, "latest_feedback_at"),
+  };
+}
+
+export function parseQuestionStats(raw: unknown): QuestionStats {
+  if (!isRecord(raw)) throw invalid();
+  return {
+    subject: parseSubject(raw.subject),
+    overview: parseOverview(raw.overview),
+    status_distribution: list(raw, "status_distribution").map(
+      parseStatusItem,
+    ),
+    difficulty_distribution: list(raw, "difficulty_distribution").map(
+      parseDifficultyItem,
+    ),
+    source_distribution: list(raw, "source_distribution").map(
+      parseSourceItem,
+    ),
+    knowledge_points: list(raw, "knowledge_points").map(
+      parseKnowledgePoint,
+    ),
+    feedback_top: list(raw, "feedback_top").map(parseHotQuestion),
+  };
+}
+
+export async function getQuestionStats(
+  subjectId: string,
+): Promise<QuestionStats> {
+  const raw = await apiClient.request<unknown>(
+    `/admin/question-stats?subject_id=${encodeURIComponent(subjectId)}`,
+  );
+  return parseQuestionStats(raw);
+}

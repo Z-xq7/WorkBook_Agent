@@ -14,6 +14,7 @@ import PresetManagementView from "@/views/PresetManagementView.vue";
 import PresetPaperDetailView from "@/views/PresetPaperDetailView.vue";
 import PresetPaperEditorView from "@/views/PresetPaperEditorView.vue";
 import PresetShelfView from "@/views/PresetShelfView.vue";
+import QuestionStatsView from "@/views/QuestionStatsView.vue";
 import ReviewView from "@/views/ReviewView.vue";
 import GenerationView from "@/views/GenerationView.vue";
 import ExerciseView from "@/views/ExerciseView.vue";
@@ -105,6 +106,12 @@ export const routes: RouteRecordRaw[] = [
         path: "admin/review",
         name: "admin-review",
         component: ReviewView,
+        meta: { roles: ["admin"] },
+      },
+      {
+        path: "admin/question-stats",
+        name: "admin-question-stats",
+        component: QuestionStatsView,
         meta: { roles: ["admin"] },
       },
       {

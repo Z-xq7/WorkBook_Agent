@@ -155,6 +155,20 @@ describe("role routes", () => {
     expect(router.currentRoute.value.name).toBe("admin-review");
   });
 
+  it("protects the question statistics workspace with the administrator role", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+
+    await router.push("/admin/question-stats");
+    expect(router.currentRoute.value.name).toBe("home");
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/admin/question-stats");
+    expect(router.currentRoute.value.name).toBe("admin-question-stats");
+  });
+
   it("requires login for preset paper shelf and detail routes", async () => {
     const router = createAppRouter();
     await router.push("/preset-papers");

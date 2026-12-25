@@ -1,0 +1,425 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+
+import { ApiError } from "@/api/http";
+import { listTree } from "@/api/knowledge";
+import type { Subject } from "@/api/knowledge";
+import { getQuestionStats } from "@/api/questionStats";
+import type { QuestionStats } from "@/api/questionStats";
+
+const subjects = ref<Subject[]>([]);
+const subjectsLoading = ref(false);
+const subjectsError = ref("");
+const selectedSubjectId = ref("");
+const stats = ref<QuestionStats | null>(null);
+const loading = ref(false);
+const error = ref("");
+let statsSerial = 0;
+let treeSerial = 0;
+
+const statusTotal = computed(
+  () =>
+    stats.value?.status_distribution.reduce(
+      (sum, item) => sum + item.count,
+      0,
+    ) ?? 0,
+);
+const maxKnowledgePointCount = computed(() =>
+  Math.max(
+    1,
+    ...(stats.value?.knowledge_points.map((point) => point.count) ?? []),
+  ),
+);
+
+const statusTagClass: Record<string, string> = {
+  generating: "sky",
+  auto_passed: "amber",
+  active: "green",
+  suspended: "red",
+  discarded: "",
+};
+
+function defaultSubjectId(list: Subject[]): string {
+  return (list.find((subject) => subject.is_active) ?? list[0])?.id ?? "";
+}
+
+function percent(count: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.round((count / total) * 100);
+}
+
+function knowledgePointWidth(count: number): string {
+  return `${Math.round((count / maxKnowledgePointCount.value) * 100)}%`;
+}
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+async function loadStats(subjectId: string): Promise<void> {
+  const serial = ++statsSerial;
+  loading.value = true;
+  error.value = "";
+  try {
+    const next = await getQuestionStats(subjectId);
+    if (serial !== statsSerial || subjectId !== selectedSubjectId.value) return;
+    stats.value = next;
+  } catch (reason) {
+    if (serial !== statsSerial || subjectId !== selectedSubjectId.value) return;
+    stats.value = null;
+    error.value =
+      reason instanceof ApiError
+        ? reason.message
+        : "题库统计加载失败，请稍后重试";
+  } finally {
+    if (serial === statsSerial) loading.value = false;
+  }
+}
+
+async function loadSubjects(): Promise<void> {
+  const serial = ++treeSerial;
+  statsSerial += 1;
+  loading.value = false;
+  subjectsLoading.value = true;
+  subjectsError.value = "";
+  try {
+    const tree = await listTree(true);
+    if (serial !== treeSerial) return;
+    subjects.value = tree.subjects;
+    const previous = selectedSubjectId.value;
+    const next = tree.subjects.some((subject) => subject.id === previous)
+      ? previous
+      : defaultSubjectId(tree.subjects);
+    selectedSubjectId.value = next;
+    stats.value = null;
+    error.value = "";
+    if (next) {
+      void loadStats(next);
+    } else {
+      loading.value = false;
+    }
+  } catch {
+    if (serial !== treeSerial) return;
+    subjects.value = [];
+    subjectsError.value = "课程列表加载失败，请稍后重试";
+    stats.value = null;
+    error.value = "";
+  } finally {
+    if (serial === treeSerial) subjectsLoading.value = false;
+  }
+}
+
+function changeSubject(): void {
+  error.value = "";
+  stats.value = null;
+  if (selectedSubjectId.value) {
+    void loadStats(selectedSubjectId.value);
+  } else {
+    loading.value = false;
+  }
+}
+
+function refresh(): void {
+  if (selectedSubjectId.value) {
+    void loadStats(selectedSubjectId.value);
+  }
+}
+
+onMounted(() => {
+  void loadSubjects();
+});
+</script>
+
+<template>
+  <section class="stats-workspace" aria-labelledby="stats-title">
+    <div class="workspace-title-row">
+      <div>
+        <p class="section-label">题库治理</p>
+        <h1 id="stats-title">题库统计</h1>
+        <p class="workspace-lead">
+          按课程查看题库规模、结构分布与反馈治理热点，帮助发现需要优先处理的题目。
+        </p>
+      </div>
+      <div class="title-actions">
+        <RouterLink class="secondary-action" to="/admin/review">
+          前往题目审核
+        </RouterLink>
+      </div>
+    </div>
+
+    <section class="kb-card stats-toolbar" aria-label="统计范围">
+      <label class="knowledge-field stats-subject-field">
+        <span>课程</span>
+        <select
+          v-model="selectedSubjectId"
+          aria-label="统计课程"
+          :disabled="subjectsLoading || subjects.length === 0"
+          @change="changeSubject"
+        >
+          <option v-if="subjects.length === 0" value="">暂无课程</option>
+          <option
+            v-for="subject in subjects"
+            :key="subject.id"
+            :value="subject.id"
+          >
+            {{ subject.name }}{{ subject.is_active ? "" : "（已停用）" }}
+          </option>
+        </select>
+      </label>
+      <button
+        class="secondary-action"
+        type="button"
+        :disabled="!selectedSubjectId || loading"
+        @click="refresh"
+      >
+        {{ loading ? "正在刷新…" : "刷新统计" }}
+      </button>
+    </section>
+
+    <div v-if="subjectsError" class="stats-error" role="alert">
+      <span>{{ subjectsError }}</span>
+      <button class="secondary-action" type="button" @click="loadSubjects">
+        重试加载课程
+      </button>
+    </div>
+
+    <section v-else-if="subjectsLoading" class="kb-card stats-placeholder" role="status">
+      正在加载课程…
+    </section>
+
+    <section
+      v-else-if="subjects.length === 0 && !loading"
+      class="kb-card stats-placeholder"
+      role="status"
+    >
+      <strong>暂无课程</strong>
+      <p>请先在知识体系管理中创建课程，再查看题库统计。</p>
+      <RouterLink class="primary-link" to="/admin/knowledge">
+        前往知识体系管理
+      </RouterLink>
+    </section>
+
+    <template v-else>
+      <div v-if="error" class="stats-error" role="alert">
+        <span>{{ error }}</span>
+        <button class="secondary-action" type="button" @click="refresh">
+          重试
+        </button>
+      </div>
+      <p v-else-if="loading && !stats" class="stats-loading" role="status">
+        正在加载题库统计…
+      </p>
+
+      <div v-if="stats" class="stats-content">
+        <section class="stats-kpi-grid" aria-label="题库概览">
+          <article class="kb-card stats-kpi">
+            <h2>有效题库题目</h2>
+            <strong class="stats-kpi__value">{{ stats.overview.pool_total }}</strong>
+            <span class="stats-kpi__hint">已通过自动校验或在库的有效题</span>
+          </article>
+          <article class="kb-card stats-kpi">
+            <h2>待公共化</h2>
+            <strong class="stats-kpi__value">{{ stats.overview.pending_public }}</strong>
+            <span class="stats-kpi__hint">自动通过且尚未公开</span>
+          </article>
+          <article class="kb-card stats-kpi">
+            <h2>复核池积压</h2>
+            <strong class="stats-kpi__value">{{ stats.overview.revision_backlog }}</strong>
+            <span class="stats-kpi__hint">停用题与待处理反馈题目</span>
+          </article>
+          <article class="kb-card stats-kpi">
+            <h2>待处理反馈</h2>
+            <strong class="stats-kpi__value">{{ stats.overview.pending_feedback }}</strong>
+            <span class="stats-kpi__hint">本课程有效题目上的待处理反馈</span>
+          </article>
+        </section>
+
+        <div class="stats-grid">
+          <section class="kb-card stats-panel" aria-labelledby="stats-difficulty-title">
+            <div class="stats-panel__head">
+              <h2 id="stats-difficulty-title">难度分布</h2>
+              <span>按有效题库统计</span>
+            </div>
+            <p v-if="stats.overview.pool_total === 0" class="stats-empty-text">
+              暂无有效题目
+            </p>
+            <div v-else class="stats-bar-list">
+              <div
+                v-for="item in stats.difficulty_distribution"
+                :key="item.difficulty"
+                class="stats-bar-row"
+              >
+                <div class="stats-bar-row__head">
+                  <span>{{ item.label }}</span>
+                  <span>
+                    {{ item.count }} 题 ·
+                    {{ percent(item.count, stats.overview.pool_total) }}%
+                  </span>
+                </div>
+                <div class="stats-bar" aria-hidden="true">
+                  <span
+                    :style="{
+                      width: `${percent(item.count, stats.overview.pool_total)}%`,
+                    }"
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="kb-card stats-panel" aria-labelledby="stats-source-title">
+            <div class="stats-panel__head">
+              <h2 id="stats-source-title">来源分布</h2>
+              <span>按有效题库统计</span>
+            </div>
+            <p v-if="stats.overview.pool_total === 0" class="stats-empty-text">
+              暂无有效题目
+            </p>
+            <div v-else class="stats-bar-list">
+              <div
+                v-for="item in stats.source_distribution"
+                :key="item.source"
+                class="stats-bar-row"
+              >
+                <div class="stats-bar-row__head">
+                  <span>{{ item.label }}</span>
+                  <span>
+                    {{ item.count }} 题 ·
+                    {{ percent(item.count, stats.overview.pool_total) }}%
+                  </span>
+                </div>
+                <div class="stats-bar" aria-hidden="true">
+                  <span
+                    :style="{
+                      width: `${percent(item.count, stats.overview.pool_total)}%`,
+                    }"
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="kb-card stats-panel" aria-labelledby="stats-status-title">
+            <div class="stats-panel__head">
+              <h2 id="stats-status-title">题目状态分布</h2>
+              <span>全部未删除题目 {{ statusTotal }} 道</span>
+            </div>
+            <p v-if="statusTotal === 0" class="stats-empty-text">暂无题目</p>
+            <div v-else class="stats-bar-list">
+              <div
+                v-for="item in stats.status_distribution"
+                :key="item.status"
+                class="stats-bar-row"
+              >
+                <div class="stats-bar-row__head">
+                  <span>{{ item.label }}</span>
+                  <span>
+                    {{ item.count }} 题 · {{ percent(item.count, statusTotal) }}%
+                  </span>
+                </div>
+                <div class="stats-bar" aria-hidden="true">
+                  <span
+                    :style="{
+                      width: `${percent(item.count, statusTotal)}%`,
+                    }"
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="kb-card stats-panel" aria-labelledby="stats-kp-title">
+          <div class="workspace-section-heading">
+            <div>
+              <h2 id="stats-kp-title">各考点题目数</h2>
+              <p class="stats-panel__hint">按课程知识树顺序展示，含停用考点</p>
+            </div>
+            <span class="kb-count">共 {{ stats.knowledge_points.length }} 个考点</span>
+          </div>
+          <p v-if="stats.knowledge_points.length === 0" class="stats-empty-text">
+            该课程暂无考点
+          </p>
+          <template v-else>
+            <ul class="stats-kp-list">
+              <li
+                v-for="point in stats.knowledge_points"
+                :key="point.id"
+                class="stats-kp-row"
+              >
+                <div class="stats-kp-row__main">
+                  <div class="stats-kp-row__title">
+                    <strong>{{ point.name }}</strong>
+                    <code>{{ point.code }}</code>
+                    <span v-if="!point.is_active" class="tag">已停用</span>
+                  </div>
+                  <span class="stats-kp-row__chapter">
+                    {{ point.chapter_name }}
+                  </span>
+                </div>
+                <div class="stats-kp-row__metric">
+                  <span class="stats-kp-row__count">{{ point.count }} 题</span>
+                  <div class="stats-bar stats-bar--thin" aria-hidden="true">
+                    <span
+                      :style="{ width: knowledgePointWidth(point.count) }"
+                    ></span>
+                  </div>
+                </div>
+              </li>
+            </ul>
+            <p class="stats-note">
+              同一题可关联多个考点，考点题目数之和可能大于有效题库总数。
+            </p>
+          </template>
+        </section>
+
+        <section class="kb-card stats-panel" aria-labelledby="stats-top-title">
+          <div class="workspace-section-heading">
+            <div>
+              <h2 id="stats-top-title">反馈集中题目 Top 10</h2>
+              <p class="stats-panel__hint">按累计反馈数排序，含全部处理状态</p>
+            </div>
+            <span class="kb-count">共 {{ stats.feedback_top.length }} 题</span>
+          </div>
+          <p v-if="stats.feedback_top.length === 0" class="stats-empty-text">
+            暂无题目反馈
+          </p>
+          <ol v-else class="stats-top-list">
+            <li
+              v-for="(item, index) in stats.feedback_top"
+              :key="item.question_id"
+              class="stats-top-item"
+            >
+              <span class="stats-top-item__rank">
+                {{ index + 1 }}
+              </span>
+              <div class="stats-top-item__body">
+                <div class="stats-top-item__head">
+                  <strong class="stats-top-item__stem">
+                    {{ item.stem_preview }}
+                  </strong>
+                  <span class="stats-top-item__badges">
+                    <span class="tag">{{ item.type_label }}</span>
+                    <span class="tag" :class="statusTagClass[item.status] ?? ''">
+                      {{ item.status_label }}
+                    </span>
+                  </span>
+                </div>
+                <div class="stats-top-item__meta">
+                  <span>反馈 {{ item.feedback_count }} 条</span>
+                  <span>待处理 {{ item.pending_feedback_count }} 条</span>
+                  <span>
+                    主要类型：{{ item.top_feedback_type_label ?? "暂无" }}
+                  </span>
+                  <span>最近反馈：{{ formatTime(item.latest_feedback_at) }}</span>
+                </div>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </div>
+    </template>
+  </section>
+</template>

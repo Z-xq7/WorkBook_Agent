@@ -59,6 +59,9 @@ async function logout(): Promise<void> {
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/review">
           题目审核
         </RouterLink>
+        <RouterLink v-if="auth.user.role === 'admin'" to="/admin/question-stats">
+          题库统计
+        </RouterLink>
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/preset-papers">
           预置卷管理
         </RouterLink>

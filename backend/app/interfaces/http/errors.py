@@ -52,6 +52,7 @@ from app.application.knowledge_ports import (
     KnowledgeRecordNotFound,
     KnowledgeRelationConflict,
 )
+from app.application.question_stats_ports import QuestionStatsSubjectNotFound
 from app.application.recommendation_ports import (
     RecommendationPathUnavailable,
     RecommendationPointNotFound,
@@ -364,6 +365,12 @@ def install_error_handlers(app: FastAPI) -> None:
             error.code,
             error.message,
         )
+
+    @app.exception_handler(QuestionStatsSubjectNotFound)
+    async def handle_question_stats_subject_not_found(
+        request: Request, error: QuestionStatsSubjectNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(SubjectNotFound)
     async def handle_subject_not_found(

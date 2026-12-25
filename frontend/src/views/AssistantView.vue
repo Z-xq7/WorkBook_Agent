@@ -425,9 +425,11 @@ async function sendContent(raw: string): Promise<void> {
       }
       if (full) {
         detail.value = full;
+        pending.value = null;
         draft.value = "";
       } else if (stream.done) {
         fallbackLocalTurn(conversationId, content, stream);
+        pending.value = null;
         draft.value = "";
         sendError.value = "消息已发送，但会话刷新失败，可重新选择会话查看。";
       } else {
