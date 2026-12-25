@@ -29,6 +29,7 @@ export const reviewQuestion: ReviewQuestion = {
   source_model: "deepseek-flash",
   previous_status: null,
   previous_visibility: null,
+  feedback_count: 0,
   created_at: "2026-12-15T00:00:00Z",
   updated_at: "2026-12-15T00:00:00Z",
 };

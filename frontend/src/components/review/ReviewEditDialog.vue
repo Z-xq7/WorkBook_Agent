@@ -4,12 +4,17 @@ import { reactive, ref, watch } from "vue";
 import type { ReviewPatch, ReviewQuestion } from "@/api/review";
 import type { BloomLevel, Difficulty } from "@/api/knowledge";
 
-const props = defineProps<{
-  open: boolean;
-  question: ReviewQuestion;
-  mutating: boolean;
-  serverError: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    question: ReviewQuestion;
+    mutating: boolean;
+    serverError: string;
+    heading?: string;
+    submitLabel?: string;
+  }>(),
+  { heading: "修改题目内容", submitLabel: "保存并提交审核" },
+);
 const emit = defineEmits<{ close: []; submit: [patch: ReviewPatch] }>();
 
 const form = reactive({
@@ -81,7 +86,7 @@ function submit(): void {
       <header class="workspace-section-heading">
         <div>
           <p class="section-label">题目修订</p>
-          <h2>修改题目内容</h2>
+          <h2>{{ heading }}</h2>
         </div>
         <button class="quiet-button" type="button" @click="emit('close')">关闭</button>
       </header>
@@ -102,7 +107,7 @@ function submit(): void {
       <label class="knowledge-field"><span>错因提示</span><input v-model="form.errorCause" name="error-cause" /></label>
       <p v-if="error || serverError" class="form-notice" role="alert">{{ error || serverError }}</p>
       <footer class="dialog-actions">
-        <button class="primary-action" type="submit" :disabled="mutating">{{ mutating ? "正在保存…" : "保存并提交审核" }}</button>
+        <button class="primary-action" type="submit" :disabled="mutating">{{ mutating ? "正在保存…" : submitLabel }}</button>
         <button class="secondary-action" type="button" :disabled="mutating" @click="emit('close')">取消</button>
       </footer>
     </form>

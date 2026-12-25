@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     assistant_monthly_protection_yuan: float = 50.0
     tutor_exercise_limit: int = 10
     tutor_followup_limit: int = 5
+    question_feedback_suspend_threshold: int = 3
     model_settings_encryption_key: SecretStr | None = None
     model_test_rate_limit_per_minute: int = 5
     generation_dedup_threshold: float = 0.85
@@ -236,6 +237,13 @@ class Settings(BaseSettings):
     def require_tutor_followup_limit(cls, value: int) -> int:
         if not 1 <= value <= 10:
             raise ValueError("题内追问每轮上限必须在 1 到 10 之间")
+        return value
+
+    @field_validator("question_feedback_suspend_threshold")
+    @classmethod
+    def require_feedback_suspend_threshold(cls, value: int) -> int:
+        if not 1 <= value <= 20:
+            raise ValueError("题目反馈自动停用阈值必须在 1 到 20 之间")
         return value
 
     @field_validator("model_test_rate_limit_per_minute")

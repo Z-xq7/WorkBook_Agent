@@ -21,6 +21,7 @@ from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
 from app.application.model_settings_service import ModelSettingsService
 from app.application.preset_paper_service import PresetPaperService
+from app.application.question_feedback_service import QuestionFeedbackService
 from app.application.question_tutor_service import QuestionTutorService
 from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
@@ -41,6 +42,9 @@ from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
 from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
 from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
+from app.infrastructure.question_feedback_store import (
+    SqlAlchemyQuestionFeedbackStore,
+)
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
@@ -270,6 +274,19 @@ async def get_assistant_service(
         settings=request.app.state.settings,
         sessions=request.app.state.session_factory,
         clock=request.app.state.clock,
+    )
+
+
+async def get_question_feedback_service(
+    request: Request,
+) -> AsyncIterator[QuestionFeedbackService]:
+    yield QuestionFeedbackService(
+        store=SqlAlchemyQuestionFeedbackStore(
+            request.app.state.session_factory
+        ),
+        suspend_threshold=(
+            request.app.state.settings.question_feedback_suspend_threshold
+        ),
     )
 
 

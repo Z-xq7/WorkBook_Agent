@@ -94,6 +94,7 @@ class ReviewItemResponse(BaseModel):
     source_model: str | None
     previous_status: str | None
     previous_visibility: str | None
+    feedback_count: int
     created_at: datetime
     updated_at: datetime
 
@@ -124,6 +125,7 @@ class ReviewItemResponse(BaseModel):
             source_model=value.source_model,
             previous_status=value.previous_status,
             previous_visibility=value.previous_visibility,
+            feedback_count=value.feedback_count,
             created_at=value.created_at,
             updated_at=value.updated_at,
         )

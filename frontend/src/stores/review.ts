@@ -1,5 +1,10 @@
 import { defineStore } from "pinia";
 
+import * as feedbackApi from "@/api/feedback";
+import type {
+  AdminQuestionFeedbacks,
+  FeedbackResolvePayload,
+} from "@/api/feedback";
 import * as reviewApi from "@/api/review";
 import type {
   BatchReviewReceipt,
@@ -12,6 +17,7 @@ import type {
 import { ApiError } from "@/api/http";
 
 let listSerial = 0;
+let feedbackSerial = 0;
 
 function messageFrom(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -40,6 +46,9 @@ export const useReviewStore = defineStore("review", {
     counts: { pending: 0, revision: 0 },
     selected: [] as { id: string; version: number }[],
     current: null as ReviewQuestion | null,
+    feedbacks: null as AdminQuestionFeedbacks | null,
+    feedbacksLoading: false,
+    feedbacksError: "",
     loading: false,
     mutating: false,
     receipt: null as BatchReviewReceipt | null,
@@ -55,6 +64,9 @@ export const useReviewStore = defineStore("review", {
       this.filters = emptyFilters(queue);
       this.selected = [];
       this.current = null;
+      this.feedbacks = null;
+      this.feedbacksLoading = false;
+      this.feedbacksError = "";
       this.receipt = null;
       this.error = "";
       this.notice = "";
@@ -87,6 +99,97 @@ export const useReviewStore = defineStore("review", {
     select(item: ReviewQuestion): void {
       this.current = item;
       this.notice = "";
+      this.error = "";
+      this.feedbacks = null;
+      this.feedbacksError = "";
+      void this.loadFeedbacks(item.id);
+    },
+    async loadFeedbacks(questionId: string): Promise<void> {
+      const serial = ++feedbackSerial;
+      this.feedbacksLoading = true;
+      this.feedbacksError = "";
+      try {
+        const result = await feedbackApi.listQuestionFeedbacks(questionId);
+        if (serial !== feedbackSerial || this.current?.id !== questionId) {
+          return;
+        }
+        this.feedbacks = result;
+      } catch (error) {
+        if (serial === feedbackSerial && this.current?.id === questionId) {
+          this.feedbacksError = messageFrom(
+            error,
+            "题目反馈加载失败，请稍后重试",
+          );
+        }
+      } finally {
+        if (serial === feedbackSerial) {
+          this.feedbacksLoading = false;
+        }
+      }
+    },
+    async resolveFeedback(
+      feedbackId: string,
+      payload: FeedbackResolvePayload,
+    ): Promise<void> {
+      if (!this.current || this.mutating) {
+        return;
+      }
+      const target = this.current;
+      this.mutating = true;
+      this.error = "";
+      this.notice = "";
+      try {
+        const result = await feedbackApi.resolveQuestionFeedback(
+          feedbackId,
+          payload,
+        );
+        this.notice =
+          result.pending_count > 0
+            ? "反馈处理结果已保存"
+            : "反馈处理结果已保存，该题已无待处理反馈";
+        await this.load();
+        const updated = this.items.find((item) => item.id === target.id);
+        if (updated) {
+          this.current = updated;
+          await this.loadFeedbacks(updated.id);
+        } else {
+          this.current = null;
+          this.feedbacks = null;
+          this.feedbacksError = "";
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "REVIEW_CONFLICT") {
+          this.notice = "题目已被其他管理员修改，已刷新最新版本";
+          await this.load();
+          const updated = this.items.find((item) => item.id === target.id);
+          this.current = updated ?? null;
+          if (updated) {
+            await this.loadFeedbacks(updated.id);
+          } else {
+            this.feedbacks = null;
+          }
+        } else if (
+          error instanceof ApiError &&
+          error.code === "FEEDBACK_ALREADY_RESOLVED"
+        ) {
+          const detail = error.message;
+          await this.load();
+          const updated = this.items.find((item) => item.id === target.id);
+          if (updated) {
+            this.current = updated;
+            await this.loadFeedbacks(updated.id);
+          } else {
+            this.current = null;
+            this.feedbacks = null;
+            this.feedbacksError = "";
+          }
+          this.error = detail;
+        } else {
+          this.error = messageFrom(error, "处理题目反馈失败，请稍后重试");
+        }
+      } finally {
+        this.mutating = false;
+      }
     },
     toggle(item: ReviewQuestion): void {
       if (this.queue !== "pending" || item.status !== "auto_passed") {
@@ -146,7 +249,14 @@ export const useReviewStore = defineStore("review", {
                 version: result.version,
                 updated_at: result.updated_at,
               };
+        if (!this.current) {
+          this.feedbacks = null;
+          this.feedbacksError = "";
+        }
         await this.load();
+        if (this.current) {
+          void this.loadFeedbacks(this.current.id);
+        }
       } catch (error) {
         if (
           error instanceof ApiError &&
@@ -157,6 +267,8 @@ export const useReviewStore = defineStore("review", {
             (selected) => selected.id !== target.id,
           );
           this.current = null;
+          this.feedbacks = null;
+          this.feedbacksError = "";
           await this.load();
         } else {
           this.error = messageFrom(error, "审核操作失败，请稍后重试");
@@ -179,6 +291,8 @@ export const useReviewStore = defineStore("review", {
         });
         this.notice = "题目已停用并进入复核池";
         this.current = null;
+        this.feedbacks = null;
+        this.feedbacksError = "";
         this.selected = this.selected.filter(
           (selected) => selected.id !== target.id,
         );
@@ -190,6 +304,8 @@ export const useReviewStore = defineStore("review", {
         ) {
           this.notice = "题目已被其他管理员处理，已刷新最新版本";
           this.current = null;
+          this.feedbacks = null;
+          this.feedbacksError = "";
           await this.load();
         } else {
           this.error = messageFrom(error, "停用题目失败，请稍后重试");
@@ -225,6 +341,8 @@ export const useReviewStore = defineStore("review", {
     },
     async refreshAfterConflict(): Promise<void> {
       this.current = null;
+      this.feedbacks = null;
+      this.feedbacksError = "";
       this.selected = [];
       await this.load();
     },

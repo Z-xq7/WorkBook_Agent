@@ -16,7 +16,7 @@
 |---|---|---|
 | C1 | 入口范围：作答页当前题卡 + 结果页每题 | `ExerciseView` 当前题卡与 `ExerciseResultView` 每题卡展示可折叠“题目反馈”面板；错题本、复习页本期不接 |
 | C2 | 自动停用计数：同学生同题同类去重 | `(user_id, question_id, feedback_type)` 唯一；同一学生重复提交复用原记录不重复计数；同题同类累计达到阈值（默认 3，配置 `QUESTION_FEEDBACK_SUSPEND_THRESHOLD`）时自动停用；累计口径为 `status != 'rejected'` 的不同学生数，已采纳与待处理均不扣减，不采纳不计入 |
-| C3 | 管理员处理：逐条处理 + 联动改题/改考点 | 复核池详情列出该题全部反馈与计数；待处理反馈可“采纳并改题”（复用题目编辑对话框）、“采纳并改知识体系”（调整题目主考点与关联考点）、“不采纳”；同时保留题目级恢复/修改后恢复/废弃动作；全部写审计日志 |
+| C3 | 管理员处理：逐条处理 + 联动改题/改考点 | 复核池详情列出该题全部反馈与计数；待处理反馈可“采纳并改题”（复用题目编辑对话框）、“采纳并改知识体系”（调整题目主考点与关联考点）、“不采纳”；同时保留题目级恢复/修改后恢复/废弃动作；恢复联动写 `feedback.rejected_by_restore`，废弃联动写 `feedback.question_discarded`，其余处理写 `feedback.adopt_question` / `feedback.adopt_knowledge` / `feedback.reject` 并全部写入审计日志 |
 | C4 | 学生通知：首页通知卡 + `/feedback` 页 | 新增“我的反馈”页列出本人全部反馈与处理结果/备注；学生首页展示未处理结果通知卡，支持全部或单条标为已读 |
 
 ### 1.2 非目标
@@ -81,7 +81,7 @@
 - `adopt_edit` 与 `adopt_knowledge` 不自动恢复题目状态：停用题仍需管理员通过“恢复原态/修改后恢复”重新上架（可先逐条处理再恢复）。
 - 反馈已被处理（非 `pending`）再次处理 → `409 FEEDBACK_ALREADY_RESOLVED`。
 - 逐条处理写入审计日志：`feedback.adopt_question` / `feedback.adopt_knowledge` / `feedback.reject`（`target_type='question_feedback'`），改题与改考点另写 `question.feedback_edit` / `question.knowledge_edit`（`target_type='question'`，含 before/after）。
-- 并发：先锁反馈行、再锁题目行（与审核恢复/废弃的题目行锁顺序一致，避免死锁）；版本冲突返回 `409 REVIEW_CONFLICT` 并带 `current_version`。
+- 并发：统一按“先锁题目行、再锁反馈行”的顺序（与审核恢复/废弃联动一致，避免死锁）；版本冲突返回 `409 REVIEW_CONFLICT` 并带 `current_version`。
 
 ### 2.5 改知识体系校验
 
@@ -210,7 +210,7 @@
 }
 ```
 
-- `status_label`：待处理 / 已采纳 / 不采纳；`resolution_label`：已修改题目 / 已调整考点 / 已废弃题目 / 不采纳 / NULL。
+- `status_label`：待处理 / 已采纳 / 不采纳；`resolution_label`：已修改题目 / 已调整考点 / 已废弃题目；待处理或不采纳时为 NULL。
 
 ### 4.3 标记已读
 
@@ -321,7 +321,7 @@
 ### 6.1 API 与公共组件
 
 - 新增 `frontend/src/api/feedback.ts`：类型 `FeedbackType`、`FeedbackStatus`、`FeedbackResolutionKind`、`FeedbackItem`、`MyFeedbackPage`、`AdminQuestionFeedbacks`、`FeedbackResolvePayload`、`FeedbackSubmitResult`；函数 `submitQuestionFeedback`、`listMyFeedbacks`、`markFeedbackRead`、`markAllFeedbacksRead`、`listQuestionFeedbacks`、`resolveQuestionFeedback`；对响应做基本结构校验；复用 `ApiError`。
-- 新增 `frontend/src/components/QuestionFeedback.vue`：props `{ exerciseId: string; questionId: string }`；折叠入口“题目反馈”（`aria-expanded`）；首次展开加载该题在本练习的本人已有反馈并展示类型状态；表单提供 7 类单选（已提交类型禁用并标注状态）、补充说明输入（`maxlength=500`，`other` 时必填并有必填提示）、提交按钮“提交反馈”；提交中禁用并显示“正在提交…”，成功显示“反馈已提交，等待管理员处理”或重复提交提示“你已提交过该类型反馈”；失败 `role="alert"` 保留输入；`key` 由父页面按题目条目变化重置。
+- 新增 `frontend/src/components/QuestionFeedback.vue`：props `{ exerciseId: string; questionId: string }`；折叠入口“题目反馈”（`aria-expanded`）；按组件实例生成唯一面板 `id` 与 `radio` 名称，避免结果页多题串扰；首次展开加载该题本人已有反馈（跨练习去重）并展示类型状态；表单提供 7 类单选（已提交类型禁用并标注状态）、补充说明输入（`maxlength=500`，`other` 时必填并有必填提示）、提交按钮“提交反馈”；提交中禁用并显示“正在提交…”，成功显示“反馈已提交，等待管理员处理”或重复提交提示“你已提交过该类型反馈”；失败 `role="alert"` 保留输入；`key` 由父页面按题目条目变化重置。
 - 修改 `ExerciseView.vue`：当前题卡 `QuestionTutor` 之后渲染 `<QuestionFeedback :key="current.id" :exercise-id="store.detail.id" :question-id="current.question_id" />`。
 - 修改 `ExerciseResultView.vue`：每题结果卡末尾渲染 `<QuestionFeedback :key="item.item_id" :exercise-id="result.exercise_id" :question-id="item.question_id" />`。
 

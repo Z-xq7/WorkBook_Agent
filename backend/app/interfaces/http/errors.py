@@ -95,6 +95,15 @@ from app.domain.preset import (
     PresetPaperUnavailable,
     PresetPaperVersionConflict,
 )
+from app.domain.question_feedback import (
+    FeedbackAlreadyResolved,
+    FeedbackError,
+    FeedbackKnowledgeInvalid,
+    FeedbackNotAvailable,
+    FeedbackNotFound,
+    FeedbackNotResolved,
+    FeedbackQuestionNotFound,
+)
 from app.domain.review import (
     QuestionStateInvalid,
     QuestionValidationFailed,
@@ -535,6 +544,48 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, _error: QuestionNotFound
     ) -> JSONResponse:
         return error_response(request, 404, "QUESTION_NOT_FOUND", "题目不存在")
+
+    @app.exception_handler(FeedbackQuestionNotFound)
+    async def handle_feedback_question_not_found(
+        request: Request, error: FeedbackQuestionNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(FeedbackNotFound)
+    async def handle_feedback_not_found(
+        request: Request, error: FeedbackNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(FeedbackNotAvailable)
+    async def handle_feedback_not_available(
+        request: Request, error: FeedbackNotAvailable
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(FeedbackAlreadyResolved)
+    async def handle_feedback_already_resolved(
+        request: Request, error: FeedbackAlreadyResolved
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(FeedbackNotResolved)
+    async def handle_feedback_not_resolved(
+        request: Request, error: FeedbackNotResolved
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(FeedbackKnowledgeInvalid)
+    async def handle_feedback_knowledge_invalid(
+        request: Request, error: FeedbackKnowledgeInvalid
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(FeedbackError)
+    async def handle_feedback_error(
+        request: Request, error: FeedbackError
+    ) -> JSONResponse:
+        return error_response(request, 400, error.code, error.message)
 
     @app.exception_handler(ReviewConflict)
     async def handle_review_conflict(

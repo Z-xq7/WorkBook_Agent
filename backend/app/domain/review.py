@@ -221,6 +221,14 @@ def _saved_origin(
     return origin
 
 
+def build_edited_question(
+    state: ReviewQuestionState, patch: ReviewPatch
+) -> GeneratedQuestion:
+    """按主考点允许层次与题目 Schema 校验完整补丁，供审核与反馈改题共用。"""
+
+    return _edited_question(state, patch)
+
+
 def _edited_question(
     state: ReviewQuestionState,
     patch: ReviewPatch,

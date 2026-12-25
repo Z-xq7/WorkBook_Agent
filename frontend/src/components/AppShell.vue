@@ -46,6 +46,9 @@ async function logout(): Promise<void> {
         <RouterLink to="/mastery">掌握度</RouterLink>
         <RouterLink to="/recommendations">薄弱点推荐</RouterLink>
         <RouterLink to="/wrong">错题复习</RouterLink>
+        <RouterLink v-if="auth.user.role === 'student'" to="/feedback">
+          我的反馈
+        </RouterLink>
         <RouterLink to="/settings/model">模型设置</RouterLink>
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin/knowledge">
           知识体系

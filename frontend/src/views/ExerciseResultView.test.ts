@@ -108,6 +108,12 @@ describe("练习结果诊断展示", () => {
     expect(wrapper.text()).toContain("当前考点薄弱");
     expect(wrapper.text()).toContain("干预阈值 60%");
     expect(wrapper.text()).toContain("归因阈值 40%");
+    expect(
+      wrapper
+        .find(".question-feedback__toggle")
+        .attributes("aria-controls")
+        ?.startsWith("question-feedback-panel-question-1-"),
+    ).toBe(true);
   });
 
   it("结果页默认导出双格式并在成功后跳转导出记录", async () => {

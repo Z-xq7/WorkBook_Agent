@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
+import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
 
@@ -229,6 +230,11 @@ onBeforeUnmount(() => {
         <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
         <QuestionTutor
           :key="current.id"
+          :exercise-id="store.detail.id"
+          :question-id="current.question_id"
+        />
+        <QuestionFeedback
+          :key="`feedback-${current.id}`"
           :exercise-id="store.detail.id"
           :question-id="current.question_id"
         />

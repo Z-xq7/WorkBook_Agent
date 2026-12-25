@@ -110,6 +110,12 @@ describe("练习作答页多题型展示", () => {
     const wrapper = await mountView();
 
     expect(wrapper.text()).toContain("1 / 2 · 代码填空题");
+    expect(
+      wrapper
+        .find(".question-feedback__toggle")
+        .attributes("aria-controls")
+        ?.startsWith("question-feedback-panel-question-code-"),
+    ).toBe(true);
     const textareas = wrapper.findAll("textarea.exercise-code-input");
     expect(textareas).toHaveLength(2);
     expect(wrapper.find('input[aria-label="第 1 空"]').exists()).toBe(false);
@@ -126,6 +132,12 @@ describe("练习作答页多题型展示", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("2 / 2 · 填空题");
+    expect(
+      wrapper
+        .find(".question-feedback__toggle")
+        .attributes("aria-controls")
+        ?.startsWith("question-feedback-panel-question-fill-"),
+    ).toBe(true);
     expect(wrapper.findAll("textarea")).toHaveLength(0);
     const input = wrapper.find('input[aria-label="第 1 空"]');
     expect(input.exists()).toBe(true);

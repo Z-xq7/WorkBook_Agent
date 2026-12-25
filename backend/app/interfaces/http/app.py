@@ -23,6 +23,7 @@ from app.interfaces.http import (
     mastery,
     model_settings,
     preset_papers,
+    question_feedback,
     recommendations,
     review,
     tutor,
@@ -115,6 +116,7 @@ def create_app(
     app.include_router(model_settings.router, prefix="/api/v1")
     app.include_router(assistant.router, prefix="/api/v1")
     app.include_router(tutor.router, prefix="/api/v1")
+    app.include_router(question_feedback.router, prefix="/api/v1")
 
     @app.get("/healthz", response_model=HealthResponse)
     async def health() -> HealthResponse:

@@ -9,6 +9,7 @@ import {
   type ExportFormat,
 } from "@/api/workbookExports";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
+import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 
 const route = useRoute();
@@ -148,6 +149,11 @@ onMounted(async () => {
         <small>耗时 {{ item.duration_ms ? `${Math.round(item.duration_ms / 1000)} 秒` : "未记录" }}</small>
         <QuestionTutor
           :key="item.item_id"
+          :exercise-id="result.exercise_id"
+          :question-id="item.question_id"
+        />
+        <QuestionFeedback
+          :key="`feedback-${item.item_id}`"
           :exercise-id="result.exercise_id"
           :question-id="item.question_id"
         />

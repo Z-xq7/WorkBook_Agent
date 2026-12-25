@@ -1,7 +1,55 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
+
+import {
+  listMyFeedbacks,
+  markAllFeedbacksRead,
+  type FeedbackItem,
+} from "@/api/feedback";
+import { ApiError } from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
+const notifications = ref<FeedbackItem[]>([]);
+const unreadCount = ref(0);
+const markingAll = ref(false);
+const noticeError = ref("");
+
+async function loadNotifications(): Promise<void> {
+  try {
+    const page = await listMyFeedbacks({
+      unreadOnly: true,
+      page: 1,
+      size: 3,
+    });
+    notifications.value = page.items;
+    unreadCount.value = page.unread_count;
+  } catch {
+    // 通知加载失败不阻塞首页其它入口。
+    notifications.value = [];
+    unreadCount.value = 0;
+  }
+}
+
+async function markAllRead(): Promise<void> {
+  if (markingAll.value) return;
+  markingAll.value = true;
+  noticeError.value = "";
+  try {
+    await markAllFeedbacksRead();
+    notifications.value = [];
+    unreadCount.value = 0;
+  } catch (reason) {
+    noticeError.value =
+      reason instanceof ApiError ? reason.message : "标记已读失败，请稍后重试";
+  } finally {
+    markingAll.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadNotifications();
+});
 </script>
 
 <template>
@@ -11,6 +59,41 @@ const auth = useAuthStore();
     <p class="workspace-lead">
       从课程考点出发，逐题生成、校验并即时查看属于你的练习。
     </p>
+    <section
+      v-if="unreadCount > 0"
+      class="kb-card home-feedback-notice"
+      aria-labelledby="home-feedback-title"
+    >
+      <header class="workspace-section-heading">
+        <div>
+          <p class="section-label">题目反馈</p>
+          <h2 id="home-feedback-title">题目反馈处理结果</h2>
+        </div>
+        <span class="tag red">{{ unreadCount }} 条未读</span>
+      </header>
+      <ul class="home-feedback-notice__list">
+        <li v-for="item in notifications" :key="item.id">
+          <strong>{{ item.feedback_type_label }}</strong>
+          <span>{{ item.resolution_label ?? item.status_label }}</span>
+          <p>{{ item.question_stem_preview }}</p>
+          <small v-if="item.resolution_note">{{ item.resolution_note }}</small>
+        </li>
+      </ul>
+      <p v-if="noticeError" class="form-notice" role="alert">{{ noticeError }}</p>
+      <div class="inline-actions">
+        <RouterLink class="secondary-action" to="/feedback">
+          查看我的反馈
+        </RouterLink>
+        <button
+          class="secondary-action"
+          type="button"
+          :disabled="markingAll"
+          @click="markAllRead"
+        >
+          {{ markingAll ? "正在标记…" : "全部标为已读" }}
+        </button>
+      </div>
+    </section>
     <div class="student-entry-grid">
       <section class="status-card">
         <span class="status-card__index">智能出题</span>

@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置，以及题内三级提示与追问。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置、题内三级提示与追问，以及题目反馈与复核闭环。
 
 ## 本地前置条件
 
@@ -380,6 +380,21 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 - 前端：新增加载/重试/折叠面板，展示 AI 生成说明、剩余次数、证据折叠、追问历史与输入框（回车发送并排除输入法组合输入），错误时保留已解锁内容与输入并按错误码给出“前往模型设置”链接；1366/375/320 无横向溢出，不展示金额、余额或免费/付费文案。练习结果接口条目新增向后兼容的 `question_id`。
 - 不包含：错题本/复习页题内提示入口、提示内容人工审核或缓存管理页面、提示词在线配置、流式 SSE、跨课程检索、简答题提示与多模态。
 
+## 题目反馈与复核闭环
+
+作答页当前题卡与结果页每题卡提供可折叠的“题目反馈”面板（FR-16），学生可按七类（答案错误、题干歧义、超出课程范围、与已做题重复、难度不符、知识点标记有误、其他）提交反馈，选择“其他”时必须填写 1—500 字补充说明，其余类型可附说明。
+
+- 接口：
+  - `POST /api/v1/questions/{题目ID}/feedback`：请求体 `{"exercise_id":"...","feedback_type":"...","description":"..."}`，校验练习归属与题目属于该练习；首次成功 `201`，同一学生同一题目同一类型重复提交（跨练习去重）返回原记录 `200` 且 `already_submitted=true`，不重复计数；`generating`/`discarded` 题返回 `409 FEEDBACK_NOT_AVAILABLE`。
+  - `GET /api/v1/me/feedbacks?page=&size=&unread_only=&question_id=&exercise_id=`：仅返回本人反馈分页，顶层 `unread_count` 为全部已处理未读结果数；`POST /api/v1/me/feedbacks/{反馈ID}/read` 与 `POST /api/v1/me/feedbacks/read-all` 标记已读（待处理反馈不可标读，`409 FEEDBACK_NOT_RESOLVED`）。
+  - 管理端：`GET /api/v1/admin/questions/{题目ID}/feedbacks` 返回该题全部反馈、学生账号与类型/状态汇总；`POST /api/v1/admin/feedbacks/{反馈ID}/resolve` 逐条处理，支持 `adopt_edit`（携带 `version` 与完整题目补丁）、`adopt_knowledge`（携带 `version` 与 `knowledge_patch`）与 `reject`（不接受版本/补丁），可携带 `note` 处理说明。
+- 自动停用：同题同类计数口径为 `status != 'rejected'` 的不同学生反馈数；达到 `QUESTION_FEEDBACK_SUSPEND_THRESHOLD`（默认 3，1—20）时在同一事务内自动停用题目，保存 `previous_status`/`previous_visibility`、状态转 `suspended`、可见域转 `private`、版本 +1、取消错题待复习计划并写入 `question.feedback_suspend` 审计；题目行锁保证并发阈值只触发一次。
+- 复核池：`queue=revision` 包含全部 `suspended` 题与存在待处理反馈的非 `discarded` 题，`counts.revision` 按题目去重；队列条目新增 `feedback_count`（待处理反馈数），待公共化队列口径不变。
+- 管理员处理：逐条“采纳并改题”复用题目补丁领域校验，更新题干/选项/答案/解析/难度/层次、归一化题干哈希、清空旧 Embedding、版本 +1，题目状态不变；“采纳并改知识体系”校验考点不重复、数量 1—5、存在、启用、同课程且主考点支持当前 Bloom 层次，替换题目主/关联考点并版本 +1；“不采纳”仅更新反馈状态与说明。版本冲突返回 `409 REVIEW_CONFLICT`，重复处理返回 `409 FEEDBACK_ALREADY_RESOLVED`。审计动作包括 `feedback.adopt_question`、`feedback.adopt_knowledge`、`feedback.reject`、`question.feedback_edit`、`question.knowledge_edit`；审核 `restore`/`edit_restore` 将待处理反馈记为 `rejected`（`feedback.rejected_by_restore`，备注“管理员恢复题目”），`discard`/批量驳回记为 `adopted + question_discarded`（备注“管理员废弃题目”），同时通知学生。
+- 学生通知：`/feedback`（顶部导航“我的反馈”）展示本人全部反馈、处理结果与说明，支持单条/全部标为已读与分页；学生首页对未读处理结果展示通知卡，可一键全部标为已读。
+- 数据模型：迁移 `0016_question_feedback` 新增 `question_feedbacks` 表，含七类/状态/处理方式检查约束、`other` 必填约束、`(user_id, question_id, feedback_type)` 唯一约束、待处理查询索引与已处理未读部分索引。
+- 不包含：错题本/复习页反馈入口、反馈内容人工编辑、通知模板管理、完整题库质量统计页（FR-14-04）、自动调整知识图谱前驱关系；改考点仅替换题目主/关联考点，历史练习快照、作答记录与掌握度不回滚。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -477,6 +492,12 @@ npm run e2e -- --project=chromium
 - `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
 - `DELETE /api/v1/me/model-settings/{scope}` 清除作用域模型配置
 - `POST /api/v1/me/model-settings/{scope}/test` 测试已保存的自定义模型连接
+- `POST /api/v1/questions/{题目ID}/feedback` 提交题目反馈
+- `GET /api/v1/me/feedbacks` 分页查询本人反馈与未读数
+- `POST /api/v1/me/feedbacks/{反馈ID}/read` 将本人已处理反馈标为已读
+- `POST /api/v1/me/feedbacks/read-all` 将本人全部已处理反馈标为已读
+- `GET /api/v1/admin/questions/{题目ID}/feedbacks` 管理员查看题目反馈与汇总
+- `POST /api/v1/admin/feedbacks/{反馈ID}/resolve` 管理员逐条处理题目反馈
 - `GET /api/v1/exercises/{练习ID}/tutor?question_id={题目ID}` 查询本次练习题内提示与追问状态
 - `POST /api/v1/questions/{题目ID}/hint` 请求渐进提示或已提交练习的完整讲解
 - `POST /api/v1/questions/{题目ID}/ask` 提交题内追问

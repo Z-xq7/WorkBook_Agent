@@ -55,6 +55,7 @@ export interface ReviewQuestion {
   source_model: string | null;
   previous_status: string | null;
   previous_visibility: string | null;
+  feedback_count: number;
   created_at: string;
   updated_at: string;
 }

@@ -18,6 +18,7 @@ import ReviewView from "@/views/ReviewView.vue";
 import GenerationView from "@/views/GenerationView.vue";
 import ExerciseView from "@/views/ExerciseView.vue";
 import ExerciseResultView from "@/views/ExerciseResultView.vue";
+import FeedbackView from "@/views/FeedbackView.vue";
 import HistoryView from "@/views/HistoryView.vue";
 import MasteryView from "@/views/MasteryView.vue";
 import ModelSettingsView from "@/views/ModelSettingsView.vue";
@@ -71,6 +72,7 @@ export const routes: RouteRecordRaw[] = [
         component: PresetPaperDetailView,
       },
       { path: "history", name: "history", component: HistoryView },
+      { path: "feedback", name: "feedback", component: FeedbackView },
       { path: "workbooks", name: "workbooks", component: WorkbookExportView },
       { path: "mastery", name: "mastery", component: MasteryView },
       {

@@ -47,3 +47,20 @@ describe("review edit dialog", () => {
     expect(wrapper.get('[role="alert"]').text()).toContain("解析");
   });
 });
+
+describe("review edit dialog feedback labels", () => {
+  it("supports custom heading and submit label", () => {
+    const wrapper = mount(ReviewEditDialog, {
+      props: {
+        open: true,
+        question: reviewQuestion,
+        mutating: false,
+        serverError: "",
+        heading: "按反馈修改题目",
+        submitLabel: "保存修改并采纳",
+      },
+    });
+    expect(wrapper.text()).toContain("按反馈修改题目");
+    expect(wrapper.find('button[type="submit"]').text()).toBe("保存修改并采纳");
+  });
+});

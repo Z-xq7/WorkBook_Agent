@@ -68,6 +68,12 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
           </td>
           <td data-label="题目">
             <span class="review-stem">{{ item.stem }}</span>
+            <span
+              v-if="item.feedback_count > 0"
+              class="tag amber review-feedback-count"
+            >
+              待处理反馈 {{ item.feedback_count }}
+            </span>
           </td>
           <td data-label="主考点">
             {{

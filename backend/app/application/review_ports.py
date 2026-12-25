@@ -86,6 +86,7 @@ class ReviewQueueItemView:
     source_model: str | None
     previous_status: str | None
     previous_visibility: str | None
+    feedback_count: int
     created_at: datetime
     updated_at: datetime
 

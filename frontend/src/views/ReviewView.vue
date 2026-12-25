@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { listTree } from "@/api/knowledge";
-import type { KnowledgeTree } from "@/api/knowledge";
+import type { KnowledgePoint, KnowledgeTree } from "@/api/knowledge";
 import type { ReviewAction, ReviewPatch, ReviewQueueKind } from "@/api/review";
+import KnowledgeEditDialog from "@/components/review/KnowledgeEditDialog.vue";
 import ReviewDetailDrawer from "@/components/review/ReviewDetailDrawer.vue";
 import ReviewEditDialog from "@/components/review/ReviewEditDialog.vue";
 import ReviewQueueTable from "@/components/review/ReviewQueueTable.vue";
@@ -12,7 +13,10 @@ import { useReviewStore } from "@/stores/review";
 
 const store = useReviewStore();
 const tree = ref<KnowledgeTree>({ subjects: [], relations: [] });
+const treeError = ref("");
 const editing = ref(false);
+const editingKnowledge = ref<{ id: string; note: string } | null>(null);
+const feedbackEdit = ref<{ id: string; note: string } | null>(null);
 const editError = ref("");
 const selectedSubjectId = computed({
   get: () => store.filters.subject_id ?? "",
@@ -26,6 +30,12 @@ const points = computed(() =>
     .find((subject) => subject.id === selectedSubjectId.value)
     ?.chapters?.flatMap((chapter) => chapter.knowledge_points ?? []) ?? [],
 );
+const questionPoints = computed<KnowledgePoint[]>(() => {
+  const subject = tree.value.subjects.find(
+    (item) => item.id === store.current?.subject.id,
+  );
+  return subject?.chapters?.flatMap((chapter) => chapter.knowledge_points ?? []) ?? [];
+});
 
 async function changeQueue(queue: ReviewQueueKind): Promise<void> {
   if (queue !== store.queue) {
@@ -34,15 +44,54 @@ async function changeQueue(queue: ReviewQueueKind): Promise<void> {
 }
 
 async function loadTree(): Promise<void> {
+  treeError.value = "";
   try {
     tree.value = await listTree(true);
   } catch {
     tree.value = { subjects: [], relations: [] };
+    treeError.value = "课程考点加载失败，请稍后重试";
   }
 }
 
 function closeDetail(): void {
   store.current = null;
+  editing.value = false;
+  feedbackEdit.value = null;
+  editingKnowledge.value = null;
+}
+
+function startEdit(): void {
+  feedbackEdit.value = null;
+  editError.value = "";
+  editing.value = true;
+}
+
+function adoptEdit(feedbackId: string, note: string): void {
+  feedbackEdit.value = { id: feedbackId, note };
+  editError.value = "";
+  editing.value = true;
+}
+
+function adoptKnowledge(feedbackId: string, note: string): void {
+  editError.value = "";
+  editingKnowledge.value = { id: feedbackId, note };
+}
+
+async function rejectFeedback(feedbackId: string, note: string): Promise<void> {
+  if (!window.confirm("确定不采纳这条反馈吗？")) {
+    return;
+  }
+  editError.value = "";
+  await store.resolveFeedback(feedbackId, {
+    action: "reject",
+    ...(note ? { note } : {}),
+  });
+}
+
+function retryFeedbacks(): void {
+  if (store.current) {
+    void store.loadFeedbacks(store.current.id);
+  }
 }
 
 async function runAction(action: ReviewAction): Promise<void> {
@@ -72,12 +121,50 @@ async function suspendCurrent(): Promise<void> {
 
 async function submitEdit(patch: ReviewPatch): Promise<void> {
   editError.value = "";
+  const pendingFeedback = feedbackEdit.value;
+  const current = store.current;
+  if (pendingFeedback && current) {
+    await store.resolveFeedback(pendingFeedback.id, {
+      action: "adopt_edit",
+      version: current.version,
+      patch,
+      ...(pendingFeedback.note ? { note: pendingFeedback.note } : {}),
+    });
+    if (!store.error) {
+      editing.value = false;
+      feedbackEdit.value = null;
+    } else {
+      editError.value = store.error;
+    }
+    return;
+  }
   await store.resolve(
     store.queue === "pending" ? "edit_publish" : "edit_restore",
     patch,
   );
   if (!store.error) {
     editing.value = false;
+  } else {
+    editError.value = store.error;
+  }
+}
+
+async function submitKnowledge(patch: {
+  primary_knowledge_point_id: string;
+  knowledge_point_ids: string[];
+}): Promise<void> {
+  const pendingFeedback = editingKnowledge.value;
+  const current = store.current;
+  if (!pendingFeedback || !current) return;
+  editError.value = "";
+  await store.resolveFeedback(pendingFeedback.id, {
+    action: "adopt_knowledge",
+    version: current.version,
+    knowledge_patch: patch,
+    ...(pendingFeedback.note ? { note: pendingFeedback.note } : {}),
+  });
+  if (!store.error) {
+    editingKnowledge.value = null;
   } else {
     editError.value = store.error;
   }
@@ -96,7 +183,8 @@ async function batch(action: "publish" | "reject"): Promise<void> {
 function onKeydown(event: KeyboardEvent): void {
   if (
     event.ctrlKey || event.metaKey || event.altKey ||
-    editing.value || !shortcutAllowed(event.target)
+    editing.value || editingKnowledge.value !== null ||
+    !shortcutAllowed(event.target)
   ) {
     return;
   }
@@ -114,7 +202,7 @@ function onKeydown(event: KeyboardEvent): void {
     store.current &&
     ["auto_passed", "suspended"].includes(store.current.status)
   ) {
-    editing.value = true;
+    startEdit();
   } else if (
     key === "a" &&
     store.current &&
@@ -184,9 +272,49 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         </div>
         <ReviewQueueTable :items="store.items" :queue="store.queue" :selected="store.selected" :loading="store.loading" :total="store.total" :page="store.filters.page" :size="store.filters.size" @select="store.select" @toggle="store.toggle" @page-change="store.load" />
       </div>
-      <ReviewDetailDrawer v-if="store.current" :question="store.current" :queue="store.queue" :mutating="store.mutating" :error="store.error" :notice="store.notice" @close="closeDetail" @edit="editing = true" @suspend="suspendCurrent" @action="runAction" />
+      <ReviewDetailDrawer
+        v-if="store.current"
+        :question="store.current"
+        :queue="store.queue"
+        :mutating="store.mutating"
+        :error="store.error"
+        :notice="store.notice"
+        :feedbacks="store.feedbacks"
+        :feedback-loading="store.feedbacksLoading"
+        :feedback-error="store.feedbacksError"
+        @close="closeDetail"
+        @edit="startEdit"
+        @suspend="suspendCurrent"
+        @action="runAction"
+        @retry-feedbacks="retryFeedbacks"
+        @adopt-edit="adoptEdit"
+        @adopt-knowledge="adoptKnowledge"
+        @reject-feedback="rejectFeedback"
+      />
       <aside v-else class="review-detail review-detail--empty"><strong>选择一道题查看详情</strong><span>题干、答案、解析、评分与审核动作会显示在这里。</span></aside>
     </section>
-    <ReviewEditDialog v-if="store.current" :open="editing" :question="store.current" :mutating="store.mutating" :server-error="editError" @close="editing = false" @submit="submitEdit" />
+    <ReviewEditDialog
+      v-if="store.current"
+      :open="editing"
+      :question="store.current"
+      :mutating="store.mutating"
+      :server-error="editError"
+      :heading="feedbackEdit ? '按反馈修改题目' : '修改题目内容'"
+      :submit-label="feedbackEdit ? '保存修改并采纳' : '保存并提交审核'"
+      @close="editing = false; feedbackEdit = null"
+      @submit="submitEdit"
+    />
+    <KnowledgeEditDialog
+      v-if="store.current"
+      :open="editingKnowledge !== null"
+      :question="store.current"
+      :points="questionPoints"
+      :mutating="store.mutating"
+      :server-error="editError"
+      :points-error="treeError"
+      @close="editingKnowledge = null"
+      @retry-points="loadTree"
+      @submit="submitKnowledge"
+    />
   </section>
 </template>

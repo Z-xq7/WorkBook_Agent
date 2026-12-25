@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, cast, exists, func, select
+from sqlalchemy import String, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -30,6 +30,10 @@ from app.application.review_ports import (
 )
 from app.core.beijing_time import beijing_today
 from app.domain.knowledge import BloomLevel, Difficulty
+from app.domain.question_feedback import (
+    FeedbackResolution,
+    FeedbackStatus,
+)
 from app.domain.questions import (
     ChoiceOption,
     QuestionAnswer,
@@ -48,6 +52,7 @@ from app.domain.review import (
 )
 from app.infrastructure.generation_models import TaskStepRecord
 from app.infrastructure.knowledge_models import AuditLogRecord, KnowledgePointRecord, SubjectRecord
+from app.infrastructure.question_feedback_models import QuestionFeedbackRecord
 from app.infrastructure.question_models import (
     QuestionKnowledgePointRecord,
     QuestionRecord,
@@ -101,16 +106,43 @@ class SqlAlchemyReviewStore:
         points = await self._points_for(
             [question.id for question, _subject in rows]
         )
+        question_ids = [question.id for question, _subject in rows]
+        feedback_counts: dict[UUID, int] = {}
+        if question_ids:
+            feedback_counts = {
+                question_id: int(count)
+                for question_id, count in (
+                    await self._session.execute(
+                        select(
+                            QuestionFeedbackRecord.question_id,
+                            func.count(),
+                        )
+                        .where(
+                            QuestionFeedbackRecord.question_id.in_(
+                                question_ids
+                            ),
+                            QuestionFeedbackRecord.status
+                            == FeedbackStatus.PENDING.value,
+                        )
+                        .group_by(QuestionFeedbackRecord.question_id)
+                    )
+                ).all()
+            }
         counts = ReviewQueueCounts(
             pending=await self._count(
                 QuestionStatus.AUTO_PASSED,
                 QuestionVisibility.PRIVATE,
             ),
-            revision=await self._count(QuestionStatus.SUSPENDED, None),
+            revision=await self._count_revision(),
         )
         return ReviewQueuePage(
             items=tuple(
-                self._map_item(question, subject, points[question.id])
+                self._map_item(
+                    question,
+                    subject,
+                    points[question.id],
+                    feedback_count=feedback_counts.get(question.id, 0),
+                )
                 for question, subject in rows
             ),
             total=int(total),
@@ -180,6 +212,31 @@ class SqlAlchemyReviewStore:
                 await WrongReviewStore(self._session).restore_for_question(
                     record.id,
                     beijing_today(),
+                )
+            if command.action in {
+                ReviewAction.RESTORE,
+                ReviewAction.EDIT_RESTORE,
+                ReviewAction.DISCARD,
+                ReviewAction.REJECT,
+            }:
+                await self._resolve_pending_feedbacks(
+                    question_id=record.id,
+                    actor_id=command.actor_id,
+                    now=now,
+                    rejected=command.action
+                    in {
+                        ReviewAction.RESTORE,
+                        ReviewAction.EDIT_RESTORE,
+                    },
+                    note=(
+                        "管理员恢复题目"
+                        if command.action
+                        in {
+                            ReviewAction.RESTORE,
+                            ReviewAction.EDIT_RESTORE,
+                        }
+                        else "管理员废弃题目"
+                    ),
                 )
             after = {
                 **_audit_fields(record),
@@ -274,9 +331,7 @@ class SqlAlchemyReviewStore:
                 ]
             )
         else:
-            conditions.append(
-                QuestionRecord.status == QuestionStatus.SUSPENDED.value
-            )
+            conditions.append(self._revision_condition())
         filters = query.filters
         if filters.subject_id is not None:
             conditions.append(QuestionRecord.subject_id == filters.subject_id)
@@ -310,6 +365,93 @@ class SqlAlchemyReviewStore:
                 )
             )
         return conditions
+
+    @staticmethod
+    def _revision_condition() -> ColumnElement[bool]:
+        return or_(
+            QuestionRecord.status == QuestionStatus.SUSPENDED.value,
+            and_(
+                QuestionRecord.status != QuestionStatus.DISCARDED.value,
+                exists(
+                    select(QuestionFeedbackRecord.id).where(
+                        QuestionFeedbackRecord.question_id
+                        == QuestionRecord.id,
+                        QuestionFeedbackRecord.status
+                        == FeedbackStatus.PENDING.value,
+                    )
+                ),
+            ),
+        )
+
+    async def _count_revision(self) -> int:
+        return int(
+            await self._session.scalar(
+                select(func.count())
+                .select_from(QuestionRecord)
+                .where(
+                    QuestionRecord.is_deleted.is_(False),
+                    self._revision_condition(),
+                )
+            )
+            or 0
+        )
+
+    async def _resolve_pending_feedbacks(
+        self,
+        *,
+        question_id: UUID,
+        actor_id: UUID,
+        now: datetime,
+        rejected: bool,
+        note: str,
+    ) -> None:
+        rows = list(
+            await self._session.scalars(
+                select(QuestionFeedbackRecord)
+                .where(
+                    QuestionFeedbackRecord.question_id == question_id,
+                    QuestionFeedbackRecord.status
+                    == FeedbackStatus.PENDING.value,
+                )
+                .with_for_update()
+            )
+        )
+        for feedback in rows:
+            before = {
+                "status": feedback.status,
+                "resolution_kind": feedback.resolution_kind,
+                "resolution_note": feedback.resolution_note,
+            }
+            if rejected:
+                feedback.status = FeedbackStatus.REJECTED.value
+                feedback.resolution_kind = None
+            else:
+                feedback.status = FeedbackStatus.ADOPTED.value
+                feedback.resolution_kind = (
+                    FeedbackResolution.QUESTION_DISCARDED.value
+                )
+            feedback.resolution_note = note
+            feedback.resolved_by = actor_id
+            feedback.resolved_at = now
+            self._session.add(
+                AuditLogRecord(
+                    id=uuid4(),
+                    actor_id=actor_id,
+                    action=(
+                        "feedback.rejected_by_restore"
+                        if rejected
+                        else "feedback.question_discarded"
+                    ),
+                    target_type="question_feedback",
+                    target_id=feedback.id,
+                    before=before,
+                    after={
+                        "status": feedback.status,
+                        "resolution_kind": feedback.resolution_kind,
+                        "resolution_note": feedback.resolution_note,
+                    },
+                )
+            )
 
     async def _count(
         self,
@@ -375,6 +517,8 @@ class SqlAlchemyReviewStore:
         question: QuestionRecord,
         subject: SubjectRecord,
         points: tuple[ReviewPointView, ...],
+        *,
+        feedback_count: int = 0,
     ) -> ReviewQueueItemView:
         return ReviewQueueItemView(
             id=question.id,
@@ -415,9 +559,13 @@ class SqlAlchemyReviewStore:
             source_model=question.source_model,
             previous_status=question.previous_status,
             previous_visibility=question.previous_visibility,
+            feedback_count=feedback_count,
             created_at=question.created_at,
             updated_at=question.updated_at,
         )
+
+    async def state_for(self, record: QuestionRecord) -> ReviewQuestionState:
+        return await self._state_for(record)
 
     async def _state_for(
         self,

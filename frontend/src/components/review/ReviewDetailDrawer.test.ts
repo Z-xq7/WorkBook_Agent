@@ -46,3 +46,124 @@ describe("review detail drawer", () => {
     expect(wrapper.find('[data-action="discard"]').exists()).toBe(true);
   });
 });
+
+describe("review detail drawer feedback section", () => {
+  const feedbacks = {
+    question_id: "question-1",
+    items: [
+      {
+        id: "feedback-1",
+        feedback_type: "wrong_knowledge_point" as const,
+        feedback_type_label: "知识点标记有误",
+        description: "主考点应为循环嵌套",
+        status: "pending" as const,
+        status_label: "待处理",
+        resolution_kind: null,
+        resolution_label: null,
+        resolution_note: null,
+        student: { id: "student-1", login: "student@example.com" },
+        resolved_by_login: null,
+        created_at: "2026-12-25T09:00:00Z",
+        resolved_at: null,
+        read_at: null,
+      },
+      {
+        id: "feedback-2",
+        feedback_type: "wrong_answer" as const,
+        feedback_type_label: "答案错误",
+        description: "答案不对",
+        status: "rejected" as const,
+        status_label: "不采纳",
+        resolution_kind: null,
+        resolution_label: null,
+        resolution_note: "题干表述明确",
+        student: { id: "student-2", login: "student2@example.com" },
+        resolved_by_login: "admin@example.com",
+        created_at: "2026-12-25T08:00:00Z",
+        resolved_at: "2026-12-25T08:30:00Z",
+        read_at: null,
+      },
+    ],
+    summary: { pending: 1, adopted: 0, rejected: 1, by_type: [] },
+  };
+
+  it("lists feedbacks, shows resolved results and emits actions with note", async () => {
+    const wrapper = mount(ReviewDetailDrawer, {
+      props: {
+        question: {
+          ...reviewQuestion,
+          status: "suspended",
+          visibility: "private",
+          previous_status: "active",
+          previous_visibility: "public",
+        },
+        queue: "revision",
+        mutating: false,
+        error: "",
+        notice: "",
+        feedbacks,
+      },
+    });
+
+    expect(wrapper.text()).toContain("待处理 1 · 已采纳 0 · 不采纳 1");
+    expect(wrapper.text()).toContain("知识点标记有误");
+    expect(wrapper.text()).toContain("student@example.com");
+    expect(wrapper.text()).toContain("主考点应为循环嵌套");
+    expect(wrapper.text()).toMatch(/处理结果：不采纳\s*·\s*题干表述明确/);
+    expect(wrapper.text()).toContain("admin@example.com");
+    expect(wrapper.text()).toContain("恢复原态");
+
+    const noteInput = wrapper.find(
+      'input[aria-label="反馈处理说明 知识点标记有误"]',
+    );
+    await noteInput.setValue(" 已调整考点 ");
+    await wrapper.find('[data-feedback-action="adopt-edit"]').trigger("click");
+    expect(wrapper.emitted("adopt-edit")?.[0]).toEqual([
+      "feedback-1",
+      "已调整考点",
+    ]);
+    await wrapper.find('[data-feedback-action="adopt-knowledge"]').trigger("click");
+    expect(wrapper.emitted("adopt-knowledge")?.[0]).toEqual([
+      "feedback-1",
+      "已调整考点",
+    ]);
+    await wrapper.find('[data-feedback-action="reject"]').trigger("click");
+    expect(wrapper.emitted("reject-feedback")?.[0]).toEqual([
+      "feedback-1",
+      "已调整考点",
+    ]);
+  });
+
+  it("shows feedback loading, empty and error retry states", async () => {
+    const baseProps = {
+      question: reviewQuestion,
+      queue: "pending" as const,
+      mutating: false,
+      error: "",
+      notice: "",
+    };
+    const loading = mount(ReviewDetailDrawer, {
+      props: { ...baseProps, feedbackLoading: true },
+    });
+    expect(loading.text()).toContain("正在加载题目反馈");
+
+    const empty = mount(ReviewDetailDrawer, {
+      props: {
+        ...baseProps,
+        feedbacks: {
+          question_id: "question-1",
+          items: [],
+          summary: { pending: 0, adopted: 0, rejected: 0, by_type: [] },
+        },
+      },
+    });
+    expect(empty.text()).toContain("暂无学生反馈");
+
+    const failed = mount(ReviewDetailDrawer, {
+      props: { ...baseProps, feedbackError: "反馈加载失败" },
+    });
+    expect(failed.find('[role="alert"]').text()).toContain("反馈加载失败");
+    await failed.findAll("button").find((item) => item.text() === "重试")!.trigger("click");
+    expect(failed.emitted("retry-feedbacks")).toHaveLength(1);
+  });
+});
