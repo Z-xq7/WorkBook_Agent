@@ -123,7 +123,7 @@ describe("导出记录页", () => {
     vi.mocked(exportsApi.listWorkbookExports).mockResolvedValue(makePage([]));
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.text()).toContain("还没有导出记录。");
+    expect(wrapper.text()).toContain("还没有导出记录");
     expect(wrapper.find('a[data-to="/preset-papers"]').text()).toContain("去预置练习册");
     expect(wrapper.find('a[data-to="/history"]').text()).toContain("去练习记录");
   });

@@ -242,7 +242,7 @@ onMounted(() => {
                 {{
                   isSubmitting(item.kp_id, option.path)
                     ? "正在创建…"
-                    : "生成 10 道专项练习"
+                    : `生成 10 道专项练习（${PATH_LABELS[option.path]}）`
                 }}
               </button>
               <p v-if="option.applicable" class="helper-copy">

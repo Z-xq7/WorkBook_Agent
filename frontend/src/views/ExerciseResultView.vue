@@ -10,12 +10,15 @@ import {
 } from "@/api/workbookExports";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
+import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 
 const route = useRoute();
 const router = useRouter();
 const result = ref<ExerciseResult | null>(null);
 const error = ref("");
+const errorHint = ref("");
+const loadingResult = ref(false);
 const exportWord = ref(true);
 const exportPdf = ref(true);
 const exporting = ref(false);
@@ -89,16 +92,55 @@ function formatCorrect(answer: Record<string, unknown>): string {
 function formatTime(value: string): string {
   return new Date(value).toLocaleString("zh-CN");
 }
-onMounted(async () => {
-  try { result.value = await getExerciseResult(String(route.params.id)); }
-  catch { error.value = "结果加载失败"; }
+async function loadResult(): Promise<void> {
+  loadingResult.value = true;
+  error.value = "";
+  errorHint.value = "";
+  try {
+    result.value = await getExerciseResult(String(route.params.id));
+  } catch (reason) {
+    result.value = null;
+    error.value = "结果加载失败";
+    if (reason instanceof ApiError && reason.status === 409) {
+      errorHint.value = "这份练习尚未提交，或者结果仍在生成中。请先完成作答并提交整卷，再回来查看结果。";
+    } else if (reason instanceof ApiError && reason.status === 404) {
+      errorHint.value = "未找到这份练习记录，可能已被清理或不属于当前账号。";
+    } else if (reason instanceof ApiError && reason.message) {
+      errorHint.value = reason.message;
+    } else {
+      errorHint.value = "请检查网络连接后重试，若问题持续可返回练习记录稍后再看。";
+    }
+  } finally {
+    loadingResult.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadResult();
 });
 </script>
 
 <template>
   <section class="exercise-workspace">
     <p class="section-label">练习结果</p><h1>作答结果</h1>
-    <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
+    <section v-if="error" class="kb-card result-error-card" role="alert">
+      <span class="result-error-card__mark" aria-hidden="true">!</span>
+      <div class="result-error-card__copy">
+        <h2>{{ error }}</h2>
+        <p>{{ errorHint }}</p>
+      </div>
+      <div class="inline-actions result-error-card__actions">
+        <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
+        <button
+          class="primary-action"
+          type="button"
+          :disabled="loadingResult"
+          @click="loadResult"
+        >
+          {{ loadingResult ? "正在重试…" : "重试" }}
+        </button>
+      </div>
+    </section>
     <template v-if="result">
       <section class="kb-card result-summary">
         <div class="result-ring" aria-hidden="true">
@@ -172,7 +214,7 @@ onMounted(async () => {
       </section>
       <article v-for="item in result.items" :key="item.item_id" class="kb-card result-item" :class="{ 'result-item--wrong': !item.is_correct }">
         <header><span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span><span>第 {{ item.seq }} 题 · 得分 {{ item.score.toFixed(2) }}</span></header>
-        <h2>{{ item.stem }}</h2>
+        <QuestionStem :stem="item.stem" />
         <ol class="ready-question__options"><li v-for="option in item.options" :key="option.key" class="ready-question__option"><span>{{ option.key }}</span><p>{{ option.text }}</p></li></ol>
         <p>你的答案：{{ formatSubmitted(item.submitted_answer) }}</p>
         <p>正确答案：{{ formatCorrect(item.correct_answer) }}</p>

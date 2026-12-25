@@ -14,6 +14,10 @@ const selectedSubjectId = ref("");
 const stats = ref<QuestionStats | null>(null);
 const loading = ref(false);
 const error = ref("");
+const kpQuery = ref("");
+const onlyWithQuestions = ref(false);
+const kpPage = ref(1);
+const KP_PAGE_SIZE = 12;
 let statsSerial = 0;
 let treeSerial = 0;
 
@@ -30,6 +34,26 @@ const maxKnowledgePointCount = computed(() =>
     ...(stats.value?.knowledge_points.map((point) => point.count) ?? []),
   ),
 );
+
+const filteredKnowledgePoints = computed(() => {
+  const keyword = kpQuery.value.trim().toLowerCase();
+  return (stats.value?.knowledge_points ?? []).filter(
+    (point) =>
+      (!onlyWithQuestions.value || point.count > 0) &&
+      (!keyword ||
+        point.name.toLowerCase().includes(keyword) ||
+        point.code.toLowerCase().includes(keyword) ||
+        point.chapter_name.toLowerCase().includes(keyword)),
+  );
+});
+const kpPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredKnowledgePoints.value.length / KP_PAGE_SIZE)),
+);
+const currentKpPage = computed(() => Math.min(kpPage.value, kpPageCount.value));
+const pagedKnowledgePoints = computed(() => {
+  const start = (currentKpPage.value - 1) * KP_PAGE_SIZE;
+  return filteredKnowledgePoints.value.slice(start, start + KP_PAGE_SIZE);
+});
 
 const statusTagClass: Record<string, string> = {
   generating: "sky",
@@ -114,6 +138,9 @@ async function loadSubjects(): Promise<void> {
 function changeSubject(): void {
   error.value = "";
   stats.value = null;
+  kpQuery.value = "";
+  onlyWithQuestions.value = false;
+  kpPage.value = 1;
   if (selectedSubjectId.value) {
     void loadStats(selectedSubjectId.value);
   } else {
@@ -343,35 +370,97 @@ onMounted(() => {
             该课程暂无考点
           </p>
           <template v-else>
-            <ul class="stats-kp-list">
-              <li
-                v-for="point in stats.knowledge_points"
-                :key="point.id"
-                class="stats-kp-row"
-              >
-                <div class="stats-kp-row__main">
-                  <div class="stats-kp-row__title">
-                    <strong>{{ point.name }}</strong>
-                    <code>{{ point.code }}</code>
-                    <span v-if="!point.is_active" class="tag">已停用</span>
-                  </div>
-                  <span class="stats-kp-row__chapter">
-                    {{ point.chapter_name }}
-                  </span>
-                </div>
-                <div class="stats-kp-row__metric">
-                  <span class="stats-kp-row__count">{{ point.count }} 题</span>
-                  <div class="stats-bar stats-bar--thin" aria-hidden="true">
-                    <span
-                      :style="{ width: knowledgePointWidth(point.count) }"
-                    ></span>
-                  </div>
-                </div>
-              </li>
-            </ul>
-            <p class="stats-note">
-              同一题可关联多个考点，考点题目数之和可能大于有效题库总数。
+            <div class="stats-kp-controls">
+              <label class="stats-kp-search">
+                <span class="visually-hidden">搜索考点</span>
+                <input
+                  v-model.trim="kpQuery"
+                  type="search"
+                  name="stats-kp-search"
+                  aria-label="搜索考点"
+                  placeholder="搜索考点名称、编码或章节"
+                  autocomplete="off"
+                  @input="kpPage = 1"
+                />
+              </label>
+              <label class="stats-kp-toggle">
+                <input
+                  v-model="onlyWithQuestions"
+                  type="checkbox"
+                  name="stats-kp-only-with-questions"
+                  @change="kpPage = 1"
+                />
+                <span>只看有题考点</span>
+              </label>
+              <span class="stats-kp-match">
+                筛选后 {{ filteredKnowledgePoints.length }} 个
+              </span>
+            </div>
+            <p
+              v-if="filteredKnowledgePoints.length === 0"
+              class="stats-empty-text stats-kp-no-match"
+            >
+              没有符合条件的考点，可清空关键词或取消“只看有题考点”。
             </p>
+            <template v-else>
+              <ul class="stats-kp-list">
+                <li
+                  v-for="point in pagedKnowledgePoints"
+                  :key="point.id"
+                  class="stats-kp-row"
+                >
+                  <div class="stats-kp-row__main">
+                    <div class="stats-kp-row__title">
+                      <strong>{{ point.name }}</strong>
+                      <code>{{ point.code }}</code>
+                      <span v-if="!point.is_active" class="tag">已停用</span>
+                    </div>
+                    <span class="stats-kp-row__chapter">
+                      {{ point.chapter_name }}
+                    </span>
+                  </div>
+                  <div class="stats-kp-row__metric">
+                    <span class="stats-kp-row__count">{{ point.count }} 题</span>
+                    <div class="stats-bar stats-bar--thin" aria-hidden="true">
+                      <span
+                        :style="{ width: knowledgePointWidth(point.count) }"
+                      ></span>
+                    </div>
+                  </div>
+                </li>
+              </ul>
+              <div
+                v-if="kpPageCount > 1"
+                class="stats-kp-pagination"
+                aria-label="考点列表分页"
+              >
+                <span>
+                  第 {{ currentKpPage }} / {{ kpPageCount }} 页 · 每页
+                  {{ KP_PAGE_SIZE }} 个考点
+                </span>
+                <div class="inline-actions">
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    :disabled="currentKpPage <= 1"
+                    @click="kpPage = currentKpPage - 1"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    :disabled="currentKpPage >= kpPageCount"
+                    @click="kpPage = currentKpPage + 1"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+              <p class="stats-note">
+                同一题可关联多个考点，考点题目数之和可能大于有效题库总数。
+              </p>
+            </template>
           </template>
         </section>
 

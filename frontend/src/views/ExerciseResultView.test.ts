@@ -244,4 +244,42 @@ describe("练习结果页题内提示入口", () => {
     expect(panel).toContain("查看完整讲解");
     wrapper.unmount();
   });
+
+  it("未提交（409）时给出原因说明并可重试恢复", async () => {
+    vi.mocked(exercisesApi.getExerciseResult)
+      .mockRejectedValueOnce(
+        new ApiError(409, "EXERCISE_NOT_SUBMITTED", "练习尚未提交"),
+      )
+      .mockResolvedValueOnce({
+        exercise_id: "exercise-1",
+        subject: { id: "subject-1", code: "python", name: "Python" },
+        correct_count: 1,
+        total: 1,
+        started_at: "2026-12-15T08:00:00Z",
+        submitted_at: "2026-12-15T08:01:00Z",
+        mastery_changes: [],
+        items: [],
+      });
+
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    const alert = wrapper.find(".result-error-card");
+    expect(alert.attributes("role")).toBe("alert");
+    expect(alert.text()).toContain("结果加载失败");
+    expect(alert.text()).toContain("请先完成作答并提交整卷");
+    expect(alert.find("a").text()).toBe("返回练习记录");
+
+    const retry = alert.findAll("button").find((button) => button.text() === "重试");
+    expect(retry).toBeTruthy();
+    await retry!.trigger("click");
+    await flushPromises();
+
+    expect(exercisesApi.getExerciseResult).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".result-error-card").exists()).toBe(false);
+    expect(wrapper.find(".result-summary").exists()).toBe(true);
+    wrapper.unmount();
+  });
 });

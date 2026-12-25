@@ -138,6 +138,11 @@ const leaving = ref(false);
 const homePath = computed(() =>
   auth.user ? homeForRole(auth.user.role) : "/",
 );
+const displayLogin = computed(() => {
+  const login = auth.user?.login ?? "";
+  if (!login) return "";
+  return login.includes("@") ? login.split("@")[0] || login : login;
+});
 
 const navGroups = computed<NavGroup[]>(() => {
   if (!auth.user) {
@@ -202,7 +207,12 @@ async function logout(): Promise<void> {
             <small>个性化练习册</small>
           </span>
         </RouterLink>
-        <nav v-if="auth.user" class="topnav sidebar-nav" aria-label="主导航">
+        <nav
+          v-if="auth.user"
+          class="topnav sidebar-nav"
+          :class="{ 'sidebar-nav--dense': auth.user.role === 'admin' }"
+          aria-label="主导航"
+        >
           <div
             v-for="group in navGroups"
             :key="group.label"
@@ -233,10 +243,10 @@ async function logout(): Promise<void> {
         </nav>
         <div v-if="auth.user" class="account sidebar-user">
           <span class="avatar" aria-hidden="true">{{
-            auth.user.login.slice(0, 1).toUpperCase()
+            displayLogin.slice(0, 1).toUpperCase()
           }}</span>
           <div class="account__identity">
-            <span>{{ auth.user.login }}</span>
+            <span :title="auth.user.login">{{ displayLogin }}</span>
             <span class="tag indigo">{{
               auth.user.role === "admin" ? "管理员" : "学生"
             }}</span>

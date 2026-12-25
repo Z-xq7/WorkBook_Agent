@@ -142,10 +142,44 @@ export const routes: RouteRecordRaw[] = [
   },
 ];
 
+export const ROUTE_TITLES: Record<string, string> = {
+  login: "账号登录",
+  home: "学习首页",
+  generate: "智能出题",
+  assistant: "AI 助手",
+  "model-settings": "模型设置",
+  "workbook-new": "自动组卷",
+  "preset-papers": "预置练习册",
+  "preset-paper-detail": "预置练习册详情",
+  history: "练习记录",
+  feedback: "我的反馈",
+  workbooks: "导出记录",
+  mastery: "分层掌握度",
+  recommendations: "薄弱点推荐",
+  "wrong-review": "错题复习",
+  exercise: "练习作答",
+  "exercise-result": "练习报告",
+  admin: "管理首页",
+  "admin-knowledge": "知识体系",
+  "admin-knowledge-base": "课程知识库",
+  "admin-review": "题目审核",
+  "admin-question-stats": "题库统计",
+  "admin-preset-papers": "预置卷管理",
+  "admin-preset-paper-new": "新建预置卷",
+  "admin-preset-paper-edit": "编排预置卷",
+  "not-found": "页面不存在",
+};
+
 export function createAppRouter(
   history: RouterHistory = createWebHistory(),
 ): Router {
   const router = createRouter({ history, routes });
+  router.afterEach((to) => {
+    if (typeof document === "undefined") return;
+    const key = typeof to.name === "string" ? to.name : "";
+    const title = ROUTE_TITLES[key];
+    document.title = title ? `${title} · 个性化练习册` : "个性化练习册";
+  });
   router.beforeEach(async (to) => {
     const auth = useAuthStore();
     await auth.restore();

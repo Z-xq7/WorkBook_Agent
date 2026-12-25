@@ -146,7 +146,7 @@ async function imported(result: { subject_id: string }): Promise<void> {
   <section class="knowledge-workspace" aria-labelledby="knowledge-title">
     <div class="workspace-title-row">
       <div>
-        <p class="section-label">M2 知识体系</p>
+        <p class="section-label">知识体系</p>
         <h1 id="knowledge-title">管理课程知识图谱</h1>
         <p class="workspace-lead">
           维护课程、章节、考点和先学后练关系。所有结构修改都会留下审计记录。

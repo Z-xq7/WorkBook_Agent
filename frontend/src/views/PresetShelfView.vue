@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
+import EmptyState from "@/components/EmptyState.vue";
+
 import { ApiError } from "@/api/http";
 import { listTree, type KnowledgeTree } from "@/api/knowledge";
 import {
@@ -179,12 +181,16 @@ onMounted(() => {
     </div>
 
     <template v-else-if="data">
-      <div v-if="data.items.length === 0" class="preset-empty">
-        <p class="helper-copy">当前条件下暂无可练预置卷。</p>
+      <EmptyState
+        v-if="data.items.length === 0"
+        class="preset-empty"
+        title="暂无可练的预置卷"
+        description="当前条件下暂无可练预置卷。"
+      >
         <RouterLink class="secondary-action" to="/workbook/new">
           前往自动组卷
         </RouterLink>
-      </div>
+      </EmptyState>
 
       <div v-else class="preset-card-grid">
         <article

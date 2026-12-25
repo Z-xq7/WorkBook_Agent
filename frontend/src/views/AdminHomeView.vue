@@ -6,7 +6,7 @@
     <header class="home-hero">
       <div class="home-hero__copy">
         <p class="section-label">管理空间</p>
-        <h1 id="admin-title">管理后台已就绪</h1>
+        <h1 id="admin-title">管理后台</h1>
         <p class="workspace-lead">
           维护课程知识体系、审核题目、查看题库质量统计并编排预置练习卷。
         </p>

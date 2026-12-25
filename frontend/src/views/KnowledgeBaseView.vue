@@ -134,7 +134,7 @@ function statusLabel(status: DocumentStatus): string {
   <section class="knowledge-base-workspace" aria-labelledby="knowledge-base-title">
     <div class="workspace-title-row">
       <div>
-        <p class="section-label">M3 课程知识库</p>
+        <p class="section-label">课程知识库</p>
         <h1 id="knowledge-base-title">课程知识库</h1>
         <p class="workspace-lead">
           上传课程讲义、考纲与标准答案，在后台完成解析和向量化，并用检索测试台核验证据召回。

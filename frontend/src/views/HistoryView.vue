@@ -81,11 +81,30 @@ onMounted(() => { void load(); });
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
     <div v-if="history" class="history-list">
-      <article v-for="item in history.items" :key="item.id" class="kb-card history-item">
-        <div>
-          <p class="section-label">{{ item.subject.name }} · {{ sourceLabels[item.source] ?? item.source }}</p>
+      <article
+        v-for="item in history.items"
+        :key="item.id"
+        class="kb-card history-item"
+      >
+        <span
+          class="history-item__icon"
+          :class="`history-item__icon--${item.status}`"
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z" />
+            <path d="M8.5 8.5h7M8.5 12h4.5M8.5 15.5l1.5-1.5 1.5 1.5 2.5-2.5" />
+          </svg>
+        </span>
+        <div class="history-item__body">
+          <div class="history-item__head">
+            <p class="section-label">{{ item.subject.name }} · {{ sourceLabels[item.source] ?? item.source }}</p>
+            <span class="history-status" :class="`history-status--${item.status}`">
+              {{ statusLabels[item.status] ?? item.status }}
+            </span>
+          </div>
           <h2>{{ item.status === "submitted" ? `${item.correct_count ?? 0} / ${item.item_count} 正确` : `已答 ${item.answered_count} / ${item.item_count}` }}</h2>
-          <small>{{ statusLabels[item.status] ?? item.status }} · 开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
+          <small>开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
         </div>
         <div v-if="item.status === 'submitted'" class="history-item__actions">
           <RouterLink class="secondary-action" :to="`/exercises/${item.id}/result`">查看结果</RouterLink>

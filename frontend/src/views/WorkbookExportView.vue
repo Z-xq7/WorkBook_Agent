@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
+import EmptyState from "@/components/EmptyState.vue";
+
 import { ApiError } from "@/api/http";
 import {
   downloadWorkbookExportFile,
@@ -189,13 +191,15 @@ onUnmounted(() => {
       </div>
       <p v-if="actionError" class="form-notice" role="alert">{{ actionError }}</p>
 
-      <div v-if="items.length === 0" class="kb-card export-empty">
-        <p class="helper-copy">还没有导出记录。</p>
-        <div class="inline-actions">
-          <RouterLink class="primary-action" to="/preset-papers">去预置练习册</RouterLink>
-          <RouterLink class="secondary-action" to="/history">去练习记录</RouterLink>
-        </div>
-      </div>
+      <EmptyState
+        v-if="items.length === 0"
+        class="kb-card export-empty"
+        title="还没有导出记录"
+        description="双卷导出异步生成。可在预置练习册或练习记录中发起导出，完成后会显示在这里。"
+      >
+        <RouterLink class="primary-action" to="/preset-papers">去预置练习册</RouterLink>
+        <RouterLink class="secondary-action" to="/history">去练习记录</RouterLink>
+      </EmptyState>
 
       <div v-else class="export-list">
         <article v-for="item in items" :key="item.id" class="kb-card export-card">
