@@ -63,8 +63,21 @@ onMounted(() => { void load(); });
 
 <template>
   <section class="exercise-workspace">
-    <p class="section-label">学习记录</p><h1>练习记录</h1>
-    <label class="knowledge-field history-filter"><span>状态筛选</span><select v-model="status" @change="changeStatus"><option value="">全部状态</option><option value="ongoing">作答中</option><option value="submitted">已提交</option><option value="abandoned">已放弃</option></select></label>
+    <div class="workspace-title-row">
+      <div>
+        <p class="section-label">学习记录</p>
+        <h1>练习记录</h1>
+      </div>
+      <label class="knowledge-field history-filter">
+        <span>状态筛选</span>
+        <select v-model="status" @change="changeStatus">
+          <option value="">全部状态</option>
+          <option value="ongoing">作答中</option>
+          <option value="submitted">已提交</option>
+          <option value="abandoned">已放弃</option>
+        </select>
+      </label>
+    </div>
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
     <div v-if="history" class="history-list">

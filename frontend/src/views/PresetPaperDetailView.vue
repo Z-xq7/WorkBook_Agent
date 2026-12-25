@@ -309,6 +309,7 @@ onMounted(() => {
         </div>
       </section>
 
+      <div class="preset-detail__grid">
       <section class="kb-card preset-conditions" aria-labelledby="preset-conditions-title">
         <header class="workspace-section-heading">
           <div>
@@ -403,6 +404,7 @@ onMounted(() => {
           </button>
         </div>
       </section>
+      </div>
 
       <section class="kb-card preset-items-section" aria-labelledby="preset-items-title">
         <header class="workspace-section-heading">
