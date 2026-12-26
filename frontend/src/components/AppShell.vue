@@ -121,16 +121,21 @@ const learningItems: NavItem[] = [
 
 const recordItems: NavItem[] = [
   { to: "/history", label: "练习记录", icon: "history" },
-  { to: "/workbooks", label: "导出记录", icon: "download" },
-  { to: "/mastery", label: "掌握度", icon: "chart" },
-  { to: "/recommendations", label: "薄弱点推荐", icon: "target" },
   { to: "/wrong", label: "错题复习", icon: "retry" },
+  { to: "/mastery", label: "学情报告", icon: "chart" },
 ];
 
-const settingsGroup: NavGroup = {
-  label: "设置",
-  items: [{ to: "/settings/model", label: "模型设置", icon: "sliders" }],
-};
+const studentUtilityItems: NavItem[] = [
+  { to: "/recommendations", label: "薄弱点推荐", icon: "target" },
+  { to: "/workbooks", label: "导出记录", icon: "download" },
+  { to: "/feedback", label: "我的反馈", icon: "feedback" },
+  { to: "/settings/model", label: "模型设置", icon: "sliders" },
+];
+
+const adminUtilityItems: NavItem[] = [
+  { to: "/admin/question-stats", label: "题库统计", icon: "pie" },
+  { to: "/settings/model", label: "模型设置", icon: "sliders" },
+];
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -157,13 +162,9 @@ const navGroups = computed<NavGroup[]>(() => {
           { to: "/admin/knowledge", label: "知识体系", icon: "network" },
           { to: "/admin/knowledge-base", label: "知识库", icon: "bookOpen" },
           { to: "/admin/review", label: "题目审核", icon: "clipboard" },
-          { to: "/admin/question-stats", label: "题库统计", icon: "pie" },
           { to: "/admin/preset-papers", label: "预置卷管理", icon: "stack" },
         ],
       },
-      { label: "学习", items: learningItems },
-      { label: "记录", items: recordItems },
-      settingsGroup,
     ];
   }
   return [
@@ -174,15 +175,13 @@ const navGroups = computed<NavGroup[]>(() => {
         ...learningItems,
       ],
     },
-    {
-      label: "记录",
-      items: [
-        ...recordItems,
-        { to: "/feedback", label: "我的反馈", icon: "feedback" },
-      ],
-    },
-    settingsGroup,
+    { label: "记录", items: recordItems },
   ];
+});
+
+const utilityItems = computed<NavItem[]>(() => {
+  if (!auth.user) return [];
+  return auth.user.role === "admin" ? adminUtilityItems : studentUtilityItems;
 });
 
 async function logout(): Promise<void> {
@@ -210,7 +209,6 @@ async function logout(): Promise<void> {
         <nav
           v-if="auth.user"
           class="topnav sidebar-nav"
-          :class="{ 'sidebar-nav--dense': auth.user.role === 'admin' }"
           aria-label="主导航"
         >
           <div
@@ -225,6 +223,27 @@ async function logout(): Promise<void> {
               :to="item.to"
               :active-class="item.exact ? '' : 'router-link-active'"
               :exact-active-class="'router-link-active'"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path v-for="(d, i) in NAV_ICONS[item.icon]" :key="i" :d="d" />
+              </svg>
+              <span>{{ item.label }}</span>
+            </RouterLink>
+          </div>
+          <div class="sidebar-utilities" aria-label="更多功能">
+            <RouterLink
+              v-for="item in utilityItems"
+              :key="item.to"
+              :to="item.to"
+              class="sidebar-utility"
             >
               <svg
                 aria-hidden="true"

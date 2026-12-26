@@ -441,9 +441,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     page.getByText("题目生成模型：自定义模型 e2e-gen-model"),
   ).toBeVisible();
   await page.goto("/workbook/new");
-  await expect(
-    page.getByText("题目生成模型：自定义模型 e2e-gen-model"),
-  ).toBeVisible();
+  await expect(page.locator(".workbook-offline-badge")).toContainText("不调用模型");
 
   await page.goto("/settings/model");
   await expect(

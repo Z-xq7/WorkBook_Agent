@@ -15,12 +15,12 @@ describe("管理首页", () => {
         },
       },
     });
-    expect(wrapper.get("h1").text()).toBe("管理后台");
+    expect(wrapper.get("h1").text()).toBe("管理首页");
     expect(wrapper.find('a[data-to="/admin/question-stats"]').text()).toBe(
       "查看题库统计",
     );
     expect(wrapper.find('a[data-to="/admin/review"]').text()).toBe(
-      "进入审核队列",
+      "进入审核队列 →",
     );
     expect(wrapper.find('a[data-to="/admin/knowledge"]').exists()).toBe(true);
     expect(wrapper.find('a[data-to="/admin/preset-papers"]').exists()).toBe(

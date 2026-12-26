@@ -293,16 +293,15 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await page.getByRole("link", { name: "进入预置卷管理" }).click();
   await expect(page).toHaveURL(/\/admin\/preset-papers$/);
   await expect(
-    page.getByRole("heading", { name: "预置练习册管理", exact: true }),
+    page.getByRole("heading", { name: "预置卷管理", exact: true }),
   ).toBeVisible();
 
   await page
     .getByRole("link", { name: "新建预置卷", exact: true })
-    .first()
     .click();
   await expect(page).toHaveURL(/\/admin\/preset-papers\/new$/);
   await expect(
-    page.getByRole("heading", { name: "新建预置卷", exact: true }),
+    page.getByRole("heading", { name: "预置卷编排", exact: true }),
   ).toBeVisible();
 
   await expect(
@@ -430,7 +429,7 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await page.getByRole("link", { name: "返回列表", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/preset-papers$/);
   await expect(
-    page.getByRole("heading", { name: "预置练习册管理", exact: true }),
+    page.getByRole("heading", { name: "预置卷管理", exact: true }),
   ).toBeVisible();
   await expect(
     page.locator(`#preset-admin-subject option[value="${scope.subjectId}"]`),
@@ -482,13 +481,10 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: /欢迎回来/ })).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "从成套预置卷开始，秒开练习" }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: "进入预置书架" }).click();
+  await page.getByRole("link", { name: "挑选一套练习" }).click();
   await expect(page).toHaveURL(/\/preset-papers$/);
   await expect(
-    page.getByRole("heading", { name: "预置练习册书架", exact: true }),
+    page.getByRole("heading", { name: "预置练习册", exact: true }),
   ).toBeVisible();
 
   await expect(
@@ -521,7 +517,10 @@ test("administrator publishes a preset paper and a student finishes it with appe
       response.request().method() === "GET" &&
       new URL(response.url()).searchParams.get("kind") === "type_drill",
   );
-  await page.locator("#preset-filter-kind").selectOption("type_drill");
+  await page
+    .locator(".preset-kind-tabs")
+    .getByRole("tab", { name: "题型专练", exact: true })
+    .click();
   await kindListResponse;
   await expect(shelfCard).toHaveCount(1);
 
@@ -531,7 +530,7 @@ test("administrator publishes a preset paper and a student finishes it with appe
       response.request().method() === "GET" &&
       new URL(response.url()).searchParams.get("difficulty") === "basic",
   );
-  await page.locator("#preset-filter-difficulty").selectOption("basic");
+  await page.locator(".preset-difficulty-chips").getByRole("button", { name: "基础", exact: true }).click();
   await difficultyListResponse;
   await expect(shelfCard).toHaveCount(1);
 
@@ -725,3 +724,6 @@ test("administrator publishes a preset paper and a student finishes it with appe
     completedCard.getByRole("link", { name: "查看详情", exact: true }),
   ).toBeVisible();
 });
+
+
+

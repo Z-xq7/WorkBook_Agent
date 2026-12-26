@@ -279,13 +279,14 @@ onMounted(() => {
           <div>
             <dt>范围</dt>
             <dd v-if="detail.scope.chapter || detail.scope.knowledge_points.length > 0" class="preset-scope-list">
-              <span v-if="detail.scope.chapter" class="tag">
+              <span v-if="detail.scope.chapter" class="tag" :title="detail.scope.chapter.name">
                 {{ detail.scope.chapter.name }}
               </span>
               <span
                 v-for="point in detail.scope.knowledge_points"
                 :key="point.id"
                 class="tag sky"
+                :title="`${point.name}（${point.code}）`"
               >
                 {{ point.name }}（{{ point.code }}）
               </span>

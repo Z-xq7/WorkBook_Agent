@@ -65,6 +65,10 @@ const ui = reactive<Record<ModelScope, ScopeUi>>({
   generation: emptyUi(),
   assistant: emptyUi(),
 });
+const showKey = reactive<Record<ModelScope, boolean>>({
+  generation: false,
+  assistant: false,
+});
 
 function errorMessage(reason: unknown, fallback: string): string {
   return reason instanceof ApiError && reason.message ? reason.message : fallback;
@@ -214,12 +218,18 @@ onMounted(() => {
 
 <template>
   <section class="workspace-view model-settings-view" aria-labelledby="model-settings-title">
-    <p class="section-label">个人配置</p>
-    <h1 id="model-settings-title">模型设置</h1>
-    <p class="workspace-lead">
-      题目生成与 AI 助手可分别选择平台默认模型，或启用你自己的 OpenAI 兼容模型接口。
-      每个作用域的配置独立生效，保存后立即用于下一次任务。
-    </p>
+    <div class="workspace-title-row">
+      <div>
+        <h1 id="model-settings-title">模型设置</h1>
+        <p class="workspace-lead">
+          为题目生成与 AI 助手分别选择平台默认模型，或使用你自己的 OpenAI 兼容接口。
+        </p>
+      </div>
+      <div class="title-actions">
+        <RouterLink class="secondary-action" to="/assistant">返回 AI 助手</RouterLink>
+        <RouterLink class="primary-link" to="/generate">前往智能出题</RouterLink>
+      </div>
+    </div>
 
     <p v-if="loading" class="model-settings__loading" role="status">正在加载模型设置…</p>
     <div v-else-if="loadError" class="model-settings__load-error">
@@ -229,12 +239,18 @@ onMounted(() => {
     <template v-else-if="scopes">
       <section class="model-overview" aria-label="当前生效模型">
         <div class="model-overview__item">
-          <span class="model-overview__label">题目生成</span>
+          <span class="model-overview__label">当前生效 · 题目生成</span>
           <strong>{{ summary(scopes.generation) }}</strong>
+          <span class="model-overview__status" :class="{ 'model-overview__status--custom': scopes.generation.effective === 'custom' }">
+            {{ scopes.generation.effective === "custom" ? "已启用" : "平台默认" }}
+          </span>
         </div>
         <div class="model-overview__item">
-          <span class="model-overview__label">AI 助手</span>
+          <span class="model-overview__label">当前生效 · AI 助手</span>
           <strong>{{ summary(scopes.assistant) }}</strong>
+          <span class="model-overview__status" :class="{ 'model-overview__status--custom': scopes.assistant.effective === 'custom' }">
+            {{ scopes.assistant.effective === "custom" ? "已启用" : "平台默认" }}
+          </span>
         </div>
       </section>
 
@@ -260,7 +276,8 @@ onMounted(() => {
           </header>
 
           <p class="model-settings-card__current">
-            当前生效：<span
+            <span class="model-settings-card__current-label">当前模型</span>
+            <span
               class="tag"
               :class="scopes[scope].effective === 'custom' ? 'indigo' : ''"
             >{{ summary(scopes[scope]) }}</span>
@@ -321,15 +338,31 @@ onMounted(() => {
 
             <div class="field">
               <label :for="`model-key-${scope}`">API Key</label>
-              <input
-                :id="`model-key-${scope}`"
-                v-model="forms[scope].api_key"
-                type="password"
-                autocomplete="new-password"
-                :placeholder="keyPlaceholder(scopes[scope])"
-                :aria-invalid="ui[scope].fieldError === 'api_key'"
-                :disabled="ui[scope].saving || ui[scope].clearing"
-              />
+              <div class="model-key-input">
+                <input
+                  :id="`model-key-${scope}`"
+                  v-model="forms[scope].api_key"
+                  :type="showKey[scope] ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  :placeholder="keyPlaceholder(scopes[scope])"
+                  :aria-invalid="ui[scope].fieldError === 'api_key'"
+                  :disabled="ui[scope].saving || ui[scope].clearing"
+                />
+                <button
+                  class="model-key-toggle"
+                  type="button"
+                  :aria-label="showKey[scope] ? '隐藏密钥' : '显示密钥'"
+                  :aria-pressed="showKey[scope]"
+                  :disabled="ui[scope].saving || ui[scope].clearing"
+                  @click="showKey[scope] = !showKey[scope]"
+                >
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z" />
+                    <circle cx="12" cy="12" r="2.8" />
+                    <path v-if="!showKey[scope]" d="m4.5 4.5 15 15" />
+                  </svg>
+                </button>
+              </div>
               <p class="field-hint">
                 {{ keyHint(scopes[scope]) }}。密钥仅加密保存在服务端，不向页面回显。
               </p>
@@ -401,10 +434,9 @@ onMounted(() => {
           <li>Embedding 始终使用平台固定模型，不受自定义模型配置影响。</li>
           <li>密钥保存后不再回显；需要更换时直接输入新密钥并保存。</li>
         </ul>
-        <div class="model-settings-note__links">
-          <RouterLink class="secondary-action" to="/assistant">返回 AI 助手</RouterLink>
-          <RouterLink class="secondary-action" to="/generate">前往智能出题</RouterLink>
-        </div>
+        <p class="field-hint">
+          仅支持 HTTPS 公网地址；密钥保存后不回显。Embedding 始终使用平台固定模型。
+        </p>
       </section>
     </template>
   </section>

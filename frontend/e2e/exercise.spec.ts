@@ -72,7 +72,7 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
   await expect(page.locator(".result-summary")).toContainText("1 / 5");
   await expect(page.locator(".mastery-changes")).toContainText("本次掌握度变化");
   await page.goto("/mastery");
-  await expect(page.getByRole("heading", { name: "分层掌握度" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "学情报告" })).toBeVisible();
   const masteryCard = page.locator(".mastery-card").filter({ hasText: `作答循环-${suffix}` });
   await expect(masteryCard).toBeVisible();
   await masteryCard.getByRole("button", { name: "查看历史" }).click();
@@ -85,3 +85,4 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
   await expect(historyItem).toHaveCount(1);
   await expect(historyItem).toContainText("1 / 5");
 });
+

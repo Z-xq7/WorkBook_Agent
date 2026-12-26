@@ -340,7 +340,7 @@ describe("预置卷编排页", () => {
     const wrapper = mountView();
     await flushPromises();
 
-    expect(wrapper.find("h1").text()).toBe("新建预置卷");
+    expect(wrapper.find("h1").text()).toBe("预置卷编排");
     expect(wrapper.text()).toContain("保存草稿后由系统校验。");
     expect(
       (wrapper.find("#preset-target-count").element as HTMLInputElement).value,
@@ -745,7 +745,7 @@ describe("预置卷编排页", () => {
     const wrapper = mountView();
     await flushPromises();
 
-    expect(wrapper.find("h1").text()).toBe("编辑预置卷");
+    expect(wrapper.find("h1").text()).toBe("预置卷编排");
     expect(wrapper.text()).toContain("循环结构专项");
     expect(
       (wrapper.find("#preset-title").element as HTMLInputElement).value,
@@ -1065,3 +1065,4 @@ describe("预置卷编排页", () => {
     ).toBe("循环结构专项");
   });
 });
+

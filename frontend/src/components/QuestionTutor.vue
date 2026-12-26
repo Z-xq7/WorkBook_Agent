@@ -344,6 +344,7 @@ async function submitAsk(): Promise<void> {
       :aria-controls="panelId"
       @click="toggle"
     >
+      <span class="question-tutor__kicker">本题提示</span>
       <span>题内提示与追问</span>
       <span class="question-tutor__toggle-hint">
         {{ expanded ? "收起" : "展开" }}

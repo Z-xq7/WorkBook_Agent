@@ -483,27 +483,29 @@ onMounted(() => {
         <p class="section-label">错题与间隔复习</p>
         <h1 id="wrong-review-title">错题复习</h1>
         <p class="workspace-lead">
-          按 1、3、7、15 天节奏推进；复习答错会回到第 1 天，连续两次答对后标记为已掌握。
+          按复习计划回看错题，把每一道错题真正弄懂。
         </p>
       </div>
     </div>
 
     <section class="wrong-review-hero" aria-label="今日复习概览">
-      <div class="wrong-review-hero__count" aria-hidden="true">
-        <strong>{{ todayCount ?? "…" }}</strong>
-        <span>今日到期</span>
-      </div>
       <div class="wrong-review-hero__copy">
-        <p class="section-label">今日安排</p>
-        <h2>
-          {{ todayCount === 0 ? "今天的复习已经完成" : "先复习到期错题，再继续新练习" }}
-        </h2>
         <p>
-          每题提交后会立即显示对错、标准答案、解析与掌握度变化，并给出下一轮日期。
+          按 1、3、7、15 天间隔推进，复习答错回到第 1 天，连续两次答对后标记为已掌握。
         </p>
       </div>
+      <div class="wrong-review-hero__stats">
+        <div>
+          <strong>{{ todayCount ?? "…" }}</strong>
+          <span>今日待复习</span>
+        </div>
+        <div>
+          <strong>{{ wrongTotal }}</strong>
+          <span>错题本记录</span>
+        </div>
+      </div>
       <button class="primary-action" type="button" @click="switchTab('today')">
-        {{ todayCount ? `开始复习（${todayCount} 题）` : "查看今日复习" }}
+        {{ todayCount ? `开始今日复习（${todayCount} 题）→` : "查看今日复习 →" }}
       </button>
     </section>
 

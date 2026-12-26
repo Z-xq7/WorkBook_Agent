@@ -9,6 +9,7 @@ const auth = useAuthStore();
 const router = useRouter();
 const form = reactive({ login: "", password: "" });
 const errorSummary = ref<HTMLElement | null>(null);
+const showPassword = ref(false);
 const hasNotice = computed(() => auth.notice.length > 0);
 
 async function submit(): Promise<void> {
@@ -41,7 +42,7 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="auth-hero-copy">
-          <p class="auth-hero-slogan">让每一次练习，<br />都更懂你</p>
+          <p class="auth-hero-slogan">让每一次练习，都更懂你</p>
           <p class="auth-hero-sub">
             基于大语言模型的个性化练习册系统<br />
             智能出题 · 自动组卷 · 学情追踪
@@ -104,7 +105,7 @@ async function submit(): Promise<void> {
       <main class="auth-card" aria-labelledby="login-card-title">
         <header class="auth-hero">
           <h2 id="login-card-title">登录</h2>
-          <p>使用管理员创建的账号登录，继续你的针对性练习</p>
+          <p>使用学号或邮箱进入你的学习空间，继续个性化练习</p>
         </header>
 
         <form novalidate @submit.prevent="submit">
@@ -121,8 +122,8 @@ async function submit(): Promise<void> {
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-                <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
-                <path d="M4.5 20c.8-3.4 3.8-5.2 7.5-5.2s6.7 1.8 7.5 5.2" />
+                <rect x="3" y="5.5" width="18" height="13" rx="2.5" />
+                <path d="M4 7.5l8 5.5 8-5.5" />
               </svg>
               <input
                 id="login"
@@ -158,7 +159,7 @@ async function submit(): Promise<void> {
                 id="password"
                 v-model="form.password"
                 name="password"
-                type="password"
+                :type="showPassword ? 'text' : 'password'"
                 autocomplete="current-password"
                 placeholder="请输入密码"
                 :aria-invalid="hasNotice"
@@ -166,6 +167,27 @@ async function submit(): Promise<void> {
                 :disabled="auth.isSubmitting"
                 required
               />
+              <button
+                class="auth-password-toggle"
+                type="button"
+                :aria-label="showPassword ? '隐藏口令' : '显示口令'"
+                :aria-pressed="showPassword"
+                @click="showPassword = !showPassword"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z" />
+                  <circle cx="12" cy="12" r="2.8" />
+                  <path v-if="!showPassword" d="m4.5 4.5 15 15" />
+                </svg>
+              </button>
             </div>
           </div>
 
@@ -187,12 +209,12 @@ async function submit(): Promise<void> {
             :loading="auth.isSubmitting"
             :disabled="auth.isSubmitting"
           >
-            {{ auth.isSubmitting ? "正在验证账号" : "登录" }}
+            {{ auth.isSubmitting ? "正在验证账号" : "登录" }}<span v-if="!auth.isSubmitting" class="login-submit__arrow" aria-hidden="true">→</span>
           </el-button>
         </form>
 
         <p class="auth-foot">
-          使用管理员创建的账号登录 · 个人学习记录仅当前账号可见
+          还没有账号？请联系任课教师或管理员开通
         </p>
       </main>
     </div>

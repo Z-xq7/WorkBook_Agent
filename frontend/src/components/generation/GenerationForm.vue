@@ -192,10 +192,8 @@ function submit(): void {
   <section class="generation-card generation-form-card" aria-labelledby="generation-form-title">
     <header class="workspace-section-heading">
       <div>
-        <p class="section-label">生成条件</p>
         <h2 id="generation-form-title">选择练习范围</h2>
       </div>
-      <span class="tag indigo">五种客观题</span>
     </header>
 
     <p v-if="loading" class="loading-line" aria-live="polite">正在加载课程与考点…</p>
@@ -384,6 +382,47 @@ function submit(): void {
         {{ creating ? "正在创建…" : "生成练习" }}
       </button>
       <p class="helper-copy">系统会逐题生成并校验，通过后立即展示题目。</p>
+
+      <aside class="generation-summary" aria-label="本次出题概览">
+        <h3>本次出题概览</h3>
+        <dl class="generation-summary__stats">
+          <div>
+            <dt>课程</dt>
+            <dd>{{ subjects.find((subject) => subject.id === selectedSubjectId)?.name ?? "未选择" }}</dd>
+          </div>
+          <div>
+            <dt>考点</dt>
+            <dd>{{ selectedPointIds.length }} 个</dd>
+          </div>
+          <div>
+            <dt>题量</dt>
+            <dd>{{ totalCount }} 题</dd>
+          </div>
+          <div>
+            <dt>难度</dt>
+            <dd>
+              {{
+                selectedDifficulty === "auto"
+                  ? "自动"
+                  : selectedDifficulty === "basic"
+                    ? "基础"
+                    : selectedDifficulty === "intermediate"
+                      ? "提高"
+                      : "进阶"
+              }}
+            </dd>
+          </div>
+        </dl>
+        <div class="generation-summary__types">
+          <span v-for="type in OBJECTIVE_QUESTION_TYPES" :key="type">
+            {{ QUESTION_TYPE_LABELS[type] }}
+            <strong>{{ selectedCounts[type] || 0 }}</strong>
+          </span>
+        </div>
+        <p class="generation-summary__note">
+          生成后会自动逐题校验，通过后立即展示题目，可逐题审核再加入练习。
+        </p>
+      </aside>
     </form>
   </section>
 </template>

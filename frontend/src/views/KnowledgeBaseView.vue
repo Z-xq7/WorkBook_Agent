@@ -134,21 +134,16 @@ function statusLabel(status: DocumentStatus): string {
   <section class="knowledge-base-workspace" aria-labelledby="knowledge-base-title">
     <div class="workspace-title-row">
       <div>
-        <p class="section-label">课程知识库</p>
         <h1 id="knowledge-base-title">课程知识库</h1>
         <p class="workspace-lead">
-          上传课程讲义、考纲与标准答案，在后台完成解析和向量化，并用检索测试台核验证据召回。
+          管理课程资料，在后台完成解析与向量化，并用检索测试台核验证据召回。
         </p>
-      </div>
-      <div class="title-actions">
-        <button class="primary-action" type="button" @click="uploadOpen = true">
-          上传资料
-        </button>
       </div>
     </div>
 
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
 
+    <div class="kb-layout">
     <section class="kb-card kb-documents" aria-labelledby="kb-documents-title">
       <div class="workspace-section-heading">
         <div>
@@ -245,6 +240,28 @@ function statusLabel(status: DocumentStatus): string {
         @disable="disable"
       />
     </section>
+
+    <aside class="kb-card kb-upload-panel" aria-labelledby="kb-upload-title">
+      <span class="kb-upload-panel__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V5" /><path d="m8 8.5 4-4 4 4" /><path d="M4.5 15.5v3A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3" />
+        </svg>
+      </span>
+      <h2 id="kb-upload-title">上传新资料</h2>
+      <p class="helper-copy">
+        支持 PDF、Word、Markdown、TXT 等格式。上传后自动解析、切分片段并生成向量索引。
+      </p>
+      <button class="primary-action kb-upload-panel__btn" type="button" @click="uploadOpen = true">
+        上传资料
+      </button>
+      <ol class="kb-upload-steps">
+        <li><span>1</span>上传并选择所属课程与章节</li>
+        <li><span>2</span>后台解析内容并完成向量化</li>
+        <li><span>3</span>完成后即可在出题中检索引用</li>
+      </ol>
+      <p class="kb-upload-panel__note">已停用或处理失败的资料不会参与出题检索。</p>
+    </aside>
+    </div>
 
     <RetrievalWorkbench
       :tree="store.tree"
