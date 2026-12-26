@@ -20,6 +20,7 @@ from app.interfaces.http import (
     generation,
     knowledge,
     knowledge_base,
+    learning_report,
     mastery,
     model_settings,
     preset_papers,
@@ -106,6 +107,7 @@ def create_app(
     app.include_router(exercises.router, prefix="/api/v1")
     app.include_router(review.router, prefix="/api/v1")
     app.include_router(mastery.router, prefix="/api/v1")
+    app.include_router(learning_report.router, prefix="/api/v1")
     app.include_router(recommendations.router, prefix="/api/v1")
     app.include_router(workbooks.router, prefix="/api/v1")
     app.include_router(workbook_exports.router, prefix="/api/v1")

@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { getMasteryHistory, getMasteryOverview, type MasteryHistory, type MasteryOverview } from "@/api/mastery";
+import { RouterLink } from "vue-router";
+import {
+  getLearningReport,
+  getMasteryHistory,
+  getMasteryOverview,
+  type LearningReport,
+  type LearningReportDays,
+  type LearningTrendPoint,
+  type MasteryHistory,
+  type MasteryOverview,
+} from "@/api/mastery";
 import { ApiError } from "@/api/http";
 import { bloomLabel } from "@/utils/displayLabels";
 
@@ -20,8 +30,29 @@ interface ChapterCard {
   answered: number;
   levels: LevelSummary[];
 }
+interface ChartPoint {
+  index: number;
+  date: string;
+  answered: number;
+  correct: number;
+  rate: number;
+  x: number;
+  y: number;
+  summary: string;
+}
+interface ChartTick {
+  index: number;
+  x: number;
+  label: string;
+}
 
 const BLOOM_ORDER = ["remember", "understand", "apply", "analyze"];
+const CHART = { width: 640, height: 190, left: 44, right: 16, top: 16, bottom: 30 };
+const CHART_PLOT_WIDTH = CHART.width - CHART.left - CHART.right;
+const CHART_PLOT_HEIGHT = CHART.height - CHART.top - CHART.bottom;
+const CHART_GRID_RATES = [0, 0.25, 0.5, 0.75, 1];
+const LONG_TREND_TICKS = [0, 7, 14, 21, 29];
+
 const overview = ref<MasteryOverview | null>(null);
 const selectedSubject = ref("");
 const onlyCandidates = ref(false);
@@ -32,6 +63,11 @@ const history = ref<MasteryHistory | null>(null);
 const historyChapter = ref<ChapterCard | null>(null);
 const historyError = ref("");
 const historyLoading = ref(false);
+const report = ref<LearningReport | null>(null);
+const reportDays = ref<LearningReportDays>(30);
+const reportLoading = ref(true);
+const reportError = ref("");
+let reportSerial = 0;
 
 const subjectOptions = computed(() => overview.value?.subjects ?? []);
 const allPoints = computed<Point[]>(() =>
@@ -151,12 +187,128 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function percentOrDash(value: number | null): string {
+  return value === null ? "—" : percent(value);
+}
+
+function deviationText(value: number | null): string {
+  return value === null ? "—" : value.toFixed(2);
+}
+
+const trendPoints = computed<LearningTrendPoint[]>(
+  () => report.value?.trend.points ?? [],
+);
+const trendHasData = computed(() =>
+  trendPoints.value.some((point) => point.answered > 0),
+);
+const trendDataPoints = computed(() =>
+  trendPoints.value.filter((point) => point.answered > 0),
+);
+const trendSummary = computed(() => {
+  const current = report.value;
+  if (!current || !trendHasData.value) {
+    return `近 ${current?.scope.days ?? reportDays.value} 天还没有作答记录`;
+  }
+  return `近 ${current.scope.days} 天作答 ${current.summary.window_answered} 题，正确率 ${percentOrDash(current.summary.window_correct_rate)}`;
+});
+const trendAriaLabel = computed(() => {
+  const current = report.value;
+  if (!current) return "正确率趋势";
+  if (!trendHasData.value) {
+    return `近 ${current.scope.days} 天正确率趋势：暂无作答记录`;
+  }
+  return `近 ${current.scope.days} 天正确率趋势：作答 ${current.summary.window_answered} 题，正确率 ${percentOrDash(current.summary.window_correct_rate)}`;
+});
+
+function chartX(index: number, total: number): number {
+  if (total <= 1) return CHART.left + CHART_PLOT_WIDTH / 2;
+  return CHART.left + (index * CHART_PLOT_WIDTH) / (total - 1);
+}
+
+function chartY(rate: number): number {
+  return CHART.top + (1 - rate) * CHART_PLOT_HEIGHT;
+}
+
+const chartGridLines = CHART_GRID_RATES.map((rate) => ({
+  rate,
+  label: `${Math.round(rate * 100)}%`,
+  y: Number(chartY(rate).toFixed(1)),
+}));
+const chartPoints = computed<ChartPoint[]>(() => {
+  const points = trendPoints.value;
+  return points.flatMap((point, index) => {
+    if (point.answered === 0 || point.correct_rate === null) return [];
+    const rate = point.correct_rate;
+    return [
+      {
+        index,
+        date: point.date,
+        answered: point.answered,
+        correct: point.correct,
+        rate,
+        x: Number(chartX(index, points.length).toFixed(1)),
+        y: Number(chartY(rate).toFixed(1)),
+        summary: `${point.date}：作答 ${point.answered} 题，正确率 ${percent(rate)}`,
+      },
+    ];
+  });
+});
+const chartPolyline = computed(() =>
+  chartPoints.value.map((point) => `${point.x},${point.y}`).join(" "),
+);
+const chartTicks = computed<ChartTick[]>(() => {
+  const points = trendPoints.value;
+  if (points.length === 0) return [];
+  const indexes =
+    points.length <= 10
+      ? points.map((_, index) => index)
+      : LONG_TREND_TICKS.filter((index) => index < points.length);
+  return indexes.map((index) => ({
+    index,
+    x: Number(chartX(index, points.length).toFixed(1)),
+    label: points[index].date.slice(5),
+  }));
+});
+const calibrationHasSample = computed(
+  () => (report.value?.difficulty_calibration.sample_count ?? 0) > 0,
+);
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try { overview.value = await getMasteryOverview(); }
   catch (reason) { error.value = reason instanceof ApiError ? reason.message : "掌握度加载失败"; }
   finally { loading.value = false; }
+}
+
+async function loadReport(): Promise<void> {
+  const serial = ++reportSerial;
+  const days = reportDays.value;
+  const subjectId = selectedSubject.value || undefined;
+  reportLoading.value = true;
+  reportError.value = "";
+  report.value = null;
+  try {
+    const result = await getLearningReport(days, subjectId);
+    if (serial !== reportSerial) return;
+    report.value = result;
+  } catch (reason) {
+    if (serial !== reportSerial) return;
+    reportError.value =
+      reason instanceof ApiError ? reason.message : "学情看板加载失败，请稍后重试";
+  } finally {
+    if (serial === reportSerial) reportLoading.value = false;
+  }
+}
+
+function selectReportDays(days: LearningReportDays): void {
+  if (reportDays.value === days) return;
+  reportDays.value = days;
+  void loadReport();
+}
+
+function onSubjectChange(): void {
+  void loadReport();
 }
 
 function closeHistory(): void {
@@ -190,7 +342,10 @@ async function openHistory(card: ChapterCard): Promise<void> {
   }
 }
 
-onMounted(() => { void load(); });
+onMounted(() => {
+  void load();
+  void loadReport();
+});
 </script>
 
 <template>
@@ -201,6 +356,216 @@ onMounted(() => { void load(); });
         <p class="workspace-lead">按章节与认知层次，查看你的真实掌握情况。</p>
       </div>
     </header>
+
+    <section class="learning-board" aria-labelledby="learning-board-title">
+      <header class="learning-board__head">
+        <div>
+          <p class="section-label">学情看板</p>
+          <h2 id="learning-board-title">学习总览</h2>
+          <p class="helper-copy">按当前课程范围统计，数据来自你的真实作答记录。</p>
+        </div>
+        <div class="learning-board__controls">
+          <label class="learning-course">
+            <span class="visually-hidden">选择课程</span>
+            <select
+              v-model="selectedSubject"
+              aria-label="选择课程"
+              @change="onSubjectChange"
+            >
+              <option value="">全部课程</option>
+              <option v-for="subject in subjectOptions" :key="subject.id" :value="subject.id">
+                {{ subject.name }}
+              </option>
+            </select>
+          </label>
+          <div class="learning-range" role="group" aria-label="趋势时间范围">
+            <button
+              class="learning-range__btn"
+              :class="{ 'is-active': reportDays === 7 }"
+              type="button"
+              :aria-pressed="reportDays === 7"
+              :disabled="reportLoading"
+              @click="selectReportDays(7)"
+            >
+              近 7 天
+            </button>
+            <button
+              class="learning-range__btn"
+              :class="{ 'is-active': reportDays === 30 }"
+              type="button"
+              :aria-pressed="reportDays === 30"
+              :disabled="reportLoading"
+              @click="selectReportDays(30)"
+            >
+              近 30 天
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <p v-if="reportLoading" class="loading-line">正在加载学情看板…</p>
+      <div v-else-if="reportError" class="learning-board__error">
+        <p class="form-notice" role="alert">{{ reportError }}</p>
+        <button class="secondary-action" type="button" @click="loadReport()">重试</button>
+      </div>
+
+      <div v-else-if="report" class="learning-board__body">
+        <div class="learning-metrics">
+          <article class="kb-card learning-metric">
+            <span class="learning-metric__label">练习天数</span>
+            <strong>{{ report.summary.practice_days }}<small> 天</small></strong>
+            <p class="helper-copy">有正式作答的累计天数</p>
+          </article>
+          <article class="kb-card learning-metric">
+            <span class="learning-metric__label">累计作答</span>
+            <strong>{{ report.summary.total_answered }}<small> 题</small></strong>
+            <p class="helper-copy">
+              {{
+                report.summary.overall_correct_rate === null
+                  ? "暂无作答"
+                  : `累计正确率 ${percent(report.summary.overall_correct_rate)}`
+              }}
+            </p>
+          </article>
+          <article class="kb-card learning-metric">
+            <span class="learning-metric__label">近 {{ report.scope.days }} 天正确率</span>
+            <strong>{{ percentOrDash(report.summary.window_correct_rate) }}</strong>
+            <p class="helper-copy">
+              近 {{ report.scope.days }} 天作答 {{ report.summary.window_answered }} 题
+            </p>
+          </article>
+          <article class="kb-card learning-metric">
+            <span class="learning-metric__label">错题消化率</span>
+            <strong>{{ percentOrDash(report.wrong_digestion.rate) }}</strong>
+            <p v-if="report.wrong_digestion.total > 0" class="helper-copy">
+              已掌握 {{ report.wrong_digestion.mastered }} · 待复习
+              {{ report.wrong_digestion.active }} · 已移除
+              {{ report.wrong_digestion.removed }}（不计入）
+            </p>
+            <p v-else class="helper-copy">暂无错题</p>
+          </article>
+        </div>
+
+        <div class="learning-board__grid">
+          <article class="kb-card learning-trend">
+            <header class="learning-card__head">
+              <div>
+                <h3>正确率趋势</h3>
+                <p class="helper-copy">{{ trendSummary }}</p>
+              </div>
+            </header>
+            <div v-if="trendHasData" class="learning-trend__chart">
+              <svg
+                class="learning-trend__svg"
+                :viewBox="`0 0 ${CHART.width} ${CHART.height}`"
+                role="img"
+                :aria-label="trendAriaLabel"
+              >
+                <g class="learning-trend__grid">
+                  <template v-for="line in chartGridLines" :key="line.rate">
+                    <line
+                      :x1="CHART.left"
+                      :x2="CHART.width - CHART.right"
+                      :y1="line.y"
+                      :y2="line.y"
+                    />
+                    <text
+                      :x="CHART.left - 8"
+                      :y="line.y + 4"
+                      text-anchor="end"
+                    >
+                      {{ line.label }}
+                    </text>
+                  </template>
+                </g>
+                <g class="learning-trend__axis">
+                  <text
+                    v-for="tick in chartTicks"
+                    :key="tick.index"
+                    :x="tick.x"
+                    :y="CHART.height - 10"
+                    text-anchor="middle"
+                  >
+                    {{ tick.label }}
+                  </text>
+                </g>
+                <polyline
+                  v-if="chartPoints.length > 1"
+                  class="learning-trend__line"
+                  :points="chartPolyline"
+                />
+                <g class="learning-trend__points">
+                  <circle
+                    v-for="point in chartPoints"
+                    :key="point.index"
+                    :cx="point.x"
+                    :cy="point.y"
+                    r="4"
+                  >
+                    <title>{{ point.summary }}</title>
+                  </circle>
+                </g>
+              </svg>
+              <ol class="visually-hidden">
+                <li v-for="point in trendDataPoints" :key="point.date">
+                  {{ point.date }}：作答 {{ point.answered }} 题，正确率
+                  {{ percentOrDash(point.correct_rate) }}，正确 {{ point.correct }} 题
+                </li>
+              </ol>
+            </div>
+            <p v-else class="helper-copy learning-empty">
+              近 {{ report.scope.days }} 天还没有作答记录
+            </p>
+          </article>
+
+          <div class="learning-side">
+            <article class="kb-card learning-calibration">
+              <header class="learning-card__head">
+                <h3>难度标定偏差 <span class="tag">内部观测</span></h3>
+              </header>
+              <p v-if="calibrationHasSample" class="helper-copy">
+                平均绝对偏差 {{ deviationText(report.difficulty_calibration.mean_abs_deviation) }}（参考目标 ≤ 0.15）·
+                样本 {{ report.difficulty_calibration.sample_count }} 题
+              </p>
+              <p v-else class="helper-copy">暂无作答样本</p>
+              <ul class="learning-calibration__tiers">
+                <li v-for="tier in report.difficulty_calibration.tiers" :key="tier.difficulty">
+                  <div class="learning-calibration__tier-head">
+                    <strong>{{ tier.label }}</strong>
+                    <small>作答 {{ tier.answered }} 题</small>
+                  </div>
+                  <div class="learning-calibration__tier-values">
+                    <span>目标 {{ percent(tier.target_rate) }}</span>
+                    <span>实测 {{ tier.actual_rate === null ? "暂无" : percent(tier.actual_rate) }}</span>
+                    <span>偏差 {{ deviationText(tier.deviation) }}</span>
+                  </div>
+                </li>
+              </ul>
+              <p class="helper-copy">
+                按作答时快照的自评难度与实测正确率对比，仅作内部观测，不参与对外验收。
+              </p>
+            </article>
+
+            <nav class="kb-card learning-links" aria-label="学习入口">
+              <RouterLink class="learning-link" to="/wrong">
+                <strong>错题本</strong>
+                <span>
+                  {{
+                    report.wrong_digestion.active > 0
+                      ? `待复习 ${report.wrong_digestion.active} 题`
+                      : "暂无待复习错题"
+                  }}
+                </span>
+              </RouterLink>
+              <RouterLink class="learning-link" to="/recommendations">
+                <strong>薄弱点推荐</strong>
+                <span>查看薄弱考点与补强路径</span>
+              </RouterLink>
+            </nav>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <p v-if="loading && !overview" class="loading-line">正在加载学情报告…</p>
     <div v-if="error" class="mastery-load-error">
@@ -250,13 +615,6 @@ onMounted(() => { void load(); });
           placeholder="搜索章节、考点名称或编码"
           autocomplete="off"
         />
-      </label>
-      <label class="mastery-course">
-        <span class="visually-hidden">课程</span>
-        <select v-model="selectedSubject" aria-label="选择课程">
-          <option value="">全部课程</option>
-          <option v-for="subject in overview?.subjects ?? []" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
-        </select>
       </label>
       <label class="mastery-check"><input v-model="onlyCandidates" type="checkbox" />仅看推荐候选</label>
       <span v-if="normalizedPointQuery" class="mastery-match-count">匹配 {{ visiblePointCount }} 个考点</span>

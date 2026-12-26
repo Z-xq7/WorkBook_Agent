@@ -1,0 +1,373 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError, apiClient } from "./http";
+import {
+  type LearningReport,
+  getLearningReport,
+  parseLearningReport,
+} from "./mastery";
+
+vi.mock("./http", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./http")>();
+  return {
+    ...original,
+    apiClient: { request: vi.fn() },
+  };
+});
+
+function reportFixture(): Record<string, unknown> {
+  return {
+    scope: {
+      days: 7,
+      window_start: "2026-12-20",
+      window_end: "2026-12-26",
+      subject: { id: "subject-1", name: "Python 程序设计" },
+    },
+    summary: {
+      practice_days: 5,
+      total_answered: 12,
+      overall_correct_rate: 0.75,
+      window_answered: 6,
+      window_correct_rate: 0.667,
+    },
+    trend: {
+      points: [
+        { date: "2026-12-20", answered: 0, correct: 0, correct_rate: null },
+        { date: "2026-12-21", answered: 2, correct: 1, correct_rate: 0.5 },
+        { date: "2026-12-22", answered: 0, correct: 0, correct_rate: null },
+        { date: "2026-12-23", answered: 3, correct: 3, correct_rate: 1 },
+        { date: "2026-12-24", answered: 0, correct: 0, correct_rate: null },
+        { date: "2026-12-25", answered: 1, correct: 0, correct_rate: 0 },
+        { date: "2026-12-26", answered: 0, correct: 0, correct_rate: null },
+      ],
+    },
+    wrong_digestion: {
+      active: 3,
+      mastered: 4,
+      removed: 1,
+      total: 8,
+      rate: 0.571,
+    },
+    difficulty_calibration: {
+      sample_count: 6,
+      mean_abs_deviation: 0.1,
+      tiers: [
+        {
+          difficulty: "basic",
+          label: "基础",
+          target_rate: 0.85,
+          actual_rate: 0.667,
+          deviation: 0.183,
+          answered: 3,
+        },
+        {
+          difficulty: "intermediate",
+          label: "提高",
+          target_rate: 0.65,
+          actual_rate: 0.5,
+          deviation: 0.15,
+          answered: 2,
+        },
+        {
+          difficulty: "advanced",
+          label: "进阶",
+          target_rate: 0.45,
+          actual_rate: 1,
+          deviation: 0.55,
+          answered: 1,
+        },
+      ],
+    },
+  };
+}
+
+function cloneFixture(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(reportFixture())) as Record<string, unknown>;
+}
+
+function expectInvalid(raw: unknown): void {
+  let thrown: unknown;
+  try {
+    parseLearningReport(raw);
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(ApiError);
+  const apiError = thrown as ApiError;
+  expect(apiError.status).toBe(502);
+  expect(apiError.code).toBe("REPORT_RESPONSE_INVALID");
+  expect(apiError.message).toBe("学情看板响应格式异常，请稍后重试");
+}
+
+describe("parseLearningReport", () => {
+  it("解析合法的学情看板响应", () => {
+    const parsed: LearningReport = parseLearningReport(reportFixture());
+    expect(parsed.scope).toEqual({
+      days: 7,
+      window_start: "2026-12-20",
+      window_end: "2026-12-26",
+      subject: { id: "subject-1", name: "Python 程序设计" },
+    });
+    expect(parsed.summary.window_correct_rate).toBe(0.667);
+    expect(parsed.trend.points).toHaveLength(7);
+    expect(parsed.trend.points[1]).toEqual({
+      date: "2026-12-21",
+      answered: 2,
+      correct: 1,
+      correct_rate: 0.5,
+    });
+    expect(parsed.wrong_digestion.rate).toBe(0.571);
+    expect(parsed.difficulty_calibration.tiers.map((tier) => tier.difficulty)).toEqual([
+      "basic",
+      "intermediate",
+      "advanced",
+    ]);
+  });
+
+  it("允许课程为 null 与空趋势、零值比率", () => {
+    const raw = cloneFixture();
+    (raw.scope as Record<string, unknown>).subject = null;
+    expect(parseLearningReport(raw).scope.subject).toBeNull();
+
+    const empty = cloneFixture();
+    empty.summary = {
+      practice_days: 0,
+      total_answered: 0,
+      overall_correct_rate: null,
+      window_answered: 0,
+      window_correct_rate: null,
+    };
+    empty.wrong_digestion = {
+      active: 0,
+      mastered: 0,
+      removed: 0,
+      total: 0,
+      rate: null,
+    };
+    empty.difficulty_calibration = {
+      sample_count: 0,
+      mean_abs_deviation: null,
+      tiers: [
+        {
+          difficulty: "basic",
+          label: "基础",
+          target_rate: 0.85,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+        {
+          difficulty: "intermediate",
+          label: "提高",
+          target_rate: 0.65,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+        {
+          difficulty: "advanced",
+          label: "进阶",
+          target_rate: 0.45,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+      ],
+    };
+    const trend = empty.trend as { points: Record<string, unknown>[] };
+    for (const point of trend.points) {
+      point.answered = 0;
+      point.correct = 0;
+      point.correct_rate = null;
+    }
+    const parsed = parseLearningReport(empty);
+    expect(parsed.wrong_digestion.rate).toBeNull();
+    expect(parsed.difficulty_calibration.mean_abs_deviation).toBeNull();
+  });
+
+  it("拒绝非法顶层结构", () => {
+    expectInvalid(null);
+    expectInvalid([]);
+    expectInvalid("text");
+    const raw = cloneFixture();
+    delete raw.trend;
+    expectInvalid(raw);
+    expectInvalid({ ...cloneFixture(), wrong_digestion: null });
+  });
+
+  it("校验范围、日期与趋势点", () => {
+    const days = cloneFixture();
+    (days.scope as Record<string, unknown>).days = 14;
+    expectInvalid(days);
+
+    const badDate = cloneFixture();
+    (badDate.scope as Record<string, unknown>).window_start = "2026-02-30";
+    expectInvalid(badDate);
+
+    const shortTrend = cloneFixture();
+    (shortTrend.trend as { points: unknown[] }).points.pop();
+    expectInvalid(shortTrend);
+
+    const gap = cloneFixture();
+    const points = (gap.trend as { points: Record<string, unknown>[] }).points;
+    points[2].date = "2026-12-24";
+    expectInvalid(gap);
+
+    const wrongFirst = cloneFixture();
+    (wrongFirst.trend as { points: Record<string, unknown>[] }).points[0].date =
+      "2026-12-19";
+    expectInvalid(wrongFirst);
+
+    const badCount = cloneFixture();
+    const trendPoints = (badCount.trend as { points: Record<string, unknown>[] })
+      .points;
+    trendPoints[1].answered = -1;
+    expectInvalid(badCount);
+
+    const correctTooMany = cloneFixture();
+    const trendPoints2 = (
+      correctTooMany.trend as { points: Record<string, unknown>[] }
+    ).points;
+    trendPoints2[1].correct = 3;
+    expectInvalid(correctTooMany);
+
+    const rateMissing = cloneFixture();
+    const trendPoints3 = (rateMissing.trend as { points: Record<string, unknown>[] })
+      .points;
+    trendPoints3[1].correct_rate = null;
+    expectInvalid(rateMissing);
+
+    const rateOutOfRange = cloneFixture();
+    const trendPoints4 = (
+      rateOutOfRange.trend as { points: Record<string, unknown>[] }
+    ).points;
+    trendPoints4[1].correct_rate = 1.2;
+    expectInvalid(rateOutOfRange);
+
+    const sumMismatch = cloneFixture();
+    (sumMismatch.summary as Record<string, unknown>).window_answered = 7;
+    expectInvalid(sumMismatch);
+  });
+
+  it("校验概览比率与错题消化口径", () => {
+    const overallInconsistent = cloneFixture();
+    (overallInconsistent.summary as Record<string, unknown>).total_answered = 0;
+    expectInvalid(overallInconsistent);
+
+    const windowInconsistent = cloneFixture();
+    const summary = windowInconsistent.summary as Record<string, unknown>;
+    summary.window_answered = 0;
+    summary.window_correct_rate = null;
+    expectInvalid(windowInconsistent);
+
+    const totalMismatch = cloneFixture();
+    (totalMismatch.wrong_digestion as Record<string, unknown>).total = 9;
+    expectInvalid(totalMismatch);
+
+    const rateUnexpectedNull = cloneFixture();
+    (rateUnexpectedNull.wrong_digestion as Record<string, unknown>).rate = null;
+    expectInvalid(rateUnexpectedNull);
+
+    const zeroCleared = cloneFixture();
+    zeroCleared.wrong_digestion = {
+      active: 0,
+      mastered: 0,
+      removed: 2,
+      total: 2,
+      rate: null,
+    };
+    expect(parseLearningReport(zeroCleared).wrong_digestion.rate).toBeNull();
+
+    const zeroRateMustBeNull = cloneFixture();
+    zeroRateMustBeNull.wrong_digestion = {
+      active: 0,
+      mastered: 0,
+      removed: 4,
+      total: 4,
+      rate: 0,
+    };
+    expectInvalid(zeroRateMustBeNull);
+  });
+
+  it("校验难度标定分档顺序、样本数与偏差", () => {
+    const badOrder = cloneFixture();
+    const tiers = (badOrder.difficulty_calibration as { tiers: unknown[] }).tiers;
+    [tiers[0], tiers[1]] = [tiers[1], tiers[0]];
+    expectInvalid(badOrder);
+
+    const sampleMismatch = cloneFixture();
+    (
+      sampleMismatch.difficulty_calibration as Record<string, unknown>
+    ).sample_count = 7;
+    expectInvalid(sampleMismatch);
+
+    const nullActual = cloneFixture();
+    const nullActualTiers = (
+      nullActual.difficulty_calibration as { tiers: Record<string, unknown>[] }
+    ).tiers;
+    nullActualTiers[0].actual_rate = null;
+    expectInvalid(nullActual);
+
+    const emptyTierWithValues = cloneFixture();
+    const emptyTiers = (
+      emptyTierWithValues.difficulty_calibration as {
+        tiers: Record<string, unknown>[];
+      }
+    ).tiers;
+    emptyTiers[2].answered = 0;
+    emptyTiers[2].actual_rate = 0.5;
+    emptyTiers[2].deviation = 0.05;
+    expectInvalid(emptyTierWithValues);
+
+    const madNull = cloneFixture();
+    (
+      madNull.difficulty_calibration as Record<string, unknown>
+    ).mean_abs_deviation = null;
+    expectInvalid(madNull);
+
+    const deviationOutOfRange = cloneFixture();
+    const deviationTiers = (
+      deviationOutOfRange.difficulty_calibration as {
+        tiers: Record<string, unknown>[];
+      }
+    ).tiers;
+    deviationTiers[0].deviation = 1.1;
+    expectInvalid(deviationOutOfRange);
+
+    const badLabel = cloneFixture();
+    const labelTiers = (
+      badLabel.difficulty_calibration as { tiers: Record<string, unknown>[] }
+    ).tiers;
+    labelTiers[0].label = "";
+    expectInvalid(badLabel);
+  });
+});
+
+describe("getLearningReport", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.request).mockReset();
+  });
+
+  it("请求近 7 天且不带课程参数", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue(reportFixture());
+    const report = await getLearningReport(7);
+    expect(apiClient.request).toHaveBeenCalledWith("/mastery/report?days=7");
+    expect(report.scope.days).toBe(7);
+  });
+
+  it("携带课程参数时进行 URL 编码", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue(reportFixture());
+    await getLearningReport(7, "subject/1 号");
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/mastery/report?days=7&subject_id=subject%2F1+%E5%8F%B7",
+    );
+  });
+
+  it("响应非法时抛出 REPORT_RESPONSE_INVALID", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue({ scope: null });
+    await expect(getLearningReport(7)).rejects.toMatchObject({
+      status: 502,
+      code: "REPORT_RESPONSE_INVALID",
+    });
+  });
+});

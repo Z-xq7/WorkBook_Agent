@@ -1,15 +1,32 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/http";
 import * as masteryApi from "@/api/mastery";
-import type { MasteryHistory, MasteryOverview } from "@/api/mastery";
+import type {
+  LearningReport,
+  LearningReportDays,
+  LearningTrendPoint,
+  MasteryHistory,
+  MasteryOverview,
+} from "@/api/mastery";
 import MasteryView from "./MasteryView.vue";
 
 vi.mock("@/api/mastery", () => ({
   getMasteryOverview: vi.fn(),
   getMasteryHistory: vi.fn(),
+  getLearningReport: vi.fn(),
 }));
+
+function mountView() {
+  return mount(MasteryView, {
+    global: {
+      stubs: {
+        RouterLink: RouterLinkStub,
+      },
+    },
+  });
+}
 
 function overviewFixture(): MasteryOverview {
   return {
@@ -97,33 +114,182 @@ function historyFixture(): MasteryHistory {
   };
 }
 
+function emptyTrend(days: LearningReportDays): LearningTrendPoint[] {
+  const end = new Date(Date.UTC(2026, 11, 26));
+  return Array.from({ length: days }, (_, index) => {
+    const date = new Date(end.getTime() - (days - 1 - index) * 86400000);
+    return {
+      date: date.toISOString().slice(0, 10),
+      answered: 0,
+      correct: 0,
+      correct_rate: null,
+    };
+  });
+}
+
+interface ReportOverrides {
+  days?: LearningReportDays;
+  subject?: { id: string; name: string } | null;
+  practiceDays?: number;
+  totalAnswered?: number;
+  overallCorrectRate?: number | null;
+  windowAnswered?: number;
+  windowCorrectRate?: number | null;
+  trend?: LearningTrendPoint[];
+  wrong?: Partial<LearningReport["wrong_digestion"]>;
+  calibration?: LearningReport["difficulty_calibration"];
+}
+
+function makeReport(overrides: ReportOverrides = {}): LearningReport {
+  const days = overrides.days ?? 30;
+  const points = overrides.trend ?? emptyTrend(days);
+  return {
+    scope: {
+      days,
+      window_start: points[0].date,
+      window_end: points[points.length - 1].date,
+      subject: overrides.subject ?? null,
+    },
+    summary: {
+      practice_days: overrides.practiceDays ?? 0,
+      total_answered: overrides.totalAnswered ?? 0,
+      overall_correct_rate:
+        overrides.overallCorrectRate === undefined
+          ? null
+          : overrides.overallCorrectRate,
+      window_answered:
+        overrides.windowAnswered ??
+        points.reduce((sum, point) => sum + point.answered, 0),
+      window_correct_rate:
+        overrides.windowCorrectRate === undefined
+          ? null
+          : overrides.windowCorrectRate,
+    },
+    trend: { points },
+    wrong_digestion: {
+      active: 0,
+      mastered: 0,
+      removed: 0,
+      total: 0,
+      rate: null,
+      ...overrides.wrong,
+    },
+    difficulty_calibration: overrides.calibration ?? {
+      sample_count: 0,
+      mean_abs_deviation: null,
+      tiers: [
+        {
+          difficulty: "basic",
+          label: "基础",
+          target_rate: 0.85,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+        {
+          difficulty: "intermediate",
+          label: "提高",
+          target_rate: 0.65,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+        {
+          difficulty: "advanced",
+          label: "进阶",
+          target_rate: 0.45,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+      ],
+    },
+  };
+}
+
+function filledWeekReport(): LearningReport {
+  const trend: LearningTrendPoint[] = [
+    { date: "2026-12-20", answered: 0, correct: 0, correct_rate: null },
+    { date: "2026-12-21", answered: 2, correct: 1, correct_rate: 0.5 },
+    { date: "2026-12-22", answered: 0, correct: 0, correct_rate: null },
+    { date: "2026-12-23", answered: 3, correct: 3, correct_rate: 1 },
+    { date: "2026-12-24", answered: 0, correct: 0, correct_rate: null },
+    { date: "2026-12-25", answered: 1, correct: 0, correct_rate: 0 },
+    { date: "2026-12-26", answered: 0, correct: 0, correct_rate: null },
+  ];
+  return makeReport({
+    days: 7,
+    subject: { id: "subject-1", name: "Python 程序设计" },
+    practiceDays: 5,
+    totalAnswered: 12,
+    overallCorrectRate: 0.75,
+    windowAnswered: 6,
+    windowCorrectRate: 0.667,
+    trend,
+    wrong: { active: 3, mastered: 4, removed: 1, total: 8, rate: 0.571 },
+    calibration: {
+      sample_count: 6,
+      mean_abs_deviation: 0.1,
+      tiers: [
+        {
+          difficulty: "basic",
+          label: "基础",
+          target_rate: 0.85,
+          actual_rate: 0.667,
+          deviation: 0.183,
+          answered: 3,
+        },
+        {
+          difficulty: "intermediate",
+          label: "提高",
+          target_rate: 0.65,
+          actual_rate: 0.5,
+          deviation: 0.15,
+          answered: 2,
+        },
+        {
+          difficulty: "advanced",
+          label: "进阶",
+          target_rate: 0.45,
+          actual_rate: 1,
+          deviation: 0.55,
+          answered: 1,
+        },
+      ],
+    },
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("学情报告页", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue(overviewFixture());
     vi.mocked(masteryApi.getMasteryHistory).mockResolvedValue(historyFixture());
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
   });
 
   it("平均掌握度仅按已作答考点计算，并展示中文层次与历史", async () => {
-    const wrapper = mount(MasteryView);
+    const wrapper = mountView();
     await flushPromises();
 
     const text = wrapper.text().replace(/\s+/g, " ");
     expect(text).toContain("学情报告");
     expect(text).toContain("60%");
     expect(text).toContain("平均掌握度按已作答考点计算：已作答 2 / 3 个考点。");
+    expect(wrapper.find(".mastery-summary__item--weak dd").text()).toBe("1");
+    expect(wrapper.find(".mastery-summary__item--good dd").text()).toBe("1");
     expect(
-      wrapper.find(".mastery-summary__item--weak dd").text(),
-    ).toBe("1");
-    expect(
-      wrapper.find(".mastery-summary__item--good dd").text(),
-    ).toBe("1");
-    expect(
-      wrapper
-        .findAll(".mastery-summary__item")
-        .at(-1)!
-        .find("dd")
-        .text(),
+      wrapper.findAll(".mastery-summary__item").at(-1)!.find("dd").text(),
     ).toBe("1");
     expect(wrapper.findAll(".mastery-card").length).toBe(2);
     const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
@@ -152,7 +318,7 @@ describe("学情报告页", () => {
       },
     ];
     vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue(fixture);
-    const wrapper = mount(MasteryView);
+    const wrapper = mountView();
     await flushPromises();
 
     expect(wrapper.find(".mastery-ring--lg").text()).toContain("—");
@@ -168,18 +334,21 @@ describe("学情报告页", () => {
     vi.mocked(masteryApi.getMasteryOverview)
       .mockRejectedValueOnce(new ApiError(503, "REQUEST_FAILED", "掌握度暂时不可用"))
       .mockResolvedValueOnce(overviewFixture());
-    const wrapper = mount(MasteryView);
+    const wrapper = mountView();
     await flushPromises();
 
-    expect(wrapper.find('[role="alert"]').text()).toContain("掌握度暂时不可用");
+    expect(wrapper.find(".mastery-load-error [role=alert]").text()).toContain(
+      "掌握度暂时不可用",
+    );
     expect(wrapper.find(".mastery-card").exists()).toBe(false);
+    expect(wrapper.find(".learning-metrics").exists()).toBe(true);
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "重试")!
       .trigger("click");
     await flushPromises();
     expect(masteryApi.getMasteryOverview).toHaveBeenCalledTimes(2);
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.find(".mastery-load-error [role=alert]").exists()).toBe(false);
     expect(wrapper.findAll(".mastery-card").length).toBe(2);
     const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
     expect(firstCard).toContain("循环与遍历");
@@ -193,7 +362,7 @@ describe("学情报告页", () => {
     vi.mocked(masteryApi.getMasteryHistory).mockRejectedValueOnce(
       new ApiError(500, "SERVER_ERROR", "历史读取失败"),
     );
-    const wrapper = mount(MasteryView);
+    const wrapper = mountView();
     await flushPromises();
 
     await wrapper
@@ -215,6 +384,285 @@ describe("学情报告页", () => {
       .find((button) => button.text() === "关闭")!
       .trigger("click");
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("展示学情看板指标、趋势数据点、标定偏差与学习入口", async () => {
+    vi.mocked(masteryApi.getLearningReport).mockImplementation((days) =>
+      Promise.resolve(days === 7 ? filledWeekReport() : makeReport({ days: 30 })),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(masteryApi.getLearningReport).toHaveBeenCalledWith(30, undefined);
+    await wrapper
+      .findAll(".learning-range__btn")
+      .find((button) => button.text() === "近 7 天")!
+      .trigger("click");
+    await flushPromises();
+    expect(masteryApi.getLearningReport).toHaveBeenLastCalledWith(7, undefined);
+    const board = wrapper.find(".learning-board");
+    expect(board.exists()).toBe(true);
+    // 课程下拉已移入看板标题行，原筛选栏不再重复出现。
+    expect(
+      board.find('.learning-board__head select[aria-label="选择课程"]').exists(),
+    ).toBe(true);
+    expect(wrapper.find(".mastery-filters select").exists()).toBe(false);
+
+    const metrics = wrapper.findAll(".learning-metric");
+    expect(metrics).toHaveLength(4);
+    expect(metrics[0].text()).toContain("练习天数");
+    expect(metrics[0].text()).toContain("5 天");
+    expect(metrics[1].text()).toContain("12 题");
+    expect(metrics[1].text()).toContain("累计正确率 75%");
+    expect(metrics[2].text()).toContain("近 7 天正确率");
+    expect(metrics[2].text()).toContain("67%");
+    expect(metrics[2].text()).toContain("近 7 天作答 6 题");
+    expect(metrics[3].text()).toContain("错题消化率");
+    expect(metrics[3].text()).toContain("57%");
+    expect(metrics[3].text().replace(/\s+/g, " ")).toContain(
+      "已掌握 4 · 待复习 3 · 已移除 1（不计入）",
+    );
+
+    const trendText = wrapper.find(".learning-trend").text().replace(/\s+/g, " ");
+    expect(trendText).toContain("正确率趋势");
+    expect(trendText).toContain("近 7 天作答 6 题，正确率 67%");
+    const buttons = wrapper.findAll(".learning-range__btn");
+    expect(buttons.map((button) => button.text())).toEqual(["近 7 天", "近 30 天"]);
+    expect(buttons[0].attributes("aria-pressed")).toBe("true");
+    expect(buttons[1].attributes("aria-pressed")).toBe("false");
+    expect(buttons[0].attributes("disabled")).toBeUndefined();
+    expect(buttons[1].attributes("disabled")).toBeUndefined();
+
+    const svg = wrapper.find(".learning-trend__svg");
+    expect(svg.attributes("role")).toBe("img");
+    expect(svg.attributes("aria-label")).toBe(
+      "近 7 天正确率趋势：作答 6 题，正确率 67%",
+    );
+    const circles = wrapper.findAll(".learning-trend__points circle");
+    expect(circles).toHaveLength(3);
+    expect(circles[0].find("title").text()).toBe(
+      "2026-12-21：作答 2 题，正确率 50%",
+    );
+    expect(circles[1].find("title").text()).toBe(
+      "2026-12-23：作答 3 题，正确率 100%",
+    );
+    expect(wrapper.find(".learning-trend__line").exists()).toBe(true);
+    expect(
+      wrapper.findAll(".learning-trend__axis text").map((node) => node.text()),
+    ).toEqual([
+      "12-20",
+      "12-21",
+      "12-22",
+      "12-23",
+      "12-24",
+      "12-25",
+      "12-26",
+    ]);
+    expect(wrapper.findAll(".learning-trend__chart ol li")).toHaveLength(3);
+
+    const calibration = wrapper.find(".learning-calibration").text().replace(/\s+/g, " ");
+    expect(calibration).toContain("难度标定偏差");
+    expect(calibration).toContain("内部观测");
+    expect(calibration).toContain(
+      "平均绝对偏差 0.10（参考目标 ≤ 0.15）· 样本 6 题",
+    );
+    const tiers = wrapper.findAll(".learning-calibration__tiers li");
+    expect(tiers).toHaveLength(3);
+    const tierTexts = tiers.map((tier) => tier.text().replace(/\s+/g, " "));
+    expect(tierTexts[0]).toContain("基础");
+    expect(tierTexts[0]).toContain("作答 3 题");
+    expect(tierTexts[0]).toContain("目标 85%");
+    expect(tierTexts[0]).toContain("实测 67%");
+    expect(tierTexts[0]).toContain("偏差 0.18");
+    expect(tierTexts[1]).toContain("提高");
+    expect(tierTexts[1]).toContain("作答 2 题");
+    expect(tierTexts[1]).toContain("目标 65%");
+    expect(tierTexts[1]).toContain("实测 50%");
+    expect(tierTexts[1]).toContain("偏差 0.15");
+    expect(tierTexts[2]).toContain("进阶");
+    expect(tierTexts[2]).toContain("作答 1 题");
+    expect(tierTexts[2]).toContain("目标 45%");
+    expect(tierTexts[2]).toContain("实测 100%");
+    expect(tierTexts[2]).toContain("偏差 0.55");
+    expect(calibration).toContain("仅作内部观测，不参与对外验收");
+
+    const links = wrapper.findAllComponents(RouterLinkStub);
+    expect(links.map((link) => link.props("to"))).toEqual(["/wrong", "/recommendations"]);
+    expect(links[0].text().replace(/\s+/g, " ")).toContain("错题本");
+    expect(links[0].text()).toContain("待复习 3 题");
+    expect(links[1].text().replace(/\s+/g, " ")).toContain("薄弱点推荐");
+    wrapper.unmount();
+  });
+
+  it("无作答、无错题与无标定样本时展示占位与空态", async () => {
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
+    const wrapper = mountView();
+    await flushPromises();
+
+    const metrics = wrapper.findAll(".learning-metric");
+    expect(metrics[0].text()).toContain("0 天");
+    expect(metrics[1].text()).toContain("0 题");
+    expect(metrics[1].text()).toContain("暂无作答");
+    expect(metrics[2].text()).toContain("近 30 天正确率");
+    expect(metrics[2].text()).toContain("—");
+    expect(metrics[2].text()).toContain("近 30 天作答 0 题");
+    expect(metrics[3].text()).toContain("—");
+    expect(metrics[3].text()).toContain("暂无错题");
+    expect(wrapper.find(".learning-trend").text()).toContain(
+      "近 30 天还没有作答记录",
+    );
+    expect(wrapper.find(".learning-trend__svg").exists()).toBe(false);
+    expect(wrapper.find(".learning-calibration").text()).toContain("暂无作答样本");
+    const tiers = wrapper.findAll(".learning-calibration__tiers li");
+    const firstTier = tiers[0].text().replace(/\s+/g, " ");
+    expect(firstTier).toContain("基础");
+    expect(firstTier).toContain("作答 0 题");
+    expect(firstTier).toContain("目标 85%");
+    expect(firstTier).toContain("实测 暂无");
+    expect(firstTier).toContain("偏差 —");
+    const links = wrapper.findAllComponents(RouterLinkStub);
+    expect(links[0].text().replace(/\s+/g, " ")).toContain("错题本");
+    expect(links[0].text()).toContain("暂无待复习错题");
+    wrapper.unmount();
+  });
+
+  it("切换课程与时间范围会重新请求，并丢弃过期响应", async () => {
+    const first = deferred<LearningReport>();
+    const second = deferred<LearningReport>();
+    const third = deferred<LearningReport>();
+    vi.mocked(masteryApi.getLearningReport)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(third.promise);
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(masteryApi.getLearningReport).toHaveBeenNthCalledWith(1, 30, undefined);
+    expect(wrapper.find(".learning-board").text()).toContain("正在加载学情看板…");
+    // 切换按钮保留在看板标题行不卸载，加载中禁用，避免焦点丢失与连点。
+    const pendingButtons = wrapper.findAll(".learning-range__btn");
+    expect(pendingButtons).toHaveLength(2);
+    expect(pendingButtons[0].attributes("disabled")).toBeDefined();
+    expect(pendingButtons[1].attributes("disabled")).toBeDefined();
+
+    const select = wrapper.find('.learning-board__head select[aria-label="选择课程"]');
+    await select.setValue("subject-1");
+    expect(masteryApi.getLearningReport).toHaveBeenNthCalledWith(
+      2,
+      30,
+      "subject-1",
+    );
+
+    second.resolve(
+      makeReport({
+        days: 30,
+        subject: { id: "subject-1", name: "Python 程序设计" },
+        practiceDays: 3,
+      }),
+    );
+    await flushPromises();
+    expect(wrapper.find(".learning-metric").text()).toContain("3 天");
+    expect(
+      wrapper.findAll(".learning-range__btn")[0].attributes("disabled"),
+    ).toBeUndefined();
+
+    await wrapper
+      .findAll(".learning-range__btn")
+      .find((button) => button.text() === "近 7 天")!
+      .trigger("click");
+    expect(masteryApi.getLearningReport).toHaveBeenNthCalledWith(
+      3,
+      7,
+      "subject-1",
+    );
+    expect(wrapper.find(".learning-board").text()).toContain("正在加载学情看板…");
+    expect(
+      wrapper.findAll(".learning-range__btn")[0].attributes("disabled"),
+    ).toBeDefined();
+
+    const seventh = filledWeekReport();
+    third.resolve({
+      ...seventh,
+      summary: { ...seventh.summary, practice_days: 4 },
+    });
+    await flushPromises();
+    expect(wrapper.find(".learning-metric").text()).toContain("4 天");
+    expect(
+      wrapper.findAll(".learning-range__btn")[0].attributes("aria-pressed"),
+    ).toBe("true");
+
+    // 迟到的旧请求响应与错误都不覆盖当前看板。
+    first.reject(new ApiError(503, "REPORT_UNAVAILABLE", "过期的失败响应"));
+    await flushPromises();
+    expect(wrapper.find(".learning-metric").text()).toContain("4 天");
+    expect(wrapper.find(".learning-board [role=alert]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("过期请求的错误不覆盖当前看板", async () => {
+    const first = deferred<LearningReport>();
+    const second = deferred<LearningReport>();
+    vi.mocked(masteryApi.getLearningReport)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const wrapper = mountView();
+    await flushPromises();
+
+    const select = wrapper.find('.learning-board__head select[aria-label="选择课程"]');
+    await select.setValue("subject-1");
+    second.resolve(
+      makeReport({ days: 30, subject: { id: "subject-1", name: "Python 程序设计" } }),
+    );
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.find(".learning-metrics").exists()).toBe(true);
+
+    first.reject(new ApiError(503, "REPORT_UNAVAILABLE", "过期失败"));
+    await flushPromises();
+    expect(wrapper.find(".learning-board [role=alert]").exists()).toBe(false);
+    expect(wrapper.find(".learning-metrics").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("看板加载失败显示告警并可重试，不影响考点卡片", async () => {
+    vi.mocked(masteryApi.getLearningReport)
+      .mockRejectedValueOnce(new ApiError(503, "REPORT_UNAVAILABLE", "学情看板暂时不可用"))
+      .mockResolvedValueOnce(filledWeekReport());
+    const wrapper = mountView();
+    await flushPromises();
+
+    const alert = wrapper.find(".learning-board [role=alert]");
+    expect(alert.text()).toContain("学情看板暂时不可用");
+    expect(wrapper.find(".learning-metrics").exists()).toBe(false);
+    expect(wrapper.findAll(".mastery-card")).toHaveLength(2);
+
+    const retry = wrapper
+      .find(".learning-board")
+      .findAll("button")
+      .find((button) => button.text() === "重试")!;
+    await retry.trigger("click");
+    await flushPromises();
+    expect(masteryApi.getLearningReport).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(".learning-board [role=alert]").exists()).toBe(false);
+    expect(wrapper.find(".learning-metrics").exists()).toBe(true);
+    expect(wrapper.findAll(".mastery-card")).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it("概览加载失败不影响学情看板展示", async () => {
+    vi.mocked(masteryApi.getMasteryOverview).mockRejectedValueOnce(
+      new ApiError(503, "REQUEST_FAILED", "掌握度暂时不可用"),
+    );
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(filledWeekReport());
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find(".mastery-load-error [role=alert]").text()).toContain(
+      "掌握度暂时不可用",
+    );
+    expect(wrapper.find(".learning-metrics").exists()).toBe(true);
+    expect(wrapper.findAll(".learning-metric")[0].text()).toContain("5 天");
     wrapper.unmount();
   });
 });

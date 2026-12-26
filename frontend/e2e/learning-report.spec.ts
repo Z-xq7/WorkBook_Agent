@@ -1,0 +1,177 @@
+import { expect, test } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+
+const student = {
+  login: "e2e.student@example.com",
+  password: "E2E student password 2026",
+};
+const admin = {
+  login: "e2e.admin@example.com",
+  password: "E2E admin password 2026",
+};
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+}
+
+async function signIn(request: APIRequestContext, account: typeof student): Promise<Record<string, string>> {
+  const response = await request.post("/api/v1/auth/login", { data: account });
+  expect(response.ok()).toBe(true);
+  return { Authorization: `Bearer ${(await response.json()).access_token as string}` };
+}
+
+test("student sees learning report metrics, trend and entries after answering", async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now().toString(36);
+  const courseName = `学情课程-${suffix}`;
+  const adminHeaders = await signIn(request, admin);
+  const studentHeaders = await signIn(request, student);
+
+  const subject = await request.post("/api/v1/admin/knowledge/subjects", {
+    headers: adminHeaders,
+    data: { code: `e2e-learning-${suffix}`, name: courseName, sort_order: 0 },
+  });
+  expect(subject.ok()).toBe(true);
+  const subjectId = (await subject.json()).id as string;
+  const chapter = await request.post("/api/v1/admin/knowledge/chapters", {
+    headers: adminHeaders,
+    data: { subject_id: subjectId, code: "loops", name: "循环结构", sort_order: 0 },
+  });
+  expect(chapter.ok()).toBe(true);
+  const point = await request.post("/api/v1/admin/knowledge/knowledge-points", {
+    headers: adminHeaders,
+    data: {
+      subject_id: subjectId,
+      chapter_id: (await chapter.json()).id,
+      code: `loops.learning.${suffix}`,
+      name: `学情循环-${suffix}`,
+      reference_difficulty: "basic",
+      bloom_levels: ["understand"],
+      sort_order: 0,
+    },
+  });
+  expect(point.ok()).toBe(true);
+
+  const beforeResponse = await request.get("/api/v1/mastery/report?days=30", {
+    headers: studentHeaders,
+  });
+  expect(beforeResponse.ok()).toBe(true);
+  const before = (await beforeResponse.json()) as {
+    summary: { total_answered: number; window_answered: number };
+  };
+
+  const created = await request.post("/api/v1/generation-tasks", {
+    headers: { ...studentHeaders, "Idempotency-Key": `e2e-learning-${suffix}-task` },
+    data: {
+      subject_id: subjectId,
+      knowledge_point_ids: [(await point.json()).id],
+      question_counts: { single_choice: 5 },
+      difficulty: "basic",
+      bloom_levels: ["understand"],
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const taskId = (await created.json()).task_id as string;
+  let exerciseId = "";
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const task = await (
+      await request.get(`/api/v1/generation-tasks/${taskId}`, { headers: studentHeaders })
+    ).json();
+    if (task.status === "succeeded") {
+      exerciseId = task.exercise_id as string;
+      break;
+    }
+    await page.waitForTimeout(250);
+  }
+  expect(exerciseId).not.toBe("");
+
+  await page.goto("/login");
+  await page.locator("#login").fill(student.login);
+  await page.locator("#password").fill(student.password);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.goto(`/exercises/${exerciseId}`);
+  await expect(page.getByRole("heading", { name: "第 1 题", exact: true })).toBeVisible();
+  await page.locator(".exercise-option").first().click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "提交整卷" }).click();
+  await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
+
+  await page.goto("/mastery");
+  await expect(page.getByRole("heading", { name: "学情报告" })).toBeVisible();
+  const board = page.locator(".learning-board");
+  await expect(board.locator(".learning-metrics")).toBeVisible();
+  await expect(board.locator(".learning-metric")).toHaveCount(4);
+
+  const totalAfter = before.summary.total_answered + 5;
+  const windowAfter = before.summary.window_answered + 5;
+  await expect(board.locator(".learning-metric").nth(1)).toContainText(`${totalAfter} 题`);
+  await expect(board.locator(".learning-metric").nth(2)).toContainText(
+    `近 30 天作答 ${windowAfter} 题`,
+  );
+  await expect(board.locator(".learning-calibration")).toContainText("难度标定偏差");
+  await expect(board.locator(".learning-calibration")).toContainText("内部观测");
+  await expect(board.locator(".learning-calibration__tiers li")).toHaveCount(3);
+
+  // 默认近 30 天趋势：数据点数量与接口返回的有作答日期数一致。
+  const afterResponse = await request.get("/api/v1/mastery/report?days=30", {
+    headers: studentHeaders,
+  });
+  expect(afterResponse.ok()).toBe(true);
+  const after = (await afterResponse.json()) as {
+    trend: { points: { answered: number }[] };
+    summary: { window_answered: number };
+  };
+  const answeredDays = after.trend.points.filter((point) => point.answered > 0).length;
+  expect(after.summary.window_answered).toBe(windowAfter);
+  await expect(board.locator(".learning-trend__svg")).toBeVisible();
+  await expect(board.locator(".learning-trend__points circle")).toHaveCount(answeredDays);
+  await expect(board.locator(".learning-trend__axis text")).toHaveCount(5);
+  await expect(board.locator(".learning-trend__svg")).toHaveAttribute(
+    "aria-label",
+    /近 30 天正确率趋势：作答 \d+ 题，正确率/,
+  );
+
+  // 课程下拉跟随看板：切到本用例新建课程后只统计该课程的 5 次作答。
+  const courseSelect = board.locator('.learning-board__head select[aria-label="选择课程"]');
+  await expect
+    .poll(async () => courseSelect.locator("option").allTextContents())
+    .toContain(courseName);
+  await courseSelect.selectOption({ label: courseName });
+  await expect(board.locator(".learning-metric").nth(1)).toContainText("5 题");
+  await expect(board.locator(".learning-metric").nth(2)).toContainText("近 30 天作答 5 题");
+
+  // 切换到近 7 天只重算窗口与趋势，累计作答不变。
+  await board.getByRole("button", { name: "近 7 天", exact: true }).click();
+  await expect(
+    board.getByRole("button", { name: "近 7 天", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(board.locator(".learning-metric").nth(2)).toContainText("近 7 天作答 5 题");
+  await expect(board.locator(".learning-trend__axis text")).toHaveCount(7);
+  await expect(board.locator(".learning-trend__points circle")).toHaveCount(1);
+
+  // 学习入口可跳转到错题本与薄弱点推荐。
+  await board.locator(".learning-links a").first().click();
+  await expect(page).toHaveURL(/\/wrong$/);
+  await page.goto("/mastery");
+  await expect(board.locator(".learning-links a").nth(1)).toBeVisible();
+  await board.locator(".learning-links a").nth(1).click();
+  await expect(page).toHaveURL(/\/recommendations$/);
+
+  // 三档视口无横向溢出。
+  for (const viewport of [
+    { width: 1366, height: 900 },
+    { width: 375, height: 812 },
+    { width: 320, height: 720 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/mastery");
+    await expect(page.locator(".learning-board .learning-metrics")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+});

@@ -19,6 +19,7 @@ from app.application.export_service import WorkbookExportService
 from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_service import KnowledgeBaseService
 from app.application.knowledge_service import KnowledgeService
+from app.application.learning_report_service import LearningReportService
 from app.application.model_settings_service import ModelSettingsService
 from app.application.preset_paper_service import PresetPaperService
 from app.application.question_feedback_service import QuestionFeedbackService
@@ -41,6 +42,7 @@ from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
+from app.infrastructure.learning_report_store import SqlAlchemyLearningReportStore
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
 from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
 from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
@@ -300,6 +302,13 @@ async def get_question_stats_service(
 ) -> AsyncIterator[QuestionStatsService]:
     async with request.app.state.session_factory() as session:
         yield QuestionStatsService(SqlAlchemyQuestionStatsStore(session))
+
+
+async def get_learning_report_service(
+    request: Request,
+) -> AsyncIterator[LearningReportService]:
+    async with request.app.state.session_factory() as session:
+        yield LearningReportService(SqlAlchemyLearningReportStore(session))
 
 
 async def get_question_tutor_service(
