@@ -14,6 +14,7 @@ from types import FrameType
 from app.application.document_processing import DocumentProcessor
 from app.application.export_worker import run_export_worker
 from app.application.generation_worker import run_generation_worker
+from app.application.user_purge_worker import run_user_purge_worker
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
 from app.infrastructure.document_parsers import DocumentTextParser
@@ -144,6 +145,7 @@ async def run_worker(
                 heartbeat_timeout=heartbeat_timeout,
             )
         )
+        group.create_task(run_user_purge_worker(settings, stop))
 
 
 def install_stop_handlers(stop_event: asyncio.Event) -> None:

@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/http";
@@ -28,6 +29,7 @@ vi.mock("@/api/workbookExports", () => ({
 }));
 
 import { getPresetPaper, startPresetPaper } from "@/api/presetPapers";
+import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import { exportPresetPaper } from "@/api/workbookExports";
 import PresetPaperDetailView from "./PresetPaperDetailView.vue";
 
@@ -512,5 +514,47 @@ describe("预置卷详情与开练", () => {
     const alert = wrapper.find('[role="alert"]');
     expect(alert.text()).toContain("该预置卷存在无法替换的失效题，已自动下架待维护。");
     expect(alert.text()).toContain("请返回预置书架刷新。");
+  });
+});
+
+
+describe("预置卷详情默认导出格式偏好", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setActivePinia(createPinia());
+    vi.mocked(getPresetPaper).mockResolvedValue(makeDetail());
+    vi.mocked(startPresetPaper).mockResolvedValue(startResult);
+    vi.mocked(exportPresetPaper).mockResolvedValue({
+      workbook_id: "workbook-1",
+      task_id: "task-1",
+    });
+    const store = useUserSettingsStore();
+    store.settings = {
+      account: { login: "student@example.com", role: "student" },
+      profile: {
+        nickname: null,
+        display_name: "student",
+        gender: "unspecified",
+        age: null,
+        email: null,
+        student_no: null,
+      },
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        default_export_formats: ["pdf"],
+      },
+      deletion: null,
+    };
+    store.loaded = true;
+  });
+
+  it("checks only the saved default export formats", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const word = wrapper.find('input[name="export_docx"]');
+    const pdf = wrapper.find('input[name="export_pdf"]');
+    expect((word.element as HTMLInputElement).checked).toBe(false);
+    expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    wrapper.unmount();
   });
 });

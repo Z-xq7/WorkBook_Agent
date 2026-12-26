@@ -21,3 +21,17 @@ export const EXERCISE_SOURCE_LABELS: Record<string, string> = {
 export function exerciseSourceLabel(source: string): string {
   return EXERCISE_SOURCE_LABELS[source] ?? source;
 }
+
+export function formatBeijingDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}

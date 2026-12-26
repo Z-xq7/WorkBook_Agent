@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +37,7 @@ vi.mock("@/api/workbooks", async (importOriginal) => {
 });
 
 import { listTree } from "@/api/knowledge";
+import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import {
   createWorkbookExercise,
   listWorkbookCandidates,
@@ -1143,5 +1145,60 @@ describe("自动组卷页", () => {
     await flushPromises();
     const request = vi.mocked(previewWorkbook).mock.calls[1]![0];
     expect(request.strategy).toBe("difficulty_gradient");
+  });
+});
+
+
+describe("WorkbookView 默认题量偏好", () => {
+  function setPreferences(count: number, loaded = true): void {
+    const store = useUserSettingsStore();
+    store.settings = {
+      account: { login: "student@example.com", role: "student" },
+      profile: {
+        nickname: null,
+        display_name: "student",
+        gender: "unspecified",
+        age: null,
+        email: null,
+        student_no: null,
+      },
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        default_question_count: count,
+      },
+      deletion: null,
+    };
+    store.loaded = loaded;
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setActivePinia(createPinia());
+    vi.mocked(listTree).mockResolvedValue(tree);
+  });
+
+  it("prefills the total count and respects user edits", async () => {
+    setPreferences(9);
+    const wrapper = await mountView();
+    const input = wrapper.find("#workbook-total-count");
+    expect((input.element as HTMLInputElement).value).toBe("9");
+
+    await input.setValue("12");
+    setPreferences(10);
+    await nextTick();
+    expect((input.element as HTMLInputElement).value).toBe("12");
+    wrapper.unmount();
+  });
+
+  it("applies preferences that finish loading after mount until edited", async () => {
+    setPreferences(15, false);
+    const wrapper = await mountView();
+    const input = wrapper.find("#workbook-total-count");
+    expect((input.element as HTMLInputElement).value).toBe("15");
+
+    setPreferences(7, true);
+    await nextTick();
+    expect((input.element as HTMLInputElement).value).toBe("7");
+    wrapper.unmount();
   });
 });

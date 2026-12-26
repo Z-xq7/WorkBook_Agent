@@ -269,4 +269,38 @@ describe("页面标题", () => {
     expect(ROUTE_TITLES.mastery).toBe("学情报告");
     expect(ROUTE_TITLES["admin-question-stats"]).toBe("题库统计");
   });
+
+  it("个人设置路由标题", () => {
+    expect(ROUTE_TITLES.settings).toBe("个人设置");
+  });
+});
+
+describe("个人设置路由", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(authApi.refresh).mockRejectedValue(new Error("not signed in"));
+  });
+
+  it("requires login for the personal settings route", async () => {
+    const router = createAppRouter();
+    await router.push("/settings");
+    expect(router.currentRoute.value.name).toBe("login");
+  });
+
+  it("admits students and administrators to personal settings", async () => {
+    const store = useAuthStore();
+    store.accessToken = "student-token";
+    store.user = { id: "s1", login: "student@example.com", role: "student" };
+    store.initialized = true;
+    const router = createAppRouter();
+    await router.push("/settings");
+    expect(router.currentRoute.value.name).toBe("settings");
+    await router.push("/settings/model");
+    expect(router.currentRoute.value.name).toBe("model-settings");
+
+    store.user = { id: "a1", login: "admin@example.com", role: "admin" };
+    await router.push("/settings");
+    expect(router.currentRoute.value.name).toBe("settings");
+  });
 });

@@ -20,6 +20,7 @@ import {
   type PaperPreviewRequest,
   type PaperStrategy,
 } from "@/api/workbooks";
+import { useOptionalUserSettings } from "@/stores/userSettings";
 
 type ScopeMode = "all" | "chapter" | "point";
 
@@ -87,7 +88,27 @@ const scopeMode = ref<ScopeMode>("all");
 const selectedChapterIds = ref<string[]>([]);
 const selectedPointIds = ref<string[]>([]);
 const strategy = ref<PaperStrategy>("mastery_driven");
+const userSettings = useOptionalUserSettings();
+const totalCountTouched = ref(false);
 const totalCountInput = ref<number | string>(DEFAULT_TOTAL_COUNT);
+
+function applyDefaultTotalCount(): void {
+  if (totalCountTouched.value || !userSettings?.loaded) return;
+  totalCountInput.value = userSettings.preferences.default_question_count;
+}
+
+applyDefaultTotalCount();
+if (userSettings) {
+  watch(
+    () => [
+      userSettings.loaded,
+      userSettings.preferences.default_question_count,
+    ],
+    () => {
+      applyDefaultTotalCount();
+    },
+  );
+}
 
 const previewing = ref(false);
 const confirming = ref(false);
@@ -835,6 +856,7 @@ onMounted(() => {
               step="1"
               :disabled="formDisabled"
               :aria-invalid="!totalCountValid"
+              @input="totalCountTouched = true"
             />
             <span>题</span>
           </span>

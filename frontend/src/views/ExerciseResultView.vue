@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { getExerciseResult, type ExerciseResult } from "@/api/exercises";
@@ -12,6 +12,7 @@ import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
+import { useOptionalUserSettings } from "@/stores/userSettings";
 import { bloomLabel } from "@/utils/displayLabels";
 
 const route = useRoute();
@@ -20,8 +21,30 @@ const result = ref<ExerciseResult | null>(null);
 const error = ref("");
 const errorHint = ref("");
 const loadingResult = ref(false);
+const userSettings = useOptionalUserSettings();
+const exportTouched = ref(false);
 const exportWord = ref(true);
 const exportPdf = ref(true);
+
+function applyDefaultExportFormats(): void {
+  if (exportTouched.value || !userSettings?.loaded) return;
+  const formats = userSettings.preferences.default_export_formats;
+  exportWord.value = formats.includes("docx");
+  exportPdf.value = formats.includes("pdf");
+}
+
+applyDefaultExportFormats();
+if (userSettings) {
+  watch(
+    () => [
+      userSettings.loaded,
+      userSettings.preferences.default_export_formats,
+    ],
+    () => {
+      applyDefaultExportFormats();
+    },
+  );
+}
 const exporting = ref(false);
 const exportError = ref("");
 const exportKey = ref("");
@@ -238,11 +261,11 @@ onMounted(() => {
           <fieldset class="export-format-fieldset">
             <legend>导出格式</legend>
             <label class="preset-check">
-              <input v-model="exportWord" type="checkbox" name="result_export_docx" />
+              <input v-model="exportWord" type="checkbox" name="result_export_docx" @change="exportTouched = true" />
               <span>Word（.docx）</span>
             </label>
             <label class="preset-check">
-              <input v-model="exportPdf" type="checkbox" name="result_export_pdf" />
+              <input v-model="exportPdf" type="checkbox" name="result_export_pdf" @change="exportTouched = true" />
               <span>PDF</span>
             </label>
           </fieldset>

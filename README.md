@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置、题内三级提示与追问、题目反馈与复核闭环，以及按课程查看题库结构分布与反馈治理热点的题库质量统计页。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的五种客观题混合生成任务、练习作答与分层掌握度、错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置、题内三级提示与追问、题目反馈与复核闭环、按课程查看题库结构分布与反馈治理热点的题库质量统计页，以及账号菜单、个人设置、学习偏好、通知提醒、JSON 数据导出与 30 天注销冷静期等用户设置与个人数据能力。
 
 ## 本地前置条件
 
@@ -406,6 +406,18 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 - 前端：课程下拉默认选中第一门启用课程；概览卡片、难度/来源/状态分布百分比条、考点题目数列、反馈 Top 10 列表；支持刷新、切换课程过期响应隔离、错误重试与无课程/空数据状态；1366/375/320 三档视口无横向溢出，不展示金额类文案。
 - 不包含：时间维度趋势、统计报表导出、按章节/题型/难度二次钻取、统计缓存与汇总表、统计页到题目详情的深链接。
 
+## 用户设置与个人数据
+
+登录后内容区右上角提供“我的反馈”铃铛与头像按钮，侧栏底部用户卡头像也可点击打开同一账号菜单；菜单提供“我的组卷 / 错题本 / 学情报告”快捷入口、“个人设置”（`/settings`）、管理员额外可见的“管理端”与“退出登录”，不提供无后端支持的深色模式或演示数据。页面迁移 `0017_user_settings` 新增 `user_settings` 表（资料、学习偏好 JSONB、注销申请时间与 `lower(email)` 唯一索引）；接口与能力：
+
+- `GET /api/v1/me/settings`：返回账号、资料、偏好与注销状态；无记录时返回默认值（显示名为登录名 @ 前缀）。
+- `PUT /api/v1/me/profile`：昵称（1–20 字符，空值回落默认显示名）、性别（不透露/男/女/其他）、年龄（10–100，可空）、学号（字母数字下划线连字符，≤32）、联系邮箱（格式校验、统一小写、全站不区分大小写唯一；仅作联系邮箱，不发验证码、不作为登录凭据）。非法 `422 USER_PROFILE_INVALID`（`details.field`），邮箱冲突 `409 EMAIL_ALREADY_IN_USE`。
+- `PUT /api/v1/me/preferences`：7 个字段必填——`daily_goal`（5–50，默认 15）、`default_question_count`（5–20，默认 15）、`default_difficulty`（auto/basic/intermediate/advanced，默认 auto）、`default_export_formats`（docx/pdf 非空无重复，默认两种）、`feedback_notice_enabled`（默认 true）、`daily_reminder_enabled`（默认 false）、`daily_reminder_time`（HH:MM，开启提醒时必填）；非法 `422 USER_PREFERENCES_INVALID`。
+- `POST /api/v1/me/password`：校验当前密码后更新为 12–256 位新密码并撤销全部 refresh session，返回 `204`；当前密码错误 `400 CURRENT_PASSWORD_INVALID`，新旧相同 `422 PASSWORD_UNCHANGED`，长度非法 `422 INVALID_PASSWORD`。
+- `GET /api/v1/me/export`：下载本人学习数据 JSON 附件（`workbook-data-YYYYMMDD.json`）：账号资料与偏好、练习与题项快照、草稿、作答记录与归因、错题与复习计划、掌握度与历史、题目反馈、AI 助手会话/消息/工具调用、题内提示回合、导出记录元数据（不含文件二进制）、模型设置（不含密钥）与预置卷开练记录；不包含密码哈希、API Key、会话令牌或他人数据。
+- `POST /api/v1/me/deletion`（请求体当前密码，管理员 `403 ADMIN_DELETION_FORBIDDEN`）与 `POST /api/v1/me/deletion/cancel`：申请后立即撤销全部会话，30 天保留期内重新登录可撤销；`app.worker` 新增清理循环（默认每 60 秒最多 20 个，行锁跳过并发）在到期后删除个人学习数据、无引用的私有题目与本地导出文件，保留公开题目并把账号墓碑化停用（原登录名不可登录），同时清空相关安全事件中的登录名。
+- 前端：`api/userSettings.ts` 严格响应解析、`stores/userSettings.ts` 状态与在途请求代际保护；偏好接入智能出题默认题量/难度、自动组卷默认总题量、练习报告与预置卷详情默认导出格式、首页每日目标、每日提醒条（每 30 秒刷新）与反馈通知开关；个人设置页含五个分区、保存状态与错误提示、修改密码后重新登录、注销二次确认与管理员限制说明；1366/375/320 三档视口无横向溢出。
+
 ## 自动化检查
 
 后端测试使用真实 PostgreSQL 测试数据库：
@@ -453,6 +465,13 @@ npm run e2e -- --project=chromium
 - `POST /api/v1/auth/refresh`
 - `POST /api/v1/auth/logout`
 - `GET /api/v1/me`
+- `GET /api/v1/me/settings` 查看个人设置与注销状态
+- `PUT /api/v1/me/profile` 保存昵称、性别、年龄、学号与联系邮箱
+- `PUT /api/v1/me/preferences` 保存学习偏好与通知提醒
+- `POST /api/v1/me/password` 修改密码并撤销全部会话
+- `GET /api/v1/me/export` 下载本人学习数据 JSON
+- `POST /api/v1/me/deletion` 申请注销账号
+- `POST /api/v1/me/deletion/cancel` 撤销注销申请
 - `GET /api/v1/kp/tree`
 - `GET /api/v1/kp/{考点ID}`
 - `/api/v1/admin/knowledge/*` 知识体系管理、关系与导入接口

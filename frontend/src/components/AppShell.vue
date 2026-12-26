@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
+import UserMenuPanel from "@/components/UserMenuPanel.vue";
+import { ApiError } from "@/api/http";
 import { homeForRole, useAuthStore } from "@/stores/auth";
+import { useUserSettingsStore } from "@/stores/userSettings";
+import { formatBeijingDate } from "@/utils/displayLabels";
 
 type NavIconName =
   | "home"
@@ -138,8 +142,15 @@ const adminUtilityItems: NavItem[] = [
 ];
 
 const auth = useAuthStore();
+const settings = useUserSettingsStore();
 const router = useRouter();
+const route = useRoute();
 const leaving = ref(false);
+const menuOpen = ref(false);
+const menuTrigger = ref<HTMLElement | null>(null);
+const cancellingDeletion = ref(false);
+const bannerError = ref("");
+const deletion = computed(() => settings.deletion);
 const homePath = computed(() =>
   auth.user ? homeForRole(auth.user.role) : "/",
 );
@@ -148,6 +159,33 @@ const displayLogin = computed(() => {
   if (!login) return "";
   return login.includes("@") ? login.split("@")[0] || login : login;
 });
+const displayName = computed(
+  () => settings.displayName || displayLogin.value,
+);
+const avatarLetter = computed(() => {
+  const name = displayName.value || "?";
+  return name.slice(0, 1).toUpperCase();
+});
+
+watch(
+  () => auth.user?.id ?? null,
+  (userId) => {
+    bannerError.value = "";
+    if (userId) {
+      void settings.load(true);
+    } else {
+      settings.reset();
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (menuOpen.value) closeMenu(false);
+  },
+);
 
 const navGroups = computed<NavGroup[]>(() => {
   if (!auth.user) {
@@ -184,6 +222,28 @@ const utilityItems = computed<NavItem[]>(() => {
   return auth.user.role === "admin" ? adminUtilityItems : studentUtilityItems;
 });
 
+function openMenu(event: MouseEvent): void {
+  menuTrigger.value = event.currentTarget as HTMLElement | null;
+  bannerError.value = "";
+  menuOpen.value = true;
+}
+
+function closeMenu(refocus = true): void {
+  const trigger = menuTrigger.value;
+  menuOpen.value = false;
+  if (refocus && trigger) {
+    void nextTick(() => trigger.focus());
+  }
+}
+
+function toggleMenu(event: MouseEvent): void {
+  if (menuOpen.value) {
+    closeMenu(false);
+  } else {
+    openMenu(event);
+  }
+}
+
 async function logout(): Promise<void> {
   if (leaving.value) {
     return;
@@ -193,6 +253,26 @@ async function logout(): Promise<void> {
   leaving.value = false;
   await router.replace("/login");
 }
+
+async function undoDeletion(): Promise<void> {
+  if (cancellingDeletion.value) return;
+  cancellingDeletion.value = true;
+  bannerError.value = "";
+  try {
+    await settings.cancelDeletion();
+  } catch (reason) {
+    bannerError.value =
+      reason instanceof ApiError && reason.message
+        ? reason.message
+        : "撤销注销申请失败，请稍后重试";
+  } finally {
+    cancellingDeletion.value = false;
+  }
+}
+
+onBeforeUnmount(() => {
+  menuOpen.value = false;
+});
 </script>
 
 <template>
@@ -261,11 +341,19 @@ async function logout(): Promise<void> {
           </div>
         </nav>
         <div v-if="auth.user" class="account sidebar-user">
-          <span class="avatar" aria-hidden="true">{{
-            displayLogin.slice(0, 1).toUpperCase()
-          }}</span>
+          <button
+            class="sidebar-user__avatar"
+            type="button"
+            data-user-menu-trigger
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            aria-label="打开账号菜单"
+            @click="toggleMenu"
+          >
+            <span class="avatar" aria-hidden="true">{{ avatarLetter }}</span>
+          </button>
           <div class="account__identity">
-            <span :title="auth.user.login">{{ displayLogin }}</span>
+            <span :title="auth.user.login">{{ displayName }}</span>
             <span class="tag indigo">{{
               auth.user.role === "admin" ? "管理员" : "学生"
             }}</span>
@@ -281,6 +369,64 @@ async function logout(): Promise<void> {
         </div>
       </aside>
       <div class="app-stage">
+        <header v-if="auth.user" class="shell-topbar">
+          <RouterLink
+            class="shell-bell"
+            to="/feedback"
+            aria-label="我的反馈"
+            title="我的反馈"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 10a6 6 0 0 1 12 0c0 4 1.5 5.5 2 6.5H4c.5-1 2-2.5 2-6.5z" />
+              <path d="M10 19.5a2.2 2.2 0 0 0 4 0" />
+            </svg>
+          </RouterLink>
+          <button
+            class="avatar-shell"
+            type="button"
+            data-user-menu-trigger
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            aria-label="打开账号菜单"
+            :title="displayName"
+            @click="toggleMenu"
+          >
+            {{ avatarLetter }}
+          </button>
+        </header>
+        <div
+          v-if="auth.user && deletion"
+          class="account-pending-banner"
+        >
+          <p role="status">
+            账号已申请注销，将于
+            <strong>{{ formatBeijingDate(deletion.scheduled_at) }}</strong>
+            清理；30 天内重新登录可撤销。
+          </p>
+          <button
+            class="text-button account-pending-banner__undo"
+            type="button"
+            :disabled="cancellingDeletion"
+            @click="undoDeletion"
+          >
+            {{ cancellingDeletion ? "正在撤销…" : "撤销注销" }}
+          </button>
+          <p v-if="bannerError" class="form-notice" role="alert">
+            {{ bannerError }}
+          </p>
+        </div>
+        <UserMenuPanel
+          v-if="auth.user && menuOpen"
+          @close="closeMenu()"
+        />
         <main class="app-main">
           <RouterView />
         </main>

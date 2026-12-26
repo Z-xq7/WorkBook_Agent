@@ -1,0 +1,941 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from "vue";
+import { useRouter } from "vue-router";
+
+import { ApiError } from "@/api/http";
+import type {
+  DefaultDifficulty,
+  ExportFormat,
+  Gender,
+  ProfileUpdatePayload,
+  UserPreferences,
+  UserSettingsView,
+} from "@/api/userSettings";
+import { useAuthStore } from "@/stores/auth";
+import { useUserSettingsStore } from "@/stores/userSettings";
+import { formatBeijingDate } from "@/utils/displayLabels";
+
+type SectionKey = "profile" | "security" | "preferences" | "notifications" | "privacy";
+
+const SECTION_LIST: Array<{ key: SectionKey; label: string }> = [
+  { key: "profile", label: "个人资料" },
+  { key: "security", label: "账号与安全" },
+  { key: "preferences", label: "学习偏好" },
+  { key: "notifications", label: "通知提醒" },
+  { key: "privacy", label: "数据与隐私" },
+];
+
+const GENDER_OPTIONS: Array<{ value: Gender; label: string }> = [
+  { value: "unspecified", label: "不透露" },
+  { value: "male", label: "男" },
+  { value: "female", label: "女" },
+  { value: "other", label: "其他" },
+];
+
+const DIFFICULTY_OPTIONS: Array<{ value: DefaultDifficulty; label: string }> = [
+  { value: "auto", label: "自动" },
+  { value: "basic", label: "基础" },
+  { value: "intermediate", label: "提高" },
+  { value: "advanced", label: "进阶" },
+];
+
+const auth = useAuthStore();
+const store = useUserSettingsStore();
+const router = useRouter();
+
+const loading = ref(true);
+const loadError = ref("");
+const activeSection = ref<SectionKey>("profile");
+
+const profileForm = reactive({
+  nickname: "",
+  gender: "unspecified" as Gender,
+  age: "" as string | number,
+  studentNo: "",
+});
+const emailInput = ref("");
+const emailTouched = ref(false);
+const profileSaving = ref(false);
+const profileError = ref("");
+const profileStatus = ref("");
+const emailSaving = ref(false);
+const emailError = ref("");
+const emailStatus = ref("");
+
+const passwordForm = reactive({
+  current: "",
+  next: "",
+  confirm: "",
+});
+const passwordSaving = ref(false);
+const passwordError = ref("");
+
+const prefsForm = reactive({
+  dailyGoal: "15" as string | number,
+  defaultCount: "15" as string | number,
+  defaultDifficulty: "auto" as DefaultDifficulty,
+  formats: ["docx", "pdf"] as ExportFormat[],
+});
+const prefsSaving = ref(false);
+const prefsError = ref("");
+const prefsStatus = ref("");
+
+const noticeForm = reactive({
+  feedbackNoticeEnabled: true,
+  reminderEnabled: false,
+  reminderTime: "",
+});
+const noticeSaving = ref(false);
+const noticeError = ref("");
+const noticeStatus = ref("");
+
+const exporting = ref(false);
+const exportError = ref("");
+const exportStatus = ref("");
+
+const deletionPassword = ref("");
+const deletionConfirming = ref(false);
+const deletionBusy = ref(false);
+const deletionError = ref("");
+const deletionStatus = ref("");
+
+const isAdmin = computed(() => auth.user?.role === "admin");
+const deletion = computed(() => store.deletion);
+const hasEmail = computed(() => Boolean(store.settings?.profile.email));
+const displayName = computed(() => {
+  const fromStore = store.settings?.profile.display_name;
+  if (fromStore) return fromStore;
+  const login = auth.user?.login ?? "";
+  return login.includes("@") ? login.split("@")[0] || login : login;
+});
+const avatarText = computed(() => (displayName.value || "?").slice(0, 1).toUpperCase());
+
+function messageOf(reason: unknown, fallback: string): string {
+  return reason instanceof ApiError && reason.message ? reason.message : fallback;
+}
+
+function syncProfile(view: UserSettingsView): void {
+  profileForm.nickname = view.profile.nickname ?? "";
+  profileForm.gender = view.profile.gender;
+  profileForm.age = view.profile.age === null ? "" : String(view.profile.age);
+  profileForm.studentNo = view.profile.student_no ?? "";
+}
+
+function syncEmail(view: UserSettingsView): void {
+  emailInput.value = view.profile.email ?? "";
+  emailTouched.value = false;
+}
+
+function syncPreferences(view: UserSettingsView): void {
+  prefsForm.dailyGoal = String(view.preferences.daily_goal);
+  prefsForm.defaultCount = String(view.preferences.default_question_count);
+  prefsForm.defaultDifficulty = view.preferences.default_difficulty;
+  prefsForm.formats = [...view.preferences.default_export_formats];
+}
+
+function syncNotifications(view: UserSettingsView): void {
+  noticeForm.feedbackNoticeEnabled = view.preferences.feedback_notice_enabled;
+  noticeForm.reminderEnabled = view.preferences.daily_reminder_enabled;
+  noticeForm.reminderTime = view.preferences.daily_reminder_time ?? "";
+}
+
+function applyAllFromStore(): void {
+  if (!store.settings) return;
+  syncProfile(store.settings);
+  syncEmail(store.settings);
+  syncPreferences(store.settings);
+  syncNotifications(store.settings);
+}
+
+function parseRange(
+  raw: string | number,
+  label: string,
+  min: number,
+  max: number,
+): number {
+  const trimmed = String(raw).trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(`${label}必须为 ${min} 到 ${max} 之间的整数`);
+  }
+  const value = Number(trimmed);
+  if (value < min || value > max) {
+    throw new Error(`${label}必须在 ${min} 到 ${max} 之间`);
+  }
+  return value;
+}
+
+function profilePayload(): ProfileUpdatePayload {
+  const saved = store.settings;
+  if (!saved) throw new Error("个人设置尚未加载");
+  const ageText = String(profileForm.age).trim();
+  const age =
+    ageText === "" ? null : parseRange(ageText, "年龄", 10, 100);
+  return {
+    nickname: profileForm.nickname.trim() || null,
+    gender: profileForm.gender,
+    age,
+    email: saved.profile.email,
+    student_no: profileForm.studentNo.trim() || null,
+  };
+}
+
+function storedProfilePayload(email: string | null): ProfileUpdatePayload {
+  const saved = store.settings;
+  if (!saved) throw new Error("个人设置尚未加载");
+  return {
+    nickname: saved.profile.nickname,
+    gender: saved.profile.gender,
+    age: saved.profile.age,
+    email,
+    student_no: saved.profile.student_no,
+  };
+}
+
+function buildPreferences(
+  prefsPart: Pick<UserPreferences, "daily_goal" | "default_question_count" | "default_difficulty" | "default_export_formats">,
+  noticePart: Pick<UserPreferences, "feedback_notice_enabled" | "daily_reminder_enabled" | "daily_reminder_time">,
+): UserPreferences {
+  return {
+    daily_goal: prefsPart.daily_goal,
+    default_question_count: prefsPart.default_question_count,
+    default_difficulty: prefsPart.default_difficulty,
+    default_export_formats: prefsPart.default_export_formats,
+    feedback_notice_enabled: noticePart.feedback_notice_enabled,
+    daily_reminder_enabled: noticePart.daily_reminder_enabled,
+    daily_reminder_time: noticePart.daily_reminder_time,
+  };
+}
+
+function savedPreferencesPart(view: UserSettingsView) {
+  const { preferences } = view;
+  return {
+    daily_goal: preferences.daily_goal,
+    default_question_count: preferences.default_question_count,
+    default_difficulty: preferences.default_difficulty,
+    default_export_formats: [...preferences.default_export_formats],
+  };
+}
+
+function savedNoticePart(view: UserSettingsView) {
+  const { preferences } = view;
+  return {
+    feedback_notice_enabled: preferences.feedback_notice_enabled,
+    daily_reminder_enabled: preferences.daily_reminder_enabled,
+    daily_reminder_time: preferences.daily_reminder_time,
+  };
+}
+
+async function loadSettings(): Promise<void> {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const ok = await store.load(true);
+    if (!ok) {
+      loadError.value = store.error || "个人设置加载失败，请稍后重试";
+    } else {
+      applyAllFromStore();
+      profileError.value = "";
+      emailError.value = "";
+      passwordError.value = "";
+      prefsError.value = "";
+      noticeError.value = "";
+      exportError.value = "";
+      deletionError.value = "";
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadSettings();
+});
+
+function selectSection(key: SectionKey): void {
+  activeSection.value = key;
+  const target = document.getElementById(`settings-${key}`);
+  if (target && typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+async function saveProfile(): Promise<void> {
+  if (profileSaving.value) return;
+  profileError.value = "";
+  profileStatus.value = "";
+  profileSaving.value = true;
+  try {
+    const view = await store.saveProfile(profilePayload());
+    syncProfile(view);
+    if (!emailTouched.value) syncEmail(view);
+    profileStatus.value = "资料已保存";
+  } catch (reason) {
+    profileError.value =
+      reason instanceof Error && !(reason instanceof ApiError)
+        ? reason.message
+        : messageOf(reason, "保存资料失败，请稍后重试");
+  } finally {
+    profileSaving.value = false;
+  }
+}
+
+async function saveEmail(clear = false): Promise<void> {
+  if (emailSaving.value) return;
+  emailError.value = "";
+  emailStatus.value = "";
+  emailSaving.value = true;
+  try {
+    const email = clear ? null : emailInput.value.trim() || null;
+    const view = await store.saveProfile(storedProfilePayload(email));
+    syncEmail(view);
+    emailStatus.value = clear || email === null ? "邮箱已解除绑定" : "邮箱已保存";
+  } catch (reason) {
+    emailError.value =
+      reason instanceof Error && !(reason instanceof ApiError)
+        ? reason.message
+        : messageOf(reason, "保存邮箱失败，请稍后重试");
+  } finally {
+    emailSaving.value = false;
+  }
+}
+
+async function submitPassword(): Promise<void> {
+  if (passwordSaving.value) return;
+  passwordError.value = "";
+  if (!passwordForm.current) {
+    passwordError.value = "请输入当前密码";
+    return;
+  }
+  if (passwordForm.next.length < 12 || passwordForm.next.length > 256) {
+    passwordError.value = "新密码长度必须在 12 到 256 个字符之间";
+    return;
+  }
+  if (passwordForm.next !== passwordForm.confirm) {
+    passwordError.value = "两次输入的新密码不一致";
+    return;
+  }
+  if (passwordForm.next === passwordForm.current) {
+    passwordError.value = "新密码不能与当前密码相同";
+    return;
+  }
+  passwordSaving.value = true;
+  try {
+    await store.changePassword({
+      current_password: passwordForm.current,
+      new_password: passwordForm.next,
+    });
+    const notice = "密码已修改，请使用新密码重新登录";
+    await auth.logout();
+    auth.notice = notice;
+    await router.replace("/login");
+  } catch (reason) {
+    passwordError.value = messageOf(reason, "修改密码失败，请稍后重试");
+  } finally {
+    passwordSaving.value = false;
+  }
+}
+
+function toggleFormat(format: ExportFormat): void {
+  if (prefsForm.formats.includes(format)) {
+    prefsForm.formats = prefsForm.formats.filter((item) => item !== format);
+  } else {
+    prefsForm.formats = [...prefsForm.formats, format];
+  }
+}
+
+async function savePreferences(): Promise<void> {
+  if (prefsSaving.value || noticeSaving.value) return;
+  prefsError.value = "";
+  prefsStatus.value = "";
+  prefsSaving.value = true;
+  try {
+    const saved = store.settings;
+    if (!saved) throw new Error("个人设置尚未加载");
+    const formats = (["docx", "pdf"] as ExportFormat[]).filter((format) =>
+      prefsForm.formats.includes(format),
+    );
+    if (formats.length === 0) {
+      throw new Error("至少选择一种默认导出格式");
+    }
+    const payload = buildPreferences(
+      {
+        daily_goal: parseRange(prefsForm.dailyGoal, "每日目标题量", 5, 50),
+        default_question_count: parseRange(
+          prefsForm.defaultCount,
+          "默认出题题量",
+          5,
+          20,
+        ),
+        default_difficulty: prefsForm.defaultDifficulty,
+        default_export_formats: formats,
+      },
+      savedNoticePart(saved),
+    );
+    const view = await store.savePreferences(payload);
+    syncPreferences(view);
+    prefsStatus.value = "学习偏好已保存";
+  } catch (reason) {
+    prefsError.value =
+      reason instanceof Error && !(reason instanceof ApiError)
+        ? reason.message
+        : messageOf(reason, "保存学习偏好失败，请稍后重试");
+  } finally {
+    prefsSaving.value = false;
+  }
+}
+
+async function saveNotifications(): Promise<void> {
+  if (noticeSaving.value || prefsSaving.value) return;
+  noticeError.value = "";
+  noticeStatus.value = "";
+  noticeSaving.value = true;
+  try {
+    const saved = store.settings;
+    if (!saved) throw new Error("个人设置尚未加载");
+    const reminderTime = noticeForm.reminderTime.trim() || null;
+    if (noticeForm.reminderEnabled && !reminderTime) {
+      throw new Error("开启每日提醒时必须设置提醒时间");
+    }
+    const payload = buildPreferences(savedPreferencesPart(saved), {
+      feedback_notice_enabled: noticeForm.feedbackNoticeEnabled,
+      daily_reminder_enabled: noticeForm.reminderEnabled,
+      daily_reminder_time: reminderTime,
+    });
+    const view = await store.savePreferences(payload);
+    syncNotifications(view);
+    noticeStatus.value = "通知设置已保存";
+  } catch (reason) {
+    noticeError.value =
+      reason instanceof Error && !(reason instanceof ApiError)
+        ? reason.message
+        : messageOf(reason, "保存通知设置失败，请稍后重试");
+  } finally {
+    noticeSaving.value = false;
+  }
+}
+
+async function exportData(): Promise<void> {
+  if (exporting.value) return;
+  exporting.value = true;
+  exportError.value = "";
+  exportStatus.value = "";
+  try {
+    await store.exportData();
+    exportStatus.value = "已开始下载学习数据";
+  } catch (reason) {
+    exportError.value = messageOf(reason, "导出学习数据失败，请稍后重试");
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function confirmDeletion(): Promise<void> {
+  if (deletionBusy.value) return;
+  deletionError.value = "";
+  deletionStatus.value = "";
+  if (!deletionPassword.value) {
+    deletionError.value = "请输入当前密码";
+    return;
+  }
+  deletionBusy.value = true;
+  try {
+    await store.requestDeletion(deletionPassword.value);
+    const notice = "注销申请已提交，30 天内重新登录可撤销";
+    await auth.logout();
+    auth.notice = notice;
+    await router.replace("/login");
+  } catch (reason) {
+    deletionError.value = messageOf(reason, "注销申请提交失败，请稍后重试");
+  } finally {
+    deletionBusy.value = false;
+  }
+}
+
+async function undoDeletion(): Promise<void> {
+  if (deletionBusy.value) return;
+  deletionBusy.value = true;
+  deletionError.value = "";
+  deletionStatus.value = "";
+  try {
+    await store.cancelDeletion();
+    deletionStatus.value = "已撤销注销申请";
+  } catch (reason) {
+    deletionError.value = messageOf(reason, "撤销注销申请失败，请稍后重试");
+  } finally {
+    deletionBusy.value = false;
+  }
+}
+</script>
+
+<template>
+  <section class="settings-view" aria-labelledby="settings-title">
+    <div class="workspace-title-row">
+      <div>
+        <p class="section-label">个人设置</p>
+        <h1 id="settings-title">个人设置</h1>
+        <p class="workspace-lead">
+          维护个人资料与账号安全，设置学习偏好与提醒，管理个人数据导出和账号注销。
+        </p>
+      </div>
+    </div>
+
+    <p v-if="loading" class="loading-line" aria-live="polite">正在加载个人设置…</p>
+    <div v-else-if="loadError" class="settings-error" role="alert">
+      <p>{{ loadError }}</p>
+      <button class="secondary-action" type="button" @click="loadSettings">
+        重试
+      </button>
+    </div>
+
+    <div v-else-if="store.settings" class="settings-layout">
+      <nav class="settings-nav" aria-label="设置分区">
+        <button
+          v-for="item in SECTION_LIST"
+          :key="item.key"
+          class="settings-nav__item"
+          :class="{ 'settings-nav__item--active': activeSection === item.key }"
+          type="button"
+          :aria-current="activeSection === item.key ? 'true' : undefined"
+          @click="selectSection(item.key)"
+        >
+          {{ item.label }}
+        </button>
+      </nav>
+
+      <div class="settings-sections">
+        <article id="settings-profile" class="settings-card">
+          <header class="settings-card__header">
+            <h2>个人资料</h2>
+            <p>修改昵称、性别、年龄与学号，账号菜单与首页问候会使用显示名。</p>
+          </header>
+          <div class="settings-profile-preview">
+            <span class="avatar settings-avatar" aria-hidden="true">{{ avatarText }}</span>
+            <div>
+              <strong>{{ displayName }}</strong>
+              <p>头像按显示名首字自动生成，登录账号不可在此修改。</p>
+            </div>
+          </div>
+          <form class="settings-form" novalidate @submit.prevent="saveProfile">
+            <div class="settings-field-grid">
+              <label class="settings-field" for="settings-nickname">
+                <span>昵称</span>
+                <input
+                  id="settings-nickname"
+                  v-model="profileForm.nickname"
+                  type="text"
+                  maxlength="20"
+                  autocomplete="nickname"
+                  placeholder="默认使用登录名"
+                  :disabled="profileSaving"
+                />
+              </label>
+              <label class="settings-field" for="settings-gender">
+                <span>性别</span>
+                <select
+                  id="settings-gender"
+                  v-model="profileForm.gender"
+                  :disabled="profileSaving"
+                >
+                  <option
+                    v-for="option in GENDER_OPTIONS"
+                    :key="option.value"
+                    :value="option.value"
+                  >
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+              <label class="settings-field" for="settings-age">
+                <span>年龄</span>
+                <input
+                  id="settings-age"
+                  v-model="profileForm.age"
+                  type="number"
+                  min="10"
+                  max="100"
+                  step="1"
+                  inputmode="numeric"
+                  placeholder="可选，10–100"
+                  :disabled="profileSaving"
+                />
+              </label>
+              <label class="settings-field" for="settings-student-no">
+                <span>学号</span>
+                <input
+                  id="settings-student-no"
+                  v-model="profileForm.studentNo"
+                  type="text"
+                  maxlength="32"
+                  autocomplete="off"
+                  placeholder="可选，字母、数字、下划线和连字符"
+                  :disabled="profileSaving"
+                />
+              </label>
+            </div>
+            <p v-if="profileError" class="form-notice" role="alert">{{ profileError }}</p>
+            <p v-if="profileStatus" class="settings-status" role="status">{{ profileStatus }}</p>
+            <div class="settings-actions">
+              <button class="primary-action" type="submit" :disabled="profileSaving">
+                {{ profileSaving ? "正在保存…" : "保存资料" }}
+              </button>
+            </div>
+          </form>
+        </article>
+
+        <article id="settings-security" class="settings-card">
+          <header class="settings-card__header">
+            <h2>账号与安全</h2>
+            <p>查看登录账号，绑定联系邮箱并定期更新登录密码。</p>
+          </header>
+          <dl class="settings-account-info">
+            <div>
+              <dt>登录账号</dt>
+              <dd>{{ store.settings.account.login }}</dd>
+            </div>
+            <div>
+              <dt>账号角色</dt>
+              <dd>{{ isAdmin ? "管理员" : "学生" }}</dd>
+            </div>
+          </dl>
+
+          <div class="settings-subsection">
+            <h3>绑定邮箱</h3>
+            <p class="settings-hint">
+              仅作联系邮箱，不作为登录凭据，无需验证码；全站唯一，不区分大小写。
+            </p>
+            <div class="settings-inline-form">
+              <label class="settings-field" for="settings-email">
+                <span>邮箱地址</span>
+                <input
+                  id="settings-email"
+                  v-model="emailInput"
+                  type="email"
+                  maxlength="254"
+                  autocomplete="email"
+                  placeholder="name@example.com"
+                  :disabled="emailSaving"
+                  @input="emailTouched = true"
+                />
+              </label>
+              <button
+                class="secondary-action"
+                type="button"
+                :disabled="emailSaving"
+                @click="saveEmail(false)"
+              >
+                {{ emailSaving ? "正在保存…" : "保存邮箱" }}
+              </button>
+              <button
+                v-if="hasEmail"
+                class="text-button settings-danger-text"
+                type="button"
+                :disabled="emailSaving"
+                @click="saveEmail(true)"
+              >
+                解除绑定
+              </button>
+            </div>
+            <p v-if="emailError" class="form-notice" role="alert">{{ emailError }}</p>
+            <p v-if="emailStatus" class="settings-status" role="status">{{ emailStatus }}</p>
+          </div>
+
+          <div class="settings-subsection">
+            <h3>修改密码</h3>
+            <p class="settings-hint">
+              新密码长度为 12 到 256 个字符；修改成功后全部设备需使用新密码重新登录。
+            </p>
+            <form class="settings-form" novalidate @submit.prevent="submitPassword">
+              <div class="settings-field-grid settings-field-grid--three">
+                <label class="settings-field" for="settings-current-password">
+                  <span>当前密码</span>
+                  <input
+                    id="settings-current-password"
+                    v-model="passwordForm.current"
+                    type="password"
+                    autocomplete="current-password"
+                    :disabled="passwordSaving"
+                  />
+                </label>
+                <label class="settings-field" for="settings-new-password">
+                  <span>新密码</span>
+                  <input
+                    id="settings-new-password"
+                    v-model="passwordForm.next"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="12–256 个字符"
+                    :disabled="passwordSaving"
+                  />
+                </label>
+                <label class="settings-field" for="settings-confirm-password">
+                  <span>确认新密码</span>
+                  <input
+                    id="settings-confirm-password"
+                    v-model="passwordForm.confirm"
+                    type="password"
+                    autocomplete="new-password"
+                    :disabled="passwordSaving"
+                  />
+                </label>
+              </div>
+              <p v-if="passwordError" class="form-notice" role="alert">{{ passwordError }}</p>
+              <div class="settings-actions">
+                <button class="secondary-action" type="submit" :disabled="passwordSaving">
+                  {{ passwordSaving ? "正在修改…" : "修改密码" }}
+                </button>
+              </div>
+            </form>
+          </div>
+        </article>
+
+        <article id="settings-preferences" class="settings-card">
+          <header class="settings-card__header">
+            <h2>学习偏好</h2>
+            <p>设置默认题量、难度与导出格式，用于智能出题、自动组卷和导出操作的初始值。</p>
+          </header>
+          <form class="settings-form" novalidate @submit.prevent="savePreferences">
+            <div class="settings-field-grid">
+              <label class="settings-field" for="settings-daily-goal">
+                <span>每日目标题量</span>
+                <input
+                  id="settings-daily-goal"
+                  v-model="prefsForm.dailyGoal"
+                  type="number"
+                  min="5"
+                  max="50"
+                  step="1"
+                  inputmode="numeric"
+                  :disabled="prefsSaving"
+                />
+                <small>5–50 题，用于首页每日目标提示。</small>
+              </label>
+              <label class="settings-field" for="settings-default-count">
+                <span>默认出题题量</span>
+                <input
+                  id="settings-default-count"
+                  v-model="prefsForm.defaultCount"
+                  type="number"
+                  min="5"
+                  max="20"
+                  step="1"
+                  inputmode="numeric"
+                  :disabled="prefsSaving"
+                />
+                <small>5–20 题，预填智能出题与自动组卷的初始题量。</small>
+              </label>
+              <label class="settings-field" for="settings-default-difficulty">
+                <span>默认难度</span>
+                <select
+                  id="settings-default-difficulty"
+                  v-model="prefsForm.defaultDifficulty"
+                  :disabled="prefsSaving"
+                >
+                  <option
+                    v-for="option in DIFFICULTY_OPTIONS"
+                    :key="option.value"
+                    :value="option.value"
+                  >
+                    {{ option.label }}
+                  </option>
+                </select>
+                <small>预填智能出题的初始难度。</small>
+              </label>
+            </div>
+            <fieldset class="settings-fieldset">
+              <legend>默认导出格式</legend>
+              <p class="settings-hint">
+                练习报告与预置卷导出的初始勾选，至少选择一种。
+              </p>
+              <div class="settings-check-row">
+                <label class="settings-check" for="settings-format-docx">
+                  <input
+                    id="settings-format-docx"
+                    type="checkbox"
+                    :checked="prefsForm.formats.includes('docx')"
+                    :disabled="prefsSaving"
+                    @change="toggleFormat('docx')"
+                  />
+                  <span>Word（DOCX）</span>
+                </label>
+                <label class="settings-check" for="settings-format-pdf">
+                  <input
+                    id="settings-format-pdf"
+                    type="checkbox"
+                    :checked="prefsForm.formats.includes('pdf')"
+                    :disabled="prefsSaving"
+                    @change="toggleFormat('pdf')"
+                  />
+                  <span>PDF</span>
+                </label>
+              </div>
+            </fieldset>
+            <p v-if="prefsError" class="form-notice" role="alert">{{ prefsError }}</p>
+            <p v-if="prefsStatus" class="settings-status" role="status">{{ prefsStatus }}</p>
+            <div class="settings-actions">
+              <button
+                class="primary-action"
+                type="submit"
+                :disabled="prefsSaving || noticeSaving"
+              >
+                {{ prefsSaving ? "正在保存…" : "保存学习偏好" }}
+              </button>
+            </div>
+          </form>
+        </article>
+
+        <article id="settings-notifications" class="settings-card">
+          <header class="settings-card__header">
+            <h2>通知提醒</h2>
+            <p>控制首页通知与站内练习提醒；不发送浏览器推送、短信或邮件。</p>
+          </header>
+          <form class="settings-form" novalidate @submit.prevent="saveNotifications">
+            <label class="settings-check settings-check--block" for="settings-feedback-notice">
+              <input
+                id="settings-feedback-notice"
+                v-model="noticeForm.feedbackNoticeEnabled"
+                type="checkbox"
+                :disabled="noticeSaving"
+              />
+              <span>
+                <strong>在首页展示反馈处理结果通知</strong>
+                <small>关闭后首页不显示通知卡，我的反馈页与未读记录仍完整保留。</small>
+              </span>
+            </label>
+            <label class="settings-check settings-check--block" for="settings-reminder-enabled">
+              <input
+                id="settings-reminder-enabled"
+                v-model="noticeForm.reminderEnabled"
+                type="checkbox"
+                :disabled="noticeSaving"
+              />
+              <span>
+                <strong>开启每日练习提醒</strong>
+                <small>到达设定时间后，首页显示站内练习提醒。</small>
+              </span>
+            </label>
+            <label class="settings-field settings-field--narrow" for="settings-reminder-time">
+              <span>每日提醒时间</span>
+              <input
+                id="settings-reminder-time"
+                v-model="noticeForm.reminderTime"
+                type="time"
+                :disabled="noticeSaving || !noticeForm.reminderEnabled"
+              />
+              <small>使用北京时间（24 小时制）。</small>
+            </label>
+            <p v-if="noticeError" class="form-notice" role="alert">{{ noticeError }}</p>
+            <p v-if="noticeStatus" class="settings-status" role="status">{{ noticeStatus }}</p>
+            <div class="settings-actions">
+              <button
+                class="primary-action"
+                type="submit"
+                :disabled="noticeSaving || prefsSaving"
+              >
+                {{ noticeSaving ? "正在保存…" : "保存通知设置" }}
+              </button>
+            </div>
+          </form>
+        </article>
+
+        <article id="settings-privacy" class="settings-card">
+          <header class="settings-card__header">
+            <h2>数据与隐私</h2>
+            <p>导出个人学习数据，或申请注销账号并等待 30 天保留期结束。</p>
+          </header>
+
+          <div class="settings-subsection">
+            <h3>导出我的数据</h3>
+            <p class="settings-hint">
+              导出 JSON 包含个人资料、学习偏好、练习与作答记录、错题与复习、掌握度、反馈、AI 对话和导出记录；不包含密码、密钥和登录会话。
+            </p>
+            <div class="settings-actions">
+              <button
+                class="secondary-action"
+                type="button"
+                :disabled="exporting"
+                @click="exportData"
+              >
+                {{ exporting ? "正在准备导出…" : "导出我的数据（JSON）" }}
+              </button>
+            </div>
+            <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
+            <p v-if="exportStatus" class="settings-status" role="status">{{ exportStatus }}</p>
+          </div>
+
+          <div class="settings-subsection settings-danger-zone">
+            <h3>注销账号</h3>
+            <p v-if="isAdmin" class="settings-hint">管理员账号不支持自助注销。</p>
+            <template v-else-if="deletion">
+              <p class="settings-hint">
+                已提交注销申请，账号将于
+                <strong>{{ formatBeijingDate(deletion.scheduled_at) }}</strong>
+                清理；30 天内重新登录可撤销，撤销后学习数据继续保留。
+              </p>
+              <div class="settings-actions">
+                <button
+                  class="secondary-action settings-danger-outline"
+                  type="button"
+                  :disabled="deletionBusy"
+                  @click="undoDeletion"
+                >
+                  {{ deletionBusy ? "正在撤销…" : "撤销注销申请" }}
+                </button>
+              </div>
+            </template>
+            <template v-else>
+              <p class="settings-hint">
+                提交注销申请后立即退出登录；30 天保留期内重新登录可撤销。保留期结束后，系统将清理个人学习数据并停用账号，已进入共享题库的题目保留为匿名内容。
+              </p>
+              <label class="settings-field settings-field--narrow" for="settings-deletion-password">
+                <span>当前密码</span>
+                <input
+                  id="settings-deletion-password"
+                  v-model="deletionPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="输入当前密码以确认"
+                  :disabled="deletionBusy"
+                />
+              </label>
+              <div v-if="!deletionConfirming" class="settings-actions">
+                <button
+                  class="settings-danger-button"
+                  type="button"
+                  :disabled="deletionBusy"
+                  @click="deletionConfirming = true"
+                >
+                  申请注销账号
+                </button>
+              </div>
+              <div v-else class="settings-confirm-box" role="group" aria-label="确认注销账号">
+                <p>
+                  确认提交注销申请？提交后立即退出登录，30 天内重新登录可撤销。
+                </p>
+                <div class="settings-actions">
+                  <button
+                    class="settings-danger-button"
+                    type="button"
+                    :disabled="deletionBusy"
+                    @click="confirmDeletion"
+                  >
+                    {{ deletionBusy ? "正在提交…" : "确认注销" }}
+                  </button>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    :disabled="deletionBusy"
+                    @click="deletionConfirming = false"
+                  >
+                    暂不注销
+                  </button>
+                </div>
+              </div>
+            </template>
+            <p v-if="deletionError" class="form-notice" role="alert">{{ deletionError }}</p>
+            <p v-if="deletionStatus" class="settings-status" role="status">{{ deletionStatus }}</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</template>

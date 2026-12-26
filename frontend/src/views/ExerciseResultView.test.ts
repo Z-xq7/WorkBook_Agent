@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as exercisesApi from "@/api/exercises";
@@ -6,6 +7,7 @@ import * as tutorApi from "@/api/tutor";
 import type { TutorState } from "@/api/tutor";
 import * as exportsApi from "@/api/workbookExports";
 import { ApiError } from "@/api/http";
+import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import ExerciseResultView from "./ExerciseResultView.vue";
 
 const pushMock = vi.hoisted(() => vi.fn());
@@ -318,6 +320,91 @@ describe("练习结果页掌握度标签", () => {
     expect(changes).toContain("break 语句");
     expect(changes).toContain("理解");
     expect(changes).not.toContain("understand");
+    wrapper.unmount();
+  });
+});
+
+
+describe("练习结果页默认导出格式偏好", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setActivePinia(createPinia());
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 1,
+      total: 1,
+      started_at: "2026-12-25T08:00:00Z",
+      submitted_at: "2026-12-25T08:01:00Z",
+      mastery_changes: [],
+      items: [
+        {
+          item_id: "item-1",
+          question_id: "question-1",
+          seq: 1,
+          type: "single_choice",
+          stem: "break 的作用是什么？",
+          options: [],
+          submitted_answer: {
+            keys: ["A"],
+            judge_value: null,
+            blanks: [],
+            text: null,
+          },
+          is_correct: true,
+          score: 5,
+          correct_answer: { correct_keys: ["A"] },
+          analysis: "break 结束循环。",
+          error_cause_hint: "",
+          duration_ms: 1000,
+          attribution: null,
+        },
+      ],
+    });
+    vi.mocked(exportsApi.createWorkbookExport).mockResolvedValue({
+      workbook_id: "workbook-1",
+      task_id: "task-1",
+    });
+    const store = useUserSettingsStore();
+    store.settings = {
+      account: { login: "student@example.com", role: "student" },
+      profile: {
+        nickname: null,
+        display_name: "student",
+        gender: "unspecified",
+        age: null,
+        email: null,
+        student_no: null,
+      },
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        default_export_formats: ["pdf"],
+      },
+      deletion: null,
+    };
+    store.loaded = true;
+  });
+
+  it("checks only the saved default export formats", async () => {
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const word = wrapper.find('input[name="result_export_docx"]');
+    const pdf = wrapper.find('input[name="result_export_pdf"]');
+    expect((word.element as HTMLInputElement).checked).toBe(false);
+    expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    const button = wrapper
+      .findAll("button")
+      .find((item) => item.text().startsWith("导出练习册"))!;
+    await button.trigger("click");
+    await flushPromises();
+    expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
+      "exercise",
+      "exercise-1",
+      ["pdf"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
     wrapper.unmount();
   });
 });

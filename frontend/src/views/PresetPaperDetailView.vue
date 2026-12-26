@@ -17,6 +17,7 @@ import {
 } from "@/api/presetPapers";
 import type { ExportFormat } from "@/api/workbookExports";
 import { exportPresetPaper } from "@/api/workbookExports";
+import { useOptionalUserSettings } from "@/stores/userSettings";
 import { presetProgressText, presetRatioText } from "@/utils/presetDisplay";
 
 const route = useRoute();
@@ -32,8 +33,30 @@ const appendCountInput = ref(String(PRESET_APPEND_DEFAULT));
 const starting = ref(false);
 const startError = ref("");
 const idempotencyKey = ref("");
+const userSettings = useOptionalUserSettings();
+const exportTouched = ref(false);
 const exportWord = ref(true);
 const exportPdf = ref(true);
+
+function applyDefaultExportFormats(): void {
+  if (exportTouched.value || !userSettings?.loaded) return;
+  const formats = userSettings.preferences.default_export_formats;
+  exportWord.value = formats.includes("docx");
+  exportPdf.value = formats.includes("pdf");
+}
+
+applyDefaultExportFormats();
+if (userSettings) {
+  watch(
+    () => [
+      userSettings.loaded,
+      userSettings.preferences.default_export_formats,
+    ],
+    () => {
+      applyDefaultExportFormats();
+    },
+  );
+}
 const exporting = ref(false);
 const exportError = ref("");
 const exportIdempotencyKey = ref("");
@@ -378,11 +401,11 @@ onMounted(() => {
         <fieldset class="export-format-fieldset">
           <legend>导出格式</legend>
           <label class="preset-check">
-            <input v-model="exportWord" type="checkbox" name="export_docx" />
+            <input v-model="exportWord" type="checkbox" name="export_docx" @change="exportTouched = true" />
             <span>Word（.docx）</span>
           </label>
           <label class="preset-check">
-            <input v-model="exportPdf" type="checkbox" name="export_pdf" />
+            <input v-model="exportPdf" type="checkbox" name="export_pdf" @change="exportTouched = true" />
             <span>PDF</span>
           </label>
         </fieldset>

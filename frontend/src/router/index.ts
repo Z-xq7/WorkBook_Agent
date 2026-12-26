@@ -28,6 +28,7 @@ import WrongReviewView from "@/views/WrongReviewView.vue";
 import WorkbookExportView from "@/views/WorkbookExportView.vue";
 import WorkbookView from "@/views/WorkbookView.vue";
 import StudentHomeView from "@/views/StudentHomeView.vue";
+import UserSettingsView from "@/views/UserSettingsView.vue";
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -52,6 +53,11 @@ export const routes: RouteRecordRaw[] = [
         component: GenerationView,
       },
       { path: "assistant", name: "assistant", component: AssistantView },
+      {
+        path: "settings",
+        name: "settings",
+        component: UserSettingsView,
+      },
       {
         path: "settings/model",
         name: "model-settings",
@@ -147,6 +153,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   home: "学习首页",
   generate: "智能出题",
   assistant: "AI 助手",
+  settings: "个人设置",
   "model-settings": "模型设置",
   "workbook-new": "自动组卷",
   "preset-papers": "预置练习册",

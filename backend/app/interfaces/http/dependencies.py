@@ -26,6 +26,7 @@ from app.application.question_stats_service import QuestionStatsService
 from app.application.question_tutor_service import QuestionTutorService
 from app.application.recommendation_service import RecommendationService
 from app.application.review_service import ReviewService
+from app.application.user_settings_service import UserSettingsService
 from app.application.variant_task_service import VariantTaskService
 from app.application.workbook_service import WorkbookService
 from app.application.workbook_supplement_service import WorkbookSupplementService
@@ -50,6 +51,8 @@ from app.infrastructure.question_stats_store import SqlAlchemyQuestionStatsStore
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.token_issuer import JwtAccessTokens
+from app.infrastructure.user_export_store import SqlAlchemyUserDataExportStore
+from app.infrastructure.user_settings_store import SqlAlchemyUserSettingsStore
 from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
 from app.infrastructure.workbook_store import SqlAlchemyWorkbookStore
 from app.infrastructure.wrong_review_store import WrongReviewStore
@@ -318,4 +321,16 @@ async def get_model_settings_service(
             store=SqlAlchemyUserModelSettingsStore(session),
             clock=request.app.state.clock,
             sessions=request.app.state.session_factory,
+        )
+
+
+async def get_user_settings_service(
+    request: Request,
+) -> AsyncIterator[UserSettingsService]:
+    async with request.app.state.session_factory() as session:
+        yield UserSettingsService(
+            store=SqlAlchemyUserSettingsStore(session),
+            export_store=SqlAlchemyUserDataExportStore(session),
+            passwords=PasswordHasher(),
+            clock=request.app.state.clock,
         )

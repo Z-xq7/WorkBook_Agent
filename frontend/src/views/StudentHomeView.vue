@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
 import {
@@ -12,9 +12,11 @@ import { getMasteryOverview, type MasteryOverview } from "@/api/mastery";
 import { getRecommendations, type RecommendationItem, type RecommendationPath } from "@/api/recommendations";
 import { todayReviews, type ReviewItem } from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
+import { useUserSettingsStore } from "@/stores/userSettings";
 import { bloomLabel, exerciseSourceLabel } from "@/utils/displayLabels";
 
 const auth = useAuthStore();
+const userSettings = useUserSettingsStore();
 const PATH_LABELS: Record<RecommendationPath, string> = {
   prerequisite: "补前驱",
   current: "攻当前",
@@ -22,9 +24,35 @@ const PATH_LABELS: Record<RecommendationPath, string> = {
 };
 
 const greetingName = computed(() => {
+  if (userSettings.displayName) return userSettings.displayName;
   const login = auth.user?.login ?? "";
   if (!login) return "同学";
   return login.includes("@") ? login.split("@")[0] || "同学" : login;
+});
+
+const clockNow = ref(Date.now());
+let clockTimer: number | undefined;
+
+function beijingMinutesNow(nowMs: number): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(nowMs));
+  const pick = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((part) => part.type === type)?.value ?? "0");
+  return pick("hour") * 60 + pick("minute");
+}
+
+const reminderDue = computed(() => {
+  const preferences = userSettings.preferences;
+  if (!preferences.daily_reminder_enabled || !preferences.daily_reminder_time) {
+    return false;
+  }
+  const [hour, minute] = preferences.daily_reminder_time.split(":").map(Number);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return false;
+  return beijingMinutesNow(clockNow.value) >= hour * 60 + minute;
 });
 
 const greeting = computed(() => {
@@ -238,8 +266,17 @@ function exerciseTime(item: ExerciseHistory["items"][number]): string {
 }
 
 onMounted(() => {
+  clockTimer = window.setInterval(() => {
+    clockNow.value = Date.now();
+  }, 30_000);
   void loadFeedback();
   void loadLearningData();
+});
+
+onBeforeUnmount(() => {
+  if (clockTimer !== undefined) {
+    window.clearInterval(clockTimer);
+  }
 });
 </script>
 
@@ -266,7 +303,22 @@ onMounted(() => {
     </header>
 
     <section
-      v-if="feedback && feedback.unread_count > 0"
+      v-if="reminderDue"
+      class="home-reminder"
+      role="status"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="8.2" />
+        <path d="M12 7.5V12l3 1.8" />
+      </svg>
+      <p>
+        已到每日练习提醒时间（{{ userSettings.preferences.daily_reminder_time }}），今天也来练几道题吧。
+      </p>
+      <RouterLink class="home-reminder__link" to="/generate">去智能出题 →</RouterLink>
+    </section>
+
+    <section
+      v-if="feedback && feedback.unread_count > 0 && userSettings.preferences.feedback_notice_enabled"
       class="home-feedback-notice"
       aria-labelledby="home-feedback-title"
     >
@@ -307,6 +359,9 @@ onMounted(() => {
     <section class="home-top" aria-label="学习概览">
       <article class="home-plan-panel" aria-labelledby="home-plan-title">
         <p class="home-plan-panel__kicker">今日练习计划</p>
+        <p class="home-plan-panel__goal">
+          每日目标 {{ userSettings.preferences.daily_goal }} 题
+        </p>
         <template v-if="recentFailed">
           <h2 id="home-plan-title">练习计划暂不可用</h2>
           <p class="home-plan-panel__desc">

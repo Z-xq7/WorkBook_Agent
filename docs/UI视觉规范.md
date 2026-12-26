@@ -53,7 +53,12 @@
   - **管理主入口**（5 项）：管理（管理首页、知识体系、知识库、题目审核、预置卷管理）；
   - 主导航项高 40px、圆角 12px、左侧 18px 线性图标；当前项为主渐变胶囊 + 白字 + `--sh-glow`。
   - **底部 `.sidebar-utilities` 工具区**：双列紧凑小入口（11.5px、无胶囊高亮，当前项仅主色文字），学生含薄弱点推荐 / 导出记录 / 我的反馈 / 模型设置，管理含题库统计 / 模型设置。全部既有路由必须保持可达，不得因精简侧栏而丢入口。
-  - 底部用户卡：白色半透明圆角卡、头像圆、登录名（邮箱取 @ 前缀，`title` 展示完整账号）、角色与“退出”文字按钮。
+  - 内容区顶栏 `.shell-topbar`（仅桌面；≤760px 隐藏）：右上角“我的反馈”线性铃铛入口（`aria-label="我的反馈"`）与头像圆按钮 `.avatar-shell`（显示名/昵称首字，`aria-label="打开账号菜单"`，`aria-haspopup="menu"`、`aria-expanded`）；不实现搜索框、连续学习天数与外观切换。
+- 账号菜单 `.user-menu`（`UserMenuPanel.vue`，`role="menu"`）：桌面固定于右上角（top 64px、right 40px、宽 300px，`max-width: calc(100vw - 24px)`）；≤760px 由侧栏头像 `.sidebar-user__avatar` 打开，位置 `top: 60px; right: 10px; width: min(300px, calc(100vw - 20px))`。内容为：头像 + 显示名 + `角色 · 邮箱或登录账号`；三格快捷入口（我的组卷→`/workbooks`、错题本→`/wrong`、学情报告→`/mastery`，36px 淡色圆角图标块）；列表项“个人设置”→`/settings`、管理员额外“管理端”→`/admin`、底部红色“退出登录”。**不放“外观/深色模式”**，不展示演示课程/学期；支持 Esc、点击外部与路由切换关闭，打开聚焦菜单，关闭归还触发按钮，上下方向键/Home/End 在菜单项间移动。
+- 待注销提示条 `.account-pending-banner`：设置加载且存在注销申请时显示在顶栏下方，文案说明清理日期（北京时间 `YYYY-MM-DD`）与“30 天内重新登录可撤销”，含“撤销注销”按钮；文本 `role="status"`，错误 `role="alert"`。
+- 底部用户卡：白色半透明圆角卡、头像圆（可点击打开同一账号菜单，含 `aria-label="打开账号菜单"`）、显示名（默认取登录名 @ 前缀，`title` 展示完整账号）、角色与“退出”文字按钮；≤760px 保留 26px 可见头像与“退出”，身份文字可在窄屏隐藏。
+- 个人设置页 `/settings`（`UserSettingsView.vue`）：标题“个人设置” + 一行副标题；两栏 `.settings-layout`（左 212px 粘性分区导航、右 `.settings-sections` 五张 `.settings-card`，≤900px 单列且导航变横向滚动胶囊，≤680px 字段单列）。五个分区全部可见、导航点击滚动并高亮：个人资料（头像首字预览、昵称、性别、年龄、学号）、账号与安全（登录账号/角色、绑定邮箱与解除绑定、修改密码三字段）、学习偏好（每日目标题量 5–50、默认出题题量 5–20、默认难度、默认导出格式 Word/PDF 复选至少一项）、通知提醒（首页反馈通知开关、每日练习提醒开关与时间）、数据与隐私（导出 JSON 按钮、注销账号二次确认/当前密码/撤销注销/管理员限制说明）。区间字段网格桌面 2 列（密码 3 列）、≤680px 单列；主保存主渐变按钮，危险操作红色描边或红色字按钮；错误 `role="alert"`、保存成功 `role="status"`。
+- 首页每日目标与提醒：今日练习计划卡顶部显示 `.home-plan-panel__goal` 胶囊“每日目标 N 题”；开启提醒且北京时间到达设定时间后显示 `.home-reminder` 淡绿提示条（时钟线性 SVG、时间说明与“去智能出题 →”），每 30 秒刷新状态；关闭首页反馈通知时隐藏 `.home-feedback-notice`（`/feedback` 不受影响）。
 - 主内容区 `.app-main`：内边距 26–32px。页面标题行统一为“左侧 `h1` + 一行副标题，右侧该页唯一主操作或状态胶囊”；`redesign.css` 隐藏页面顶部/卡片标题区装饰性 `.section-label`（仅 `.preset-card .section-label` 作为预置卷种胶囊保留）；作答卡片的“题号 / 题型 / 来源”行与检索证据的分页标签属于功能信息，必须保持可见，新增页面不再依赖顶部小标签。
 - 窄屏（≤ 760px）：取消画布留白与圆角，侧边栏转为顶部两行条（品牌 + 用户名/退出、下方横向可滚动的全部导航与工具入口，账户与“退出”始终可达），主内容单列，不得横向溢出。
 
@@ -234,5 +239,5 @@
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线：Vitest 65 个文件 / 389 项、Playwright Chromium E2E 20 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail` 等）与隐藏兼容控件需保留。
+5. 当前回归基线：Vitest 71 个文件 / 448 项、Playwright Chromium E2E 22 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

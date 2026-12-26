@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as exercisesApi from "@/api/exercises";
 import * as feedbackApi from "@/api/feedback";
@@ -10,6 +10,7 @@ import * as masteryApi from "@/api/mastery";
 import * as recommendationsApi from "@/api/recommendations";
 import * as wrongReviewApi from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
+import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import StudentHomeView from "./StudentHomeView.vue";
 
 vi.mock("@/api/feedback", () => ({
@@ -288,4 +289,122 @@ describe("学生首页学习数据加载状态", () => {
     expect(text).not.toContain("还没有练习记录");
     wrapper.unmount();
   });
+});
+
+
+describe("学生首页用户偏好", () => {
+  function setSettings(overrides: {
+    displayName?: string;
+    preferences?: Partial<typeof DEFAULT_PREFERENCES>;
+  }): void {
+    const store = useUserSettingsStore();
+    store.settings = {
+      account: { login: "student@example.com", role: "student" },
+      profile: {
+        nickname: overrides.displayName ?? null,
+        display_name: overrides.displayName ?? "student",
+        gender: "unspecified",
+        age: null,
+        email: null,
+        student_no: null,
+      },
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        default_export_formats: [...DEFAULT_PREFERENCES.default_export_formats],
+        ...overrides.preferences,
+      },
+      deletion: null,
+    };
+    store.loaded = true;
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    const auth = useAuthStore();
+    auth.user = {
+      id: "student-1",
+      login: "student@example.com",
+      role: "student",
+    };
+    vi.resetAllMocks();
+    resetLearningMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("uses the saved display name and daily goal in the plan card", async () => {
+    setSettings({ displayName: "祥奇同学", preferences: { daily_goal: 25 } });
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+    const wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find("#student-home-title").text()).toContain("祥奇同学");
+    expect(wrapper.find(".home-plan-panel__goal").text()).toBe("每日目标 25 题");
+  });
+
+  it("hides the feedback notice card when feedback notifications are disabled", async () => {
+    setSettings({ preferences: { feedback_notice_enabled: false } });
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(1));
+    const wrapper = mountHome();
+    await flushPromises();
+    expect(feedbackApi.listMyFeedbacks).toHaveBeenCalledWith({
+      unreadOnly: true,
+      page: 1,
+      size: 3,
+    });
+    expect(wrapper.find(".home-feedback-notice").exists()).toBe(false);
+  });
+
+  it("shows the reminder only when enabled and the Beijing time has been reached", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+
+    setSettings({
+      preferences: { daily_reminder_enabled: true, daily_reminder_time: "07:30" },
+    });
+    let wrapper = mountHome();
+    await flushPromises();
+    const reminder = wrapper.find(".home-reminder");
+    expect(reminder.exists()).toBe(true);
+    expect(reminder.text()).toContain("07:30");
+    expect(reminder.find('[data-to="/generate"]').exists()).toBe(true);
+    wrapper.unmount();
+
+    setSettings({
+      preferences: { daily_reminder_enabled: true, daily_reminder_time: "09:00" },
+    });
+    wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-reminder").exists()).toBe(false);
+    wrapper.unmount();
+
+    setSettings({
+      preferences: {
+        daily_reminder_enabled: false,
+        daily_reminder_time: "07:30",
+      },
+    });
+    wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-reminder").exists()).toBe(false);
+    wrapper.unmount();
+  });
+  it("refreshes the reminder when the scheduled time arrives while the page stays open", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-25T22:59:00Z"));
+    setSettings({
+      preferences: { daily_reminder_enabled: true, daily_reminder_time: "07:00" },
+    });
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+    const wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-reminder").exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flushPromises();
+    expect(wrapper.find(".home-reminder").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
 });

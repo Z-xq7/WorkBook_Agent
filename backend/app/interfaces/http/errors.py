@@ -58,6 +58,12 @@ from app.application.recommendation_ports import (
     RecommendationPointNotFound,
 )
 from app.application.review_ports import QuestionNotFound
+from app.application.user_settings_ports import (
+    AdminDeletionForbidden,
+    CurrentPasswordInvalid,
+    EmailAlreadyInUse,
+    PasswordUnchanged,
+)
 from app.application.variant_ports import (
     VariantCauseRequired,
     VariantSourceTypeUnsupported,
@@ -124,6 +130,11 @@ from app.domain.tutor import (
     TutorNotAvailable,
     TutorProtectionLimit,
     TutorQuestionNotFound,
+)
+from app.domain.user_settings import (
+    InvalidPreferenceField,
+    InvalidProfileField,
+    InvalidUserPassword,
 )
 
 logger = logging.getLogger(__name__)
@@ -828,6 +839,52 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: ModelTestRateLimited
     ) -> JSONResponse:
         return error_response(request, 429, error.code, str(error))
+
+    @app.exception_handler(InvalidProfileField)
+    async def handle_invalid_profile(
+        request: Request, error: InvalidProfileField
+    ) -> JSONResponse:
+        return error_response(
+            request, 422, error.code, error.message, {"field": error.field}
+        )
+
+    @app.exception_handler(InvalidPreferenceField)
+    async def handle_invalid_preference(
+        request: Request, error: InvalidPreferenceField
+    ) -> JSONResponse:
+        return error_response(
+            request, 422, error.code, error.message, {"field": error.field}
+        )
+
+    @app.exception_handler(InvalidUserPassword)
+    async def handle_invalid_user_password(
+        request: Request, error: InvalidUserPassword
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(EmailAlreadyInUse)
+    async def handle_email_in_use(
+        request: Request, error: EmailAlreadyInUse
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(CurrentPasswordInvalid)
+    async def handle_current_password_invalid(
+        request: Request, error: CurrentPasswordInvalid
+    ) -> JSONResponse:
+        return error_response(request, 400, error.code, error.message)
+
+    @app.exception_handler(PasswordUnchanged)
+    async def handle_password_unchanged(
+        request: Request, error: PasswordUnchanged
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(AdminDeletionForbidden)
+    async def handle_admin_deletion_forbidden(
+        request: Request, error: AdminDeletionForbidden
+    ) -> JSONResponse:
+        return error_response(request, 403, error.code, error.message)
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:

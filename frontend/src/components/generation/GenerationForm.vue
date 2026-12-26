@@ -14,6 +14,7 @@ import type {
   Subject,
 } from "@/api/knowledge";
 import type { GenerationInput } from "@/stores/generation";
+import { useOptionalUserSettings } from "@/stores/userSettings";
 
 const props = defineProps<{
   subjects: Subject[];
@@ -33,6 +34,9 @@ const emit = defineEmits<{
 
 type QuestionCounts = Record<ObjectiveQuestionType, number>;
 
+const userSettings = useOptionalUserSettings();
+const countDefaultsTouched = ref(false);
+const difficultyDefaultsTouched = ref(false);
 const selectedSubjectId = ref(props.selectedSubjectId ?? "");
 const selectedPointIds = ref<string[]>([]);
 const selectedCounts = ref<QuestionCounts>({
@@ -46,6 +50,36 @@ const selectedDifficulty = ref<Difficulty | "auto">("auto");
 const selectedBloomLevels = ref<BloomLevel[]>([]);
 const localError = ref("");
 const pointQuery = ref("");
+
+function applyPreferenceDefaults(): void {
+  if (!userSettings?.loaded) return;
+  if (!countDefaultsTouched.value) {
+    selectedCounts.value = {
+      single_choice: userSettings.preferences.default_question_count,
+      multiple_choice: 0,
+      judge: 0,
+      fill_blank: 0,
+      code_fill: 0,
+    };
+  }
+  if (!difficultyDefaultsTouched.value) {
+    selectedDifficulty.value = userSettings.preferences.default_difficulty;
+  }
+}
+
+applyPreferenceDefaults();
+if (userSettings) {
+  watch(
+    () => [
+      userSettings.loaded,
+      userSettings.preferences.default_question_count,
+      userSettings.preferences.default_difficulty,
+    ],
+    () => {
+      applyPreferenceDefaults();
+    },
+  );
+}
 
 const chapterOptions = computed(() =>
   props.chapters.filter(
@@ -303,6 +337,7 @@ function submit(): void {
                 max="20"
                 step="1"
                 :disabled="creating"
+                @input="countDefaultsTouched = true"
               />
               <span>题</span>
             </span>
@@ -326,6 +361,7 @@ function submit(): void {
             v-model="selectedDifficulty"
             name="difficulty"
             :disabled="creating"
+            @change="difficultyDefaultsTouched = true"
           >
             <option value="auto">自动</option>
             <option value="basic">基础</option>

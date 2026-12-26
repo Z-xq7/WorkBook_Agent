@@ -1,7 +1,10 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { nextTick } from "vue";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Chapter, Subject } from "@/api/knowledge";
+import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import GenerationForm from "./GenerationForm.vue";
 
 const subjects: Subject[] = [
@@ -210,4 +213,83 @@ describe("generation form", () => {
     await view.trigger("click");
     expect(wrapper.emitted("view-existing")).toHaveLength(1);
   });
+});
+
+describe("generation form preference defaults", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  function setPreferences(overrides: Partial<typeof DEFAULT_PREFERENCES>): void {
+    const store = useUserSettingsStore();
+    store.settings = {
+      account: { login: "student@example.com", role: "student" },
+      profile: {
+        nickname: null,
+        display_name: "student",
+        gender: "unspecified",
+        age: null,
+        email: null,
+        student_no: null,
+      },
+      preferences: { ...DEFAULT_PREFERENCES, ...overrides },
+      deletion: null,
+    };
+    store.loaded = true;
+  }
+
+  const countInput = (wrapper: ReturnType<typeof mountForm>, type: string) =>
+    wrapper.find(`input[name="count-${type}"]`);
+  const points = async (wrapper: ReturnType<typeof mountForm>) => {
+    await wrapper.find('input[value="point-1"]').setValue(true);
+  };
+
+  it("applies loaded preferences once and keeps user edits afterwards", async () => {
+    const store = useUserSettingsStore();
+    const wrapper = mountForm();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("15");
+    expect(
+      (wrapper.find("#generation-difficulty").element as HTMLSelectElement).value,
+    ).toBe("auto");
+
+    setPreferences({ default_question_count: 8, default_difficulty: "basic" });
+    await nextTick();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("8");
+    expect(
+      (wrapper.find("#generation-difficulty").element as HTMLSelectElement).value,
+    ).toBe("basic");
+    await points(wrapper);
+
+    await wrapper.find("#generation-difficulty").setValue("advanced");
+    await countInput(wrapper, "single_choice").setValue("10");
+    store.loaded = false;
+    await nextTick();
+    setPreferences({ default_question_count: 12, default_difficulty: "intermediate" });
+    await nextTick();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("10");
+    expect(
+      (wrapper.find("#generation-difficulty").element as HTMLSelectElement).value,
+    ).toBe("advanced");
+    wrapper.unmount();
+  });
+  it("applies the count preference independently from an edited difficulty", async () => {
+    const wrapper = mountForm();
+    await wrapper.find("#generation-difficulty").setValue("advanced");
+    setPreferences({ default_question_count: 7, default_difficulty: "intermediate" });
+    await nextTick();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("7");
+    expect(
+      (wrapper.find("#generation-difficulty").element as HTMLSelectElement).value,
+    ).toBe("advanced");
+    wrapper.unmount();
+  });
+
 });
