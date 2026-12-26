@@ -9,7 +9,6 @@ import {
 } from "@/api/generation";
 import { ApiError } from "@/api/http";
 import { listTree } from "@/api/knowledge";
-import ModelSourceNotice from "@/components/ModelSourceNotice.vue";
 import type { BloomLevel, Difficulty, KnowledgeTree } from "@/api/knowledge";
 import {
   createWorkbookExercise,
@@ -618,9 +617,13 @@ onMounted(() => {
           从题库按策略选题，秒开且不调用模型；先预览组卷结果，再确认开始作答。
         </p>
       </div>
+    <div class="title-actions">
+        <span class="workbook-offline-badge">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z" /></svg>
+          不调用模型 · 秒级组卷
+        </span>
+      </div>
     </div>
-
-    <ModelSourceNotice scope="generation" />
 
     <p v-if="treeLoading" class="loading-line" role="status">
       正在加载组卷条件…
@@ -646,10 +649,8 @@ onMounted(() => {
       >
         <header class="workspace-section-heading">
           <div>
-            <p class="section-label">组卷条件</p>
             <h2 id="workbook-form-title">配置组卷条件</h2>
           </div>
-          <span class="tag indigo">不调用模型</span>
         </header>
 
         <label class="knowledge-field" for="workbook-subject">
@@ -1341,6 +1342,12 @@ onMounted(() => {
             正在组卷…
           </p>
           <template v-else>
+            <div class="workbook-placeholder__art" aria-hidden="true">
+              <span class="workbook-placeholder__sheet workbook-placeholder__sheet--back"></span>
+              <span class="workbook-placeholder__sheet">
+                <i></i><i></i><i></i><i></i><i></i>
+              </span>
+            </div>
             <strong>等待预览组卷</strong>
             <p class="helper-copy">
               设置左侧课程、范围、策略与题量后点击“预览组卷”，这里会展示组卷结果、约束校验与题目列表。

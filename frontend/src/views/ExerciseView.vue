@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
@@ -38,6 +38,24 @@ const targetCount = computed(
 const itemCount = computed(
   () => store.detail?.item_count ?? store.items.length,
 );
+const elapsedSeconds = ref(0);
+const timer = ref<ReturnType<typeof setInterval> | null>(null);
+const progressPercent = computed(() => {
+  const total = store.items.length;
+  if (total <= 0) return 0;
+  const currentSeq = current.value?.seq ?? store.answeredCount;
+  return Math.min(100, Math.round((currentSeq / total) * 100));
+});
+const paperKindLabel = computed(() =>
+  store.detail?.source && store.detail.source !== "generation"
+    ? "预置练习"
+    : "智能生成练习",
+);
+const elapsedLabel = computed(() => {
+  const minutes = Math.floor(elapsedSeconds.value / 60);
+  const seconds = elapsedSeconds.value % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+});
 const markedCount = computed(
   () => store.items.filter((item) => store.marks[item.id]).length,
 );
@@ -96,11 +114,15 @@ async function abandon(): Promise<void> {
 }
 
 onMounted(async () => {
+  timer.value = setInterval(() => {
+    elapsedSeconds.value += 1;
+  }, 1000);
   const id = String(route.params.id);
   await store.load(id);
   if (store.detail?.status === "submitted") void router.replace(`/exercises/${id}/result`);
 });
 onBeforeUnmount(() => {
+  if (timer.value) clearInterval(timer.value);
   store.stopSupplementPolling();
   void store.flushPending();
 });
@@ -118,6 +140,23 @@ onBeforeUnmount(() => {
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
     <p v-if="!store.detail" class="loading-line">正在加载练习…</p>
     <template v-else>
+      <div class="exercise-progress-strip">
+        <div class="exercise-progress-strip__meta">
+          <strong>{{ store.detail.subject.name }}</strong>
+          <span>· {{ paperKindLabel }}</span>
+        </div>
+        <div class="exercise-progress-strip__progress">
+          <span>第 {{ current?.seq ?? 0 }} 题 / 共 {{ store.items.length }} 题</span>
+          <div class="exercise-progress-strip__bar" aria-hidden="true">
+            <i :style="{ width: `${progressPercent}%` }"></i>
+          </div>
+        </div>
+        <div class="exercise-progress-strip__timer">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+          <span>用时 {{ elapsedLabel }}</span>
+        </div>
+      </div>
+
       <section
         v-if="showWorkbookGap"
         class="kb-card workbook-gap-banner"

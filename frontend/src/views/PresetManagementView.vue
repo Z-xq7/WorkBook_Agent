@@ -69,6 +69,10 @@ function statusClass(value: PresetStatus): string {
   return "";
 }
 
+function kindIcon(value: PresetKind): string {
+  return { kp_drill: "◎", chapter: "▤", type_drill: "◇", mock: "★" }[value];
+}
+
 function formatLastValidated(value: string | null): string {
   if (!value) {
     return "尚未校验";
@@ -295,21 +299,44 @@ onMounted(() => {
   <section class="preset-admin workspace-view" aria-labelledby="preset-admin-title">
     <div class="workspace-title-row">
       <div>
-        <p class="section-label">管理空间</p>
-        <h1 id="preset-admin-title">预置练习册管理</h1>
+        <h1 id="preset-admin-title">预置卷管理</h1>
         <p class="workspace-lead">
-          编排四类预置卷，校验通过后上架；已上架卷不可直接编辑。
+          预置练习册管理：编排四类预置卷，校验通过后上架；已上架卷不可直接编辑。
         </p>
       </div>
-      <RouterLink class="primary-action" to="/admin/preset-papers/new">
-        新建预置卷
-      </RouterLink>
+      <div class="title-actions">
+        <RouterLink class="primary-action" to="/admin/preset-papers/new">
+          新建预置卷
+        </RouterLink>
+      </div>
     </div>
 
-    <form class="preset-filters" role="search" @submit.prevent="applySearch">
+    <form class="preset-filters preset-admin-tools" role="search" @submit.prevent="applySearch">
+      <div class="preset-status-tabs" role="tablist" aria-label="状态筛选">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="status === ''"
+          :class="{ active: status === '' }"
+          @click="status = ''"
+        >
+          全部
+        </button>
+        <button
+          v-for="option in STATUS_OPTIONS"
+          :key="option.value"
+          type="button"
+          role="tab"
+          :aria-selected="status === option.value"
+          :class="{ active: status === option.value }"
+          @click="status = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
       <label class="knowledge-field" for="preset-admin-subject">
-        <span>课程</span>
-        <select id="preset-admin-subject" v-model="subjectId" name="subject_id">
+        <span class="visually-hidden">课程</span>
+        <select id="preset-admin-subject" v-model="subjectId" name="subject_id" aria-label="课程">
           <option value="">全部课程</option>
           <option
             v-for="subject in activeSubjects"
@@ -321,24 +348,11 @@ onMounted(() => {
         </select>
       </label>
       <label class="knowledge-field" for="preset-admin-kind">
-        <span>卷种</span>
-        <select id="preset-admin-kind" v-model="kind" name="kind">
+        <span class="visually-hidden">卷种</span>
+        <select id="preset-admin-kind" v-model="kind" name="kind" aria-label="卷种">
           <option value="">全部卷种</option>
           <option
             v-for="option in PRESET_KIND_OPTIONS"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </option>
-        </select>
-      </label>
-      <label class="knowledge-field" for="preset-admin-status">
-        <span>状态</span>
-        <select id="preset-admin-status" v-model="status" name="status">
-          <option value="">全部状态</option>
-          <option
-            v-for="option in STATUS_OPTIONS"
             :key="option.value"
             :value="option.value"
           >
@@ -350,19 +364,27 @@ onMounted(() => {
         class="knowledge-field preset-filters__search"
         for="preset-admin-search"
       >
-        <span>搜索预置卷</span>
+        <span class="visually-hidden">搜索预置卷</span>
         <input
           id="preset-admin-search"
           v-model="searchInput"
           type="search"
           name="search"
           maxlength="64"
-          placeholder="输入标题关键词"
+          placeholder="搜索预置卷标题"
+          aria-label="搜索预置卷"
         />
       </label>
       <button class="secondary-action preset-filters__submit" type="submit">
         搜索
       </button>
+      <label class="visually-hidden" for="preset-admin-status">状态</label>
+      <select id="preset-admin-status" v-model="status" name="status" class="visually-hidden" tabindex="-1" aria-hidden="true">
+        <option value="">全部状态</option>
+        <option v-for="option in STATUS_OPTIONS" :key="option.value" :value="option.value">
+          {{ option.label }}
+        </option>
+      </select>
     </form>
 
     <p v-if="statusMessage" class="preset-status-note" role="status">
@@ -406,14 +428,23 @@ onMounted(() => {
       </EmptyState>
 
       <div v-else class="preset-admin-list">
+        <div class="preset-admin-list__head" aria-hidden="true">
+          <span>预置卷</span>
+          <span>题量 / 时长 / 难度配比</span>
+          <span>版本与最近校验</span>
+          <span>操作</span>
+        </div>
         <article
           v-for="paper in data.items"
           :key="paper.id"
           class="preset-admin-card"
         >
-          <header class="preset-admin-card__head">
-            <div>
-              <p class="section-label">
+          <div class="preset-admin-card__main">
+            <span class="preset-admin-card__icon" :class="`preset-admin-card__icon--${paper.kind}`" aria-hidden="true">
+              {{ kindIcon(paper.kind) }}
+            </span>
+            <div class="preset-admin-card__title">
+              <p class="preset-admin-card__eyebrow">
                 {{ PRESET_KIND_LABELS[paper.kind] ?? paper.kind }} ·
                 {{ paper.subject.name }}
               </p>
@@ -422,7 +453,7 @@ onMounted(() => {
             <span class="tag" :class="statusClass(paper.status)">
               {{ PRESET_STATUS_LABELS[paper.status] ?? paper.status }}
             </span>
-          </header>
+          </div>
 
           <dl class="preset-admin-card__meta">
             <div>

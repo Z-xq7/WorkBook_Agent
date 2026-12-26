@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
 import { ApiError } from "@/api/http";
 import { createWorkbookExport } from "@/api/workbookExports";
+import EmptyState from "@/components/EmptyState.vue";
 
 const router = useRouter();
 const history = ref<ExerciseHistory | null>(null);
@@ -31,6 +32,26 @@ async function load(): Promise<void> {
   catch (reason) { error.value = reason instanceof ApiError ? reason.message : "练习记录加载失败"; }
 }
 function changeStatus(): void { page.value = 1; void load(); }
+
+function selectStatus(next: string): void {
+  if (status.value === next) return;
+  status.value = next;
+  changeStatus();
+}
+
+const submittedOnPage = computed(
+  () => (history.value?.items ?? []).filter((item) => item.status === "submitted"),
+);
+
+const avgAccuracy = computed<number | null>(() => {
+  const submitted = submittedOnPage.value.filter((item) => item.item_count > 0);
+  if (submitted.length === 0) return null;
+  return Math.round(
+    (submitted.reduce((sum, item) => sum + (item.correct_count ?? 0) / item.item_count, 0) /
+      submitted.length) *
+      100,
+  );
+});
 
 function freshKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
@@ -62,25 +83,51 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <section class="exercise-workspace">
+  <section class="exercise-workspace history-workspace">
     <div class="workspace-title-row">
       <div>
-        <p class="section-label">学习记录</p>
         <h1>练习记录</h1>
+        <p class="workspace-lead">查看每次练习的完成情况与结果，已提交记录可导出为练习册。</p>
       </div>
-      <label class="knowledge-field history-filter">
-        <span>状态筛选</span>
-        <select v-model="status" @change="changeStatus">
-          <option value="">全部状态</option>
-          <option value="ongoing">作答中</option>
-          <option value="submitted">已提交</option>
-          <option value="abandoned">已放弃</option>
-        </select>
-      </label>
+      <div class="title-actions">
+        <RouterLink class="secondary-action" to="/workbooks">导出记录</RouterLink>
+      </div>
     </div>
+
+    <div class="history-filterbar">
+      <div class="history-tabs" role="tablist" aria-label="状态筛选">
+        <button
+          v-for="tab in [
+            { value: '', label: '全部' },
+            { value: 'ongoing', label: '作答中' },
+            { value: 'submitted', label: '已提交' },
+            { value: 'abandoned', label: '已放弃' },
+          ]"
+          :key="tab.value"
+          type="button"
+          role="tab"
+          :aria-selected="status === tab.value"
+          :class="{ active: status === tab.value }"
+          @click="selectStatus(tab.value)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <div class="history-metrics">
+        <span>共 <strong>{{ history?.total ?? 0 }}</strong> 份练习</span>
+        <span>本页已提交 <strong>{{ submittedOnPage.length }}</strong> 份</span>
+        <span>本页平均正确率 <strong>{{ avgAccuracy === null ? "—" : `${avgAccuracy}%` }}</strong></span>
+      </div>
+    </div>
+
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
     <div v-if="history" class="history-list">
+      <div class="history-table-head" aria-hidden="true">
+        <span>练习内容</span>
+        <span>作答结果</span>
+        <span>操作</span>
+      </div>
       <article
         v-for="item in history.items"
         :key="item.id"
@@ -98,7 +145,8 @@ onMounted(() => { void load(); });
         </span>
         <div class="history-item__body">
           <div class="history-item__head">
-            <p class="section-label">{{ item.subject.name }} · {{ sourceLabels[item.source] ?? item.source }}</p>
+            <strong class="history-item__subject">{{ item.subject.name }}</strong>
+            <span class="history-item__source">{{ sourceLabels[item.source] ?? item.source }}</span>
             <span class="history-status" :class="`history-status--${item.status}`">
               {{ statusLabels[item.status] ?? item.status }}
             </span>
@@ -120,7 +168,14 @@ onMounted(() => { void load(); });
         <RouterLink v-else-if="item.status === 'ongoing'" class="primary-action" :to="`/exercises/${item.id}`">继续作答</RouterLink>
         <span v-else class="tag">不可继续</span>
       </article>
-      <p v-if="history.items.length === 0" class="helper-copy">还没有练习记录。</p>
+      <div v-if="history.items.length === 0" class="history-empty">
+        <EmptyState
+          title="还没有练习记录"
+          description="生成一份个性化练习，完成后结果会保存在这里。"
+        >
+          <RouterLink class="primary-action" to="/generate">开始生成练习</RouterLink>
+        </EmptyState>
+      </div>
     </div>
     <div v-if="history && history.total > 20" class="pagination">
       <span>第 {{ page }} / {{ totalPages }} 页 · 共 {{ history.total }} 份</span>

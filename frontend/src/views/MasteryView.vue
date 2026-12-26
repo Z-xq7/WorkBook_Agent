@@ -19,11 +19,14 @@ const masterySummary = computed(() => {
   const average = total
     ? Math.round((points.reduce((sum, point) => sum + point.overall, 0) / total) * 100)
     : 0;
+  const answered = points.filter((point) => point.answered_count > 0);
   return {
     total,
     average,
-    answered: points.filter((point) => point.answered_count > 0).length,
-    candidates: points.filter((point) => point.is_recommendation_candidate).length,
+    answered: answered.length,
+    mastered: answered.filter((point) => point.overall >= 0.6).length,
+    weak: answered.filter((point) => point.overall < 0.6).length,
+    unlearned: total - answered.length,
   };
 });
 async function load(): Promise<void> {
@@ -62,28 +65,51 @@ const visiblePointCount = computed(() =>
     0,
   ),
 );
+function statusFor(point: { overall: number; answered_count: number }): {
+  label: string;
+  tone: string;
+} {
+  if (point.answered_count === 0) return { label: "未学习", tone: "idle" };
+  if (point.overall >= 0.6) return { label: "已掌握", tone: "good" };
+  return { label: "待加强", tone: "weak" };
+}
 onMounted(() => { void load(); });
 </script>
 
 <template>
   <section class="mastery-workspace">
-    <header class="home-hero mastery-hero">
-      <div class="home-hero__copy">
-        <p class="section-label">学情分析</p>
-        <h1>分层掌握度</h1>
-        <p class="workspace-lead">每个考点按 Bloom 层次独立计量；80% 为饱和、60% 以下进入推荐候选、40% 以下进入归因候选。</p>
+    <header class="workspace-title-row mastery-head">
+      <div>
+        <h1>学情报告</h1>
+        <p class="workspace-lead">基于每次练习的作答表现，观察各考点的掌握程度与薄弱环节。</p>
       </div>
-      <dl v-if="overview" class="mastery-summary" aria-label="掌握度概览">
-        <div><dt>考点总数</dt><dd>{{ masterySummary.total }}</dd></div>
-        <div><dt>平均掌握度</dt><dd>{{ masterySummary.average }}%</dd></div>
-        <div><dt>已作答考点</dt><dd>{{ masterySummary.answered }}</dd></div>
-        <div><dt>推荐候选</dt><dd>{{ masterySummary.candidates }}</dd></div>
-      </dl>
     </header>
+
+    <div v-if="overview" class="mastery-dashboard">
+      <section class="kb-card mastery-overview-card" aria-label="掌握度概览">
+        <div
+          class="mastery-ring mastery-ring--lg"
+          :style="{ '--progress': masterySummary.average }"
+          role="img"
+          :aria-label="`平均掌握度 ${masterySummary.average}%`"
+        >
+          <span>
+            <strong>{{ masterySummary.average }}%</strong>
+            <small>平均掌握度</small>
+          </span>
+        </div>
+        <dl class="mastery-summary">
+          <div class="mastery-summary__item mastery-summary__item--weak"><dt>待加强</dt><dd>{{ masterySummary.weak }}</dd></div>
+          <div class="mastery-summary__item mastery-summary__item--good"><dt>已掌握</dt><dd>{{ masterySummary.mastered }}</dd></div>
+          <div class="mastery-summary__item"><dt>未学习</dt><dd>{{ masterySummary.unlearned }}</dd></div>
+        </dl>
+      </section>
+    </div>
+
     <div class="mastery-filters">
-      <label class="knowledge-field"><span>课程</span><select v-model="selectedSubject"><option value="">全部课程</option><option v-for="subject in overview?.subjects ?? []" :key="subject.id" :value="subject.id">{{ subject.name }}</option></select></label>
       <label class="mastery-search">
         <span class="visually-hidden">搜索考点</span>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
         <input
           v-model.trim="pointQuery"
           type="search"
@@ -92,6 +118,13 @@ onMounted(() => { void load(); });
           placeholder="搜索考点名称或编码"
           autocomplete="off"
         />
+      </label>
+      <label class="mastery-course">
+        <span class="visually-hidden">课程</span>
+        <select v-model="selectedSubject" aria-label="选择课程">
+          <option value="">全部课程</option>
+          <option v-for="subject in overview?.subjects ?? []" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
+        </select>
       </label>
       <label class="mastery-check"><input v-model="onlyCandidates" type="checkbox" />仅看推荐候选</label>
       <span v-if="normalizedPointQuery" class="mastery-match-count">匹配 {{ visiblePointCount }} 个考点</span>
@@ -108,12 +141,37 @@ onMounted(() => { void load(); });
         <h2>{{ subject.name }}</h2>
         <div class="mastery-grid">
           <article v-for="point in subject.knowledge_points" :key="point.id" class="kb-card mastery-card">
-            <header><div><p class="section-label">{{ point.code }}</p><h3>{{ point.name }}</h3></div><button class="quiet-button" type="button" @click="openHistory(point.id, point.name)">查看历史</button></header>
-            <div class="mastery-overall"><strong>{{ Math.round(point.overall * 100) }}%</strong><span>综合 · 已答 {{ point.answered_count }} 次</span></div>
-            <div v-for="level in point.levels" :key="level.bloom_level" class="mastery-level">
-              <div><span>{{ bloomLabels[level.bloom_level] }}</span><small>{{ level.answered_count === 0 ? "尚未作答 · 初值 30%" : `${Math.round(level.value * 100)}% · 版本 ${level.version}` }}</small></div>
-              <div class="mastery-bar"><span :style="{ width: `${Math.round(level.value * 100)}%` }"></span></div>
+            <header>
+              <div class="mastery-card__title">
+                <p class="section-label">{{ point.code }}</p>
+                <h3>{{ point.name }}</h3>
+              </div>
+              <span class="mastery-pill" :class="`mastery-pill--${statusFor(point).tone}`">
+                {{ statusFor(point).label }}
+              </span>
+            </header>
+            <div class="mastery-card__body">
+              <div
+                class="mastery-ring mastery-ring--sm"
+                :style="{ '--progress': Math.round(point.overall * 100) }"
+                aria-hidden="true"
+              >
+                <span><strong>{{ Math.round(point.overall * 100) }}%</strong></span>
+              </div>
+              <div class="mastery-card__levels">
+                <div v-for="level in point.levels" :key="level.bloom_level" class="mastery-level">
+                  <div>
+                    <span>{{ bloomLabels[level.bloom_level] }}</span>
+                    <small>{{ Math.round(level.value * 100) }}%</small>
+                  </div>
+                  <div class="mastery-bar"><span :style="{ width: `${Math.round(level.value * 100)}%` }"></span></div>
+                </div>
+              </div>
             </div>
+            <footer class="mastery-card__foot">
+              <small>综合 · 已答 {{ point.answered_count }} 次</small>
+              <button class="quiet-button" type="button" @click="openHistory(point.id, point.name)">查看历史</button>
+            </footer>
           </article>
         </div>
       </section>

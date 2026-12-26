@@ -124,10 +124,9 @@ onMounted(() => {
   >
     <div class="workspace-title-row">
       <div>
-        <p class="section-label">学情分析</p>
         <h1 id="recommendation-title">薄弱点推荐</h1>
         <p class="workspace-lead">
-          按掌握度、近 14 天正确率与已保存的前序归因，给出最值得先练的 3 个考点。
+          根据近 14 天答题表现，为你找到最值得优先强化的 3 个考点。
         </p>
       </div>
     </div>
@@ -199,6 +198,23 @@ onMounted(() => {
             <dd>{{ recentPerformance(item) }}</dd>
           </div>
         </dl>
+
+        <div class="recommendation-mastery" aria-hidden="true">
+          <div class="recommendation-mastery__item">
+            <span class="recommendation-mastery__bar">
+              <i :style="{ height: `${Math.min(100, Math.round(item.mastery * 100))}%` }"></i>
+            </span>
+            <strong>{{ percent(item.mastery) }}</strong>
+            <small>层次掌握度</small>
+          </div>
+          <div class="recommendation-mastery__item">
+            <span class="recommendation-mastery__bar recommendation-mastery__bar--alt">
+              <i :style="{ height: `${Math.min(100, Math.round(item.overall * 100))}%` }"></i>
+            </span>
+            <strong>{{ percent(item.overall) }}</strong>
+            <small>综合掌握度</small>
+          </div>
+        </div>
 
         <p class="recommendation-reason">{{ item.reason }}</p>
 

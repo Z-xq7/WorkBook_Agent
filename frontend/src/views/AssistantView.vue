@@ -516,17 +516,16 @@ onMounted(() => {
   <section class="workspace-view assistant-view" aria-labelledby="assistant-title">
     <div class="assistant-head">
       <div>
-        <p class="section-label">AI 学习助手</p>
-        <h1 id="assistant-title">学习助手</h1>
+        <h1 id="assistant-title">AI 学习助手</h1>
         <p class="workspace-lead">
-          助手只在课程学习范围内使用白名单工具：检索题目、讲解题目、查询学情，以及在你确认后生成练习、组卷导出或生成错题变式。
-          未作答题目只给方向提示，写操作必须经过确认卡片。
+          有不懂的随时问，我会结合你的学习进度来解答。
         </p>
       </div>
       <div class="assistant-model-line">
+        <span class="assistant-model-line__dot" aria-hidden="true"></span>
         <span>{{ assistantModelText }}</span>
         <RouterLink class="model-source-notice__link" to="/settings/model">
-          模型设置
+          切换模型
         </RouterLink>
       </div>
     </div>
@@ -643,11 +642,14 @@ onMounted(() => {
           </div>
           <template v-else>
             <div v-if="showWelcome" class="assistant-welcome">
+              <span class="assistant-welcome__avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="6" width="16" height="12" rx="4" />
+                  <path d="M12 3v3M9 11.5h.01M15 11.5h.01M9.5 15h5" />
+                </svg>
+              </span>
               <h3>可以这样问</h3>
-              <p>
-                助手只会在课程学习范围内使用白名单工具；写操作会先展示确认卡片，确认后才创建任务。
-                未作答的题目只给方向提示，不展示答案与解析；检索结果仅展示题干预览。
-              </p>
+              <p class="assistant-welcome__lead">助手会围绕你的课程与作答记录来回答；涉及生成或修改操作时会先请你确认。</p>
               <div class="assistant-suggestions">
                 <button
                   v-for="item in quickPrompts"

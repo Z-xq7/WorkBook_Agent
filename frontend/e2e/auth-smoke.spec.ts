@@ -70,5 +70,6 @@ test("student and administrator complete the local authentication journey", asyn
   await page.locator("#password").fill(admin.password);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("heading", { name: "管理后台", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "管理首页", exact: true })).toBeVisible();
 });
+

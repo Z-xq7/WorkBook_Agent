@@ -1,99 +1,176 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
+
+import { listTree } from "@/api/knowledge";
+import { listAdminPresetPapers } from "@/api/presetPapers";
+import { getQuestionStats } from "@/api/questionStats";
+import { listReviewQueue } from "@/api/review";
+
+const subjectCount = ref<number | null>(null);
+const pointCount = ref<number | null>(null);
+const pendingReviewCount = ref<number | null>(null);
+const revisionCount = ref<number | null>(null);
+const questionTotal = ref<number | null>(null);
+const pendingPublic = ref<number | null>(null);
+const presetTotal = ref<number | null>(null);
+
+async function loadStats(): Promise<void> {
+  const [treeResult, reviewResult, presetResult] = await Promise.allSettled([
+    listTree(true),
+    listReviewQueue({ queue: "pending", page: 1, size: 1, sort: "quality_desc" }),
+    listAdminPresetPapers({ page: 1, size: 1 }),
+  ]);
+
+  if (treeResult.status === "fulfilled") {
+    const subjects = treeResult.value.subjects;
+    subjectCount.value = subjects.filter((subject) => subject.is_active).length;
+    pointCount.value = subjects.flatMap((subject) =>
+      (subject.chapters ?? []).flatMap((chapter) => chapter.knowledge_points ?? []),
+    ).length;
+    const firstSubject = subjects.find((subject) => subject.is_active);
+    if (firstSubject) {
+      try {
+        const stats = await getQuestionStats(firstSubject.id);
+        questionTotal.value = stats.overview.pool_total;
+        pendingPublic.value = stats.overview.pending_public;
+      } catch {
+        questionTotal.value = null;
+      }
+    }
+  }
+  if (reviewResult.status === "fulfilled") {
+    pendingReviewCount.value = reviewResult.value.counts.pending;
+    revisionCount.value = reviewResult.value.counts.revision;
+  }
+  if (presetResult.status === "fulfilled") {
+    presetTotal.value = presetResult.value.total;
+  }
+}
+
+onMounted(() => {
+  void loadStats();
+});
 </script>
 
 <template>
   <section class="workspace-view admin-home" aria-labelledby="admin-title">
-    <header class="home-hero">
-      <div class="home-hero__copy">
-        <p class="section-label">管理空间</p>
-        <h1 id="admin-title">管理后台</h1>
-        <p class="workspace-lead">
-          维护课程知识体系、审核题目、查看题库质量统计并编排预置练习卷。
-        </p>
-      </div>
-      <div class="home-hero__badge home-hero__badge--admin" aria-hidden="true">
-        <span>WorkBook</span>
-        <strong>管理后台</strong>
+    <header class="workspace-title-row admin-home__head">
+      <div>
+        <h1 id="admin-title">管理首页</h1>
+        <p class="workspace-lead">欢迎回来，这里是 WorkBook 管理后台。</p>
       </div>
     </header>
 
-    <div class="admin-home-grid">
-      <section class="status-card">
-        <div class="status-card__top">
-          <span class="entry-icon entry-icon--blue" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 4.2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
-              <path d="M5.2 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
-              <path d="M18.8 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
-              <path d="M12 8.2v3.6M10.2 13.4 7 16M13.8 13.4 17 16" />
-            </svg>
+    <section class="admin-stats" aria-label="数据概览">
+      <article class="admin-stat-card admin-stat-card--blue">
+        <div class="admin-stat-card__top">
+          <span class="admin-stat-card__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 12V3.5M12 12l7.4 4.2" /></svg>
           </span>
-          <span class="status-card__index">知识体系</span>
+          <span class="admin-stat-card__label">知识体系</span>
         </div>
-        <h2>维护课程知识图谱</h2>
-        <p>管理员可以维护课程、章节、考点和前置关系，并批量导入整门课程。</p>
-        <RouterLink class="primary-link status-card__link" to="/admin/knowledge">
-          进入知识体系管理
-        </RouterLink>
-      </section>
+        <strong class="admin-stat-card__value">{{ pointCount === null ? "—" : pointCount }}</strong>
+        <p class="admin-stat-card__meta">个考点 · {{ subjectCount === null ? "—" : subjectCount }} 门启用课程</p>
+      </article>
 
-      <section class="status-card">
-        <div class="status-card__top">
-          <span class="entry-icon entry-icon--purple" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3.5 6.2c2.9-1.3 5.7-1.3 8.5 0 2.8-1.3 5.6-1.3 8.5 0v12c-2.9-1.3-5.7-1.3-8.5 0-2.8-1.3-5.6-1.3-8.5 0z" />
-              <path d="M12 6.2v12" />
-            </svg>
+      <article class="admin-stat-card admin-stat-card--amber">
+        <div class="admin-stat-card__top">
+          <span class="admin-stat-card__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5h7v2.6h-7z" /><path d="M6.5 5.7H4.5v14.3h15V5.7h-2" /><path d="m9 13 2 2 4-4" /></svg>
           </span>
-          <span class="status-card__index">课程资料</span>
+          <span class="admin-stat-card__label">待审核题目</span>
         </div>
-        <h2>管理课程知识库</h2>
-        <p>上传课程资料并检索知识片段，为智能出题提供课程范围内的依据。</p>
-        <RouterLink class="secondary-action status-card__link" to="/admin/knowledge-base">
-          进入课程知识库
-        </RouterLink>
-      </section>
+        <strong class="admin-stat-card__value">{{ pendingReviewCount === null ? "—" : pendingReviewCount }}</strong>
+        <p class="admin-stat-card__meta">道待公共化 · 复核池 {{ revisionCount ?? "—" }} 道</p>
+      </article>
 
-      <section class="status-card status-card--wide">
-        <div class="status-card__top">
-          <span class="entry-icon entry-icon--pink" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8.5 4.5h7v2.6h-7z" />
-              <path d="M6.5 5.7H4.5v14.3h15V5.7h-2" />
-              <path d="m9 13 2 2 4-4" />
-            </svg>
+      <article class="admin-stat-card admin-stat-card--violet">
+        <div class="admin-stat-card__top">
+          <span class="admin-stat-card__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.2A2.2 2.2 0 0 1 7.2 3H19v18H7.2A2.2 2.2 0 0 1 5 18.8z" /><path d="M5 18.8A2.2 2.2 0 0 1 7.2 16.6H19" /><path d="M9 7.2h6" /></svg>
           </span>
-          <span class="status-card__index">题库治理</span>
+          <span class="admin-stat-card__label">题库总量</span>
         </div>
-        <h2>审核题目并查看题库统计</h2>
-        <p>处理待公共化题目、复核池与题目反馈，按课程查看题库结构分布与反馈治理热点。</p>
-        <div class="status-card__actions">
-          <RouterLink class="primary-link" to="/admin/review">
-            进入审核队列
+        <strong class="admin-stat-card__value">{{ questionTotal === null ? "—" : questionTotal }}</strong>
+        <p class="admin-stat-card__meta">道题目 · 待公共化 {{ pendingPublic ?? "—" }} 道</p>
+      </article>
+
+      <article class="admin-stat-card admin-stat-card--green">
+        <div class="admin-stat-card__top">
+          <span class="admin-stat-card__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.8 8.5 4.7-8.5 4.7-8.5-4.7z" /><path d="m4 12.2 8 4.4 8-4.4" /><path d="m4 16.2 8 4.4 8-4.4" /></svg>
+          </span>
+          <span class="admin-stat-card__label">预置练习卷</span>
+        </div>
+        <strong class="admin-stat-card__value">{{ presetTotal === null ? "—" : presetTotal }}</strong>
+        <p class="admin-stat-card__meta">份预置卷 · 四类卷种统一维护</p>
+      </article>
+    </section>
+
+    <section class="admin-modules" aria-labelledby="admin-modules-title">
+      <h2 id="admin-modules-title">管理模块</h2>
+      <div class="admin-module-grid">
+        <article class="admin-module-card admin-module-card--blue">
+          <div class="admin-module-card__head">
+            <span class="admin-module-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /><path d="M5.2 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /><path d="M18.8 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /><path d="M12 8.2v3.6M10.2 13.4 7 16M13.8 13.4 17 16" /></svg>
+            </span>
+            <span class="admin-module-card__index">01</span>
+          </div>
+          <h3>知识体系管理</h3>
+          <p>维护课程、章节、考点与先学后练关系，支持整门课程批量导入。</p>
+          <RouterLink class="admin-module-card__link" to="/admin/knowledge">
+            进入知识体系管理 <span aria-hidden="true">→</span>
           </RouterLink>
-          <RouterLink class="secondary-action" to="/admin/question-stats">
-            查看题库统计
-          </RouterLink>
-        </div>
-      </section>
+        </article>
 
-      <section class="status-card status-card--wide">
-        <div class="status-card__top">
-          <span class="entry-icon entry-icon--blue" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m12 3.8 8.5 4.7-8.5 4.7-8.5-4.7z" />
-              <path d="m4 12.2 8 4.4 8-4.4" />
-              <path d="m4 16.2 8 4.4 8-4.4" />
-            </svg>
-          </span>
-          <span class="status-card__index">预置卷管理</span>
-        </div>
-        <h2>编排四类预置练习卷，校验后上架</h2>
-        <p>按考点专项、章节综合、题型专练、期末模拟四类维护预置卷，校验通过后上架供学生秒开练习。</p>
-        <RouterLink class="secondary-action status-card__link" to="/admin/preset-papers">
-          进入预置卷管理
-        </RouterLink>
-      </section>
-    </div>
+        <article class="admin-module-card admin-module-card--violet">
+          <div class="admin-module-card__head">
+            <span class="admin-module-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.2c2.9-1.3 5.7-1.3 8.5 0 2.8-1.3 5.6-1.3 8.5 0v12c-2.9-1.3-5.7-1.3-8.5 0-2.8-1.3-5.6-1.3-8.5 0z" /><path d="M12 6.2v12" /></svg>
+            </span>
+            <span class="admin-module-card__index">02</span>
+          </div>
+          <h3>课程知识库</h3>
+          <p>上传课程讲义、考纲与标准答案，解析向量化后用于智能出题检索。</p>
+          <RouterLink class="admin-module-card__link" to="/admin/knowledge-base">
+            进入课程知识库 <span aria-hidden="true">→</span>
+          </RouterLink>
+        </article>
+
+        <article class="admin-module-card admin-module-card--pink">
+          <div class="admin-module-card__head">
+            <span class="admin-module-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5h7v2.6h-7z" /><path d="M6.5 5.7H4.5v14.3h15V5.7h-2" /><path d="m9 13 2 2 4-4" /></svg>
+            </span>
+            <span class="admin-module-card__index">03</span>
+          </div>
+          <h3>题目审核与治理</h3>
+          <p>题库治理：处理待公共化题目与复核池，按课程查看题库结构分布与反馈热点。</p>
+          <div class="admin-module-card__actions">
+            <RouterLink class="admin-module-card__link" to="/admin/review">
+              进入审核队列 <span aria-hidden="true">→</span>
+            </RouterLink>
+            <RouterLink class="admin-module-card__sublink" to="/admin/question-stats">
+              查看题库统计
+            </RouterLink>
+          </div>
+        </article>
+
+        <article class="admin-module-card admin-module-card--green">
+          <div class="admin-module-card__head">
+            <span class="admin-module-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.8 8.5 4.7-8.5 4.7-8.5-4.7z" /><path d="m4 12.2 8 4.4 8-4.4" /><path d="m4 16.2 8 4.4 8-4.4" /></svg>
+            </span>
+            <span class="admin-module-card__index">04</span>
+          </div>
+          <h3>预置卷管理</h3>
+          <p>按考点专项、章节综合、题型专练、期末模拟四类维护预置卷，校验后上架。</p>
+          <RouterLink class="admin-module-card__link" to="/admin/preset-papers">
+            进入预置卷管理 <span aria-hidden="true">→</span>
+          </RouterLink>
+        </article>
+      </div>
+    </section>
   </section>
 </template>

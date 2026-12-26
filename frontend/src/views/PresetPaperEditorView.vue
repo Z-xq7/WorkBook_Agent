@@ -867,9 +867,9 @@ onMounted(() => {
       <div>
         <p class="section-label">预置卷编排</p>
         <h1 id="preset-editor-title">
-          {{ isNew ? "新建预置卷" : "编辑预置卷" }}
+          预置卷编排
         </h1>
-        <p v-if="!isNew && detail" class="workspace-lead">{{ detail.title }}</p>
+        <p v-if="!isNew && detail" class="workspace-lead">编辑：{{ detail.title }}</p><p v-else class="workspace-lead">配置卷面信息并从共享题库挑选题目</p>
       </div>
       <RouterLink class="secondary-action" to="/admin/preset-papers">
         返回列表
@@ -1637,3 +1637,4 @@ onMounted(() => {
     </template>
   </section>
 </template>
+

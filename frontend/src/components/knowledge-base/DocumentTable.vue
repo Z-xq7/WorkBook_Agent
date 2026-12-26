@@ -95,20 +95,18 @@ function canChangeStatus(status: DocumentStatus): boolean {
       <thead>
         <tr>
           <th scope="col">资料</th>
-          <th scope="col">归属</th>
-          <th scope="col">格式</th>
+          <th scope="col">归属课程</th>
           <th scope="col">状态</th>
           <th scope="col">片段</th>
-          <th scope="col">更新时间</th>
           <th scope="col"><span class="visually-hidden">操作</span></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading && documents.length === 0">
-          <td colspan="7" class="table-empty">正在加载课程资料…</td>
+          <td colspan="6" class="table-empty">正在加载课程资料…</td>
         </tr>
         <tr v-else-if="documents.length === 0">
-          <td colspan="7" class="table-empty">
+          <td colspan="6" class="table-empty">
             <strong>还没有符合条件的资料</strong>
             <span>上传课程讲义、考纲或标准答案后，可在这里查看处理进度。</span>
           </td>
@@ -119,6 +117,9 @@ function canChangeStatus(status: DocumentStatus): boolean {
               <div class="document-title-cell">
                 <strong>{{ document.title }}</strong>
                 <small>{{ document.original_filename }}</small>
+                <small class="document-title-meta">
+                  {{ mediaLabel(document.media_type) }} · {{ formatBytes(document.file_size) }} · {{ formatTime(document.updated_at) }}
+                </small>
                 <span
                   v-if="document.processing_error"
                   class="document-failure"
@@ -132,12 +133,6 @@ function canChangeStatus(status: DocumentStatus): boolean {
               <div class="document-scope-cell">
                 <span>{{ subjectName(document.subject_id) }}</span>
                 <small>{{ chapterName(document.subject_id, document.chapter_id) }}</small>
-              </div>
-            </td>
-            <td data-label="格式">
-              <div class="document-format-cell">
-                <span>{{ mediaLabel(document.media_type) }}</span>
-                <small class="cell-muted">· {{ formatBytes(document.file_size) }}</small>
               </div>
             </td>
             <td data-label="状态">
@@ -164,7 +159,6 @@ function canChangeStatus(status: DocumentStatus): boolean {
                 </span>
               </div>
             </td>
-            <td data-label="更新时间">{{ formatTime(document.updated_at) }}</td>
             <td data-label="操作" class="document-actions">
               <button
                 class="quiet-button"
@@ -221,3 +215,4 @@ function canChangeStatus(status: DocumentStatus): boolean {
     </footer>
   </div>
 </template>
+

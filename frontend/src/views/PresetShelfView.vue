@@ -93,6 +93,11 @@ function changePage(next: number): void {
   void load();
 }
 
+
+function ratioWidth(ratio: Record<string, number>, key: string): string {
+  return `${Math.max(0, Math.min(100, ratio[key] ?? 0))}%`;
+}
+
 watch([subjectId, kind, difficulty], changeFilter);
 
 onMounted(() => {
@@ -103,14 +108,14 @@ onMounted(() => {
 
 <template>
   <section class="preset-shelf workspace-view" aria-labelledby="preset-shelf-title">
-    <p class="section-label">预置练习册</p>
-    <h1 id="preset-shelf-title">预置练习册书架</h1>
-    <p class="workspace-lead">
-      成套预置、秒开不调用模型；可按需追加我的薄弱题。
-    </p>
-
-    <form class="preset-filters" role="search" @submit.prevent="applySearch">
-      <label class="knowledge-field" for="preset-filter-subject">
+    <div class="preset-shelf__head">
+      <div>
+        <h1 id="preset-shelf-title">预置练习册</h1>
+        <p class="workspace-lead">
+          成套预置、秒开不调用模型；可按需追加我的薄弱题。
+        </p>
+      </div>
+      <label class="preset-course-select" for="preset-filter-subject">
         <span>课程</span>
         <select id="preset-filter-subject" v-model="subjectId" name="subject_id">
           <option value="">全部课程</option>
@@ -123,50 +128,78 @@ onMounted(() => {
           </option>
         </select>
       </label>
-      <label class="knowledge-field" for="preset-filter-kind">
-        <span>卷种</span>
-        <select id="preset-filter-kind" v-model="kind" name="kind">
-          <option value="">全部卷种</option>
-          <option
-            v-for="option in PRESET_KIND_OPTIONS"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </option>
-        </select>
-      </label>
-      <label class="knowledge-field" for="preset-filter-difficulty">
-        <span>难度</span>
-        <select
-          id="preset-filter-difficulty"
-          v-model="difficulty"
-          name="difficulty"
+    </div>
+
+    <form class="preset-filterbar" role="search" @submit.prevent="applySearch">
+      <div class="preset-kind-tabs" role="tablist" aria-label="卷种">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="kind === ''"
+          :class="{ active: kind === '' }"
+          @click="kind = ''"
         >
-          <option value="">全部难度</option>
-          <option
-            v-for="key in PRESET_DIFFICULTY_ORDER"
-            :key="key"
-            :value="key"
-          >
-            {{ PRESET_DIFFICULTY_LABELS[key] }}
-          </option>
-        </select>
-      </label>
-      <label class="knowledge-field preset-filters__search" for="preset-search">
-        <span>搜索预置卷</span>
+          全部
+        </button>
+        <button
+          v-for="option in PRESET_KIND_OPTIONS"
+          :key="option.value"
+          type="button"
+          role="tab"
+          :aria-selected="kind === option.value"
+          :class="{ active: kind === option.value }"
+          @click="kind = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+      <div class="preset-difficulty-chips" role="group" aria-label="难度">
+        <button
+          type="button"
+          :class="{ active: difficulty === '' }"
+          @click="difficulty = ''"
+        >
+          全部难度
+        </button>
+        <button
+          v-for="key in PRESET_DIFFICULTY_ORDER"
+          :key="key"
+          type="button"
+          :class="{ active: difficulty === key }"
+          @click="difficulty = key"
+        >
+          {{ PRESET_DIFFICULTY_LABELS[key] }}
+        </button>
+      </div>
+      <label class="preset-search-box" for="preset-search">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
         <input
           id="preset-search"
           v-model="searchInput"
           type="search"
           name="search"
           maxlength="64"
-          placeholder="输入标题关键词"
+          aria-label="搜索预置卷"
+          placeholder="搜索预置卷标题"
         />
       </label>
-      <button class="secondary-action preset-filters__submit" type="submit">
+      <button class="primary-action preset-filters__submit" type="submit">
         搜索
       </button>
+      <label class="visually-hidden" for="preset-filter-kind">卷种</label>
+      <select id="preset-filter-kind" v-model="kind" name="kind" class="visually-hidden" tabindex="-1" aria-hidden="true">
+        <option value="">全部卷种</option>
+        <option v-for="option in PRESET_KIND_OPTIONS" :key="option.value" :value="option.value">
+          {{ option.label }}
+        </option>
+      </select>
+      <label class="visually-hidden" for="preset-filter-difficulty">难度</label>
+      <select id="preset-filter-difficulty" v-model="difficulty" name="difficulty" class="visually-hidden" tabindex="-1" aria-hidden="true">
+        <option value="">全部难度</option>
+        <option v-for="key in PRESET_DIFFICULTY_ORDER" :key="key" :value="key">
+          {{ PRESET_DIFFICULTY_LABELS[key] }}
+        </option>
+      </select>
     </form>
 
     <p v-if="loading" class="loading-line" role="status">
@@ -198,9 +231,61 @@ onMounted(() => {
           :key="paper.id"
           class="preset-card"
         >
-          <p class="section-label">
-            {{ PRESET_KIND_LABELS[paper.kind] ?? paper.kind }}
-          </p>
+          <header class="preset-card__top">
+            <span class="preset-card__icon" :class="`preset-card__icon--${paper.kind}`" aria-hidden="true">
+              <svg
+                v-if="paper.kind === 'chapter'"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+                <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+              </svg>
+              <svg
+                v-else-if="paper.kind === 'mock'"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="9" r="5" />
+                <path d="M9 13.5L8 21l4-2 4 2-1-7.5" />
+              </svg>
+              <svg
+                v-else-if="paper.kind === 'type_drill'"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M4 20h4L20 8l-4-4L4 16z" />
+                <path d="M13.5 6.5l4 4" />
+              </svg>
+              <svg
+                v-else
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="8" />
+                <circle cx="12" cy="12" r="3.5" />
+              </svg>
+            </span>
+            <p class="section-label">
+              {{ PRESET_KIND_LABELS[paper.kind] ?? paper.kind }}
+            </p>
+          </header>
           <h2>
             <RouterLink :to="`/preset-papers/${paper.id}`">
               {{ paper.title }}
@@ -211,7 +296,16 @@ onMounted(() => {
           <p class="preset-card__meta">
             共 {{ paper.target_count }} 题 · 预计 {{ paper.est_minutes }} 分钟
           </p>
-          <p class="preset-card__meta">
+          <div class="preset-card__difficulty">
+            <span
+              v-for="key in PRESET_DIFFICULTY_ORDER"
+              :key="key"
+              class="preset-card__seg"
+              :class="`preset-card__seg--${key}`"
+              :style="{ width: ratioWidth(paper.difficulty_ratio, key) }"
+            ></span>
+          </div>
+          <p class="preset-card__meta preset-card__ratio">
             {{ presetRatioText(paper.difficulty_ratio) }}
           </p>
           <p class="preset-progress">{{ presetProgressText(paper) }}</p>
@@ -228,6 +322,13 @@ onMounted(() => {
               :to="`/exercises/${paper.active_exercise_id}`"
             >
               继续作答
+            </RouterLink>
+            <RouterLink
+              v-else
+              class="primary-action"
+              :to="`/preset-papers/${paper.id}`"
+            >
+              开始练习
             </RouterLink>
           </div>
         </article>
