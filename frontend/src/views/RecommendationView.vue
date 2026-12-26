@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { ApiError } from "@/api/http";
+import { bloomLabel } from "@/utils/displayLabels";
 import {
   getRecommendations,
   startRecommendation,
@@ -16,13 +17,6 @@ const PATH_LABELS: Record<RecommendationPath, string> = {
   prerequisite: "补前驱",
   current: "攻当前",
   consolidate: "巩固",
-};
-
-const BLOOM_LABELS: Record<string, string> = {
-  remember: "记忆",
-  understand: "理解",
-  apply: "应用",
-  analyze: "分析",
 };
 
 const QUESTION_MIX_COPY = "含单选 4、多选 2、判断 2、填空 1、代码填空 1";
@@ -165,25 +159,34 @@ onMounted(() => {
         class="recommendation-card"
       >
         <header class="recommendation-card__head">
-          <span class="recommendation-rank" aria-label="推荐排名">
-            #{{ index + 1 }}
-          </span>
-          <div class="recommendation-card__title">
-            <p class="section-label">{{ item.kp_code }}</p>
-            <h2>{{ item.kp_name }}</h2>
-            <p class="helper-copy">
-              {{ item.subject_name }} · {{ item.chapter_name }}
-            </p>
+          <div class="recommendation-card__badges">
+            <span class="recommendation-level-pill" :class="`recommendation-level-pill--${index % 3}`">
+              {{ ["优先巩固", "再进一步", "稳中求进"][index] ?? "继续巩固" }}
+            </span>
+            <span class="tag indigo">
+              推荐 {{ PATH_LABELS[item.recommended_path] }}
+            </span>
           </div>
-          <span class="tag indigo">
-            推荐 {{ PATH_LABELS[item.recommended_path] }}
-          </span>
+          <span class="recommendation-rank" aria-label="推荐排名">#{{ index + 1 }}</span>
         </header>
+
+        <div class="recommendation-card__title">
+          <p class="section-label">{{ item.kp_code }}</p>
+          <h2>{{ item.kp_name }}</h2>
+          <p class="helper-copy">
+            {{ item.subject_name }} · {{ item.chapter_name }} · {{ bloomLabel(item.bloom_level) }}层
+          </p>
+        </div>
+
+        <div class="recommendation-hero">
+          <strong>{{ percent(item.mastery) }}</strong>
+          <span>当前掌握度</span>
+        </div>
 
         <dl class="recommendation-metrics">
           <div>
             <dt>目标层次</dt>
-            <dd>{{ BLOOM_LABELS[item.bloom_level] ?? item.bloom_level }}</dd>
+            <dd>{{ bloomLabel(item.bloom_level) }}</dd>
           </div>
           <div>
             <dt>层次掌握度</dt>
@@ -209,6 +212,7 @@ onMounted(() => {
           {{ actionError.message }}
         </p>
 
+        <p class="recommendation-paths__title">学习路径</p>
         <div class="recommendation-paths">
           <section
             v-for="option in item.paths"
@@ -252,5 +256,11 @@ onMounted(() => {
         </div>
       </article>
     </div>
+    <p
+      v-if="overview && overview.items.length > 0"
+      class="recommendation-footnote"
+    >
+      推荐依据：综合掌握度低于 60%，结合近 14 天正确率与前驱考点掌握情况排序；可先补前驱，也可直接攻当前考点。
+    </p>
   </section>
 </template>

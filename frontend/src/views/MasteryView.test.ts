@@ -23,6 +23,10 @@ function overviewFixture(): MasteryOverview {
             id: "point-1",
             code: "loops.break",
             name: "break 语句",
+            chapter_id: "chapter-1",
+            chapter_code: "ch1",
+            chapter_name: "循环与遍历",
+            chapter_sort_order: 1,
             overall: 0.4,
             answered_count: 2,
             is_recommendation_candidate: true,
@@ -44,6 +48,10 @@ function overviewFixture(): MasteryOverview {
             id: "point-2",
             code: "loops.for",
             name: "for 循环",
+            chapter_id: "chapter-1",
+            chapter_code: "ch1",
+            chapter_name: "循环与遍历",
+            chapter_sort_order: 1,
             overall: 0.8,
             answered_count: 3,
             is_recommendation_candidate: false,
@@ -53,6 +61,10 @@ function overviewFixture(): MasteryOverview {
             id: "point-3",
             code: "loops.while",
             name: "while 循环",
+            chapter_id: "chapter-2",
+            chapter_code: "ch2",
+            chapter_name: "条件与分支",
+            chapter_sort_order: 2,
             overall: 0,
             answered_count: 0,
             is_recommendation_candidate: false,
@@ -113,11 +125,16 @@ describe("学情报告页", () => {
         .find("dd")
         .text(),
     ).toBe("1");
-    expect(wrapper.findAll(".mastery-card").length).toBe(3);
+    expect(wrapper.findAll(".mastery-card").length).toBe(2);
+    const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
+    expect(firstCard).toContain("循环与遍历");
+    expect(firstCard).toContain("第 1 章");
+    expect(firstCard).toContain("2 个考点");
+    expect(firstCard).toContain("60%");
 
     await wrapper
       .findAll("button")
-      .find((button) => button.text() === "查看历史")!
+      .find((button) => button.text().startsWith("查看历史"))!
       .trigger("click");
     await flushPromises();
     const drawer = wrapper.find('[role="dialog"]').text().replace(/\s+/g, " ");
@@ -163,7 +180,12 @@ describe("学情报告页", () => {
     await flushPromises();
     expect(masteryApi.getMasteryOverview).toHaveBeenCalledTimes(2);
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
-    expect(wrapper.findAll(".mastery-card").length).toBe(3);
+    expect(wrapper.findAll(".mastery-card").length).toBe(2);
+    const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
+    expect(firstCard).toContain("循环与遍历");
+    expect(firstCard).toContain("第 1 章");
+    expect(firstCard).toContain("2 个考点");
+    expect(firstCard).toContain("60%");
     wrapper.unmount();
   });
 
@@ -176,13 +198,18 @@ describe("学情报告页", () => {
 
     await wrapper
       .findAll("button")
-      .find((button) => button.text() === "查看历史")!
+      .find((button) => button.text().startsWith("查看历史"))!
       .trigger("click");
     await flushPromises();
     expect(wrapper.find('[role="dialog"] [role="alert"]').text()).toContain(
       "历史读取失败",
     );
-    expect(wrapper.findAll(".mastery-card").length).toBe(3);
+    expect(wrapper.findAll(".mastery-card").length).toBe(2);
+    const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
+    expect(firstCard).toContain("循环与遍历");
+    expect(firstCard).toContain("第 1 章");
+    expect(firstCard).toContain("2 个考点");
+    expect(firstCard).toContain("60%");
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "关闭")!

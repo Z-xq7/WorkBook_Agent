@@ -24,6 +24,20 @@ const statusLabel = {
   discarded: "已废弃",
 } as const;
 
+const questionTypeLabels: Record<string, string> = {
+  single_choice: "单选",
+  multiple_choice: "多选",
+  judge: "判断",
+  fill_blank: "填空",
+  code_fill: "代码填空",
+  short_answer: "简答",
+};
+const difficultyLabels: Record<string, string> = {
+  basic: "基础",
+  intermediate: "提高",
+  advanced: "进阶",
+};
+
 const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
 </script>
 
@@ -67,13 +81,19 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
             </strong>
           </td>
           <td data-label="题目">
-            <span class="review-stem">{{ item.stem }}</span>
-            <span
-              v-if="item.feedback_count > 0"
-              class="tag amber review-feedback-count"
-            >
-              待处理反馈 {{ item.feedback_count }}
-            </span>
+            <div class="review-question-cell">
+              <span class="review-inline-tags">
+                <span class="tag">{{ questionTypeLabels[item.type] ?? item.type }}</span>
+                <span class="tag">{{ difficultyLabels[item.difficulty] ?? item.difficulty }}</span>
+              </span>
+              <span class="review-stem">{{ item.stem }}</span>
+              <span
+                v-if="item.feedback_count > 0"
+                class="tag amber review-feedback-count"
+              >
+                待处理反馈 {{ item.feedback_count }}
+              </span>
+            </div>
           </td>
           <td data-label="主考点">
             {{

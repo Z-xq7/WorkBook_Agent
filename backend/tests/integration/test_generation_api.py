@@ -1117,6 +1117,8 @@ async def test_draft_submit_idempotency_result_and_real_item_denominator(
     )
     assert mastery.status_code == 200
     point = mastery.json()["subjects"][0]["knowledge_points"][0]
+    assert point["chapter_name"]
+    assert isinstance(point["chapter_sort_order"], int)
     understand = next(
         level for level in point["levels"] if level["bloom_level"] == "understand"
     )

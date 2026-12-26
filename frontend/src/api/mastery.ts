@@ -21,6 +21,10 @@ export interface MasteryOverview {
       id: string;
       code: string;
       name: string;
+      chapter_id?: string;
+      chapter_code?: string;
+      chapter_name?: string;
+      chapter_sort_order?: number;
       overall: number;
       answered_count: number;
       is_recommendation_candidate: boolean;

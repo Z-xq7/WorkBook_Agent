@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
 import type {
   Chapter,
@@ -26,6 +26,30 @@ const allPoints = computed<KnowledgePoint[]>(() =>
     (chapter) => chapter.knowledge_points ?? [],
   ),
 );
+const selectedChapterId = ref<string | null>(null);
+const selectedChapter = computed<Chapter | null>(() =>
+  (knowledge.currentSubject?.chapters ?? []).find(
+    (chapter) => chapter.id === selectedChapterId.value,
+  ) ?? null,
+);
+const selectedPoints = computed<KnowledgePoint[]>(() =>
+  selectedChapter.value?.knowledge_points ?? [],
+);
+
+watch(
+  () => [
+    knowledge.currentSubject?.id,
+    (knowledge.currentSubject?.chapters ?? []).map((chapter) => chapter.id).join(","),
+  ],
+  () => {
+    const chapters = knowledge.currentSubject?.chapters ?? [];
+    if (selectedChapterId.value && chapters.some((chapter) => chapter.id === selectedChapterId.value)) {
+      return;
+    }
+    selectedChapterId.value = chapters[0]?.id ?? null;
+  },
+  { immediate: true },
+);
 
 onMounted(() => knowledge.load());
 
@@ -47,6 +71,10 @@ function addChapter(): void {
       parentId: knowledge.currentSubjectId,
     };
   }
+}
+
+function selectChapter(id: string): void {
+  selectedChapterId.value = id;
 }
 
 function editPoint(id: string): void {
@@ -138,6 +166,7 @@ async function imported(result: { subject_id: string }): Promise<void> {
   importOpen.value = false;
   knowledge.currentSubjectId = result.subject_id;
   knowledge.selectedPointId = null;
+  selectedChapterId.value = null;
   await knowledge.load();
 }
 </script>
@@ -211,12 +240,73 @@ async function imported(result: { subject_id: string }): Promise<void> {
       <KnowledgeTree
         :subject="knowledge.currentSubject"
         :selected-point-id="knowledge.selectedPointId"
-        @select-point="editPoint"
+        :selected-chapter-id="selectedChapterId"
+        @select-chapter="selectChapter"
         @edit-chapter="editChapter"
-        @add-point="addPoint"
       />
 
       <div class="knowledge-work-column">
+        <section class="kb-card knowledge-points-panel" aria-labelledby="knowledge-points-title">
+          <header class="workspace-section-heading">
+            <div>
+              <p class="section-label">考点管理</p>
+              <h2 id="knowledge-points-title">{{ selectedChapter ? selectedChapter.name : "考点列表" }}</h2>
+              <p v-if="selectedChapter" class="helper-copy">
+                共 {{ selectedPoints.length }} 个考点<template v-if="!selectedChapter.is_active"> · 章节已停用</template>
+              </p>
+            </div>
+            <button
+              v-if="selectedChapter"
+              class="primary-action"
+              type="button"
+              @click="addPoint(selectedChapter.id)"
+            >
+              添加考点
+            </button>
+          </header>
+          <p v-if="!selectedChapter" class="helper-copy">请先选择或新建章节。</p>
+          <p v-else-if="selectedPoints.length === 0" class="helper-copy">该章节暂无考点。</p>
+          <div v-else class="knowledge-point-table-wrap">
+            <table class="knowledge-point-table">
+              <thead>
+                <tr>
+                  <th scope="col">考点名称</th>
+                  <th scope="col">编码</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="point in selectedPoints"
+                  :key="point.id"
+                  :class="{ 'knowledge-point-row--selected': point.id === knowledge.selectedPointId }"
+                >
+                  <td data-label="考点名称">
+                    <button
+                      class="point-button point-button--table"
+                      :class="{ 'point-button--selected': point.id === knowledge.selectedPointId }"
+                      type="button"
+                      :aria-pressed="point.id === knowledge.selectedPointId"
+                      @click="editPoint(point.id)"
+                    >
+                      {{ point.name }}
+                    </button>
+                  </td>
+                  <td data-label="编码"><span class="point-code">{{ point.code }}</span></td>
+                  <td data-label="状态">
+                    <span class="tag" :class="point.is_active ? 'green' : ''">
+                      {{ point.is_active ? "启用" : "停用" }}
+                    </span>
+                  </td>
+                  <td data-label="操作">
+                    <button class="quiet-button" type="button" @click="editPoint(point.id)">编辑</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
         <KnowledgeEditor
           v-if="editor"
           :value="editor"

@@ -213,7 +213,7 @@ class SqlAlchemyMasteryStore:
             ).all()
         }
         subjects: dict[UUID, dict[str, object]] = {}
-        for point, _chapter, subject in point_rows:
+        for point, chapter, subject in point_rows:
             subject_value = subjects.setdefault(
                 subject.id,
                 {
@@ -247,6 +247,10 @@ class SqlAlchemyMasteryStore:
                     "id": str(point.id),
                     "code": point.code,
                     "name": point.name,
+                    "chapter_id": str(chapter.id),
+                    "chapter_code": chapter.code,
+                    "chapter_name": chapter.name,
+                    "chapter_sort_order": chapter.sort_order,
                     "overall": overall,
                     "answered_count": sum(
                         int(str(level["answered_count"])) for level in levels
