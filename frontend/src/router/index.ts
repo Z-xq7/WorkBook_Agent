@@ -154,7 +154,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   history: "练习记录",
   feedback: "我的反馈",
   workbooks: "导出记录",
-  mastery: "分层掌握度",
+  mastery: "学情报告",
   recommendations: "薄弱点推荐",
   "wrong-review": "错题复习",
   exercise: "练习作答",

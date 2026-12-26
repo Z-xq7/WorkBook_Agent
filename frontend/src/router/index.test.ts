@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as authApi from "@/api/auth";
 import { useAuthStore } from "@/stores/auth";
-import { createAppRouter } from "./index";
+import { ROUTE_TITLES, createAppRouter } from "./index";
 
 
 vi.mock("@/api/auth", () => ({
@@ -261,5 +261,12 @@ describe("assistant and model settings routes", () => {
     expect(router.currentRoute.value.name).toBe("assistant");
     await router.push("/settings/model");
     expect(router.currentRoute.value.name).toBe("model-settings");
+  });
+});
+
+describe("页面标题", () => {
+  it("学情报告路由标题与页面 h1 保持一致", () => {
+    expect(ROUTE_TITLES.mastery).toBe("学情报告");
+    expect(ROUTE_TITLES["admin-question-stats"]).toBe("题库统计");
   });
 });

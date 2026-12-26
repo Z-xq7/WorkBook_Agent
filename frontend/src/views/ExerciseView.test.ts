@@ -184,6 +184,30 @@ describe("练习作答页多题型展示", () => {
     expect(wrapper.find(".exercise-source-tag").exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it("进度条按真实练习来源显示中文类型而非一律预置练习", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      source: "workbook",
+    });
+    const wrapper = await mountView();
+    expect(wrapper.text()).toContain("自动组卷");
+    expect(wrapper.text()).not.toContain("预置练习");
+    wrapper.unmount();
+  });
+
+  it("计时器汇总草稿已记录用时，刷新后不会归零", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      items: [
+        { ...detail.items[0]!, duration_ms: 65000 },
+        { ...detail.items[1]!, duration_ms: 12000 },
+      ],
+    });
+    const wrapper = await mountView();
+    expect(wrapper.text()).toContain("用时 01:17");
+    wrapper.unmount();
+  });
 });
 
 function makeWorkbookDetail(

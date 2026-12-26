@@ -199,23 +199,6 @@ onMounted(() => {
           </div>
         </dl>
 
-        <div class="recommendation-mastery" aria-hidden="true">
-          <div class="recommendation-mastery__item">
-            <span class="recommendation-mastery__bar">
-              <i :style="{ height: `${Math.min(100, Math.round(item.mastery * 100))}%` }"></i>
-            </span>
-            <strong>{{ percent(item.mastery) }}</strong>
-            <small>层次掌握度</small>
-          </div>
-          <div class="recommendation-mastery__item">
-            <span class="recommendation-mastery__bar recommendation-mastery__bar--alt">
-              <i :style="{ height: `${Math.min(100, Math.round(item.overall * 100))}%` }"></i>
-            </span>
-            <strong>{{ percent(item.overall) }}</strong>
-            <small>综合掌握度</small>
-          </div>
-        </div>
-
         <p class="recommendation-reason">{{ item.reason }}</p>
 
         <p

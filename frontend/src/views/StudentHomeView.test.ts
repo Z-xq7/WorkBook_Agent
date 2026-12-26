@@ -2,9 +2,13 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as exercisesApi from "@/api/exercises";
 import * as feedbackApi from "@/api/feedback";
 import { ApiError } from "@/api/http";
 import type { MyFeedbackPage } from "@/api/feedback";
+import * as masteryApi from "@/api/mastery";
+import * as recommendationsApi from "@/api/recommendations";
+import * as wrongReviewApi from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
 import StudentHomeView from "./StudentHomeView.vue";
 
@@ -12,6 +16,34 @@ vi.mock("@/api/feedback", () => ({
   listMyFeedbacks: vi.fn(),
   markAllFeedbacksRead: vi.fn(),
 }));
+vi.mock("@/api/exercises", () => ({
+  listExercises: vi.fn(),
+}));
+vi.mock("@/api/mastery", () => ({
+  getMasteryOverview: vi.fn(),
+}));
+vi.mock("@/api/recommendations", () => ({
+  getRecommendations: vi.fn(),
+}));
+vi.mock("@/api/wrongReview", () => ({
+  todayReviews: vi.fn(),
+}));
+
+function resetLearningMocks(): void {
+  vi.mocked(exercisesApi.listExercises).mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 4,
+  } as never);
+  vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue({
+    subjects: [],
+  } as never);
+  vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+    items: [],
+  } as never);
+  vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({ items: [] } as never);
+}
 
 function page(unread = 1): MyFeedbackPage {
   return {
@@ -68,6 +100,7 @@ describe("学生首页反馈处理结果通知", () => {
       role: "student",
     };
     vi.resetAllMocks();
+    resetLearningMocks();
   });
 
   it("存在未读处理结果时展示通知卡并可全部标为已读", async () => {
@@ -130,6 +163,7 @@ describe("学生首页反馈通知全部已读失败", () => {
       role: "student",
     };
     vi.resetAllMocks();
+    resetLearningMocks();
   });
 
   it("全部标为已读失败时保留通知卡并展示错误", async () => {
@@ -149,6 +183,109 @@ describe("学生首页反馈通知全部已读失败", () => {
     expect(notice.find('[role="alert"]').text()).toContain(
       "标记失败，请稍后重试",
     );
+    wrapper.unmount();
+  });
+});
+
+describe("学生首页学习数据加载状态", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    useAuthStore().user = {
+      id: "student-1",
+      login: "student@example.com",
+      role: "student",
+    };
+    vi.resetAllMocks();
+    resetLearningMocks();
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+  });
+
+  it("数据接口失败时展示错误与重试，不显示误导性空状态", async () => {
+    vi.mocked(exercisesApi.listExercises).mockRejectedValue(new Error("down"));
+    vi.mocked(masteryApi.getMasteryOverview).mockRejectedValue(new Error("down"));
+    vi.mocked(recommendationsApi.getRecommendations).mockRejectedValue(
+      new Error("down"),
+    );
+    vi.mocked(wrongReviewApi.todayReviews).mockRejectedValue(new Error("down"));
+    const wrapper = mountHome();
+    await flushPromises();
+
+    const text = wrapper.text();
+    expect(text).toContain("今日复习数量加载失败，请重试。");
+    expect(text).toContain("薄弱点推荐加载失败，请重试。");
+    expect(text).toContain("最近练习加载失败");
+    expect(text).toContain("学情概览加载失败");
+    expect(text).not.toContain("还没有练习记录");
+    expect(text).not.toContain("完成练习后，这里会展示你的掌握度");
+    expect(wrapper.findAll('[role="alert"]').length).toBeGreaterThanOrEqual(2);
+
+    resetLearningMocks();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "重试")!
+      .trigger("click");
+    await flushPromises();
+    expect(exercisesApi.listExercises).toHaveBeenCalledTimes(2);
+    const after = wrapper.text();
+    expect(after).not.toContain("最近练习加载失败");
+    expect(after).not.toContain("学情概览加载失败");
+    expect(after).toContain("还没有练习记录");
+    wrapper.unmount();
+  });
+
+  it("最近练习使用统一的中文来源标签（含自动组卷）", async () => {
+    vi.mocked(exercisesApi.listExercises).mockResolvedValue({
+      items: [
+        {
+          id: "exercise-workbook",
+          subject: { id: "subject-1", code: "py", name: "Python 程序设计" },
+          source: "workbook",
+          status: "submitted",
+          item_count: 4,
+          answered_count: 4,
+          correct_count: 3,
+          started_at: "2026-12-25T08:00:00Z",
+          submitted_at: "2026-12-25T08:10:00Z",
+        },
+        {
+          id: "exercise-variant",
+          subject: { id: "subject-1", code: "py", name: "Python 程序设计" },
+          source: "variant",
+          status: "ongoing",
+          item_count: 2,
+          answered_count: 1,
+          correct_count: null,
+          started_at: "2026-12-25T09:00:00Z",
+          submitted_at: null,
+        },
+      ],
+      total: 2,
+      page: 1,
+      size: 4,
+    } as never);
+    const wrapper = mountHome();
+    await flushPromises();
+    const text = wrapper.text();
+    expect(text).toContain("自动组卷");
+    expect(text).toContain("错题变式");
+    expect(text).not.toContain("workbook");
+    expect(text).not.toContain("variant");
+    wrapper.unmount();
+  });
+
+  it("加载中显示加载提示而不是空记录提示", async () => {
+    vi.mocked(exercisesApi.listExercises).mockReturnValue(
+      new Promise(() => {}) as never,
+    );
+    vi.mocked(masteryApi.getMasteryOverview).mockReturnValue(
+      new Promise(() => {}) as never,
+    );
+    const wrapper = mountHome();
+    await flushPromises();
+    const text = wrapper.text();
+    expect(text).toContain("正在加载最近练习…");
+    expect(text).toContain("正在加载学情概览…");
+    expect(text).not.toContain("还没有练习记录");
     wrapper.unmount();
   });
 });

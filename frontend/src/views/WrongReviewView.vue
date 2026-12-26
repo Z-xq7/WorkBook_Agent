@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
+import type { AttributionResult } from "@/api/attribution";
 import type { GenerationTaskCreated } from "@/api/generation";
 import { ApiError } from "@/api/http";
 import {
@@ -20,6 +21,7 @@ import {
   type WrongQuestionQuery,
   type WrongStatus,
 } from "@/api/wrongReview";
+import { bloomLabel } from "@/utils/displayLabels";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
@@ -63,6 +65,7 @@ const filters = ref<WrongFilters>({
 const variantWrong = ref<WrongQuestion | null>(null);
 const diagnosing = ref<Record<string, boolean>>({});
 const diagnosisErrors = ref<Record<string, string>>({});
+const liveAttributions = ref<Record<string, AttributionResult>>({});
 let loadSequence = 0;
 
 const totalPages = computed(() => Math.max(1, Math.ceil(wrongTotal.value / pageSize)));
@@ -94,13 +97,6 @@ const typeLabels: Record<string, string> = {
   fill_blank: "填空题",
   code_fill: "代码填空题",
 };
-const bloomLabels: Record<string, string> = {
-  remember: "记忆",
-  understand: "理解",
-  apply: "应用",
-  analyze: "分析",
-};
-
 function errorMessage(reason: unknown, fallback: string): string {
   return reason instanceof ApiError ? reason.message : fallback;
 }
@@ -204,6 +200,10 @@ async function changePage(next: number): Promise<void> {
   await load();
 }
 
+function currentWrong(id: string): WrongQuestion | undefined {
+  return wrong.value.find((entry) => entry.id === id);
+}
+
 async function updateFavorite(item: WrongQuestion): Promise<void> {
   if (busy.value[item.id]) return;
   busy.value[item.id] = true;
@@ -211,7 +211,8 @@ async function updateFavorite(item: WrongQuestion): Promise<void> {
   notice.value = "";
   try {
     const result = await setFavorite(item.id, !item.is_favorite);
-    item.is_favorite = result.is_favorite;
+    const target = currentWrong(item.id);
+    if (target) target.is_favorite = result.is_favorite;
     notice.value = result.is_favorite ? "已收藏该错题" : "已取消收藏";
   } catch (reason) {
     error.value = errorMessage(reason, "收藏状态保存失败");
@@ -229,7 +230,8 @@ async function changeCause(item: WrongQuestion, event: Event): Promise<void> {
   notice.value = "";
   try {
     const result = await updateWrongCause(item.id, next);
-    item.error_cause = result.error_cause;
+    const target = currentWrong(item.id);
+    if (target) target.error_cause = result.error_cause;
     notice.value = "错因标签已更新";
   } catch (reason) {
     select.value = item.error_cause ?? "";
@@ -460,7 +462,10 @@ async function diagnoseItem(item: WrongQuestion): Promise<void> {
   diagnosing.value[item.id] = true;
   diagnosisErrors.value[item.id] = "";
   try {
-    item.attribution = await diagnoseWrong(item.id);
+    const attribution = await diagnoseWrong(item.id);
+    liveAttributions.value[item.id] = attribution;
+    const target = currentWrong(item.id);
+    if (target) target.attribution = attribution;
   } catch (reason) {
     diagnosisErrors.value[item.id] = errorMessage(
       reason,
@@ -634,7 +639,7 @@ onMounted(() => {
           </div>
 
           <AttributionPanel
-            :attribution="item.attribution"
+            :attribution="item.attribution ?? liveAttributions[item.id] ?? null"
             :allow-diagnose="true"
             :diagnosing="Boolean(diagnosing[item.id])"
             :error="diagnosisErrors[item.id]"
@@ -899,7 +904,7 @@ onMounted(() => {
               >
                 <strong>{{ change.knowledge_point_name }}</strong>
                 <span>
-                  {{ bloomLabels[change.bloom_level] ?? change.bloom_level }} ·
+                  {{ bloomLabel(change.bloom_level) }} ·
                   {{ percent(change.before_value) }} → {{ percent(change.after_value) }}
                 </span>
                 <small>滑窗正确率 {{ percent(change.window_rate) }}</small>

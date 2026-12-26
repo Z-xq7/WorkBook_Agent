@@ -8,6 +8,7 @@ import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
+import { exerciseSourceLabel } from "@/utils/displayLabels";
 
 const route = useRoute();
 const router = useRouter();
@@ -46,11 +47,11 @@ const progressPercent = computed(() => {
   const currentSeq = current.value?.seq ?? store.answeredCount;
   return Math.min(100, Math.round((currentSeq / total) * 100));
 });
-const paperKindLabel = computed(() =>
-  store.detail?.source && store.detail.source !== "generation"
-    ? "预置练习"
-    : "智能生成练习",
-);
+const paperKindLabel = computed(() => {
+  const source = store.detail?.source;
+  if (!source || source === "generation") return "智能生成练习";
+  return exerciseSourceLabel(source);
+});
 const elapsedLabel = computed(() => {
   const minutes = Math.floor(elapsedSeconds.value / 60);
   const seconds = elapsedSeconds.value % 60;
@@ -113,13 +114,28 @@ async function abandon(): Promise<void> {
   if (await store.abandon()) await router.replace("/history");
 }
 
+function syncElapsed(): void {
+  const total = store.items.reduce(
+    (sum, item) => sum + store.elapsedFor(item.id),
+    0,
+  );
+  elapsedSeconds.value = Math.max(0, Math.floor(total / 1000));
+}
+
+function startTimer(): void {
+  if (timer.value) clearInterval(timer.value);
+  syncElapsed();
+  timer.value = setInterval(syncElapsed, 1000);
+}
+
 onMounted(async () => {
-  timer.value = setInterval(() => {
-    elapsedSeconds.value += 1;
-  }, 1000);
   const id = String(route.params.id);
   await store.load(id);
-  if (store.detail?.status === "submitted") void router.replace(`/exercises/${id}/result`);
+  if (store.detail?.status === "submitted") {
+    void router.replace(`/exercises/${id}/result`);
+    return;
+  }
+  if (store.detail?.status === "ongoing") startTimer();
 });
 onBeforeUnmount(() => {
   if (timer.value) clearInterval(timer.value);

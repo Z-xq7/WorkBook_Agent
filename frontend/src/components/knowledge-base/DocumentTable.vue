@@ -103,10 +103,10 @@ function canChangeStatus(status: DocumentStatus): boolean {
       </thead>
       <tbody>
         <tr v-if="loading && documents.length === 0">
-          <td colspan="6" class="table-empty">正在加载课程资料…</td>
+          <td colspan="5" class="table-empty">正在加载课程资料…</td>
         </tr>
         <tr v-else-if="documents.length === 0">
-          <td colspan="6" class="table-empty">
+          <td colspan="5" class="table-empty">
             <strong>还没有符合条件的资料</strong>
             <span>上传课程讲义、考纲或标准答案后，可在这里查看处理进度。</span>
           </td>

@@ -5,6 +5,7 @@ import type {
   AttributionConclusion,
   AttributionResult,
 } from "@/api/attribution";
+import { bloomLabel } from "@/utils/displayLabels";
 
 const props = withDefaults(
   defineProps<{
@@ -28,12 +29,6 @@ const conclusionLabels: Record<AttributionConclusion, string> = {
   self_weak: "当前考点薄弱",
   insufficient_data: "证据不足",
   not_triggered: "无需触发归因",
-};
-const bloomLabels: Record<string, string> = {
-  remember: "记忆",
-  understand: "理解",
-  apply: "应用",
-  analyze: "分析",
 };
 
 const label = computed(() =>
@@ -96,7 +91,7 @@ function percent(value: number | null): string {
               {{ item.role === "current" ? "当前考点" : "前驱考点" }}
             </span>
             <span class="tag sky">
-              {{ bloomLabels[item.bloom_level] ?? item.bloom_level }}
+              {{ bloomLabel(item.bloom_level) }}
             </span>
           </div>
           <p>

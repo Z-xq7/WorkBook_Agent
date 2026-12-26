@@ -447,6 +447,46 @@ describe("错题复习页面", () => {
     expect(listWrong).toHaveBeenCalledTimes(1);
   });
 
+  it("筛选响应晚于诊断响应返回时仍保留诊断结果", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [{ ...wrongItem, attribution: null }],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(diagnoseWrong).mockResolvedValue(attributionFixture);
+    const { wrapper } = await mountView();
+    await flushPromises();
+
+    let resolveFiltered: ((value: never) => void) | undefined;
+    vi.mocked(listWrong).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFiltered = resolve;
+        }) as never,
+    );
+    await wrapper.get('input[aria-label="搜索错题"]').setValue("闭包");
+    await wrapper.get("form.wrong-filters").trigger("submit");
+
+    const diagnose = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "立即诊断");
+    await diagnose!.trigger("click");
+    await flushPromises();
+
+    resolveFiltered!({
+      items: [{ ...wrongItem, attribution: null }],
+      total: 1,
+      page: 1,
+      size: 20,
+    } as never);
+    await flushPromises();
+
+    expect(listWrong).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("当前考点薄弱");
+    expect(wrapper.text()).not.toContain("尚未诊断");
+  });
+
   it("历史错题诊断失败时保留尚未诊断并显示错误", async () => {
     vi.mocked(listWrong).mockResolvedValue({
       items: [{ ...wrongItem, attribution: null }],

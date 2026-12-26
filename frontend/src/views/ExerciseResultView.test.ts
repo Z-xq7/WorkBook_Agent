@@ -283,3 +283,41 @@ describe("练习结果页题内提示入口", () => {
     wrapper.unmount();
   });
 });
+
+describe("练习结果页掌握度标签", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("掌握度变化使用中文认知层次标签", async () => {
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 1,
+      total: 1,
+      started_at: "2026-12-15T08:00:00Z",
+      submitted_at: "2026-12-15T08:01:00Z",
+      mastery_changes: [
+        {
+          knowledge_point_id: "point-1",
+          knowledge_point_code: "loops.break",
+          knowledge_point_name: "break 语句",
+          bloom_level: "understand",
+          before_value: 0.3,
+          after_value: 0.6,
+          window_rate: 0.7,
+        },
+      ],
+      items: [],
+    } as never);
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const changes = wrapper.find(".mastery-changes").text();
+    expect(changes).toContain("break 语句");
+    expect(changes).toContain("理解");
+    expect(changes).not.toContain("understand");
+    wrapper.unmount();
+  });
+});

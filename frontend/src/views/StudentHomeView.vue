@@ -12,6 +12,7 @@ import { getMasteryOverview, type MasteryOverview } from "@/api/mastery";
 import { getRecommendations, type RecommendationItem } from "@/api/recommendations";
 import { todayReviews } from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
+import { exerciseSourceLabel } from "@/utils/displayLabels";
 
 const auth = useAuthStore();
 
@@ -43,14 +44,12 @@ const todayReviewCount = ref<number | null>(null);
 const recentExercises = ref<ExerciseHistory["items"]>([]);
 const mastery = ref<MasteryOverview | null>(null);
 const recommendation = ref<RecommendationItem | null>(null);
-
-const sourceLabels: Record<string, string> = {
-  generation: "智能生成",
-  variant: "错题变式",
-  wrong_review: "错题复习",
-  preset_paper: "预置练习册",
-  recommendation: "薄弱点专项",
-};
+const learningLoading = ref(true);
+const reviewsFailed = ref(false);
+const recentFailed = ref(false);
+const masteryFailed = ref(false);
+const recommendationFailed = ref(false);
+let learningSequence = 0;
 
 const statusLabels: Record<string, string> = {
   ongoing: "作答中",
@@ -112,6 +111,8 @@ async function markAll(): Promise<void> {
 }
 
 async function loadLearningData(): Promise<void> {
+  const sequence = ++learningSequence;
+  learningLoading.value = true;
   const [reviews, exercises, masteryResult, recommendations] =
     await Promise.allSettled([
       todayReviews(),
@@ -119,8 +120,15 @@ async function loadLearningData(): Promise<void> {
       getMasteryOverview(),
       getRecommendations(),
     ]);
+  if (sequence !== learningSequence) return;
+  reviewsFailed.value = reviews.status === "rejected";
+  recentFailed.value = exercises.status === "rejected";
+  masteryFailed.value = masteryResult.status === "rejected";
+  recommendationFailed.value = recommendations.status === "rejected";
   if (reviews.status === "fulfilled") {
     todayReviewCount.value = reviews.value.items.length;
+  } else {
+    todayReviewCount.value = null;
   }
   if (exercises.status === "fulfilled") {
     recentExercises.value = exercises.value.items;
@@ -131,6 +139,7 @@ async function loadLearningData(): Promise<void> {
   if (recommendations.status === "fulfilled") {
     recommendation.value = recommendations.value.items[0] ?? null;
   }
+  learningLoading.value = false;
 }
 
 function percent(value: number): string {
@@ -239,12 +248,22 @@ onMounted(() => {
               </strong>
               <p class="home-plan-card__desc">
                 {{
-                  todayReviewCount === 0
-                    ? "今天的错题复习已完成，保持节奏。"
-                    : "按遗忘曲线到期，及时巩固更牢。"
+                  reviewsFailed
+                    ? "今日复习数量加载失败，请重试。"
+                    : todayReviewCount === 0
+                      ? "今天的错题复习已完成，保持节奏。"
+                      : "按遗忘曲线到期，及时巩固更牢。"
                 }}
               </p>
-              <RouterLink class="home-plan-card__link" to="/wrong">
+              <button
+                v-if="reviewsFailed"
+                class="text-button home-plan-card__retry"
+                type="button"
+                @click="loadLearningData"
+              >
+                重试
+              </button>
+              <RouterLink v-else class="home-plan-card__link" to="/wrong">
                 {{ todayReviewCount === 0 ? "逛逛错题本" : "开始错题复习" }} ›
               </RouterLink>
             </article>
@@ -255,16 +274,29 @@ onMounted(() => {
               </span>
               <p class="home-plan-card__kicker">优先补强</p>
               <strong class="home-plan-card__title">
-                {{ recommendation?.kp_name ?? "暂无薄弱考点" }}
+                {{
+                  recommendation?.kp_name ??
+                  (recommendationFailed ? "加载失败" : "暂无薄弱考点")
+                }}
               </strong>
               <p class="home-plan-card__desc">
                 {{
-                  recommendation
-                    ? `${recommendation.subject_name} · ${recommendation.chapter_name} · 掌握度 ${percent(recommendation.mastery)}`
-                    : "完成一次练习后，这里会出现你的薄弱点建议。"
+                  recommendationFailed
+                    ? "薄弱点推荐加载失败，请重试。"
+                    : recommendation
+                      ? `${recommendation.subject_name} · ${recommendation.chapter_name} · 掌握度 ${percent(recommendation.mastery)}`
+                      : "完成一次练习后，这里会出现你的薄弱点建议。"
                 }}
               </p>
-              <RouterLink class="home-plan-card__link" to="/recommendations">
+              <button
+                v-if="recommendationFailed"
+                class="text-button home-plan-card__retry"
+                type="button"
+                @click="loadLearningData"
+              >
+                重试
+              </button>
+              <RouterLink v-else class="home-plan-card__link" to="/recommendations">
                 查看薄弱点推荐 ›
               </RouterLink>
             </article>
@@ -291,7 +323,19 @@ onMounted(() => {
             </div>
             <RouterLink class="home-card__more" to="/history">全部记录 ›</RouterLink>
           </header>
-          <div v-if="recentExercises.length === 0" class="home-recent__empty">
+          <p v-if="recentFailed" class="form-notice home-recent__error" role="alert">
+            最近练习加载失败，请稍后重试。
+            <button class="text-button" type="button" @click="loadLearningData">
+              重试
+            </button>
+          </p>
+          <div
+            v-else-if="learningLoading && recentExercises.length === 0"
+            class="home-recent__empty"
+          >
+            <p>正在加载最近练习…</p>
+          </div>
+          <div v-else-if="recentExercises.length === 0" class="home-recent__empty">
             <p>还没有练习记录，从一次智能出题开始吧。</p>
             <RouterLink class="primary-link" to="/generate">开始生成练习</RouterLink>
           </div>
@@ -300,7 +344,7 @@ onMounted(() => {
               <RouterLink class="home-recent__item" :to="`/exercises/${item.id}`">
                 <span class="home-recent__dot" aria-hidden="true"></span>
                 <span class="home-recent__body">
-                  <strong>{{ item.subject.name }} · {{ sourceLabels[item.source] ?? item.source }}</strong>
+                  <strong>{{ item.subject.name }} · {{ exerciseSourceLabel(item.source) }}</strong>
                   <small>
                     {{ item.item_count }} 题 · {{ item.answered_count }} 题已答 · {{ exerciseTime(item) }}
                   </small>
@@ -330,44 +374,62 @@ onMounted(() => {
             </div>
             <RouterLink class="home-card__more" to="/mastery">详情 ›</RouterLink>
           </header>
-          <div class="home-mastery__overview">
-            <div
-              class="home-mastery__ring"
-              :style="{ '--progress': masteryAverage ?? 0 }"
-              role="img"
-              :aria-label="`平均掌握度 ${masteryAverage ?? 0}%`"
-            >
-              <span>
-                <strong>{{ masteryAverage === null ? "—" : `${masteryAverage}%` }}</strong>
-                <small>平均掌握度</small>
-              </span>
-            </div>
-            <dl class="home-mastery__stats">
-              <div>
-                <dt>已掌握</dt>
-                <dd>{{ masteredCount }}<small> 个考点</small></dd>
-              </div>
-              <div>
-                <dt>已学习</dt>
-                <dd>{{ answeredPoints.length }}<small> / {{ allPoints.length || "—" }}</small></dd>
-              </div>
-            </dl>
-          </div>
-          <div v-if="weakPoints.length > 0" class="home-mastery__weak">
-            <p class="home-mastery__weak-title">需要关注</p>
-            <ul>
-              <li v-for="point in weakPoints" :key="point.id">
-                <span class="home-mastery__kp">{{ point.name }}</span>
-                <span class="home-mastery__bar" aria-hidden="true">
-                  <i :style="{ width: `${Math.round(point.overall * 100)}%` }"></i>
-                </span>
-                <strong>{{ percent(point.overall) }}</strong>
-              </li>
-            </ul>
-          </div>
-          <p v-else class="helper-copy home-mastery__empty">
-            完成练习后，这里会展示你的掌握度与待加强考点。
+          <p
+            v-if="masteryFailed"
+            class="form-notice home-mastery__error"
+            role="alert"
+          >
+            学情概览加载失败，请稍后重试。
+            <button class="text-button" type="button" @click="loadLearningData">
+              重试
+            </button>
           </p>
+          <p
+            v-else-if="learningLoading && mastery === null"
+            class="helper-copy home-mastery__empty"
+          >
+            正在加载学情概览…
+          </p>
+          <template v-else>
+            <div class="home-mastery__overview">
+              <div
+                class="home-mastery__ring"
+                :style="{ '--progress': masteryAverage ?? 0 }"
+                role="img"
+                :aria-label="`平均掌握度 ${masteryAverage ?? 0}%`"
+              >
+                <span>
+                  <strong>{{ masteryAverage === null ? "—" : `${masteryAverage}%` }}</strong>
+                  <small>平均掌握度</small>
+                </span>
+              </div>
+              <dl class="home-mastery__stats">
+                <div>
+                  <dt>已掌握</dt>
+                  <dd>{{ masteredCount }}<small> 个考点</small></dd>
+                </div>
+                <div>
+                  <dt>已学习</dt>
+                  <dd>{{ answeredPoints.length }}<small> / {{ allPoints.length || "—" }}</small></dd>
+                </div>
+              </dl>
+            </div>
+            <div v-if="weakPoints.length > 0" class="home-mastery__weak">
+              <p class="home-mastery__weak-title">需要关注</p>
+              <ul>
+                <li v-for="point in weakPoints" :key="point.id">
+                  <span class="home-mastery__kp">{{ point.name }}</span>
+                  <span class="home-mastery__bar" aria-hidden="true">
+                    <i :style="{ width: `${Math.round(point.overall * 100)}%` }"></i>
+                  </span>
+                  <strong>{{ percent(point.overall) }}</strong>
+                </li>
+              </ul>
+            </div>
+            <p v-else class="helper-copy home-mastery__empty">
+              完成练习后，这里会展示你的掌握度与待加强考点。
+            </p>
+          </template>
         </section>
 
         <section class="home-assistant" aria-labelledby="home-assistant-title">
@@ -389,22 +451,30 @@ onMounted(() => {
           </header>
           <div class="home-quick__grid">
             <RouterLink to="/workbook/new">
-              <span aria-hidden="true">▤</span>
+              <span aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M4.5 12h15M4.5 17h15" /><circle cx="8" cy="7" r="1.6" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="10" cy="17" r="1.6" fill="currentColor" stroke="none" /></svg>
+              </span>
               <strong>设置组卷条件</strong>
               <small>自动组卷 · 按章节与难度组卷</small>
             </RouterLink>
             <RouterLink to="/wrong">
-              <span aria-hidden="true">↻</span>
+              <span aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12a7.2 7.2 0 1 1 2.1 5.1" /><path d="M5 20v-4.2h4.2" /></svg>
+              </span>
               <strong>错题复习</strong>
               <small>按计划巩固错题</small>
             </RouterLink>
             <RouterLink to="/workbooks">
-              <span aria-hidden="true">⇩</span>
+              <span aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11" /><path d="m7.5 10.5 4.5 4.5 4.5-4.5" /><path d="M5 19.5h14" /></svg>
+              </span>
               <strong>导出记录</strong>
               <small>下载已生成的练习册</small>
             </RouterLink>
             <RouterLink to="/settings/model">
-              <span aria-hidden="true">⚙</span>
+              <span aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2" /><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.5 1.5M16.5 16.5 18 18M18 6l-1.5 1.5M7.5 16.5 6 18" /></svg>
+              </span>
               <strong>模型设置</strong>
               <small>查看与配置生成模型</small>
             </RouterLink>

@@ -22,19 +22,50 @@ async function loadStats(): Promise<void> {
   ]);
 
   if (treeResult.status === "fulfilled") {
-    const subjects = treeResult.value.subjects;
-    subjectCount.value = subjects.filter((subject) => subject.is_active).length;
-    pointCount.value = subjects.flatMap((subject) =>
-      (subject.chapters ?? []).flatMap((chapter) => chapter.knowledge_points ?? []),
-    ).length;
-    const firstSubject = subjects.find((subject) => subject.is_active);
-    if (firstSubject) {
-      try {
-        const stats = await getQuestionStats(firstSubject.id);
-        questionTotal.value = stats.overview.pool_total;
-        pendingPublic.value = stats.overview.pending_public;
-      } catch {
+    const activeSubjects = treeResult.value.subjects.filter(
+      (subject) => subject.is_active,
+    );
+    subjectCount.value = activeSubjects.length;
+    pointCount.value = activeSubjects.reduce(
+      (total, subject) =>
+        total +
+        (subject.chapters ?? [])
+          .filter((chapter) => chapter.is_active)
+          .reduce(
+            (chapterTotal, chapter) =>
+              chapterTotal +
+              (chapter.knowledge_points ?? []).filter(
+                (point) => point.is_active,
+              ).length,
+            0,
+          ),
+      0,
+    );
+    if (activeSubjects.length === 0) {
+      questionTotal.value = 0;
+      pendingPublic.value = 0;
+    } else {
+      const statsResults = await Promise.allSettled(
+        activeSubjects.map((subject) => getQuestionStats(subject.id)),
+      );
+      if (statsResults.every((result) => result.status === "fulfilled")) {
+        questionTotal.value = statsResults.reduce(
+          (total, result) =>
+            total +
+            (result.status === "fulfilled" ? result.value.overview.pool_total : 0),
+          0,
+        );
+        pendingPublic.value = statsResults.reduce(
+          (total, result) =>
+            total +
+            (result.status === "fulfilled"
+              ? result.value.overview.pending_public
+              : 0),
+          0,
+        );
+      } else {
         questionTotal.value = null;
+        pendingPublic.value = null;
       }
     }
   }

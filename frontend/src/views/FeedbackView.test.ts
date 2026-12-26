@@ -123,19 +123,30 @@ describe("我的反馈页", () => {
     wrapper.unmount();
   });
 
-  it("无反馈时展示空状态", async () => {
+  it("无反馈时展示空状态并保留刷新入口", async () => {
     vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page([]));
     const wrapper = mount(FeedbackView);
     await flushPromises();
     expect(wrapper.text()).toContain("还没有提交过题目反馈");
-    expect(wrapper.find(".feedback-toolbar").exists()).toBe(false);
+    expect(wrapper.find(".feedback-toolbar").exists()).toBe(true);
+    const refresh = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "刷新");
+    expect(refresh).toBeDefined();
+    expect(refresh!.attributes("disabled")).toBeUndefined();
+    expect(
+      wrapper
+        .findAll(".feedback-toolbar button")
+        .find((button) => button.text() === "全部标为已读")!
+        .attributes("disabled"),
+    ).toBeDefined();
     expect(wrapper.find(".feedback-empty .empty-state__icon").exists()).toBe(
       true,
     );
     wrapper.unmount();
   });
 
-  it("加载失败展示错误并可重试", async () => {
+  it("加载失败展示错误并可重试，刷新按钮保持可用", async () => {
     vi.mocked(feedbackApi.listMyFeedbacks)
       .mockRejectedValueOnce(new ApiError(500, "SERVER_ERROR", "加载失败"))
       .mockResolvedValueOnce(page([item()]));
@@ -143,11 +154,29 @@ describe("我的反馈页", () => {
     await flushPromises();
     expect(wrapper.find('[role="alert"]').text()).toContain("加载失败");
     expect(wrapper.text()).not.toContain("还没有提交过题目反馈");
+    expect(wrapper.find(".feedback-toolbar").exists()).toBe(true);
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "重试")!
       .trigger("click");
     await flushPromises();
+    expect(wrapper.text()).toContain("答案错误");
+    wrapper.unmount();
+  });
+
+  it("空态点击刷新会重新拉取反馈", async () => {
+    vi.mocked(feedbackApi.listMyFeedbacks)
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([item()]));
+    const wrapper = mount(FeedbackView);
+    await flushPromises();
+    expect(wrapper.text()).toContain("还没有提交过题目反馈");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "刷新")!
+      .trigger("click");
+    await flushPromises();
+    expect(feedbackApi.listMyFeedbacks).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain("答案错误");
     wrapper.unmount();
   });

@@ -12,6 +12,7 @@ import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
+import { bloomLabel } from "@/utils/displayLabels";
 
 const route = useRoute();
 const router = useRouter();
@@ -271,7 +272,7 @@ onMounted(() => {
               <li v-for="change in result.mastery_changes" :key="`${change.knowledge_point_id}-${change.bloom_level}-${change.before_value}`">
                 <div class="mastery-changes__head">
                   <strong>{{ change.knowledge_point_name }}</strong>
-                  <span class="tag">{{ change.bloom_level }}</span>
+                  <span class="tag">{{ bloomLabel(change.bloom_level) }}</span>
                   <span class="mastery-changes__delta" :class="{ 'is-negative': change.after_value < change.before_value }">
                     {{ change.after_value >= change.before_value ? "+" : "" }}{{ Math.round((change.after_value - change.before_value) * 100) }}%
                   </span>

@@ -31,7 +31,9 @@ function message(reason: unknown, fallback: string): string {
 
 function formatTime(value: string | null): string {
   if (!value) return "—";
-  return new Date(value).toLocaleString("zh-CN");
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN");
 }
 
 function statusTone(status: FeedbackItem["status"]): string {
@@ -133,11 +135,11 @@ onMounted(() => {
     </p>
     <p v-if="notice" class="feedback-notice" role="status">{{ notice }}</p>
 
-    <div v-if="!error && items.length > 0" class="feedback-toolbar">
+    <div class="feedback-toolbar">
       <button
         class="secondary-action"
         type="button"
-        :disabled="markingAll || unreadCount === 0"
+        :disabled="loading || markingAll || unreadCount === 0"
         @click="readAll"
       >
         {{ markingAll ? "正在标记…" : "全部标为已读" }}
@@ -148,7 +150,7 @@ onMounted(() => {
         :disabled="loading"
         @click="load(page)"
       >
-        刷新
+        {{ loading ? "正在刷新…" : "刷新" }}
       </button>
     </div>
 
