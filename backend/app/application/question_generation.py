@@ -52,6 +52,7 @@ from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskTyp
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.knowledge_base import validate_embedding_vector
 from app.domain.questions import (
+    ALL_QUESTION_TYPES,
     AllowedKnowledgePoint,
     GeneratedQuestion,
     InvalidQuestionValue,
@@ -72,13 +73,7 @@ logger = logging.getLogger(__name__)
 MAX_SCHEMA_ATTEMPTS = 3
 MAX_DEDUP_ATTEMPTS = 3
 MAX_SELFCHECK_ATTEMPTS = 2
-_OBJECTIVE_TYPE_ORDER: tuple[QuestionType, ...] = (
-    QuestionType.SINGLE_CHOICE,
-    QuestionType.MULTIPLE_CHOICE,
-    QuestionType.JUDGE,
-    QuestionType.FILL_BLANK,
-    QuestionType.CODE_FILL,
-)
+_OBJECTIVE_TYPE_ORDER: tuple[QuestionType, ...] = ALL_QUESTION_TYPES
 T = TypeVar("T")
 
 

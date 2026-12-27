@@ -455,6 +455,12 @@ onMounted(() => {
                 <span class="tag">
                   {{ QUESTION_TYPE_LABELS[item.type] ?? item.type }}
                 </span>
+                <span
+                  v-if="item.type === 'short_answer' || item.type === 'coding'"
+                  class="tag amber"
+                >
+                  AI 参考评分
+                </span>
                 <span class="tag">
                   {{ PRESET_DIFFICULTY_LABELS[item.difficulty] ?? item.difficulty }}
                 </span>

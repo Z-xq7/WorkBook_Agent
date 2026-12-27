@@ -58,6 +58,7 @@ from app.application.recommendation_ports import (
     RecommendationPathUnavailable,
     RecommendationPointNotFound,
 )
+from app.application.reference_grade_service import ReferenceGradeUnavailable
 from app.application.review_ports import QuestionNotFound
 from app.application.user_settings_ports import (
     AdminDeletionForbidden,
@@ -555,6 +556,14 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: ExerciseInvalidAnswer
     ) -> JSONResponse:
         return error_response(request, 422, "EXERCISE_INVALID_ANSWER", str(error))
+
+    @app.exception_handler(ReferenceGradeUnavailable)
+    async def handle_reference_grade_unavailable(
+        request: Request, error: ReferenceGradeUnavailable
+    ) -> JSONResponse:
+        return error_response(
+            request, 503, error.code, error.message
+        )
 
     @app.exception_handler(UnsupportedGradingType)
     async def handle_unsupported_grading(

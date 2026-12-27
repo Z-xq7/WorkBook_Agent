@@ -15,11 +15,8 @@ from typing import Any
 from uuid import UUID
 
 from app.domain.knowledge import BloomLevel, Difficulty
-from app.domain.preset import (
-    OBJECTIVE_QUESTION_TYPES,
-    QUESTION_TYPE_LABELS,
-)
-from app.domain.questions import QuestionType
+from app.domain.preset import OBJECTIVE_QUESTION_TYPES
+from app.domain.questions import QUESTION_TYPE_LABELS, QuestionType
 
 AI_NOTICE = "AI 生成，仅供练习参考"
 DEFAULT_SUBJECT_NAME = "练习册"
@@ -210,6 +207,10 @@ class ExportViewItem:
     answer_text: str | None
     analysis: str | None
     kp_codes: tuple[str, ...]
+    is_reference: bool = False
+    is_code_answer: bool = False
+    reference_points: tuple[str, ...] = ()
+    reference_answer: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,6 +290,29 @@ def _validate_answer(
         if not isinstance(judge_value, bool):
             raise ExportSnapshotInvalid("判断题答案必须是布尔值")
         return {"judge_value": judge_value}
+    if question_type in {
+        QuestionType.SHORT_ANSWER.value,
+        QuestionType.CODING.value,
+    }:
+        points_raw = raw.get("reference_points")
+        if not isinstance(points_raw, Sequence) or isinstance(
+            points_raw, (str, bytes)
+        ):
+            raise ExportSnapshotInvalid("参考评分题答案缺少参考要点")
+        points: list[str] = []
+        for value in points_raw:
+            cleaned = _required_text(value, "参考要点")
+            if cleaned not in points:
+                points.append(cleaned)
+        if not 3 <= len(points) <= 5:
+            raise ExportSnapshotInvalid("参考评分题必须包含三到五条参考要点")
+        reference_answer = _required_text(raw.get("reference_answer"), "参考答案")
+        if len(reference_answer) > 6000:
+            raise ExportSnapshotInvalid("参考答案文本过长")
+        return {
+            "reference_points": points,
+            "reference_answer": reference_answer,
+        }
     blanks_raw = raw.get("blank_answers")
     if not isinstance(blanks_raw, Sequence) or isinstance(blanks_raw, (str, bytes)):
         raise ExportSnapshotInvalid("填空题答案结构无效")
@@ -328,10 +352,7 @@ def build_item_snapshot(
         raise ExportSnapshotInvalid("题号必须从 1 开始")
     raw_type = str(question_type)
     if raw_type not in OBJECTIVE_QUESTION_TYPES:
-        raise ExportSnapshotInvalid("仅支持导出五种客观题")
-    type_enum = QuestionType(raw_type)
-    if type_enum is QuestionType.SHORT_ANSWER:
-        raise ExportSnapshotInvalid("仅支持导出五种客观题")
+        raise ExportSnapshotInvalid("不支持的导出题型")
     normalized_options = _validate_options(options, raw_type)
     normalized_answer = _validate_answer(answer, raw_type, normalized_options)
     raw_difficulty = str(difficulty)
@@ -441,6 +462,12 @@ def format_answer_text(item: ExportItemSnapshot) -> str:
                     f"第 {index} 空：" + " / ".join(str(value) for value in group)
                 )
         return "；".join(parts)
+    if item.type in {
+        QuestionType.SHORT_ANSWER.value,
+        QuestionType.CODING.value,
+    }:
+        value = item.answer.get("reference_answer")
+        return value if isinstance(value, str) else ""
     return ""
 
 
@@ -454,6 +481,19 @@ def build_export_view(
     items: list[ExportViewItem] = []
     for index, item in enumerate(ordered, start=1):
         type_enum = QuestionType(item.type)
+        is_reference = type_enum in {
+            QuestionType.SHORT_ANSWER,
+            QuestionType.CODING,
+        }
+        reference_points: tuple[str, ...] = ()
+        reference_answer: str | None = None
+        if answer and is_reference:
+            raw_points = item.answer.get("reference_points")
+            if isinstance(raw_points, list):
+                reference_points = tuple(str(value) for value in raw_points)
+            raw_answer = item.answer.get("reference_answer")
+            if isinstance(raw_answer, str):
+                reference_answer = raw_answer
         items.append(
             ExportViewItem(
                 index=index,
@@ -465,15 +505,23 @@ def build_export_view(
                     if item.paper_source is not None
                     else None
                 ),
-                is_code=type_enum is QuestionType.CODE_FILL,
+                is_code=type_enum in {QuestionType.CODE_FILL, QuestionType.CODING},
                 stem=item.stem,
                 options=tuple(
                     ExportOptionView(key=option.key, text=option.text)
                     for option in item.options
                 ),
-                answer_text=format_answer_text(item) if answer else None,
+                answer_text=(
+                    format_answer_text(item)
+                    if answer and not is_reference
+                    else None
+                ),
                 analysis=item.analysis if answer else None,
                 kp_codes=item.knowledge_point_codes if answer else (),
+                is_reference=is_reference,
+                is_code_answer=type_enum is QuestionType.CODING,
+                reference_points=reference_points,
+                reference_answer=reference_answer,
             )
         )
     meta = ExportMetaView(

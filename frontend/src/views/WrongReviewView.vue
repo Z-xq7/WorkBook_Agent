@@ -96,7 +96,12 @@ const typeLabels: Record<string, string> = {
   judge: "判断题",
   fill_blank: "填空题",
   code_fill: "代码填空题",
+  short_answer: "简答题",
+  coding: "代码编写题",
 };
+function isReferenceType(type: string): boolean {
+  return type === "short_answer" || type === "coding";
+}
 function errorMessage(reason: unknown, fallback: string): string {
   return reason instanceof ApiError ? reason.message : fallback;
 }
@@ -306,6 +311,12 @@ function setBlank(item: ReviewItem, index: number, value: string): void {
   markStarted(item);
 }
 
+function setText(item: ReviewItem, value: string): void {
+  if (submitting.value[item.plan_id] || results.value[item.plan_id]) return;
+  answerFor(item).text = value;
+  markStarted(item);
+}
+
 function answerProblem(item: ReviewItem): string {
   const answer = answerFor(item);
   if (item.type === "judge") {
@@ -319,6 +330,9 @@ function answerProblem(item: ReviewItem): string {
       answer.blanks.every((value) => value.trim())
       ? ""
       : "请填写全部空格";
+  }
+  if (item.type === "short_answer" || item.type === "coding") {
+    return answer.text?.trim() ? "" : "请填写作答内容";
   }
   return "当前题型暂不支持复习作答";
 }
@@ -347,7 +361,10 @@ async function submitReview(item: ReviewItem): Promise<void> {
     keys: [...answer.keys],
     judge_value: answer.judge_value,
     blanks: answer.blanks.map((value) => value.trim()),
-    text: null,
+    text:
+      item.type === "short_answer" || item.type === "coding"
+        ? answer.text ?? null
+        : null,
   };
   try {
     results.value[item.plan_id] = await finishReview(
@@ -391,10 +408,28 @@ function formatCorrectAnswer(answer: Record<string, unknown>): string {
       .join("；");
   }
   const points = answer.reference_points;
+  const referenceAnswer = answer.reference_answer;
+  if (typeof referenceAnswer === "string" && referenceAnswer.trim()) {
+    const pointText =
+      Array.isArray(points) && points.length
+        ? `参考要点：${points.map(String).join("；")}；`
+        : "";
+    return `${pointText}参考答案：${referenceAnswer}`;
+  }
   if (Array.isArray(points) && points.length) {
     return points.map(String).join("；");
   }
   return "暂无";
+}
+
+function referenceAnswerOf(answer: Record<string, unknown>): string {
+  return typeof answer.reference_answer === "string" ? answer.reference_answer : "";
+}
+
+function referencePointsOf(answer: Record<string, unknown>): string[] {
+  return Array.isArray(answer.reference_points)
+    ? answer.reference_points.map(String)
+    : [];
 }
 
 function formatSubmittedAnswer(answer: SubmittedAnswer): string {
@@ -436,11 +471,7 @@ function percent(value: number): string {
 }
 
 function canGenerateVariant(item: WrongQuestion): boolean {
-  return (
-    item.question_available &&
-    item.type !== "short_answer" &&
-    item.type in typeLabels
-  );
+  return item.question_available && item.type in typeLabels;
 }
 
 function openVariantDialog(item: WrongQuestion): void {
@@ -703,8 +734,27 @@ onMounted(() => {
                   <dd>{{ formatSubmittedAnswer(item.last_submitted_answer) }}</dd>
                 </div>
                 <div>
-                  <dt>正确答案</dt>
-                  <dd>{{ formatCorrectAnswer(item.correct_answer) }}</dd>
+                  <dt>{{ isReferenceType(item.type) ? "参考答案" : "正确答案" }}</dt>
+                  <dd v-if="isReferenceType(item.type)">
+                    <ol
+                      v-if="referencePointsOf(item.correct_answer).length"
+                      class="reference-point-list"
+                      aria-label="参考要点"
+                    >
+                      <li
+                        v-for="(point, index) in referencePointsOf(item.correct_answer)"
+                        :key="index"
+                      >
+                        <span>{{ point }}</span>
+                      </li>
+                    </ol>
+                    <pre
+                      v-if="item.type === 'coding'"
+                      class="result-code-block"
+                    >{{ referenceAnswerOf(item.correct_answer) || "—" }}</pre>
+                    <span v-else class="reference-answer-text">{{ referenceAnswerOf(item.correct_answer) || "—" }}</span>
+                  </dd>
+                  <dd v-else>{{ formatCorrectAnswer(item.correct_answer) }}</dd>
                 </div>
               </dl>
               <div class="wrong-analysis">
@@ -848,6 +898,44 @@ onMounted(() => {
           </label>
         </fieldset>
 
+        <fieldset
+          v-else-if="item.type === 'short_answer' || item.type === 'coding'"
+          class="exercise-subjective wrong-review-subjective"
+        >
+          <legend class="visually-hidden">
+            {{ item.type === "coding" ? "请编写代码作答" : "请填写简答题答案" }}
+          </legend>
+          <label>
+            {{ item.type === "coding" ? "代码作答" : "你的回答" }}
+            <textarea
+              v-if="item.type === 'coding'"
+              :value="answerFor(item).text ?? ''"
+              aria-label="代码编写题作答"
+              class="exercise-code-editor"
+              rows="8"
+              spellcheck="false"
+              :disabled="Boolean(results[item.plan_id])"
+              @input="setText(item, ($event.target as HTMLTextAreaElement).value)"
+            />
+            <textarea
+              v-else
+              :value="answerFor(item).text ?? ''"
+              aria-label="简答题作答"
+              class="exercise-text-answer"
+              rows="5"
+              :disabled="Boolean(results[item.plan_id])"
+              @input="setText(item, ($event.target as HTMLTextAreaElement).value)"
+            />
+          </label>
+          <p class="helper-copy">
+            {{
+              item.type === "coding"
+                ? "代码编写题不执行代码，提交后由 AI 参考评分（非教师评分）。"
+                : "提交后由 AI 给出参考评分，非教师评分。"
+            }}
+          </p>
+        </fieldset>
+
         <p v-else class="helper-copy">当前题型暂不支持在线复习作答。</p>
 
         <p v-if="cardErrors[item.plan_id]" class="form-notice" role="alert">
@@ -863,15 +951,65 @@ onMounted(() => {
           <header>
             <div>
               <p class="section-label">本次复习结果</p>
-              <h3>{{ results[item.plan_id]!.is_correct ? "回答正确" : "回答错误" }}</h3>
+              <h3 v-if="results[item.plan_id]!.reference_grade?.status === 'completed'">
+                AI 参考评分 {{ results[item.plan_id]!.reference_grade?.score }} /
+                {{ results[item.plan_id]!.reference_grade?.max_score }}
+              </h3>
+              <h3 v-else>{{ results[item.plan_id]!.is_correct ? "回答正确" : "回答错误" }}</h3>
             </div>
             <span class="review-result__score">{{ percent(results[item.plan_id]!.score) }}</span>
           </header>
 
+          <section
+            v-if="results[item.plan_id]!.reference_grade"
+            class="reference-grade-detail"
+          >
+            <p class="reference-ai-notice">AI 参考评分，非教师评分；代码编写题不执行代码。</p>
+            <p v-if="results[item.plan_id]!.reference_grade?.reason">
+              <strong>评分理由：</strong>{{ results[item.plan_id]!.reference_grade?.reason }}
+            </p>
+            <ol
+              v-if="results[item.plan_id]!.reference_grade?.points?.length"
+              class="reference-point-list"
+              aria-label="参考要点"
+            >
+              <li
+                v-for="(point, index) in results[item.plan_id]!.reference_grade?.points"
+                :key="index"
+                :class="{ 'is-hit': point.hit, 'is-miss': !point.hit }"
+              >
+                <span>{{ point.text }}</span>
+                <em>
+                  {{ point.hit ? "命中" : "未命中" }} · 相似度
+                  {{ point.similarity.toFixed(3) }}
+                </em>
+              </li>
+            </ol>
+          </section>
+
           <dl class="wrong-answer-grid">
             <div>
-              <dt>正确答案：</dt>
-              <dd>{{ formatCorrectAnswer(results[item.plan_id]!.correct_answer) }}</dd>
+              <dt>{{ isReferenceType(item.type) ? "参考答案：" : "正确答案：" }}</dt>
+              <dd v-if="isReferenceType(item.type)">
+                <ol
+                  v-if="referencePointsOf(results[item.plan_id]!.correct_answer).length"
+                  class="reference-point-list"
+                  aria-label="参考答案要点"
+                >
+                  <li
+                    v-for="(point, index) in referencePointsOf(results[item.plan_id]!.correct_answer)"
+                    :key="index"
+                  >
+                    <span>{{ point }}</span>
+                  </li>
+                </ol>
+                <pre
+                  v-if="item.type === 'coding'"
+                  class="result-code-block"
+                >{{ referenceAnswerOf(results[item.plan_id]!.correct_answer) || "—" }}</pre>
+                <span v-else class="reference-answer-text">{{ referenceAnswerOf(results[item.plan_id]!.correct_answer) || "—" }}</span>
+              </dd>
+              <dd v-else>{{ formatCorrectAnswer(results[item.plan_id]!.correct_answer) }}</dd>
             </div>
             <div>
               <dt>下一轮安排</dt>
@@ -895,7 +1033,10 @@ onMounted(() => {
             :attribution="results[item.plan_id]!.attribution"
           />
 
-          <section class="review-mastery">
+          <section
+            v-if="results[item.plan_id]!.mastery_changes.length"
+            class="review-mastery"
+          >
             <h4>掌握度变化</h4>
             <div class="review-mastery__grid">
               <div
@@ -931,7 +1072,13 @@ onMounted(() => {
             :disabled="Boolean(submitting[item.plan_id])"
             @click="submitReview(item)"
           >
-            {{ submitting[item.plan_id] ? "正在提交…" : "提交复习" }}
+            {{
+              submitting[item.plan_id]
+                ? item.type === "short_answer" || item.type === "coding"
+                  ? "AI 参考评分中…"
+                  : "正在提交…"
+                : "提交复习"
+            }}
           </button>
         </footer>
       </article>

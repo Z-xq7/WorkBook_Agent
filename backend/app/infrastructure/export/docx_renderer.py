@@ -150,13 +150,43 @@ def _add_item(document: DocumentObject, view: ExportView, item: ExportViewItem) 
         option_paragraph.add_run(f"{option.key}. {option.text}")
 
     if view.meta.is_answer:
-        answer = cell.add_paragraph()
-        answer.paragraph_format.space_before = Pt(3)
-        answer.paragraph_format.space_after = Pt(0)
-        answer_label = answer.add_run("答案：")
-        answer_label.bold = True
-        answer_label.font.size = Pt(10)
-        answer.add_run(item.answer_text or "").font.size = Pt(10)
+        if item.is_reference:
+            points_label = cell.add_paragraph()
+            points_label.paragraph_format.space_before = Pt(3)
+            points_label.paragraph_format.space_after = Pt(0)
+            points_run = points_label.add_run("参考要点：")
+            points_run.bold = True
+            points_run.font.size = Pt(10)
+            for index, point in enumerate(item.reference_points, start=1):
+                point_paragraph = cell.add_paragraph()
+                point_paragraph.paragraph_format.left_indent = Cm(0.6)
+                point_paragraph.paragraph_format.space_after = Pt(0)
+                point_paragraph.add_run(f"{index}. {point}").font.size = Pt(10)
+            answer_label_text = "参考代码：" if item.is_code_answer else "参考答案："
+            if item.is_code_answer:
+                code_label = cell.add_paragraph()
+                code_label.paragraph_format.space_before = Pt(3)
+                code_label.paragraph_format.space_after = Pt(0)
+                code_run = code_label.add_run(answer_label_text)
+                code_run.bold = True
+                code_run.font.size = Pt(10)
+                _add_code_paragraph(cell, item.reference_answer or "")
+            else:
+                answer = cell.add_paragraph()
+                answer.paragraph_format.space_before = Pt(3)
+                answer.paragraph_format.space_after = Pt(0)
+                answer_label = answer.add_run(answer_label_text)
+                answer_label.bold = True
+                answer_label.font.size = Pt(10)
+                answer.add_run(item.reference_answer or "").font.size = Pt(10)
+        else:
+            answer = cell.add_paragraph()
+            answer.paragraph_format.space_before = Pt(3)
+            answer.paragraph_format.space_after = Pt(0)
+            answer_label = answer.add_run("答案：")
+            answer_label.bold = True
+            answer_label.font.size = Pt(10)
+            answer.add_run(item.answer_text or "").font.size = Pt(10)
 
         analysis = cell.add_paragraph()
         analysis.paragraph_format.space_after = Pt(0)
@@ -171,7 +201,8 @@ def _add_item(document: DocumentObject, view: ExportView, item: ExportViewItem) 
         kp_run.font.size = Pt(8.5)
         kp_run.font.color.rgb = _ACCENT_GRAY
     else:
-        for _ in range(2):
+        space_count = 10 if item.is_code_answer else 6 if item.is_reference else 2
+        for _ in range(space_count):
             space = cell.add_paragraph()
             space.paragraph_format.space_before = Pt(6)
             space.paragraph_format.space_after = Pt(0)

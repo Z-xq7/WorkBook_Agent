@@ -192,6 +192,14 @@ def source_shape(question_type: QuestionType) -> tuple[list[dict[str, str]], dic
             [{"key": "正确", "text": "正确"}, {"key": "错误", "text": "错误"}],
             {"judge_value": True},
         )
+    if question_type in {QuestionType.SHORT_ANSWER, QuestionType.CODING}:
+        return (
+            [],
+            {
+                "reference_points": ["要点一", "要点二", "要点三"],
+                "reference_answer": "原题参考答案内容。",
+            },
+        )
     return ([], {"blank_answers": [["1"], ["4"]]})
 
 
@@ -403,7 +411,7 @@ class RecordingLlm:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("question_type", list(QuestionType)[:5])
+@pytest.mark.parametrize("question_type", list(QuestionType))
 async def test_variant_pipeline_persists_same_type_child_with_parent(
     variant_harness: VariantHarness,
     question_type: QuestionType,
@@ -441,13 +449,13 @@ async def test_variant_pipeline_persists_same_type_child_with_parent(
         assert task_record is not None
         assert task_record.status == TaskStatus.SUCCEEDED.value
         assert task_record.result is not None
-        assert task_record.result["prompt_versions"]["generate"] == "variant.objective.v1"
+        assert task_record.result["prompt_versions"]["generate"] == "variant.v2"
         generate_prompt = next(
             messages[1].content
             for feature, messages in llm.calls
             if feature == "variant"
         )
-        assert "variant.objective.v1" in generate_prompt
+        assert "variant.v2" in generate_prompt
         assert f"目标题型: {question_type.value}" in generate_prompt
         assert "变式策略: context_change" in generate_prompt
 

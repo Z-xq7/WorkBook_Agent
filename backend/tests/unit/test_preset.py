@@ -214,7 +214,7 @@ def test_kind_field_defaults_and_ratio_validation() -> None:
         (
             PresetKind.TYPE_DRILL,
             {
-                "question_type": "short_answer",
+                "question_type": "essay",
                 "chapter_id": None,
                 "knowledge_point_ids": (),
             },
@@ -599,7 +599,7 @@ def test_duplicates_and_availability_and_scope_issues() -> None:
             "题目不属于当前课程",
         ),
         (
-            make_question(uid(5300), question_type="short_answer"),
+            make_question(uid(5300), question_type="essay"),
             1,
             AvailabilityReason.TYPE_UNSUPPORTED,
             "题型不支持",

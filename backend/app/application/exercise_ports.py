@@ -163,6 +163,25 @@ class ExerciseHistoryPage:
 
 
 @dataclass(frozen=True, slots=True)
+class ReferencePointResultView:
+    text: str
+    hit: bool
+    similarity: float
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceGradeView:
+    status: str
+    score: int | None
+    max_score: int
+    pass_score: int
+    points: tuple[ReferencePointResultView, ...]
+    reason: str | None
+    error: str | None
+    ai_notice: str
+
+
+@dataclass(frozen=True, slots=True)
 class ExerciseResultItemView:
     item_id: UUID
     question_id: UUID
@@ -178,6 +197,7 @@ class ExerciseResultItemView:
     error_cause_hint: str
     duration_ms: int | None
     attribution: dict[str, object] | None = None
+    reference_grade: ReferenceGradeView | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +210,8 @@ class ExerciseResultView:
     submitted_at: datetime
     items: tuple[ExerciseResultItemView, ...]
     mastery_changes: tuple[MasteryChangeView, ...] = ()
+    reference_pending: int = 0
+    reference_failed: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,3 +252,9 @@ class ExerciseQueryStore(Protocol):
         exercise_id: UUID,
         user_id: UUID,
     ) -> ExerciseResultView: ...
+
+    async def retry_reference_grades(
+        self,
+        exercise_id: UUID,
+        user_id: UUID,
+    ) -> tuple[int, int, int]: ...

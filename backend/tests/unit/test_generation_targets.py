@@ -111,7 +111,7 @@ def test_mixed_question_counts_expand_in_fixed_type_order() -> None:
     assert all(target.bloom_level is BloomLevel.APPLY for target in targets)
 
 
-def test_all_five_types_expand_in_requested_multiplicities() -> None:
+def test_all_seven_types_expand_in_requested_multiplicities() -> None:
     targets = build_targets(
         {
             "single_choice": 5,
@@ -119,8 +119,10 @@ def test_all_five_types_expand_in_requested_multiplicities() -> None:
             "judge": 2,
             "fill_blank": 3,
             "code_fill": 2,
+            "short_answer": 2,
+            "coding": 2,
         },
-        15,
+        19,
     )
 
     assert [target.question_type for target in targets] == (
@@ -129,6 +131,8 @@ def test_all_five_types_expand_in_requested_multiplicities() -> None:
         + [QuestionType.JUDGE] * 2
         + [QuestionType.FILL_BLANK] * 3
         + [QuestionType.CODE_FILL] * 2
+        + [QuestionType.SHORT_ANSWER] * 2
+        + [QuestionType.CODING] * 2
     )
 
 
@@ -144,7 +148,6 @@ def test_legacy_single_choice_only_task_still_parses() -> None:
     "counts",
     [
         {"single_choice": 2},
-        {"short_answer": 5},
         {"unknown_type": 5},
         {"single_choice": -1, "judge": 6},
         {"single_choice": True, "judge": 4},

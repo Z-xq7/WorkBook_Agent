@@ -413,3 +413,141 @@ def test_chromium_pdf_renderer_survives_temp_cleanup_error(
     monkeypatch.setattr(renderer, "find_browsers", lambda: [str(browser)])
     assert renderer.render("<html></html>") == b"%PDF-1.4\n%cleanup\n"
     assert cleanup_flags == [True]
+
+
+def _reference_snapshot() -> ExportSnapshot:
+    items = [
+        build_item_snapshot(
+            seq=1,
+            question_id=uuid4(),
+            paper_source=None,
+            question_type="single_choice",
+            stem="客观题题干",
+            options=[{"key": "A", "text": "选项 A"}, {"key": "B", "text": "选项 B"}],
+            answer={"correct_keys": ["A"]},
+            analysis="客观题解析",
+            difficulty="basic",
+            bloom_level="understand",
+            knowledge_point_codes=["loops.for"],
+            primary_knowledge_point_code="loops.for",
+        ),
+        build_item_snapshot(
+            seq=2,
+            question_id=uuid4(),
+            paper_source=None,
+            question_type="short_answer",
+            stem="说明 break 与 continue 的区别。",
+            options=[],
+            answer={
+                "reference_points": [
+                    "break 结束整个循环",
+                    "continue 跳过本次循环剩余语句",
+                    "区分二者适用场景",
+                ],
+                "reference_answer": "break 结束整个循环；continue 跳过本次循环剩余语句。",
+            },
+            analysis="简答题解析",
+            difficulty="basic",
+            bloom_level="understand",
+            knowledge_point_codes=["loops.break"],
+            primary_knowledge_point_code="loops.break",
+        ),
+        build_item_snapshot(
+            seq=3,
+            question_id=uuid4(),
+            paper_source=None,
+            question_type="coding",
+            stem="def sum_even(nums):\n    pass",
+            options=[],
+            answer={
+                "reference_points": ["遍历输入列表", "筛选偶数", "返回累加和"],
+                "reference_answer": (
+                    "def sum_even(nums):\n"
+                    "    return sum(n for n in nums if n % 2 == 0)"
+                ),
+            },
+            analysis="代码编写题解析",
+            difficulty="basic",
+            bloom_level="apply",
+            knowledge_point_codes=["loops.for"],
+            primary_knowledge_point_code="loops.for",
+        ),
+    ]
+    return ExportSnapshot(
+        title="参考评分题专项",
+        subject_name="Python 程序设计",
+        source="preset_paper",
+        source_id=uuid4(),
+        replaced_count=0,
+        difficulty_mix="基础 100% / 提高 0% / 综合 0%",
+        items=tuple(items),
+    )
+
+
+def test_reference_questions_render_html_with_answer_space_and_answers() -> None:
+    snapshot = _reference_snapshot()
+    question_html = render_html(
+        build_export_view(snapshot, ExportKind.QUESTION, "2026-12-27")
+    )
+    assert "answer-space--text" in question_html
+    assert "answer-space--code" in question_html
+    assert "参考答案：" not in question_html
+    assert "参考代码：" not in question_html
+    assert "参考要点：" not in question_html
+
+    answer_html = render_html(
+        build_export_view(snapshot, ExportKind.ANSWER, "2026-12-27")
+    )
+    assert "参考要点：" in answer_html
+    assert 'class="reference-points"' in answer_html
+    assert "参考答案：" in answer_html
+    assert "参考代码：" in answer_html
+    assert "break 结束整个循环" in answer_html
+    assert "return sum(n for n in nums if n % 2 == 0)" in answer_html
+    assert "答案：" in answer_html
+    assert "简答题解析" in answer_html
+
+
+def test_reference_questions_render_docx_and_pass_validation() -> None:
+    snapshot = _reference_snapshot()
+    question_view = build_export_view(snapshot, ExportKind.QUESTION, "2026-12-27")
+    question_data = render_docx(question_view)
+    validate_rendered_export(
+        ExportKind.QUESTION, ExportFormat.DOCX, question_data, question_view
+    )
+    question_doc = Document(io.BytesIO(question_data))
+    question_text = "\n".join(
+        paragraph.text
+        for table in question_doc.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+    )
+    assert "参考答案：" not in question_text
+    assert "参考要点：" not in question_text
+
+    answer_view = build_export_view(snapshot, ExportKind.ANSWER, "2026-12-27")
+    answer_data = render_docx(answer_view)
+    validate_rendered_export(
+        ExportKind.ANSWER, ExportFormat.DOCX, answer_data, answer_view
+    )
+    answer_doc = Document(io.BytesIO(answer_data))
+    answer_paragraphs = [
+        paragraph
+        for table in answer_doc.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+    ]
+    answer_text = "\n".join(paragraph.text for paragraph in answer_paragraphs)
+    assert "参考要点：" in answer_text
+    assert "参考答案：" in answer_text
+    assert "参考代码：" in answer_text
+    assert "1. break 结束整个循环" in answer_text
+    assert "return sum(n for n in nums if n % 2 == 0)" in answer_text
+    assert "答案：A" in answer_text
+    assert any(
+        any(run.font.name == "Consolas" for run in paragraph.runs)
+        and "return sum" in paragraph.text
+        for paragraph in answer_paragraphs
+    )

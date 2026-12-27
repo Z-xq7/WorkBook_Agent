@@ -65,6 +65,7 @@ QUESTION_TYPE_LABELS: dict[str, str] = {
     QuestionType.FILL_BLANK.value: "填空题",
     QuestionType.CODE_FILL.value: "代码填空题",
     QuestionType.SHORT_ANSWER.value: "简答题",
+    QuestionType.CODING.value: "代码编写题",
 }
 
 _FEEDBACK_TYPE_ORDER: dict[str, int] = {

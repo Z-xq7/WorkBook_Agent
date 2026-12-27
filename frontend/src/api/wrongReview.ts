@@ -1,6 +1,7 @@
 import { apiClient } from "./http";
 import type { GenerationTaskCreated } from "./generation";
 import type { AttributionResult } from "./attribution";
+import type { ReferenceGrade } from "./exercises";
 
 export type WrongStatus = "active" | "mastered" | "removed";
 export type ErrorCause = "concept" | "review" | "calculation" | "method";
@@ -9,8 +10,10 @@ export type ReviewedQuestionType =
   | "multiple_choice"
   | "judge"
   | "fill_blank"
-  | "code_fill";
-export type WrongQuestionType = ReviewedQuestionType | "short_answer";
+  | "code_fill"
+  | "short_answer"
+  | "coding";
+export type WrongQuestionType = ReviewedQuestionType;
 
 export interface ChoiceOption {
   key: string;
@@ -106,6 +109,7 @@ export interface ReviewResult {
   wrong_status: WrongStatus;
   next_due_date: string | null;
   next_plan_id: string | null;
+  reference_grade?: ReferenceGrade | null;
 }
 
 export function listWrong(query: WrongQuestionQuery = {}): Promise<WrongQuestionPage> {

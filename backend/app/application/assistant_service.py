@@ -87,6 +87,7 @@ from app.domain.assistant import (
     ToolCallDraft,
     ToolName,
     ToolStatus,
+    exercise_question_counts,
     parse_tool_args,
     refusal_check,
     split_message_chunks,
@@ -103,7 +104,7 @@ from app.domain.model_settings import (
     ModelSource,
 )
 from app.domain.paper import PaperSelectionInvalid
-from app.domain.questions import QuestionType
+from app.domain.questions import QUESTION_TYPE_LABELS, QuestionType
 from app.domain.variant import (
     VariantCause,
     build_variant_plan,
@@ -122,10 +123,7 @@ from app.infrastructure.workbook_store import SqlAlchemyWorkbookStore
 logger = logging.getLogger(__name__)
 
 _TYPE_LABELS = {
-    "single_choice": "单选题",
-    "multiple_choice": "多选题",
-    "judge": "判断题",
-    "fill_blank": "填空题",
+    **QUESTION_TYPE_LABELS,
     "code_fill": "代码填空",
 }
 _DIFFICULTY_LABELS = {"basic": "基础", "intermediate": "提高", "advanced": "综合"}
@@ -147,13 +145,6 @@ _STRATEGY_LABELS = {
     "random": "随机组卷",
 }
 _FORMAT_LABELS = {"docx": "Word（.docx）", "pdf": "PDF"}
-_TYPE_ORDER: tuple[QuestionType, ...] = (
-    QuestionType.SINGLE_CHOICE,
-    QuestionType.MULTIPLE_CHOICE,
-    QuestionType.JUDGE,
-    QuestionType.FILL_BLANK,
-    QuestionType.CODE_FILL,
-)
 _ALTERNATIVES: list[dict[str, str]] = [
     {"label": "智能出题", "path": "/generate"},
     {"label": "薄弱点推荐", "path": "/recommendations"},
@@ -1439,12 +1430,7 @@ class AssistantService:
                     raise AssistantToolPrepareError("该课程暂无可用启用考点。")
                 point_codes = [str(all_points[0]["code"])]
             points = await self._resolve_point_codes(subject_id, point_codes)
-        types = parsed.question_types or list(_TYPE_ORDER)
-        ordered_types = [value for value in _TYPE_ORDER if value in set(types)]
-        base, remainder = divmod(parsed.total_count, len(ordered_types))
-        counts: dict[str, int] = {}
-        for index, value in enumerate(ordered_types):
-            counts[value.value] = base + (1 if index < remainder else 0)
+        counts = exercise_question_counts(parsed.question_types, parsed.total_count)
         difficulty = (
             None if parsed.difficulty == "auto" else Difficulty(parsed.difficulty)
         )

@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     generation_dedup_threshold: float = 0.85
     generation_scorecard_threshold: float = 4.0
     generation_rag_top_k: int = 3
+    reference_point_hit_threshold: float = 0.60
+    reference_grade_timeout_seconds: float = 45.0
+    mastery_include_short_answer: bool = False
+    mastery_short_answer_weight: float = 0.5
 
     @field_validator("database_url")
     @classmethod
@@ -284,6 +288,22 @@ class Settings(BaseSettings):
     def require_generation_rag_top_k(cls, value: int) -> int:
         if not 1 <= value <= 10:
             raise ValueError("生成检索 Top-K 必须在 1 到 10 之间")
+        return value
+
+    @field_validator(
+        "reference_point_hit_threshold", "mastery_short_answer_weight"
+    )
+    @classmethod
+    def require_unit_interval(cls, value: float) -> float:
+        if not 0 <= value <= 1:
+            raise ValueError("参考评分比例配置必须在 0 到 1 之间")
+        return value
+
+    @field_validator("reference_grade_timeout_seconds")
+    @classmethod
+    def require_reference_grade_timeout(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("参考评分超时时间必须大于 0")
         return value
 
     @model_validator(mode="after")

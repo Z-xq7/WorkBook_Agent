@@ -20,11 +20,13 @@ SATURATED_THRESHOLD = MasteryParams().saturated_threshold
 INITIAL_MASTERY = MasteryParams().p_init
 
 RECOMMENDATION_QUESTION_COUNTS: tuple[tuple[str, int], ...] = (
-    ("single_choice", 4),
+    ("single_choice", 3),
     ("multiple_choice", 2),
-    ("judge", 2),
+    ("judge", 1),
     ("fill_blank", 1),
     ("code_fill", 1),
+    ("short_answer", 1),
+    ("coding", 1),
 )
 RECOMMENDATION_QUESTION_TOTAL = sum(
     count for _question_type, count in RECOMMENDATION_QUESTION_COUNTS

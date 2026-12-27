@@ -13,7 +13,11 @@ from app.infrastructure.assistant_models import (
     AssistantConversationRecord,
     ToolCallRecord,
 )
-from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
+from app.infrastructure.attempt_models import (
+    AnswerDraftRecord,
+    AnswerRecord,
+    ReferenceGradeRecord,
+)
 from app.infrastructure.db import (
     LoginFailureRecord,
     RefreshSessionRecord,
@@ -122,6 +126,11 @@ class SqlAlchemyUserPurgeStore:
             )
             await self._session.execute(
                 delete(AnswerDraftRecord).where(AnswerDraftRecord.user_id == user_id)
+            )
+            await self._session.execute(
+                delete(ReferenceGradeRecord).where(
+                    ReferenceGradeRecord.user_id == user_id
+                )
             )
             await self._session.execute(
                 delete(AnswerRecord).where(AnswerRecord.user_id == user_id)

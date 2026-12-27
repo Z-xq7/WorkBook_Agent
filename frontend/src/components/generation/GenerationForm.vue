@@ -45,6 +45,8 @@ const selectedCounts = ref<QuestionCounts>({
   judge: 0,
   fill_blank: 0,
   code_fill: 0,
+  short_answer: 0,
+  coding: 0,
 });
 const selectedDifficulty = ref<Difficulty | "auto">("auto");
 const selectedBloomLevels = ref<BloomLevel[]>([]);
@@ -60,6 +62,8 @@ function applyPreferenceDefaults(): void {
       judge: 0,
       fill_blank: 0,
       code_fill: 0,
+      short_answer: 0,
+      coding: 0,
     };
   }
   if (!difficultyDefaultsTouched.value) {
@@ -318,7 +322,9 @@ function submit(): void {
 
       <fieldset class="generation-counts-fieldset">
         <legend>题型与题量</legend>
-        <p class="field-hint">题目会按题型顺序与考点顺序轮流生成。</p>
+        <p class="field-hint">
+          题目会按题型顺序与考点顺序轮流生成。简答题与代码编写题由 AI 给出参考评分，代码编写题不执行代码。
+        </p>
         <div class="generation-count-grid">
           <label
             v-for="type in OBJECTIVE_QUESTION_TYPES"

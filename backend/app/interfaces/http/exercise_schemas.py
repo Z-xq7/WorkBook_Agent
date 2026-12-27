@@ -11,6 +11,8 @@ from app.application.exercise_ports import (
     ExerciseDetailView,
     ExerciseHistoryPage,
     ExerciseResultView,
+    ReferenceGradeView,
+    ReferencePointResultView,
     SubmittedAnswerView,
     WorkbookInfoView,
     WorkbookSupplementView,
@@ -265,6 +267,49 @@ class HistoryResponse(BaseModel):
         )
 
 
+class ReferencePointResultResponse(BaseModel):
+    text: str
+    hit: bool
+    similarity: float
+
+    @classmethod
+    def from_view(cls, value: ReferencePointResultView) -> ReferencePointResultResponse:
+        return cls(text=value.text, hit=value.hit, similarity=value.similarity)
+
+
+class ReferenceGradeResponse(BaseModel):
+    status: str
+    score: int | None
+    max_score: int
+    pass_score: int
+    points: list[ReferencePointResultResponse]
+    reason: str | None
+    error: str | None
+    ai_notice: str
+
+    @classmethod
+    def from_view(cls, value: ReferenceGradeView) -> ReferenceGradeResponse:
+        return cls(
+            status=value.status,
+            score=value.score,
+            max_score=value.max_score,
+            pass_score=value.pass_score,
+            points=[
+                ReferencePointResultResponse.from_view(point)
+                for point in value.points
+            ],
+            reason=value.reason,
+            error=value.error,
+            ai_notice=value.ai_notice,
+        )
+
+
+class ReferenceRetryResponse(BaseModel):
+    retried: int
+    reference_pending: int
+    reference_failed: int
+
+
 class ResultItemResponse(BaseModel):
     item_id: UUID
     question_id: UUID
@@ -280,6 +325,7 @@ class ResultItemResponse(BaseModel):
     error_cause_hint: str
     duration_ms: int | None
     attribution: dict[str, object] | None = None
+    reference_grade: ReferenceGradeResponse | None = None
 
 
 class ResultResponse(BaseModel):
@@ -291,6 +337,8 @@ class ResultResponse(BaseModel):
     submitted_at: datetime
     items: list[ResultItemResponse]
     mastery_changes: list[dict[str, object]] = Field(default_factory=list)
+    reference_pending: int = 0
+    reference_failed: int = 0
 
     @classmethod
     def from_view(cls, value: ExerciseResultView) -> ResultResponse:
@@ -329,6 +377,11 @@ class ResultResponse(BaseModel):
                     error_cause_hint=item.error_cause_hint,
                     duration_ms=item.duration_ms,
                     attribution=item.attribution,
+                    reference_grade=(
+                        None
+                        if item.reference_grade is None
+                        else ReferenceGradeResponse.from_view(item.reference_grade)
+                    ),
                 )
                 for item in value.items
             ],
@@ -344,6 +397,8 @@ class ResultResponse(BaseModel):
                 }
                 for change in value.mastery_changes
             ],
+            reference_pending=value.reference_pending,
+            reference_failed=value.reference_failed,
         )
 
 

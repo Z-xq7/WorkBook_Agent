@@ -638,6 +638,8 @@ async def create_supplement_task(
         QuestionType.JUDGE,
         QuestionType.FILL_BLANK,
         QuestionType.CODE_FILL,
+        QuestionType.SHORT_ANSWER,
+        QuestionType.CODING,
     )
     if knowledge_point_ids is not None:
         slot_points = knowledge_point_ids
@@ -1206,6 +1208,7 @@ async def test_supplement_maps_slots_to_points_and_question_type_sequence(
         harness.point_id,
         second_point,
         harness.point_id,
+        second_point,
     )
     exercise_id, task_id = await create_supplement_task(
         harness,
@@ -1233,23 +1236,45 @@ async def test_supplement_maps_slots_to_points_and_question_type_sequence(
     async with harness.sessions() as session:
         exercise = await session.get(ExerciseRecord, exercise_id)
         assert exercise is not None
-        assert exercise.total_count == 8
+        assert exercise.total_count == 9
         generated = list(
             await session.scalars(
                 select(QuestionRecord).where(QuestionRecord.stem.not_like("既有题目 %"))
             )
         )
-        assert len(generated) == 6
+        assert len(generated) == 7
         by_type: dict[str, list[str]] = {}
         for question in generated:
             code = "loops.for" if "loops.for" in question.stem else "loops.break"
             by_type.setdefault(question.type, []).append(code)
-        # 槽位：kp2→kp1→kp2→kp1→kp2→kp1；循环题型：单选/多选/判断/填空/代码填空/单选
-        assert sorted(by_type["single_choice"]) == ["loops.break", "loops.for"]
+        # 槽位：kp2→kp1→kp2→kp1→kp2→kp1→kp2；
+        # 循环题型：单选/多选/判断/填空/代码填空/简答/代码编写
+        assert by_type["single_choice"] == ["loops.for"]
         assert by_type["multiple_choice"] == ["loops.break"]
         assert by_type["judge"] == ["loops.for"]
         assert by_type["fill_blank"] == ["loops.break"]
         assert by_type["code_fill"] == ["loops.for"]
+        assert by_type["short_answer"] == ["loops.break"]
+        assert by_type["coding"] == ["loops.for"]
+        for question in generated:
+            if question.type in {"short_answer", "coding"}:
+                answer = question.answer
+                assert isinstance(answer.get("reference_points"), list)
+                assert len(answer["reference_points"]) == 3
+                assert str(answer["reference_answer"]).strip()
+        appended = list(
+            await session.scalars(
+                select(ExerciseItemRecord)
+                .where(ExerciseItemRecord.exercise_id == exercise_id)
+                .order_by(ExerciseItemRecord.seq)
+            )
+        )
+        assert len(appended) == 9
+        assert [
+            item.snapshot["type"]
+            for item in appended
+            if item.snapshot["type"] in {"short_answer", "coding"}
+        ] == ["short_answer", "coding"]
 
 
 @pytest.mark.asyncio
@@ -1419,3 +1444,86 @@ async def test_supplement_stops_after_partial_persist_when_exercise_closes(
             )
         )
         assert len(generated) == 1
+
+
+@pytest.mark.asyncio
+async def test_generation_worker_persists_short_answer_and_coding_items(
+    worker_harness: WorkerHarness,
+) -> None:
+    harness = worker_harness
+    key = "worker-generation-reference-001"
+    async with harness.sessions() as session:
+        store = SqlAlchemyGenerationTaskStore(session)
+        created = await store.create_task(
+            user_id=harness.user_id,
+            idempotency_key=key,
+            request_hash=hashlib.sha256(key.encode()).hexdigest(),
+            command=CreateGenerationTaskCommand(
+                subject_id=harness.subject_id,
+                knowledge_point_ids=(harness.point_id,),
+                question_counts={
+                    QuestionType.SINGLE_CHOICE.value: 3,
+                    QuestionType.SHORT_ANSWER.value: 1,
+                    QuestionType.CODING.value: 1,
+                },
+                difficulty=Difficulty.BASIC,
+                bloom_levels=(),
+                model="deepseek-flash",
+            ),
+            global_limit=5,
+        )
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_generation_worker(
+            harness.settings,
+            stop,
+            worker_id="generation-worker-reference",
+            poll_interval=0.01,
+            scan_interval=60,
+            heartbeat_interval=60,
+        )
+    )
+    try:
+        assert await wait_until_terminal(harness, created.task_id) is TaskStatus.SUCCEEDED
+    finally:
+        stop.set()
+        await asyncio.wait_for(worker, timeout=2)
+
+    async with harness.sessions() as session:
+        questions = list(
+            await session.scalars(
+                select(QuestionRecord).where(
+                    QuestionRecord.type.in_(["short_answer", "coding"])
+                )
+            )
+        )
+        assert sorted(question.type for question in questions) == [
+            "coding",
+            "short_answer",
+        ]
+        for question in questions:
+            answer = question.answer
+            assert isinstance(answer.get("reference_points"), list)
+            assert len(answer["reference_points"]) == 3
+            assert str(answer["reference_answer"]).strip()
+        exercise = await session.get(ExerciseRecord, created.exercise_id)
+        assert exercise is not None
+        items = list(
+            await session.scalars(
+                select(ExerciseItemRecord)
+                .where(ExerciseItemRecord.exercise_id == exercise.id)
+                .order_by(ExerciseItemRecord.seq)
+            )
+        )
+        assert len(items) == 5
+        reference_snapshots = [
+            item.snapshot
+            for item in items
+            if item.snapshot["type"] in {"short_answer", "coding"}
+        ]
+        assert len(reference_snapshots) == 2
+        for snapshot in reference_snapshots:
+            answer = snapshot["answer"]
+            assert isinstance(answer, dict)
+            assert len(answer["reference_points"]) == 3
+            assert str(answer["reference_answer"]).strip()

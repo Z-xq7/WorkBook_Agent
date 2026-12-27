@@ -267,3 +267,101 @@ def test_judge_snapshot_accepts_standard_options() -> None:
             knowledge_point_codes=["kp"],
             primary_knowledge_point_code="kp",
         )
+
+
+SHORT_POINTS = ["break 结束整个循环", "continue 跳过本次循环剩余语句", "区分二者适用场景"]
+CODING_ANSWER = "def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)"
+
+
+def _reference_item(
+    *,
+    seq: int,
+    question_type: str = "short_answer",
+    points: list[str] | None = None,
+    reference_answer: str | None = None,
+):
+    return build_item_snapshot(
+        seq=seq,
+        question_id=uuid4(),
+        paper_source=None,
+        question_type=question_type,
+        stem="参考评分题题干",
+        options=[],
+        answer={
+            "reference_points": points if points is not None else SHORT_POINTS,
+            "reference_answer": (
+                reference_answer
+                if reference_answer is not None
+                else (CODING_ANSWER if question_type == "coding" else "简答题完整参考答案")
+            ),
+        },
+        analysis="解析文本",
+        difficulty="basic",
+        bloom_level="understand",
+        knowledge_point_codes=["loops.break"],
+        primary_knowledge_point_code="loops.break",
+    )
+
+
+def test_reference_items_validate_snapshot_and_format_answer() -> None:
+    short = _reference_item(seq=1)
+    coding = _reference_item(seq=2, question_type="coding")
+    assert short.type == "short_answer"
+    assert coding.type == "coding"
+    assert format_answer_text(short) == "简答题完整参考答案"
+    assert format_answer_text(coding) == CODING_ANSWER
+
+
+def test_reference_items_reject_incomplete_answers() -> None:
+    base = _reference_item(seq=1)
+    for points, reference_answer, message in (
+        (["只有一条", "两条"], None, "三到五条"),
+        (["一", "二", "三", "四", "五", "六"], None, "三到五条"),
+        (["重复", "重复", "重复"], None, "三到五条"),
+        (SHORT_POINTS, "   ", "参考答案"),
+    ):
+        with pytest.raises(ExportSnapshotInvalid, match=message):
+            _reference_item(seq=1, points=points, reference_answer=reference_answer)
+    with pytest.raises(ExportSnapshotInvalid, match="参考答案文本过长"):
+        _reference_item(seq=1, reference_answer="答" * 6001)
+    assert base.answer["reference_points"] == SHORT_POINTS
+
+
+def test_reference_items_build_export_views() -> None:
+    snapshot = parse_export_snapshot(
+        {
+            "title": "主观题专项",
+            "subject_name": "Python 程序设计",
+            "source": "preset_paper",
+            "source_id": str(uuid4()),
+            "replaced_count": 0,
+            "difficulty_mix": "基础 100% / 提高 0% / 综合 0%",
+            "items": [
+                _item(seq=1).to_dict(),
+                _reference_item(seq=2).to_dict(),
+                _reference_item(seq=3, question_type="coding").to_dict(),
+            ],
+        }
+    )
+    answer_view = build_export_view(snapshot, ExportKind.ANSWER, "2026-12-27")
+    objective, short, coding = answer_view.items
+    assert objective.is_reference is False
+    assert objective.answer_text == "A"
+    assert short.is_reference is True
+    assert short.is_code is False
+    assert short.is_code_answer is False
+    assert short.answer_text is None
+    assert short.reference_points == tuple(SHORT_POINTS)
+    assert short.reference_answer == "简答题完整参考答案"
+    assert coding.is_reference is True
+    assert coding.is_code is True
+    assert coding.is_code_answer is True
+    assert coding.answer_text is None
+    assert coding.reference_answer == CODING_ANSWER
+    assert short.type_label == "简答题"
+    assert coding.type_label == "代码编写题"
+
+    question_view = build_export_view(snapshot, ExportKind.QUESTION, "2026-12-27")
+    assert all(item.answer_text is None for item in question_view.items)
+    assert question_view.items[1].reference_points == ()
+    assert question_view.items[1].reference_answer is None

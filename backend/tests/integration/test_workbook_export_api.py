@@ -1060,3 +1060,151 @@ async def test_preset_export_maps_malformed_content_to_source_invalid(
             )
         )
         assert count == 0
+
+
+def _reference_exercise_payload(
+    *,
+    seq: int,
+    question_type: str,
+) -> dict[str, object]:
+    if question_type == "coding":
+        stem = "def sum_even(nums):\n    pass"
+        answer = {
+            "reference_points": ["遍历输入列表", "筛选偶数", "返回累加和"],
+            "reference_answer": (
+                "def sum_even(nums):\n"
+                "    return sum(n for n in nums if n % 2 == 0)"
+            ),
+        }
+        difficulty = "intermediate"
+    else:
+        stem = "说明 break 与 continue 的区别。"
+        answer = {
+            "reference_points": [
+                "break 结束整个循环",
+                "continue 跳过本次循环剩余语句",
+                "区分二者适用场景",
+            ],
+            "reference_answer": "break 结束整个循环；continue 跳过本次循环剩余语句。",
+        }
+        difficulty = "basic"
+    return {
+        "type": question_type,
+        "stem": stem,
+        "options": [],
+        "answer": answer,
+        "analysis": "参考评分题解析",
+        "error_cause_hint": "边界遗漏",
+        "difficulty": difficulty,
+        "bloom_level": "understand",
+        "self_assessed_difficulty": difficulty,
+        "knowledge_point_codes": ["loops.for"],
+        "primary_knowledge_point_code": "loops.for",
+        "paper_source": "preset",
+    }
+
+
+@pytest.mark.asyncio
+async def test_exercise_export_renders_reference_questions_in_answer_docx(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    exercise_id = uuid4()
+    async with h.sessions() as session:
+        session.add(
+            ExerciseRecord(
+                id=exercise_id,
+                user_id=h.scope.student,
+                subject_id=h.scope.subject,
+                source="preset_paper",
+                params_snapshot={"paper_title": "参考评分题练习"},
+                status="submitted",
+                total_count=2,
+                kp_scope_hash=None,
+                offline_mode=True,
+                started_at=datetime.now(UTC),
+                submitted_at=datetime.now(UTC),
+            )
+        )
+        await session.flush()
+        session.add_all(
+            [
+                ExerciseItemRecord(
+                    id=uuid4(),
+                    exercise_id=exercise_id,
+                    question_id=h.scope.questions[index],
+                    snapshot=_reference_exercise_payload(
+                        seq=index + 1,
+                        question_type=question_type,
+                    ),
+                    seq=index + 1,
+                )
+                for index, question_type in enumerate(("short_answer", "coding"))
+            ]
+        )
+        await session.commit()
+
+    created = await _create_export(
+        h,
+        source="exercise",
+        source_id=exercise_id,
+        formats=["docx"],
+        key="exercise-reference-0001",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = created.json()["workbook_id"]
+    assert await _run_export_once(h, use_real_pdf=False) is True
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert detail["status"] == "succeeded"
+    assert {(f["kind"], f["format"]) for f in detail["files"]} == {
+        ("question", "docx"),
+        ("answer", "docx"),
+    }
+
+    question = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "question", "format": "docx"},
+        headers=h.student_auth,
+    )
+    assert question.status_code == 200
+    question_doc = Document(io.BytesIO(question.content))
+    question_text = "\n".join(
+        paragraph.text
+        for table in question_doc.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+    )
+    assert "参考要点：" not in question_text
+    assert "参考答案：" not in question_text
+    assert "参考代码：" not in question_text
+
+    answer = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "answer", "format": "docx"},
+        headers=h.student_auth,
+    )
+    assert answer.status_code == 200
+    answer_doc = Document(io.BytesIO(answer.content))
+    answer_paragraphs = [
+        paragraph
+        for table in answer_doc.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+    ]
+    answer_text = "\n".join(paragraph.text for paragraph in answer_paragraphs)
+    assert answer_text.count("参考要点：") == 2
+    assert answer_text.count("参考答案：") == 1
+    assert answer_text.count("参考代码：") == 1
+    assert "break 结束整个循环" in answer_text
+    assert "return sum(n for n in nums if n % 2 == 0)" in answer_text
+    assert any(
+        any(run.font.name == "Consolas" for run in paragraph.runs)
+        and "return sum(n for n in nums if n % 2 == 0)" in paragraph.text
+        for paragraph in answer_paragraphs
+    )

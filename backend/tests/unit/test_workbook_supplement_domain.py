@@ -142,11 +142,13 @@ def test_question_type_cycle_counts() -> None:
     )
     seven = plan(target=10, actual=3)
     assert seven.question_counts == (
-        (QuestionType.SINGLE_CHOICE, 2),
-        (QuestionType.MULTIPLE_CHOICE, 2),
+        (QuestionType.SINGLE_CHOICE, 1),
+        (QuestionType.MULTIPLE_CHOICE, 1),
         (QuestionType.JUDGE, 1),
         (QuestionType.FILL_BLANK, 1),
         (QuestionType.CODE_FILL, 1),
+        (QuestionType.SHORT_ANSWER, 1),
+        (QuestionType.CODING, 1),
     )
     assert sum(count for _type, count in seven.question_counts) == 7
 
@@ -329,12 +331,13 @@ def test_question_type_sequence_cycles_in_fixed_order() -> None:
         QuestionType.JUDGE,
         QuestionType.FILL_BLANK,
         QuestionType.CODE_FILL,
-        QuestionType.SINGLE_CHOICE,
+        QuestionType.SHORT_ANSWER,
     )
     assert result.question_counts == (
-        (QuestionType.SINGLE_CHOICE, 2),
+        (QuestionType.SINGLE_CHOICE, 1),
         (QuestionType.MULTIPLE_CHOICE, 1),
         (QuestionType.JUDGE, 1),
         (QuestionType.FILL_BLANK, 1),
         (QuestionType.CODE_FILL, 1),
+        (QuestionType.SHORT_ANSWER, 1),
     )

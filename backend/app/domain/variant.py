@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from app.domain.knowledge import Difficulty
-from app.domain.questions import QuestionType
+from app.domain.questions import ALL_QUESTION_TYPES, QuestionType
 
 
 class VariantCause(StrEnum):
@@ -53,15 +53,7 @@ _STRATEGIES = {
     VariantCause.METHOD: VariantStrategy.SCAFFOLD,
 }
 
-_SUPPORTED_TYPES = frozenset(
-    {
-        QuestionType.SINGLE_CHOICE,
-        QuestionType.MULTIPLE_CHOICE,
-        QuestionType.JUDGE,
-        QuestionType.FILL_BLANK,
-        QuestionType.CODE_FILL,
-    }
-)
+_SUPPORTED_TYPES = frozenset(ALL_QUESTION_TYPES)
 
 
 def default_variant_count(cause: VariantCause) -> int:

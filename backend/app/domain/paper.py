@@ -124,7 +124,7 @@ class PaperPointState:
 
 @dataclass(frozen=True, slots=True)
 class PaperCandidate:
-    """可参与组卷的一道客观题。"""
+    """可参与组卷的一道题。"""
 
     question_id: UUID
     primary_kp_id: UUID

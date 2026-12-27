@@ -175,6 +175,7 @@ async def _add_question(
                 "blank_answers": [],
                 "judge_value": None,
                 "reference_points": ["要点一", "要点二", "要点三"],
+                "reference_answer": "参考答案内容",
             }
             if question_type == "short_answer"
             else {
@@ -807,8 +808,8 @@ async def test_preview_returns_items_report_scope_and_is_read_only(
         "knowledge_point_count": 3,
     }
     items = body["items"]
-    assert len(items) == 10
-    assert [item["seq"] for item in items] == list(range(1, 11))
+    assert len(items) == 11
+    assert [item["seq"] for item in items] == list(range(1, 12))
     assert set(items[0]) == {
         "question_id",
         "seq",
@@ -833,6 +834,7 @@ async def test_preview_returns_items_report_scope_and_is_read_only(
         "b1_basic_und",
         "b1_inter_und",
         "own_public_b1_basic",
+        "short_answer_a1",
         "personal_a2_basic",
     )
     included_ids = {str(scope.questions[key]) for key in included_keys}
@@ -843,7 +845,6 @@ async def test_preview_returns_items_report_scope_and_is_read_only(
         "suspended_a1",
         "discarded_a1",
         "deleted_a1",
-        "short_answer_a1",
         "inactive_kp",
         "disabled_chapter",
         "other_subject",
@@ -885,12 +886,12 @@ async def test_preview_returns_items_report_scope_and_is_read_only(
     }
     assert report["strategy"] == "mastery_driven"
     assert report["target_count"] == 15
-    assert report["actual_count"] == 10
-    assert report["shortfall"] == 5
+    assert report["actual_count"] == 11
+    assert report["shortfall"] == 4
     assert report["offline_mode"] is True
     assert report["pool"] == {
-        "available": 10,
-        "shared": 9,
+        "available": 11,
+        "shared": 10,
         "personal": 1,
         "excluded_recent": 0,
     }
@@ -903,14 +904,14 @@ async def test_preview_returns_items_report_scope_and_is_read_only(
         "advanced": 2,
     }
     assert report["difficulty"]["actual"] == {
-        "basic": 6,
+        "basic": 7,
         "intermediate": 3,
         "advanced": 1,
     }
     assert report["dedup_skipped"] == 0
     assert report["warnings"] == [
-        "题量缺口：目标 15 题，当前题库只能组出 10 题。",
-        "难度配比未达标：基础 6 题（目标 10 题）、提高 3 题（目标 3 题）、综合 1 题（目标 2 题）。",
+        "题量缺口：目标 15 题，当前题库只能组出 11 题。",
+        "难度配比未达标：基础 7 题（目标 10 题）、提高 3 题（目标 3 题）、综合 1 题（目标 2 题）。",
         "部分考点目标层次题目不足，已用其他层次补足。",
     ]
     allocations = _allocation_map(report)
@@ -920,7 +921,7 @@ async def test_preview_returns_items_report_scope_and_is_read_only(
         str(scope.kp_b1),
     }
     assert sum(int(item["quota"]) for item in allocations.values()) == 15
-    assert allocations[str(scope.kp_a1)]["actual"] == 4
+    assert allocations[str(scope.kp_a1)]["actual"] == 5
     assert allocations[str(scope.kp_a2)]["actual"] == 3
     assert allocations[str(scope.kp_b1)]["actual"] == 3
     assert report["bloom_substitutions"] == [
@@ -957,8 +958,8 @@ async def test_preview_scope_resolution_and_validation_errors(
         "knowledge_point_count": 2,
     }
     assert body["report"]["pool"] == {
-        "available": 7,
-        "shared": 6,
+        "available": 8,
+        "shared": 7,
         "personal": 1,
         "excluded_recent": 0,
     }
@@ -969,6 +970,7 @@ async def test_preview_scope_resolution_and_validation_errors(
             "a1_basic_rem",
             "a1_inter_und",
             "a1_adv_und",
+            "short_answer_a1",
             "a2_basic_und",
             "a2_inter_und",
             "personal_a2_basic",
@@ -1126,12 +1128,12 @@ async def test_candidate_pool_visibility_and_recent_exclusion(
     assert str(scope.questions["a1_basic_rem"]) in first_items
     assert str(scope.questions["a2_basic_und"]) in first_items
     assert first_body["report"]["pool"] == {
-        "available": 8,
-        "shared": 8,
+        "available": 9,
+        "shared": 9,
         "personal": 0,
         "excluded_recent": 2,
     }
-    assert first_body["report"]["actual_count"] == 8
+    assert first_body["report"]["actual_count"] == 9
 
     second_response = await _preview(
         harness,
@@ -1147,8 +1149,8 @@ async def test_candidate_pool_visibility_and_recent_exclusion(
     assert str(scope.questions["personal_a2_basic"]) not in second_items
     assert str(scope.questions["a2_basic_und"]) not in second_items
     assert second_body["report"]["pool"] == {
-        "available": 9,
-        "shared": 8,
+        "available": 10,
+        "shared": 9,
         "personal": 1,
         "excluded_recent": 1,
     }
@@ -1236,8 +1238,8 @@ async def test_mastery_driven_uses_learning_data_and_prerequisite_boost(
     assert allocations[str(scope.kp_b1)]["actual"] == 2
     assert allocations[str(scope.kp_b1)]["gap"] == 1
     assert report["pool"] == {
-        "available": 6,
-        "shared": 6,
+        "available": 7,
+        "shared": 7,
         "personal": 0,
         "excluded_recent": 1,
     }
@@ -1252,16 +1254,8 @@ async def test_mastery_driven_uses_learning_data_and_prerequisite_boost(
         "advanced": 0,
     }
     assert report["difficulty"]["satisfied"] is True
-    assert report["warnings"] == ["部分考点目标层次题目不足，已用其他层次补足。"]
-    assert report["bloom_substitutions"] == [
-        {
-            "knowledge_point_id": str(scope.kp_a1),
-            "kp_code": "loops.for",
-            "kp_name": "for 循环",
-            "target_level": "understand",
-            "fallback_count": 1,
-        }
-    ]
+    assert report["warnings"] == []
+    assert report["bloom_substitutions"] == []
     items = body["items"]
     assert len(items) == 5
     assert [item["knowledge_point_id"] for item in items] == [
@@ -1516,9 +1510,27 @@ async def test_confirm_creates_workbook_exercise_and_submit_flow(
     assert history_item["item_count"] == 10
     assert history_item["correct_count"] is None
 
+    reference_item_ids = {
+        item["id"]
+        for item in detail_items
+        if item["type"] in {"short_answer", "coding"}
+    }
+    assert len(reference_item_ids) >= 1
     submit_payload = {
         "answers": [
-            {"item_id": item["id"], "answer": {"keys": ["A"]}}
+            {
+                "item_id": item["id"],
+                "answer": (
+                    {
+                        "keys": [],
+                        "judge_value": None,
+                        "blanks": [],
+                        "text": "可自动组卷的参考评分题作答内容。",
+                    }
+                    if item["id"] in reference_item_ids
+                    else {"keys": ["A"]}
+                ),
+            }
             for item in detail_items
         ]
     }
@@ -1529,9 +1541,22 @@ async def test_confirm_creates_workbook_exercise_and_submit_flow(
     )
     assert submit.status_code == 200, submit.text
     submit_body = submit.json()
-    assert submit_body["correct_count"] == 10
+    expected_correct = 10 - len(reference_item_ids)
+    assert submit_body["correct_count"] == expected_correct
     assert submit_body["total"] == 10
-    assert all(item["is_correct"] for item in submit_body["items"])
+    assert submit_body["reference_pending"] == len(reference_item_ids)
+    assert submit_body["reference_failed"] == 0
+    assert all(
+        item["is_correct"]
+        for item in submit_body["items"]
+        if item["item_id"] not in reference_item_ids
+    )
+    assert all(
+        item["reference_grade"]["status"] == "pending"
+        and item["is_correct"] is False
+        for item in submit_body["items"]
+        if item["item_id"] in reference_item_ids
+    )
     assert len(submit_body["mastery_changes"]) > 0
 
     submitted_history = await harness.client.get(
@@ -1547,7 +1572,7 @@ async def test_confirm_creates_workbook_exercise_and_submit_flow(
     )
     assert submitted_item["source"] == "workbook"
     assert submitted_item["status"] == "submitted"
-    assert submitted_item["correct_count"] == 10
+    assert submitted_item["correct_count"] == expected_correct
     async with harness.app.state.session_factory() as session:
         answer_count = int(
             await session.scalar(
@@ -1933,8 +1958,8 @@ async def test_confirm_allows_recently_answered_and_partial_selection(
     assert report["actual_count"] == 1
     assert report["shortfall"] == 4
     assert report["pool"] == {
-        "available": 9,
-        "shared": 8,
+        "available": 10,
+        "shared": 9,
         "personal": 1,
         "excluded_recent": 1,
     }
@@ -2156,7 +2181,7 @@ async def test_load_paper_data_query_count_is_constant(
             )
         many_queries = list(statements)
         assert len(many.points) == 3
-        assert len(many.candidates) == 10
+        assert len(many.candidates) == 11
         assert len(many_queries) == 10
 
         async with harness.app.state.session_factory() as session:
@@ -2188,7 +2213,7 @@ async def test_load_paper_data_query_count_is_constant(
         )
 
     assert [point.kp_id for point in single.points] == [scope.kp_a1]
-    assert len(single.candidates) == 4
+    assert len(single.candidates) == 5
     assert len(single_queries) == len(many_queries) == 10
 
 

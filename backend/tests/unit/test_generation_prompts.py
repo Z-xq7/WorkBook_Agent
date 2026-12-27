@@ -123,6 +123,14 @@ _TYPE_MARKERS = {
         "题型规则: 只生成代码填空题",
         '"blank_answers":[["1","int(\'1\')"]]',
     ),
+    QuestionType.SHORT_ANSWER: (
+        "题型规则: 只生成简答题",
+        '"reference_points":[',
+    ),
+    QuestionType.CODING: (
+        "题型规则: 只生成代码编写题",
+        '"reference_answer":"def sum_even(nums):',
+    ),
 }
 
 
@@ -139,16 +147,18 @@ def test_generation_prompt_matches_each_objective_question_type(
     assert example_marker in user
     assert f'"type":"{question_type.value}"' in user
     assert "type 必须与 question_type 一致" in user
-    assert "只负责生成符合课程约束的客观题" in messages[0].content
+    assert "只负责生成符合课程约束的题目" in messages[0].content
 
 
-def test_objective_prompt_versions_are_v3_and_selfcheck_v2() -> None:
-    assert GENERATION_PROMPT_VERSION == "generation.objective.v3"
-    assert SELFCHECK_PROMPT_VERSION == "selfcheck.v2"
+def test_prompt_versions_are_v4_and_selfcheck_v3() -> None:
+    assert GENERATION_PROMPT_VERSION == "generation.v4"
+    assert SELFCHECK_PROMPT_VERSION == "selfcheck.v3"
     system = build_selfcheck_messages(question())[0].content
     assert "多选题" in system
     assert "判断题" in system
     assert "代码填空题" in system
+    assert "简答题" in system
+    assert "代码编写题" in system
 
 
 def test_generation_prompt_states_when_no_evidence_is_available() -> None:

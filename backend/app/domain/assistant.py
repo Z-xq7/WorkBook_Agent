@@ -24,17 +24,11 @@ from pydantic import (
 
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.paper import PaperStrategy
-from app.domain.questions import QuestionType
+from app.domain.questions import ALL_QUESTION_TYPES, QuestionType
 from app.domain.variant import VariantCause
 
 _CODE_PATTERN = r"^[a-z][a-z0-9._-]{0,63}$"
-_OBJECTIVE_TYPES = (
-    QuestionType.SINGLE_CHOICE,
-    QuestionType.MULTIPLE_CHOICE,
-    QuestionType.JUDGE,
-    QuestionType.FILL_BLANK,
-    QuestionType.CODE_FILL,
-)
+_OBJECTIVE_TYPES = ALL_QUESTION_TYPES
 _OBJECTIVE_TYPE_VALUES = [value.value for value in _OBJECTIVE_TYPES]
 
 FALLBACK_MESSAGE = (
@@ -149,7 +143,7 @@ class SearchQuestionsArgs(AssistantStrict):
     @classmethod
     def require_objective_type(cls, value: QuestionType | None) -> QuestionType | None:
         if value is not None and value not in _OBJECTIVE_TYPES:
-            raise ValueError("仅支持五种客观题")
+            raise ValueError("仅支持受支持的七种题型")
         return value
 
 
@@ -185,7 +179,7 @@ class GenerateExerciseArgs(AssistantStrict):
         default_factory=list, max_length=20
     )
     total_count: StrictInt = Field(default=10, ge=5, le=20)
-    question_types: list[QuestionType] = Field(default_factory=list, max_length=5)
+    question_types: list[QuestionType] = Field(default_factory=list, max_length=7)
     difficulty: Literal["auto", "basic", "intermediate", "advanced"] = "auto"
     bloom_levels: list[BloomLevel] = Field(default_factory=list, max_length=4)
 
@@ -202,7 +196,7 @@ class GenerateExerciseArgs(AssistantStrict):
         if len(set(values)) != len(values):
             raise ValueError("题型不能重复")
         if any(value not in _OBJECTIVE_TYPES for value in values):
-            raise ValueError("仅支持五种客观题")
+            raise ValueError("仅支持受支持的七种题型")
         return values
 
     @field_validator("bloom_levels")
@@ -285,7 +279,10 @@ TOOL_DEFINITIONS: dict[ToolName, ToolDefinition] = {
     ),
     ToolName.GENERATE_EXERCISE: ToolDefinition(
         name=ToolName.GENERATE_EXERCISE,
-        description="按课程与考点生成 5—20 道客观题练习。需要学生确认后创建异步生成任务。",
+        description=(
+            "按课程与考点生成 5—20 道练习题（支持七种题型）。"
+            "需要学生确认后创建异步生成任务。"
+        ),
         args_model=GenerateExerciseArgs,
         read_only=False,
         requires_confirm=True,
@@ -358,7 +355,7 @@ _TOOL_SCHEMAS: dict[ToolName, dict[str, object]] = {
             "question_types": {
                 "type": "array",
                 "items": {"type": "string", "enum": _OBJECTIVE_TYPE_VALUES},
-                "maxItems": 5,
+                "maxItems": 7,
             },
             "difficulty": {
                 "type": "string",
@@ -534,3 +531,24 @@ class ToolCallDraft:
     latency_ms: int | None
     cost_yuan: Decimal
     confirmed_at: datetime | None = None
+
+
+def exercise_question_counts(
+    question_types: list[QuestionType] | None,
+    total_count: int,
+) -> dict[str, int]:
+    """按固定题型顺序把总题量均分到题型上，并省略 0 题题型。"""
+
+    selected = set(question_types or [])
+    ordered = [
+        question_type
+        for question_type in ALL_QUESTION_TYPES
+        if not selected or question_type in selected
+    ]
+    base, remainder = divmod(total_count, len(ordered))
+    counts: dict[str, int] = {}
+    for index, question_type in enumerate(ordered):
+        count = base + (1 if index < remainder else 0)
+        if count > 0:
+            counts[question_type.value] = count
+    return counts

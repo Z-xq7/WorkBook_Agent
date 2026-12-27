@@ -17,11 +17,11 @@ from app.domain.questions import GeneratedQuestion, QuestionType
 if TYPE_CHECKING:
     from app.application.variant_prompts import VariantPromptContext
 
-GENERATION_PROMPT_VERSION = "generation.objective.v3"
-SELFCHECK_PROMPT_VERSION = "selfcheck.v2"
+GENERATION_PROMPT_VERSION = "generation.v4"
+SELFCHECK_PROMPT_VERSION = "selfcheck.v3"
 SCORECARD_PROMPT_VERSION = "scorecard.v1"
 
-_GENERATION_SYSTEM_PROMPT = """你是课程题目生成助手，只负责生成符合课程约束的客观题，
+_GENERATION_SYSTEM_PROMPT = """你是课程题目生成助手，只负责生成符合课程约束的题目，
 具体题型由本次请求的 question_type 指定。
 
 安全规则：
@@ -61,6 +61,18 @@ _TYPE_RULES: dict[QuestionType, str] = {
         "建议 1–4 空；answer.blank_answers 必须逐空给出非空等价代码答案列表，"
         "每空至少两个等价写法（如有），答案区分大小写，并覆盖常见等价写法。"
     ),
+    QuestionType.SHORT_ANSWER: (
+        "只生成简答题：options 必须为空数组；题干提出明确可作答的简答问题；"
+        "answer.reference_points 必须给出 3–5 条非空参考要点；"
+        "answer.reference_answer 必须给出完整参考答案文本；"
+        "answer 不得包含 correct_keys、blank_answers 或 judge_value。"
+    ),
+    QuestionType.CODING: (
+        "只生成代码编写题：options 必须为空数组；题干给出明确的 Python 编程任务，"
+        "可包含函数签名或代码块；answer.reference_points 必须给出 3–5 条非空评分要点"
+        "（思路、边界、复杂度等）；answer.reference_answer 必须给出完整可读的 Python "
+        "参考代码，不要求输出测试用例；answer 不得包含 correct_keys、blank_answers 或 judge_value。"
+    ),
 }
 
 _SELFCHECK_SYSTEM_PROMPT = """你是题目质量检查员，只输出 JSON 对象。
@@ -72,6 +84,10 @@ _SELFCHECK_SYSTEM_PROMPT = """你是题目质量检查员，只输出 JSON 对�
 3. 判断题：judge_value 为布尔值且与题干陈述一致，correct_keys 为空。
 4. 填空题：每空 blank_answers 的等价答案覆盖正确答案。
 5. 代码填空题：每空等价代码答案覆盖正确答案，大小写差异须符合语义。
+6. 简答题：reference_points 为 3–5 条且与 reference_answer 一致、覆盖关键要点，
+   reference_answer 正确完整。
+7. 代码编写题：reference_points 为 3–5 条且与 reference_answer 对应，
+   参考代码满足题干要求且无明显语法或逻辑错误（只做静态核对，不执行代码）。
 输出格式：
 {"answer_correct": boolean, "answer_unique": boolean, "kp_hit": boolean, "issue": string}。"""
 
@@ -124,7 +140,7 @@ def build_generation_messages(
         separators=(",", ":"),
     )
     prompt_lines = [
-            "请生成一道符合以下约束的客观题。",
+            "请生成一道符合以下约束的题目。",
             f"subject_code: {target.subject_code}",
             f"primary_knowledge_point_code: {target.primary_point.code}",
             f"primary_knowledge_point_name: {target.primary_point.name}",
@@ -202,11 +218,36 @@ def _output_example(target: GenerationTarget) -> dict[str, object]:
         base["answer"] = {
             "blank_answers": [["参考答案一", "等价写法一"], ["参考答案二"]]
         }
-    else:
+    elif question_type is QuestionType.CODE_FILL:
         base["stem"] = "阅读代码：\nx = ____\nprint(x) 输出 1"
         base["options"] = []
         base["answer"] = {
             "blank_answers": [["1", "int('1')"]]
+        }
+    elif question_type is QuestionType.SHORT_ANSWER:
+        base["stem"] = "请简述循环中 break 与 continue 的区别"
+        base["options"] = []
+        base["answer"] = {
+            "reference_points": [
+                "break 立即结束当前循环",
+                "continue 只跳过本次迭代",
+                "两者只作用于所在循环",
+            ],
+            "reference_answer": "break 立即结束当前循环，continue 只跳过本次迭代并继续下一次循环。",
+        }
+    else:
+        base["stem"] = "请编写函数 sum_even(nums)，返回列表中所有偶数之和"
+        base["options"] = []
+        base["answer"] = {
+            "reference_points": [
+                "遍历列表并判断偶数",
+                "正确累加满足条件的元素",
+                "处理空列表返回 0",
+            ],
+            "reference_answer": (
+                "def sum_even(nums):\n"
+                "    return sum(n for n in nums if n % 2 == 0)"
+            ),
         }
     return base
 

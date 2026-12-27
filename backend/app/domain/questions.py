@@ -22,6 +22,36 @@ class QuestionType(StrEnum):
     FILL_BLANK = "fill_blank"
     CODE_FILL = "code_fill"
     SHORT_ANSWER = "short_answer"
+    CODING = "coding"
+
+
+ALL_QUESTION_TYPES: tuple[QuestionType, ...] = (
+    QuestionType.SINGLE_CHOICE,
+    QuestionType.MULTIPLE_CHOICE,
+    QuestionType.JUDGE,
+    QuestionType.FILL_BLANK,
+    QuestionType.CODE_FILL,
+    QuestionType.SHORT_ANSWER,
+    QuestionType.CODING,
+)
+REFERENCE_QUESTION_TYPES: frozenset[QuestionType] = frozenset(
+    {QuestionType.SHORT_ANSWER, QuestionType.CODING}
+)
+REFERENCE_QUESTION_TYPE_VALUES: tuple[str, ...] = tuple(
+    question_type.value
+    for question_type in ALL_QUESTION_TYPES
+    if question_type in REFERENCE_QUESTION_TYPES
+)
+QUESTION_TYPE_LABELS: dict[str, str] = {
+    QuestionType.SINGLE_CHOICE.value: "单选题",
+    QuestionType.MULTIPLE_CHOICE.value: "多选题",
+    QuestionType.JUDGE.value: "判断题",
+    QuestionType.FILL_BLANK.value: "填空题",
+    QuestionType.CODE_FILL.value: "代码填空题",
+    QuestionType.SHORT_ANSWER.value: "简答题",
+    QuestionType.CODING.value: "代码编写题",
+}
+MAX_REFERENCE_ANSWER_LENGTH = 6000
 
 
 class QuestionStatus(StrEnum):
@@ -113,6 +143,7 @@ class QuestionAnswer(BaseModel):
     blank_answers: list[list[str]] = Field(default_factory=list)
     judge_value: bool | None = None
     reference_points: list[str] = Field(default_factory=list)
+    reference_answer: str = ""
 
     @field_validator("correct_keys")
     @classmethod
@@ -128,6 +159,14 @@ class QuestionAnswer(BaseModel):
     @classmethod
     def clean_reference_points(cls, values: list[str]) -> list[str]:
         return [sanitize_model_text(value) for value in values]
+
+    @field_validator("reference_answer")
+    @classmethod
+    def clean_reference_answer(cls, value: str) -> str:
+        cleaned = sanitize_model_text(value)
+        if len(cleaned) > MAX_REFERENCE_ANSWER_LENGTH:
+            raise ValueError("参考答案文本过长")
+        return cleaned
 
 
 class GeneratedQuestion(BaseModel):
@@ -201,8 +240,8 @@ class GeneratedQuestion(BaseModel):
                     raise ValueError("判断题必须使用布尔答案")
             case QuestionType.FILL_BLANK | QuestionType.CODE_FILL:
                 self._validate_fill_question()
-            case QuestionType.SHORT_ANSWER:
-                self._validate_short_answer()
+            case QuestionType.SHORT_ANSWER | QuestionType.CODING:
+                self._validate_reference_question()
         return self
 
     def _require_no_fill_fields(self) -> None:
@@ -211,7 +250,9 @@ class GeneratedQuestion(BaseModel):
             QuestionType.CODE_FILL,
         }:
             raise ValueError("当前题型不能包含填空答案")
-        if self.answer.reference_points and self.type is not QuestionType.SHORT_ANSWER:
+        if (
+            self.answer.reference_points or self.answer.reference_answer
+        ) and self.type not in REFERENCE_QUESTION_TYPES:
             raise ValueError("当前题型不能包含简答参考要点")
 
     def _validate_fill_question(self) -> None:
@@ -221,12 +262,13 @@ class GeneratedQuestion(BaseModel):
             or self.answer.correct_keys
             or self.answer.judge_value is not None
             or self.answer.reference_points
+            or self.answer.reference_answer
             or not blanks
             or any(not group or any(not item for item in group) for group in blanks)
         ):
             raise ValueError("填空题必须提供每空的非空等价答案")
 
-    def _validate_short_answer(self) -> None:
+    def _validate_reference_question(self) -> None:
         if (
             self.options
             or self.answer.correct_keys
@@ -234,8 +276,9 @@ class GeneratedQuestion(BaseModel):
             or self.answer.judge_value is not None
             or not 3 <= len(self.answer.reference_points) <= 5
             or any(not point for point in self.answer.reference_points)
+            or not self.answer.reference_answer
         ):
-            raise ValueError("简答题必须提供三到五条非空参考要点")
+            raise ValueError("参考评分题必须提供三到五条非空参考要点和完整参考答案")
 
 
 class SelfCheckResult(BaseModel):

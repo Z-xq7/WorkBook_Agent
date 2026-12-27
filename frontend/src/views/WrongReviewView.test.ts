@@ -399,7 +399,7 @@ describe("错题复习页面", () => {
   });
 
   it.each([
-    { type: "short_answer" as const, available: true },
+    { type: "essay" as unknown as "short_answer", available: true },
     { type: "judge" as const, available: false },
   ])("不支持的题型或下架题不显示变式入口：$type/$available", async ({
     type,
@@ -508,5 +508,190 @@ describe("错题复习页面", () => {
 
     expect(wrapper.text()).toContain("尚未诊断");
     expect(wrapper.get('[role="alert"]').text()).toContain("错因诊断暂时不可用");
+  });
+});
+
+describe("错题复习参考评分题", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockWrongPage();
+    vi.mocked(todayReviews).mockResolvedValue({ items: [] });
+    vi.mocked(diagnoseWrong).mockResolvedValue(attributionFixture);
+  });
+
+  it("简答题与代码编写题按文本提交并展示 AI 参考评分", async () => {
+    const shortReview: ReviewItem = {
+      ...multipleReview,
+      plan_id: "plan-short",
+      wrong_id: "wrong-short",
+      question_id: "question-short",
+      type: "short_answer",
+      stem: "说明 break 与 continue 的区别。",
+      options: [],
+      blank_count: 1,
+    };
+    const codingReview: ReviewItem = {
+      ...multipleReview,
+      plan_id: "plan-coding",
+      wrong_id: "wrong-coding",
+      question_id: "question-coding",
+      type: "coding",
+      stem: "编写函数 sum_even，返回列表中所有偶数之和。",
+      options: [],
+      blank_count: 1,
+    };
+    vi.mocked(todayReviews).mockResolvedValue({
+      items: [shortReview, codingReview],
+    });
+    vi.mocked(finishReview).mockImplementation(async (planId) => {
+      if (planId === "plan-short") {
+        return {
+          ...reviewResult,
+          plan_id: planId,
+          mastery_changes: [],
+          correct_answer: {
+            reference_points: ["break 结束整个循环", "continue 跳过本次循环剩余语句"],
+            reference_answer: "break 结束整个循环；continue 跳过本次循环剩余语句。",
+          },
+          reference_grade: {
+            status: "completed",
+            score: 4,
+            max_score: 5,
+            pass_score: 3,
+            points: [
+              { text: "break 结束整个循环", hit: true, similarity: 0.91 },
+              { text: "continue 跳过本次循环剩余语句", hit: false, similarity: 0.42 },
+            ],
+            reason: "要点覆盖较完整。",
+            error: null,
+            ai_notice: "AI 参考评分，非教师评分",
+          },
+        };
+      }
+      return {
+        ...reviewResult,
+        plan_id: planId,
+        is_correct: false,
+        score: 0.4,
+        mastery_changes: [],
+        correct_answer: {
+          reference_points: ["遍历输入列表", "筛选偶数并求和"],
+          reference_answer: "def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)",
+        },
+        reference_grade: {
+          status: "completed",
+          score: 2,
+          max_score: 5,
+          pass_score: 3,
+          points: [
+            { text: "遍历输入列表", hit: true, similarity: 0.8 },
+            { text: "筛选偶数并求和", hit: false, similarity: 0.3 },
+          ],
+          reason: "未处理空列表。",
+          error: null,
+          ai_notice: "AI 参考评分，非教师评分",
+        },
+      };
+    });
+
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.get("#today-review-tab").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("提交后由 AI 给出参考评分，非教师评分。");
+    const shortInput = wrapper.find(
+      'textarea.exercise-text-answer[aria-label="简答题作答"]',
+    );
+    const codingInput = wrapper.find(
+      'textarea.exercise-code-editor[aria-label="代码编写题作答"]',
+    );
+    expect(shortInput.exists()).toBe(true);
+    expect(codingInput.exists()).toBe(true);
+    await shortInput.setValue("break 结束整个循环，continue 跳过本次循环剩余语句。");
+    await codingInput.setValue("def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)");
+
+    const submitButtons = wrapper
+      .findAll("button")
+      .filter((button) => button.text() === "提交复习");
+    expect(submitButtons).toHaveLength(2);
+    await submitButtons[0]!.trigger("click");
+    await submitButtons[1]!.trigger("click");
+    await flushPromises();
+
+    const shortCall = vi
+      .mocked(finishReview)
+      .mock.calls.find((call) => call[0] === "plan-short");
+    const codingCall = vi
+      .mocked(finishReview)
+      .mock.calls.find((call) => call[0] === "plan-coding");
+    expect(shortCall?.[2]).toEqual({
+      keys: [],
+      judge_value: null,
+      blanks: [],
+      text: "break 结束整个循环，continue 跳过本次循环剩余语句。",
+    });
+    expect(codingCall?.[2]).toEqual({
+      keys: [],
+      judge_value: null,
+      blanks: [],
+      text: "def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)",
+    });
+
+    expect(wrapper.text()).toContain("AI 参考评分 4 / 5");
+    expect(wrapper.text()).toContain("AI 参考评分 2 / 5");
+    expect(wrapper.text()).toContain("要点覆盖较完整。");
+    expect(wrapper.text()).toContain("未处理空列表。");
+    expect(wrapper.text()).toContain("参考答案：");
+    expect(wrapper.find(".reference-answer-text").text()).toContain(
+      "break 结束整个循环；continue 跳过本次循环剩余语句。",
+    );
+    const codeBlock = wrapper.find("pre.result-code-block");
+    expect(codeBlock.exists()).toBe(true);
+    expect(codeBlock.text()).toContain("def sum_even(nums):");
+    expect(
+      wrapper.find('ol.reference-point-list[aria-label="参考答案要点"]').text(),
+    ).toContain("break 结束整个循环");
+    expect(wrapper.findAll(".reference-point-list li.is-hit")).toHaveLength(2);
+    expect(wrapper.findAll(".reference-point-list li.is-miss")).toHaveLength(2);
+    expect(wrapper.text()).not.toContain("掌握度变化");
+  });
+
+  it("简答题错题卡展示变式练习入口", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [
+        {
+          ...wrongItem,
+          type: "short_answer",
+          options: [],
+          correct_answer: {
+            reference_points: ["break 结束整个循环", "continue 跳过本次循环剩余语句"],
+            reference_answer: "break 结束整个循环；continue 跳过本次循环剩余语句。",
+          },
+          last_submitted_answer: {
+            keys: [],
+            judge_value: null,
+            blanks: [],
+            text: "不知道",
+          },
+        },
+      ],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    const { wrapper } = await mountView();
+    await flushPromises();
+
+    expect(
+      wrapper.findAll("button").some((button) => button.text() === "生成变式练习"),
+    ).toBe(true);
+    const card = wrapper.find(".wrong-card");
+    expect(card.find(".reference-point-list").text()).toContain(
+      "break 结束整个循环",
+    );
+    expect(card.find(".reference-answer-text").text()).toContain(
+      "break 结束整个循环；continue 跳过本次循环剩余语句。",
+    );
   });
 });

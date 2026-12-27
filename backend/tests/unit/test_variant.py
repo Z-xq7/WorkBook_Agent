@@ -133,10 +133,6 @@ def test_variant_count_outside_supported_range_is_rejected(count: int) -> None:
         )
 
 
-def test_only_five_objective_types_are_supported() -> None:
-    assert is_variant_type_supported(QuestionType.SINGLE_CHOICE)
-    assert is_variant_type_supported(QuestionType.MULTIPLE_CHOICE)
-    assert is_variant_type_supported(QuestionType.JUDGE)
-    assert is_variant_type_supported(QuestionType.FILL_BLANK)
-    assert is_variant_type_supported(QuestionType.CODE_FILL)
-    assert not is_variant_type_supported(QuestionType.SHORT_ANSWER)
+def test_all_seven_question_types_are_supported() -> None:
+    for question_type in QuestionType:
+        assert is_variant_type_supported(question_type)

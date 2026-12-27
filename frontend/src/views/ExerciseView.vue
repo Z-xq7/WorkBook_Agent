@@ -100,6 +100,11 @@ function setBlank(index: number, value: string): void {
   store.setAnswer({ ...answer.value, blanks });
 }
 
+function setText(value: string): void {
+  if (!current.value) return;
+  store.setAnswer({ ...answer.value, text: value });
+}
+
 async function submit(): Promise<void> {
   if (activeSupplement.value) return;
   const unanswered = store.items.length - store.answeredCount;
@@ -316,6 +321,41 @@ onBeforeUnmount(() => {
                 />
               </label>
             </fieldset>
+            <fieldset
+              v-else-if="current.type === 'short_answer' || current.type === 'coding'"
+              class="exercise-subjective"
+            >
+              <legend class="visually-hidden">
+                {{ current.type === "coding" ? "请编写代码作答" : "请填写简答题答案" }}
+              </legend>
+              <label>
+                {{ current.type === "coding" ? "代码作答" : "你的回答" }}
+                <textarea
+                  v-if="current.type === 'coding'"
+                  :value="answer.text ?? ''"
+                  aria-label="代码编写题作答"
+                  class="exercise-code-editor"
+                  rows="10"
+                  spellcheck="false"
+                  @input="setText(($event.target as HTMLTextAreaElement).value)"
+                />
+                <textarea
+                  v-else
+                  :value="answer.text ?? ''"
+                  aria-label="简答题作答"
+                  class="exercise-text-answer"
+                  rows="6"
+                  @input="setText(($event.target as HTMLTextAreaElement).value)"
+                />
+              </label>
+              <p class="helper-copy">
+                {{
+                  current.type === "coding"
+                    ? "代码编写题不执行代码，提交后由 AI 参考评分（非教师评分）。"
+                    : "提交后由 AI 给出参考评分，非教师评分。"
+                }}
+              </p>
+            </fieldset>
             <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
             <footer class="exercise-controls">
               <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
@@ -354,7 +394,8 @@ onBeforeUnmount(() => {
                   answered: Boolean(
                     store.answers[item.id]?.keys?.length ||
                       store.answers[item.id]?.judge_value !== null ||
-                      store.answers[item.id]?.blanks?.some(Boolean),
+                      store.answers[item.id]?.blanks?.some(Boolean) ||
+                      store.answers[item.id]?.text?.trim(),
                   ),
                 }"
                 :aria-current="index === store.currentIndex ? 'step' : undefined"

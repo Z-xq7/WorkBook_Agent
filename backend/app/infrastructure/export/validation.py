@@ -56,12 +56,32 @@ def _validate_markers(text: str, view: ExportView) -> None:
         if f"第{item.index}题" not in compact:
             raise ExportRenderFailed("导出文件题号不完整")
     if view.meta.kind is ExportKind.QUESTION:
-        for forbidden in ("答案：", "解析：", "考点："):
+        for forbidden in ("答案：", "解析：", "考点：", "参考要点：", "参考代码："):
             if forbidden in compact:
                 raise ExportRenderFailed("题目卷不得包含答案信息")
         return
-    for label in ("答案：", "解析：", "考点："):
-        if compact.count(label) < len(view.items):
+    item_count = len(view.items)
+    reference_items = [item for item in view.items if item.is_reference]
+    reference_count = len(reference_items)
+    short_reference_count = sum(
+        1 for item in reference_items if not item.is_code_answer
+    )
+    code_reference_count = reference_count - short_reference_count
+    objective_count = item_count - reference_count
+    markers = (
+        ("解析：", item_count),
+        ("考点：", item_count),
+        ("参考要点：", reference_count),
+        ("参考答案：", short_reference_count),
+        ("参考代码：", code_reference_count),
+    )
+    for label, required in markers:
+        if required and compact.count(label) < required:
+            raise ExportRenderFailed("答案卷信息不完整")
+    if objective_count:
+        # “参考答案：” contains “答案：” as a substring, so subtract it.
+        objective_markers = compact.count("答案：") - compact.count("参考答案：")
+        if objective_markers < objective_count:
             raise ExportRenderFailed("答案卷信息不完整")
 
 

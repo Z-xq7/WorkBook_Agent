@@ -17,7 +17,13 @@ from app.application.attribution_service import (
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import Difficulty
 from app.domain.mastery import MasteryParams
-from app.domain.questions import QuestionType
+from app.domain.questions import REFERENCE_QUESTION_TYPES, QuestionType
+from app.domain.reference_grade import (
+    AI_NOTICE,
+    MAX_SCORE,
+    PASS_SCORE,
+    ReferenceGradeOutcome,
+)
 from app.domain.review_schedule import (
     ReviewPlanNotAvailable,
     ReviewScheduleParams,
@@ -26,7 +32,7 @@ from app.domain.review_schedule import (
     apply_review_outcome,
     first_plan_date,
 )
-from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
 from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
 from app.infrastructure.generation_models import IdempotencyRecord
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
@@ -392,6 +398,67 @@ class WrongReviewStore:
             raise LookupError("错题不存在")
         return wrong
 
+    async def precheck_review_finish(
+        self,
+        *,
+        plan_id: UUID,
+        user_id: UUID,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> dict[str, object]:
+        """只读预检：命中幂等重放时返回旧响应，否则返回题目快照供事务外评分。"""
+
+        async with self._session.begin():
+            existing = await self._session.scalar(
+                select(IdempotencyRecord).where(
+                    IdempotencyRecord.user_id == user_id,
+                    IdempotencyRecord.operation == "review.finish",
+                    IdempotencyRecord.idempotency_key == idempotency_key,
+                )
+            )
+            if existing is not None:
+                if (
+                    existing.request_hash != request_hash
+                    or existing.resource_id != plan_id
+                ):
+                    from app.application.generation_ports import (
+                        IdempotencyKeyConflict,
+                    )
+
+                    raise IdempotencyKeyConflict
+                return {"replay": dict(existing.response_snapshot)}
+            plan = await self._session.scalar(
+                select(ReviewPlanRecord).where(
+                    ReviewPlanRecord.id == plan_id,
+                    ReviewPlanRecord.user_id == user_id,
+                )
+            )
+            if plan is None:
+                raise LookupError("复习计划不存在")
+            if plan.status != "pending":
+                raise ReviewPlanNotAvailable("复习计划已不可用")
+            wrong = await self._session.scalar(
+                select(WrongQuestionRecord).where(
+                    WrongQuestionRecord.id == plan.wrong_question_id,
+                    WrongQuestionRecord.user_id == user_id,
+                )
+            )
+            if wrong is None or wrong.status != "active":
+                raise ReviewPlanNotAvailable("错题已不在待复习状态")
+            item = await self._session.get(
+                ExerciseItemRecord, wrong.last_exercise_item_id
+            )
+            question = await self._session.get(
+                QuestionRecord, wrong.question_id
+            )
+            if (
+                item is None
+                or question is None
+                or question.status not in {"auto_passed", "active"}
+            ):
+                raise ReviewPlanNotAvailable("题目已下架")
+            return {"replay": None, "snapshot": dict(item.snapshot)}
+
     async def finish_review(
         self,
         *,
@@ -402,6 +469,8 @@ class WrongReviewStore:
         idempotency_key: str,
         request_hash: str,
         today: date,
+        reference_grade: ReferenceGradeOutcome | None = None,
+        mastery_weight: float | None = 1.0,
     ) -> dict[str, object]:
         async with self._session.begin():
             lock_key = int.from_bytes(
@@ -462,14 +531,51 @@ class WrongReviewStore:
                 raise ReviewPlanNotAvailable("题目已下架")
             now = datetime.now(UTC)
             snapshot = dict(item.snapshot)
-            snapshot_answer = snapshot.get("answer")
-            grade = grade_question(
-                QuestionType(str(snapshot["type"])),
-                {"options": snapshot.get("options", [])},
-                snapshot_answer if isinstance(snapshot_answer, dict) else {},
-                submitted,
-                GradingPolicy(),
-            )
+            question_type = QuestionType(str(snapshot["type"]))
+            is_reference = question_type in REFERENCE_QUESTION_TYPES
+            answer_text = (submitted.text or "").strip()
+            reference_view: dict[str, object] | None = None
+            if is_reference:
+                if reference_grade is None:
+                    if answer_text:
+                        raise ValueError("缺少参考评分结果")
+                    reference_grade = ReferenceGradeOutcome(
+                        score=0,
+                        reason="未作答",
+                        points=(),
+                        model=None,
+                        prompt_version=None,
+                    )
+                is_correct_value = reference_grade.passed
+                score_value = reference_grade.ratio
+                reference_view = {
+                    "status": "completed" if answer_text else "unanswered",
+                    "score": reference_grade.score if answer_text else None,
+                    "max_score": MAX_SCORE,
+                    "pass_score": PASS_SCORE,
+                    "points": [
+                        {
+                            "text": point.text,
+                            "hit": point.hit,
+                            "similarity": point.similarity,
+                        }
+                        for point in reference_grade.points
+                    ],
+                    "reason": reference_grade.reason if answer_text else None,
+                    "error": None,
+                    "ai_notice": AI_NOTICE,
+                }
+            else:
+                snapshot_answer = snapshot.get("answer")
+                grade = grade_question(
+                    question_type,
+                    {"options": snapshot.get("options", [])},
+                    snapshot_answer if isinstance(snapshot_answer, dict) else {},
+                    submitted,
+                    GradingPolicy(),
+                )
+                is_correct_value = grade.is_correct
+                score_value = grade.score
             exercise_id, review_item_id, record_id = uuid4(), uuid4(), uuid4()
             self._session.add(
                 ExerciseRecord(
@@ -481,7 +587,7 @@ class WrongReviewStore:
                     status="submitted",
                     total_count=1,
                     kp_scope_hash=None,
-                    correct_count=int(grade.is_correct),
+                    correct_count=int(is_correct_value),
                     started_at=now,
                     submitted_at=now,
                     updated_at=now,
@@ -501,7 +607,7 @@ class WrongReviewStore:
                         "blanks": list(submitted.blanks),
                         "text": submitted.text,
                     },
-                    is_correct=grade.is_correct,
+                    is_correct=is_correct_value,
                     duration_ms=duration_ms,
                 )
             )
@@ -517,8 +623,8 @@ class WrongReviewStore:
                     "blanks": list(submitted.blanks),
                     "text": submitted.text,
                 },
-                is_correct=grade.is_correct,
-                score=Decimal(str(grade.score)),
+                is_correct=is_correct_value,
+                score=Decimal(str(score_value)),
                 error_cause=None,
                 difficulty=str(snapshot["difficulty"]),
                 bloom_level=str(snapshot["bloom_level"]),
@@ -529,6 +635,32 @@ class WrongReviewStore:
             )
             self._session.add(record)
             await self._session.flush()
+            if is_reference and answer_text and reference_grade is not None:
+                self._session.add(
+                    ReferenceGradeRecord(
+                        id=uuid4(),
+                        answer_record_id=record.id,
+                        exercise_id=exercise_id,
+                        user_id=user_id,
+                        status="completed",
+                        attempts=1,
+                        score=reference_grade.score,
+                        points=[
+                            {
+                                "text": point.text,
+                                "hit": point.hit,
+                                "similarity": point.similarity,
+                            }
+                            for point in reference_grade.points
+                        ],
+                        reason=reference_grade.reason,
+                        model=reference_grade.model,
+                        prompt_version=reference_grade.prompt_version,
+                        completed_at=now,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
             point_ids = list(
                 await self._session.scalars(
                     select(QuestionKnowledgePointRecord.knowledge_point_id)
@@ -538,25 +670,32 @@ class WrongReviewStore:
             )
             mastery_store = SqlAlchemyMasteryStore(self._session)
             changes = []
-            for point_id in point_ids:
-                change = await mastery_store.apply_answer(
-                    record,
-                    point_id,
-                    QuestionType(str(snapshot["type"])),
-                    Difficulty(str(snapshot["difficulty"])),
-                    MasteryParams(),
-                )
-                changes.append(
-                    {
-                        "knowledge_point_id": str(change.knowledge_point_id),
-                        "knowledge_point_code": change.knowledge_point_code,
-                        "knowledge_point_name": change.knowledge_point_name,
-                        "bloom_level": change.bloom_level.value,
-                        "before_value": change.before_value,
-                        "after_value": change.after_value,
-                        "window_rate": change.window_rate,
-                    }
-                )
+            effective_weight = (
+                (mastery_weight if mastery_weight is not None else 0.0)
+                if is_reference
+                else 1.0
+            )
+            if effective_weight > 0:
+                for point_id in point_ids:
+                    change = await mastery_store.apply_answer(
+                        record,
+                        point_id,
+                        question_type,
+                        Difficulty(str(snapshot["difficulty"])),
+                        MasteryParams(),
+                        weight=effective_weight,
+                    )
+                    changes.append(
+                        {
+                            "knowledge_point_id": str(change.knowledge_point_id),
+                            "knowledge_point_code": change.knowledge_point_code,
+                            "knowledge_point_name": change.knowledge_point_name,
+                            "bloom_level": change.bloom_level.value,
+                            "before_value": change.before_value,
+                            "after_value": change.after_value,
+                            "window_rate": change.window_rate,
+                        }
+                    )
             primary_point_id = await self._session.scalar(
                 select(QuestionKnowledgePointRecord.knowledge_point_id).where(
                     QuestionKnowledgePointRecord.question_id == question.id,
@@ -585,14 +724,14 @@ class WrongReviewStore:
                     wrong.interval_round,
                     wrong.consecutive_correct,
                 ),
-                is_correct=grade.is_correct,
+                is_correct=is_correct_value,
                 today=today,
             )
             wrong.status = outcome.status.value
             wrong.wrong_count = outcome.wrong_count
             wrong.interval_round = outcome.interval_round
             wrong.consecutive_correct = outcome.consecutive_correct
-            if not grade.is_correct:
+            if not is_correct_value:
                 wrong.last_exercise_item_id = review_item_id
                 wrong.last_answer_record_id = record.id
                 wrong.last_wrong_at = now
@@ -616,8 +755,8 @@ class WrongReviewStore:
             response: dict[str, object] = {
                 "plan_id": str(plan.id),
                 "exercise_id": str(exercise_id),
-                "is_correct": grade.is_correct,
-                "score": grade.score,
+                "is_correct": is_correct_value,
+                "score": score_value,
                 "analysis": snapshot.get("analysis", ""),
                 "correct_answer": snapshot.get("answer", {}),
                 "mastery_changes": changes,
@@ -627,6 +766,7 @@ class WrongReviewStore:
                 if outcome.next_due_date
                 else None,
                 "next_plan_id": str(next_plan_id) if next_plan_id else None,
+                "reference_grade": reference_view,
             }
             self._session.add(
                 IdempotencyRecord(

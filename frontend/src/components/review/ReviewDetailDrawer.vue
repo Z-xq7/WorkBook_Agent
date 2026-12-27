@@ -37,6 +37,10 @@ const difficultyLabels = { basic: "基础", intermediate: "提高", advanced: "�
 const bloomLabels = { remember: "记忆", understand: "理解", apply: "应用", analyze: "分析" } as const;
 const notes = reactive<Record<string, string>>({});
 
+function isReferenceType(type: string): boolean {
+  return type === 'short_answer' || type === 'coding';
+}
+
 function noteOf(id: string): string {
   return notes[id] ?? "";
 }
@@ -78,13 +82,36 @@ function statusTone(status: string): string {
     </p>
     <div class="review-detail-body">
       <h3>{{ question.stem }}</h3>
-      <ol class="ready-question__options">
+      <ol v-if="question.options.length" class="ready-question__options">
         <li v-for="option in question.options" :key="option.key" class="ready-question__option">
           <span>{{ option.key }}</span><p>{{ option.text }}</p>
         </li>
       </ol>
       <dl class="review-facts">
-        <div><dt>正确答案</dt><dd>{{ question.answer.correct_keys.join("、") }}</dd></div>
+        <template v-if="isReferenceType(question.type)">
+          <div>
+            <dt>参考要点</dt>
+            <dd>
+              <ol v-if="question.answer.reference_points?.length" class="reference-point-list reference-point-list--plain">
+                <li v-for="(point, index) in question.answer.reference_points" :key="index">
+                  <span>{{ point }}</span>
+                </li>
+              </ol>
+              <span v-else>—</span>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ question.type === "coding" ? "参考代码" : "参考答案" }}</dt>
+            <dd>
+              <pre v-if="question.type === 'coding'" class="result-code-block">{{ question.answer.reference_answer || "—" }}</pre>
+              <span v-else class="reference-answer-text">{{ question.answer.reference_answer || "—" }}</span>
+            </dd>
+          </div>
+        </template>
+        <div v-else>
+          <dt>正确答案</dt>
+          <dd>{{ (question.answer.correct_keys ?? []).join("、") }}</dd>
+        </div>
         <div><dt>解析</dt><dd>{{ question.analysis }}</dd></div>
         <div><dt>错因提示</dt><dd>{{ question.error_cause_hint || "—" }}</dd></div>
         <div><dt>难度 / 层次</dt><dd>{{ difficultyLabels[question.difficulty] }} · {{ bloomLabels[question.bloom_level] }}</dd></div>

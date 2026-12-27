@@ -90,6 +90,11 @@
     border-bottom: 1px dashed #999;
     margin: 2mm 0 0 0;
   }
+  .answer-space--text { height: 36mm; }
+  .answer-space--code { height: 50mm; }
+  .reference-points { margin: 1mm 0 1mm 5mm; padding: 0; }
+  .reference-points li { margin: 0.5mm 0; }
+  .reference-answer-text { white-space: pre-wrap; word-break: break-word; }
   .answer-block {
     margin: 2mm 0 0 0;
     padding: 2mm 3mm;
@@ -144,12 +149,33 @@
   {% endif %}
   {% if meta.is_answer %}
   <div class="answer-block">
+    {% if q.is_reference %}
+    <div><span class="label">参考要点：</span>
+      <ol class="reference-points">
+        {% for point in q.reference_points %}
+        <li>{{ point }}</li>
+        {% endfor %}
+      </ol>
+    </div>
+    <div><span class="label">{{ "参考代码：" if q.is_code_answer else "参考答案：" }}</span>
+      {% if q.is_code_answer %}
+      <pre class="code">{{ q.reference_answer }}</pre>
+      {% else %}
+      <div class="reference-answer-text">{{ q.reference_answer }}</div>
+      {% endif %}
+    </div>
+    {% else %}
     <div><span class="label">答案：</span>{{ q.answer_text }}</div>
+    {% endif %}
     <div><span class="label">解析：</span>{{ q.analysis }}</div>
     <div class="kp">考点：{{ q.kp_codes | join(" / ") }}</div>
   </div>
   {% else %}
+  {% if q.is_reference %}
+  <div class="answer-space {{ 'answer-space--code' if q.is_code_answer else 'answer-space--text' }}"></div>
+  {% else %}
   <div class="answer-space"></div>
+  {% endif %}
   {% endif %}
 </div>
 {% endfor %}

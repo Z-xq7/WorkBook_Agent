@@ -92,9 +92,18 @@ describe("generation form", () => {
     const submit = wrapper.find('button[type="submit"]');
 
     expect((countInput(wrapper, "single_choice").element as HTMLInputElement).value).toBe("15");
-    for (const type of ["multiple_choice", "judge", "fill_blank", "code_fill"]) {
+    for (const type of [
+      "multiple_choice",
+      "judge",
+      "fill_blank",
+      "code_fill",
+      "short_answer",
+      "coding",
+    ]) {
       expect((countInput(wrapper, type).element as HTMLInputElement).value).toBe("0");
     }
+    expect(wrapper.text()).toContain("简答题与代码编写题由 AI 给出参考评分");
+    expect(wrapper.text()).toContain("代码编写题不执行代码");
     expect(wrapper.find('[data-testid="generation-count-summary"]').text()).toContain(
       "合计 15 题（需 5–20 题）",
     );
@@ -178,6 +187,27 @@ describe("generation form", () => {
 
     await wrapper.find('select[name="subject"]').setValue("subject-2");
     expect(wrapper.emitted("select-subject")?.[0]).toEqual(["subject-2"]);
+  });
+
+  it("submits short answer and coding counts with reference grading notice", async () => {
+    const wrapper = mountForm();
+    await points(wrapper);
+    await countInput(wrapper, "single_choice").setValue("12");
+    await countInput(wrapper, "short_answer").setValue("1");
+    await countInput(wrapper, "coding").setValue("2");
+    expect(wrapper.find('[data-testid="generation-count-summary"]').text()).toContain(
+      "合计 15 题（需 5–20 题）",
+    );
+
+    await wrapper.find("form").trigger("submit");
+    const emitted = wrapper.emitted("submit")?.[0]?.[0] as {
+      questionCounts: Record<string, number>;
+    };
+    expect(emitted.questionCounts).toEqual({
+      single_choice: 12,
+      short_answer: 1,
+      coding: 2,
+    });
   });
 
   it("omits question types cleared back to zero", async () => {

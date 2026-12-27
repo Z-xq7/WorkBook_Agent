@@ -13,13 +13,17 @@ from app.application.attribution_ports import (
     AttributionPointState,
 )
 from app.domain.mastery import MasteryParams
-from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
 from app.infrastructure.knowledge_models import (
     KnowledgePointRecord,
     KnowledgeRelationRecord,
 )
 from app.infrastructure.mastery_models import MasteryRecord
-from app.infrastructure.question_models import QuestionKnowledgePointRecord
+from app.infrastructure.question_models import (
+    QuestionKnowledgePointRecord,
+    QuestionRecord,
+)
+from app.infrastructure.scored_answers import scored_answer_filter
 
 
 class SqlAlchemyAttributionStore:
@@ -105,10 +109,19 @@ class SqlAlchemyAttributionStore:
                 AnswerRecord.question_id
                 == QuestionKnowledgePointRecord.question_id,
             )
+            .join(
+                QuestionRecord,
+                QuestionRecord.id == AnswerRecord.question_id,
+            )
+            .outerjoin(
+                ReferenceGradeRecord,
+                ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+            )
             .where(
                 AnswerRecord.user_id == user_id,
                 AnswerRecord.bloom_level == bloom_level,
                 QuestionKnowledgePointRecord.knowledge_point_id.in_(all_kp_ids),
+                scored_answer_filter(),
             )
             .subquery()
         )

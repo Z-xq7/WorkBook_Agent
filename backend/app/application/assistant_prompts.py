@@ -35,7 +35,7 @@ def build_system_prompt(
         "- search_questions：按关键词检索本人可见题目，不返回答案。",
         "- explain_question：讲解指定题目；未作答题目自动只返回方向提示。",
         "- query_learning_state：查询本人薄弱考点、错题、今日复习与练习统计。",
-        "- generate_exercise：生成 5—20 道客观题练习，需要确认后创建异步任务。",
+        "- generate_exercise：生成 5—20 道练习题（支持七种题型），需要确认后创建异步任务。",
         "- build_workbook：按课程范围组卷并创建 Word/PDF 导出任务，需要确认。",
         "- generate_variants：针对本人错题按错因生成 1—3 道变式题，需要确认。",
         "",

@@ -120,21 +120,23 @@ async def _add_question(
 ) -> UUID:
     text = stem or f"手动组卷测试题目 {question_id.hex[:8]}"
     options = (
-        [
+        []
+        if question_type in {"fill_blank", "short_answer", "coding"}
+        else [
             {"key": "A", "text": "选项 A"},
             {"key": "B", "text": "选项 B"},
             {"key": "C", "text": "选项 C"},
             {"key": "D", "text": "选项 D"},
         ]
-        if question_type != "fill_blank"
-        else []
     )
-    answer = {
+    answer: dict[str, object] = {
         "correct_keys": ["A"],
         "blank_answers": [],
         "judge_value": None,
         "reference_points": ["要点一", "要点二", "要点三"],
     }
+    if question_type in {"short_answer", "coding"}:
+        answer["reference_answer"] = "参考答案内容"
     now = datetime.now(UTC)
     session.add(
         QuestionRecord(
@@ -418,7 +420,7 @@ async def manual_api(
             "short_answer",
             primary_kp_id=kp1,
             question_type="short_answer",
-            stem="简答题不应进入候选",
+            stem="简答题可进入候选",
         )
         await add(
             "suspended",
@@ -762,9 +764,9 @@ async def test_candidates_pool_sorting_and_pagination(
     first_page = await _candidates(harness, {**payload, "page": 1, "size": 3})
     assert first_page.status_code == 200, first_page.text
     body = first_page.json()
-    # 共享 8 题（k1_a/k1_b/k1_judge/k2_a/k2_b/k2_judge/dup_1/dup_2）+ 个人私有 1 题；
-    # 已排除 k1_c（近 30 天已答）、简答、停用、他人私有
-    assert body["total"] == 9
+    # 共享 9 题（k1_a/k1_b/k1_judge/k2_a/k2_b/k2_judge/dup_1/dup_2/简答）+ 个人私有 1 题；
+    # 已排除 k1_c（近 30 天已答）、停用、他人私有
+    assert body["total"] == 10
     assert body["page"] == 1
     assert body["size"] == 3
     assert len(body["items"]) == 3
@@ -790,19 +792,19 @@ async def test_candidates_pool_sorting_and_pagination(
             "k2_judge",
             "dup_1",
             "dup_2",
+            "short_answer",
             "personal",
         )
     }
     assert seen == expected
     assert str(scope.questions["k1_c"]) not in seen
     assert str(scope.questions["other_private"]) not in seen
-    assert str(scope.questions["short_answer"]) not in seen
     assert str(scope.questions["suspended"]) not in seen
 
     beyond = await _candidates(harness, {**payload, "page": 9, "size": 3})
     assert beyond.status_code == 200
     assert beyond.json()["items"] == []
-    assert beyond.json()["total"] == 9
+    assert beyond.json()["total"] == 10
 
 
 async def test_candidates_exclusions_filters_and_validation(
@@ -831,7 +833,7 @@ async def test_candidates_exclusions_filters_and_validation(
     assert str(scope.questions["k1_a"]) not in ids
     assert str(scope.questions["dup_1"]) not in ids
     assert str(scope.questions["dup_2"]) not in ids
-    assert excluded.json()["total"] == 6
+    assert excluded.json()["total"] == 7
 
     by_kp = await _candidates(harness, {**base, "knowledge_point_id": str(scope.kp2)})
     assert by_kp.status_code == 200
@@ -858,10 +860,10 @@ async def test_candidates_exclusions_filters_and_validation(
 
     blank_keyword = await _candidates(harness, {**base, "keyword": "   "})
     assert blank_keyword.status_code == 200
-    assert blank_keyword.json()["total"] == 9
+    assert blank_keyword.json()["total"] == 10
 
     for bad in (
-        {"type": "short_answer"},
+        {"type": "essay"},
         {"page": 0},
         {"size": 51},
         {"keyword": "字" * 101},

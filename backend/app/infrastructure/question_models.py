@@ -33,7 +33,7 @@ class QuestionRecord(Base):
     __table_args__ = (
         CheckConstraint(
             "type IN ('single_choice','multiple_choice','judge',"
-            "'fill_blank','code_fill','short_answer')",
+            "'fill_blank','code_fill','short_answer','coding')",
             name="ck_questions_type",
         ),
         CheckConstraint(

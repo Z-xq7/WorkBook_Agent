@@ -82,11 +82,13 @@ def path_option(item, path: RecommendationPath):
 def test_mixed_question_quota_is_ten_questions_in_fixed_order() -> None:
     counts = dict(RECOMMENDATION_QUESTION_COUNTS)
     assert list(counts.items()) == [
-        ("single_choice", 4),
+        ("single_choice", 3),
         ("multiple_choice", 2),
-        ("judge", 2),
+        ("judge", 1),
         ("fill_blank", 1),
         ("code_fill", 1),
+        ("short_answer", 1),
+        ("coding", 1),
     ]
     assert sum(counts.values()) == 10
     assert RECOMMENDATION_QUESTION_TOTAL == 10
@@ -95,7 +97,7 @@ def test_mixed_question_quota_is_ten_questions_in_fixed_order() -> None:
     fresh = recommendation_question_counts()
     assert fresh == counts
     fresh["judge"] = 9
-    assert recommendation_question_counts()["judge"] == 2
+    assert recommendation_question_counts()["judge"] == 1
 
 
 def test_empty_dataset_returns_empty_tuple() -> None:

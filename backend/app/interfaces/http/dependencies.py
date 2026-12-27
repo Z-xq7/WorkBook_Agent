@@ -26,11 +26,13 @@ from app.application.question_feedback_service import QuestionFeedbackService
 from app.application.question_stats_service import QuestionStatsService
 from app.application.question_tutor_service import QuestionTutorService
 from app.application.recommendation_service import RecommendationService
+from app.application.reference_grade_service import ReferenceGradeService
 from app.application.review_service import ReviewService
 from app.application.user_settings_service import UserSettingsService
 from app.application.variant_task_service import VariantTaskService
 from app.application.workbook_service import WorkbookService
 from app.application.workbook_supplement_service import WorkbookSupplementService
+from app.application.wrong_review_service import WrongReviewService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
@@ -204,8 +206,15 @@ async def get_recommendation_service(
 async def get_exercise_query_service(
     request: Request,
 ) -> AsyncIterator[ExerciseQueryService]:
+    settings = request.app.state.settings
     async with request.app.state.session_factory() as session:
-        yield ExerciseQueryService(SqlAlchemyExerciseStore(session))
+        yield ExerciseQueryService(
+            SqlAlchemyExerciseStore(
+                session,
+                mastery_include_short_answer=settings.mastery_include_short_answer,
+                mastery_short_answer_weight=settings.mastery_short_answer_weight,
+            )
+        )
 
 
 async def get_workbook_service(
@@ -273,6 +282,21 @@ async def get_wrong_review_store(
 ) -> AsyncIterator[WrongReviewStore]:
     async with request.app.state.session_factory() as session:
         yield WrongReviewStore(session)
+
+
+async def get_wrong_review_service(
+    request: Request,
+) -> AsyncIterator[WrongReviewService]:
+    settings = request.app.state.settings
+    async with request.app.state.session_factory() as session:
+        yield WrongReviewService(
+            store=WrongReviewStore(session),
+            grader=ReferenceGradeService(
+                settings=settings,
+                sessions=request.app.state.session_factory,
+            ),
+            settings=settings,
+        )
 
 async def get_assistant_service(
     request: Request,

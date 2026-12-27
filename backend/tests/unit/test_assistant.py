@@ -45,6 +45,7 @@ from app.domain.assistant import (
 )
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.paper import PaperStrategy
+from app.domain.questions import QuestionType
 from app.domain.variant import VariantCause
 from app.infrastructure.deterministic_llm import DeterministicLlmProvider
 
@@ -160,7 +161,7 @@ def test_parse_tool_args_accepts_valid_payloads_and_normalizes_json() -> None:
         (ToolName.SEARCH_QUESTIONS, {"query": "循环", "limit": True}),
         (ToolName.SEARCH_QUESTIONS, {"query": "循环", "limit": 11}),
         (ToolName.SEARCH_QUESTIONS, {"query": "", "limit": 3}),
-        (ToolName.SEARCH_QUESTIONS, {"query": "循环", "question_type": "short_answer"}),
+        (ToolName.SEARCH_QUESTIONS, {"query": "循环", "question_type": "essay"}),
         (ToolName.EXPLAIN_QUESTION, {"question_id": "not-a-uuid"}),
         (ToolName.EXPLAIN_QUESTION, {"question_id": str(uuid4()), "focus": "x" * 201}),
         (ToolName.QUERY_LEARNING_STATE, {"sections": ["mastery", "mastery"]}),
@@ -170,7 +171,7 @@ def test_parse_tool_args_accepts_valid_payloads_and_normalizes_json() -> None:
         (ToolName.GENERATE_EXERCISE, {"subject_code": "python", "total_count": 21}),
         (
             ToolName.GENERATE_EXERCISE,
-            {"subject_code": "python", "question_types": ["short_answer"]},
+            {"subject_code": "python", "question_types": ["essay"]},
         ),
         (
             ToolName.GENERATE_EXERCISE,
@@ -231,6 +232,44 @@ def test_validate_tool_args_round_trips_stored_json_arguments() -> None:
     assert "question_id" in raised.value.message
     with pytest.raises(ToolArgsInvalid):
         validate_tool_args(QueryLearningStateArgs, {"sections": {"not": "list"}})
+
+
+def test_reference_question_types_are_supported_by_assistant_tools() -> None:
+    question_types = [
+        "single_choice",
+        "multiple_choice",
+        "judge",
+        "fill_blank",
+        "code_fill",
+        "short_answer",
+        "coding",
+    ]
+    exercise = validate_tool_args(
+        GenerateExerciseArgs,
+        {
+            "subject_code": "python",
+            "total_count": 7,
+            "question_types": question_types,
+        },
+    )
+    assert [item.value for item in exercise.question_types] == question_types
+    search = validate_tool_args(
+        SearchQuestionsArgs,
+        {"query": "循环", "question_type": "coding"},
+    )
+    assert search.question_type is QuestionType.CODING
+    assert validate_tool_args(
+        SearchQuestionsArgs,
+        {"query": "循环", "question_type": "short_answer"},
+    ).question_type is QuestionType.SHORT_ANSWER
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(
+            GenerateExerciseArgs,
+            {
+                "subject_code": "python",
+                "question_types": [*question_types, "single_choice"],
+            },
+        )
 
 
 def test_argument_models_validate_directly() -> None:
@@ -657,3 +696,45 @@ def test_tool_constants_are_stable() -> None:
     }
     assert ToolName.GENERATE_EXERCISE.value == "generate_exercise"
     assert datetime(2026, 12, 24, tzinfo=UTC).year == 2026
+
+
+def test_exercise_question_counts_omit_zero_counts_for_small_totals() -> None:
+    from app.domain.assistant import exercise_question_counts
+
+    assert exercise_question_counts(None, 5) == {
+        "single_choice": 1,
+        "multiple_choice": 1,
+        "judge": 1,
+        "fill_blank": 1,
+        "code_fill": 1,
+    }
+    assert exercise_question_counts(None, 6) == {
+        "single_choice": 1,
+        "multiple_choice": 1,
+        "judge": 1,
+        "fill_blank": 1,
+        "code_fill": 1,
+        "short_answer": 1,
+    }
+    assert exercise_question_counts(None, 7) == {
+        "single_choice": 1,
+        "multiple_choice": 1,
+        "judge": 1,
+        "fill_blank": 1,
+        "code_fill": 1,
+        "short_answer": 1,
+        "coding": 1,
+    }
+    assert exercise_question_counts(None, 10) == {
+        "single_choice": 2,
+        "multiple_choice": 2,
+        "judge": 2,
+        "fill_blank": 1,
+        "code_fill": 1,
+        "short_answer": 1,
+        "coding": 1,
+    }
+    assert exercise_question_counts([QuestionType.CODING], 5) == {"coding": 5}
+    assert exercise_question_counts(
+        [QuestionType.SHORT_ANSWER, QuestionType.CODING], 5
+    ) == {"short_answer": 3, "coding": 2}

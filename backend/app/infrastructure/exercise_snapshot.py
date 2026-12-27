@@ -7,15 +7,11 @@ from uuid import UUID
 
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.paper import CandidateSource
-from app.domain.questions import ChoiceOption, QuestionType
+from app.domain.questions import ALL_QUESTION_TYPES, ChoiceOption, QuestionType
 
 DEFAULT_DISCLAIMER = "AI 生成，仅供练习参考"
-OBJECTIVE_QUESTION_TYPES: tuple[str, ...] = (
-    QuestionType.SINGLE_CHOICE.value,
-    QuestionType.MULTIPLE_CHOICE.value,
-    QuestionType.JUDGE.value,
-    QuestionType.FILL_BLANK.value,
-    QuestionType.CODE_FILL.value,
+OBJECTIVE_QUESTION_TYPES: tuple[str, ...] = tuple(
+    question_type.value for question_type in ALL_QUESTION_TYPES
 )
 
 

@@ -40,15 +40,23 @@ export interface GenerationTaskCreated {
   queue_position: number | null;
 }
 
-export const OBJECTIVE_QUESTION_TYPES = [
+export const QUESTION_TYPES = [
   "single_choice",
   "multiple_choice",
   "judge",
   "fill_blank",
   "code_fill",
+  "short_answer",
+  "coding",
 ] as const;
 
-export type ObjectiveQuestionType = (typeof OBJECTIVE_QUESTION_TYPES)[number];
+export type QuestionTypeCode = (typeof QUESTION_TYPES)[number];
+
+// 保留旧名称供既有模块复用；当前已包含全部七种题型。
+export const OBJECTIVE_QUESTION_TYPES = QUESTION_TYPES;
+export type ObjectiveQuestionType = QuestionTypeCode;
+export const GENERATION_QUESTION_TYPES = QUESTION_TYPES;
+export type GenerationQuestionType = QuestionTypeCode;
 
 export const QUESTION_TYPE_LABELS: Record<string, string> = {
   single_choice: "单选题",
@@ -57,6 +65,7 @@ export const QUESTION_TYPE_LABELS: Record<string, string> = {
   fill_blank: "填空题",
   code_fill: "代码填空题",
   short_answer: "简答题",
+  coding: "代码编写题",
 };
 
 export interface CreateGenerationInput {

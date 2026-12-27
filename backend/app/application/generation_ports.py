@@ -25,7 +25,7 @@ class GenerationTypeNotSupported(Exception):
 
     def __init__(
         self,
-        message: str = "当前只支持单选、多选、判断、填空、代码填空五种客观题",
+        message: str = "当前只支持单选、多选、判断、填空、代码填空、简答、代码编写七种题型",
     ) -> None:
         super().__init__(message)
         self.message = message

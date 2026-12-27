@@ -1106,6 +1106,52 @@ async def test_generate_exercise_confirm_reject_and_idempotency(
 
 
 @pytest.mark.asyncio
+async def test_generate_exercise_small_total_omits_zero_count_types(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _, _, events = await send_message(
+        harness, conversation_id, "生成 5 道关于 for 循环的练习题"
+    )
+    assert status == 200
+    confirm_event = one_event(events, "confirm_card")
+    assert confirm_event["tool"] == "generate_exercise"
+    detail = confirm_event["detail"]
+    assert isinstance(detail, list)
+    detail_text = "\n".join(str(line) for line in detail)
+    assert "题量：5 题" in detail_text
+    assert "0 题" not in detail_text
+    assert "单选题 1 题" in detail_text and "代码填空 1 题" in detail_text
+    assert "简答题" not in detail_text
+    assert "代码编写题" not in detail_text
+
+    confirmed = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_event['tool_call_id']}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["status"] == "succeeded"
+    assert payload["card"]["item_count"] == 5
+    async with harness.sessions() as session:
+        task = await session.get(
+            GenerationTaskRecord, UUID(payload["card"]["task_id"])
+        )
+    assert task is not None
+    assert task.params["question_counts"] == {
+        "single_choice": 1,
+        "multiple_choice": 1,
+        "judge": 1,
+        "fill_blank": 1,
+        "code_fill": 1,
+    }
+
+
+@pytest.mark.asyncio
 async def test_build_workbook_confirm_exports_ongoing_workbook_exercise(
     assistant_api: AssistantHarness,
 ) -> None:

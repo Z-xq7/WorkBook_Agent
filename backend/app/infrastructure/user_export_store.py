@@ -16,7 +16,11 @@ from app.infrastructure.assistant_models import (
     AssistantMessageRecord,
     ToolCallRecord,
 )
-from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
+from app.infrastructure.attempt_models import (
+    AnswerDraftRecord,
+    AnswerRecord,
+    ReferenceGradeRecord,
+)
 from app.infrastructure.mastery_models import MasteryHistoryRecord, MasteryRecord
 from app.infrastructure.model_settings_models import UserModelSettingRecord
 from app.infrastructure.preset_models import PresetPaperAttemptRecord
@@ -199,10 +203,14 @@ class SqlAlchemyUserDataExportStore:
             AnswerDraftRecord, AnswerDraftRecord.user_id == user_id
         )
         answer_rows = await self._list(AnswerRecord, AnswerRecord.user_id == user_id)
+        reference_grade_rows = await self._list(
+            ReferenceGradeRecord, ReferenceGradeRecord.user_id == user_id
+        )
         return {
             "exercises": exercise_payload,
             "answer_drafts": [dump_record(row) for row in draft_rows],
             "answer_records": [dump_record(row) for row in answer_rows],
+            "reference_grades": [dump_record(row) for row in reference_grade_rows],
             "wrong_questions": [dump_record(row) for row in wrong_rows],
             "review_plans": [dump_record(row) for row in review_rows],
             "masteries": [dump_record(row) for row in mastery_rows],

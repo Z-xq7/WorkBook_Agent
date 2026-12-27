@@ -27,6 +27,8 @@ from app.application.exercise_ports import (
     ExerciseStateInvalid,
     ExerciseSubjectView,
     MasteryChangeView,
+    ReferenceGradeView,
+    ReferencePointResultView,
     SaveDraftCommand,
     SubmitExerciseCommand,
     SubmittedAnswerView,
@@ -37,8 +39,17 @@ from app.core.beijing_time import beijing_today
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.preset import attempt_correct_rate
-from app.domain.questions import ChoiceOption, QuestionType
-from app.infrastructure.attempt_models import AnswerDraftRecord, AnswerRecord
+from app.domain.questions import (
+    REFERENCE_QUESTION_TYPES,
+    ChoiceOption,
+    QuestionType,
+)
+from app.domain.reference_grade import AI_NOTICE, MAX_SCORE, PASS_SCORE
+from app.infrastructure.attempt_models import (
+    AnswerDraftRecord,
+    AnswerRecord,
+    ReferenceGradeRecord,
+)
 from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
 from app.infrastructure.generation_models import (
     GenerationTaskRecord,
@@ -57,8 +68,16 @@ from app.infrastructure.wrong_review_store import WrongReviewStore
 
 
 class SqlAlchemyExerciseStore:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        mastery_include_short_answer: bool = False,
+        mastery_short_answer_weight: float = 0.5,
+    ) -> None:
         self._session = session
+        self._mastery_include_short_answer = mastery_include_short_answer
+        self._mastery_short_answer_weight = mastery_short_answer_weight
 
     async def get_for_user(
         self,
@@ -385,8 +404,102 @@ class SqlAlchemyExerciseStore:
                     else draft.duration_ms if draft is not None else None
                 )
                 snapshot = item.snapshot
+                question_type = QuestionType(str(snapshot["type"]))
+                item.answer = answer.as_dict()
+                item.duration_ms = duration
+                if question_type in REFERENCE_QUESTION_TYPES:
+                    item.is_correct = False
+                    answer_record = AnswerRecord(
+                        id=uuid4(),
+                        user_id=command.user_id,
+                        question_id=item.question_id,
+                        exercise_item_id=item.id,
+                        answer=answer.as_dict(),
+                        is_correct=False,
+                        score=Decimal("0"),
+                        error_cause=None,
+                        difficulty=str(snapshot["difficulty"]),
+                        bloom_level=str(snapshot["bloom_level"]),
+                        attribution=None,
+                        is_review=False,
+                        duration_ms=duration,
+                        created_at=now,
+                    )
+                    self._session.add(answer_record)
+                    await self._session.flush()
+                    if (answer.text or "").strip():
+                        self._session.add(
+                            ReferenceGradeRecord(
+                                id=uuid4(),
+                                answer_record_id=answer_record.id,
+                                exercise_id=exercise.id,
+                                user_id=command.user_id,
+                                status="pending",
+                                attempts=0,
+                                points=[],
+                                created_at=now,
+                                updated_at=now,
+                            )
+                        )
+                        continue
+                    await wrong_review_store.record_wrong_answer(
+                        answer_record,
+                        item,
+                        beijing_today(),
+                    )
+                    point_ids = list(
+                        await self._session.scalars(
+                            select(
+                                QuestionKnowledgePointRecord.knowledge_point_id
+                            )
+                            .where(
+                                QuestionKnowledgePointRecord.question_id
+                                == item.question_id
+                            )
+                            .order_by(
+                                QuestionKnowledgePointRecord.knowledge_point_id
+                            )
+                        )
+                    )
+                    if not point_ids:
+                        raise ExerciseInvalidAnswer(
+                            "题目缺少关联知识点，无法更新掌握度"
+                        )
+                    if self._mastery_include_short_answer:
+                        for point_id in point_ids:
+                            await mastery_store.apply_answer(
+                                answer_record,
+                                point_id,
+                                question_type,
+                                Difficulty(str(snapshot["difficulty"])),
+                                weight=self._mastery_short_answer_weight,
+                            )
+                    primary_point_id = await self._session.scalar(
+                        select(
+                            QuestionKnowledgePointRecord.knowledge_point_id
+                        ).where(
+                            QuestionKnowledgePointRecord.question_id
+                            == item.question_id,
+                            QuestionKnowledgePointRecord.is_primary.is_(True),
+                        )
+                    )
+                    if primary_point_id is None:
+                        answer_record.attribution = insufficient_attribution(
+                            current_kp_id=UUID(int=0),
+                            bloom_level=answer_record.bloom_level,
+                            computed_at=now,
+                        )
+                    else:
+                        answer_record.attribution = (
+                            await attribution_service.diagnose(
+                                user_id=command.user_id,
+                                current_kp_id=primary_point_id,
+                                bloom_level=answer_record.bloom_level,
+                            )
+                        )
+                    continue
                 grade = grade_question(
-                    QuestionType(str(snapshot["type"])),
+                    question_type,
                     {"options": snapshot.get("options", [])},
                     _snapshot_answer(snapshot),
                     SubmittedAnswer(
@@ -398,9 +511,7 @@ class SqlAlchemyExerciseStore:
                     GradingPolicy(),
                 )
                 correct += int(grade.is_correct)
-                item.answer = answer.as_dict()
                 item.is_correct = grade.is_correct
-                item.duration_ms = duration
                 answer_record = AnswerRecord(
                     id=uuid4(),
                     user_id=command.user_id,
@@ -562,18 +673,32 @@ class SqlAlchemyExerciseStore:
                 )
             )
         }
+        grades = {
+            row.answer_record_id: row
+            for row in await self._session.scalars(
+                select(ReferenceGradeRecord).where(
+                    ReferenceGradeRecord.exercise_id == exercise.id
+                )
+            )
+        }
         result_items: list[ExerciseResultItemView] = []
         for item in items:
             record = records.get(item.id)
             if record is None:
                 raise ExerciseNotSubmitted
             snapshot = item.snapshot
+            question_type = QuestionType(str(snapshot["type"]))
+            reference_grade = (
+                _reference_grade_view(record, grades.get(record.id))
+                if question_type in REFERENCE_QUESTION_TYPES
+                else None
+            )
             result_items.append(
                 ExerciseResultItemView(
                     item_id=item.id,
                     question_id=item.question_id,
                     seq=item.seq,
-                    type=QuestionType(str(snapshot["type"])),
+                    type=question_type,
                     stem=str(snapshot["stem"]),
                     options=tuple(
                         ChoiceOption.model_validate(value)
@@ -587,9 +712,16 @@ class SqlAlchemyExerciseStore:
                     error_cause_hint=str(snapshot.get("error_cause_hint", "")),
                     duration_ms=record.duration_ms,
                     attribution=record.attribution,
+                    reference_grade=reference_grade,
                 )
             )
         assert exercise.submitted_at is not None
+        reference_pending = sum(
+            1 for grade in grades.values() if grade.status in {"pending", "running"}
+        )
+        reference_failed = sum(
+            1 for grade in grades.values() if grade.status == "failed"
+        )
         return ExerciseResultView(
             exercise_id=exercise.id,
             subject=ExerciseSubjectView(subject.id, subject.code, subject.name),
@@ -599,7 +731,54 @@ class SqlAlchemyExerciseStore:
             submitted_at=exercise.submitted_at,
             items=tuple(result_items),
             mastery_changes=await self._mastery_changes(tuple(records.values())),
+            reference_pending=reference_pending,
+            reference_failed=reference_failed,
         )
+
+    async def retry_reference_grades(
+        self, exercise_id: UUID, user_id: UUID
+    ) -> tuple[int, int, int]:
+        async with self._session.begin():
+            exercise = await self._owned_locked(exercise_id, user_id)
+            if exercise.status != "submitted":
+                raise ExerciseNotSubmitted
+            rows = list(
+                await self._session.scalars(
+                    select(ReferenceGradeRecord)
+                    .where(
+                        ReferenceGradeRecord.exercise_id == exercise.id,
+                        ReferenceGradeRecord.status == "failed",
+                    )
+                    .with_for_update()
+                )
+            )
+            now = datetime.now(UTC)
+            for row in rows:
+                row.status = "pending"
+                row.attempts = 0
+                row.error_message = None
+                row.worker_id = None
+                row.claimed_at = None
+                row.completed_at = None
+                row.updated_at = now
+            await self._session.flush()
+            pending = await self._session.scalar(
+                select(func.count())
+                .select_from(ReferenceGradeRecord)
+                .where(
+                    ReferenceGradeRecord.exercise_id == exercise.id,
+                    ReferenceGradeRecord.status.in_(("pending", "running")),
+                )
+            )
+            failed = await self._session.scalar(
+                select(func.count())
+                .select_from(ReferenceGradeRecord)
+                .where(
+                    ReferenceGradeRecord.exercise_id == exercise.id,
+                    ReferenceGradeRecord.status == "failed",
+                )
+            )
+            return len(rows), int(pending or 0), int(failed or 0)
 
     async def _mastery_changes(
         self,
@@ -692,6 +871,88 @@ def _map_item(
         ),
         blank_count=_blank_count(snapshot),
         paper_source=paper_source,
+    )
+
+
+def _reference_grade_view(
+    record: AnswerRecord,
+    grade: ReferenceGradeRecord | None,
+) -> ReferenceGradeView:
+    answer = record.answer if isinstance(record.answer, dict) else {}
+    raw_text = answer.get("text")
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        return ReferenceGradeView(
+            status="unanswered",
+            score=None,
+            max_score=MAX_SCORE,
+            pass_score=PASS_SCORE,
+            points=(),
+            reason=None,
+            error=None,
+            ai_notice=AI_NOTICE,
+        )
+    if grade is None:
+        return ReferenceGradeView(
+            status="pending",
+            score=None,
+            max_score=MAX_SCORE,
+            pass_score=PASS_SCORE,
+            points=(),
+            reason=None,
+            error=None,
+            ai_notice=AI_NOTICE,
+        )
+    if grade.status == "completed":
+        points: list[ReferencePointResultView] = []
+        for raw in grade.points if isinstance(grade.points, list) else []:
+            if not isinstance(raw, dict):
+                continue
+            text = raw.get("text")
+            hit = raw.get("hit")
+            similarity = raw.get("similarity")
+            if (
+                isinstance(text, str)
+                and isinstance(hit, bool)
+                and isinstance(similarity, (int, float))
+                and not isinstance(similarity, bool)
+            ):
+                points.append(
+                    ReferencePointResultView(
+                        text=text,
+                        hit=hit,
+                        similarity=float(similarity),
+                    )
+                )
+        return ReferenceGradeView(
+            status="completed",
+            score=grade.score,
+            max_score=MAX_SCORE,
+            pass_score=PASS_SCORE,
+            points=tuple(points),
+            reason=grade.reason,
+            error=None,
+            ai_notice=AI_NOTICE,
+        )
+    if grade.status == "failed":
+        return ReferenceGradeView(
+            status="failed",
+            score=None,
+            max_score=MAX_SCORE,
+            pass_score=PASS_SCORE,
+            points=(),
+            reason=None,
+            error=grade.error_message or "AI 参考评分暂时不可用，请稍后重试",
+            ai_notice=AI_NOTICE,
+        )
+    return ReferenceGradeView(
+        status="pending",
+        score=None,
+        max_score=MAX_SCORE,
+        pass_score=PASS_SCORE,
+        points=(),
+        reason=None,
+        error=None,
+        ai_notice=AI_NOTICE,
     )
 
 

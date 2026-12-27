@@ -17,10 +17,27 @@ export type ReviewStatus =
   | "discarded";
 export type ReviewVisibility = "private" | "public";
 
+export type ReviewQuestionType =
+  | "single_choice"
+  | "multiple_choice"
+  | "judge"
+  | "fill_blank"
+  | "code_fill"
+  | "short_answer"
+  | "coding";
+
+export interface ReviewQuestionAnswer {
+  correct_keys?: string[];
+  blank_answers?: string[][];
+  judge_value?: boolean | null;
+  reference_points?: string[];
+  reference_answer?: string;
+}
+
 export interface ReviewPatch {
   stem: string;
   options: { key: string; text: string }[];
-  answer: { correct_keys: string[] };
+  answer: ReviewQuestionAnswer;
   analysis: string;
   error_cause_hint: string;
   difficulty: Difficulty;
@@ -30,10 +47,10 @@ export interface ReviewPatch {
 
 export interface ReviewQuestion {
   id: string;
-  type: "single_choice";
+  type: ReviewQuestionType;
   stem: string;
   options: { key: string; text: string }[];
-  answer: { correct_keys: string[] };
+  answer: ReviewQuestionAnswer;
   analysis: string;
   error_cause_hint: string;
   difficulty: Difficulty;

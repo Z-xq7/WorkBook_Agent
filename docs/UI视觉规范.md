@@ -138,12 +138,14 @@
 - 顶部进度条 `.exercise-progress-strip`：左侧“课程 · 真实来源类型”（智能生成练习 / 错题变式 / 错题复习 / 预置练习册 / 薄弱点专项 / 自动组卷）、中间“第 N 题 / 共 M 题”+ 渐变进度条、右侧累计计时器（mm:ss，按草稿已记录的各题用时与当前题用时汇总，刷新后保持，非进行中状态不启动，每秒更新，卸载清理）。
 - 桌面两栏：左侧题目卡（题号、题型/考点、`QuestionStem` 题干、选项 2×2 网格 + 圆形字母徽章、填空/代码作答区、上一题/下一题/交卷/放弃练习）；右侧答题卡（题号格与图例、已答/疑难计数）+ “本题提示”（`QuestionTutor`，保留“题内提示与追问”文案）+ “题目反馈”。
 - 窄屏单列时题目卡在前，答题卡/提示/反馈在后；代码题干沿用深色代码块样式；补题横幅 `.workbook-gap-banner` 保留全部状态与按钮。
+- 简答题/代码编写题作答区为 `.exercise-subjective` 字段集：简答题多行文本 `.exercise-text-answer`、代码编写题等宽深色多行编辑区 `.exercise-code-editor`（`aria-label="简答题作答"` / `"代码编写题作答"`，`spellcheck="false"`）；下方固定提示“提交后由 AI 给出参考评分，非教师评分。”或“代码编写题不执行代码，提交后由 AI 参考评分（非教师评分）。”；答题卡已答判定包含去空白后非空的 `text`。
 
 ### 练习报告
 
 - 整页结构与概念稿对齐：
   - 顶部 `.result-hero`：正确率大环 + 答对 / 答错 / 累计用时三统计卡（真实数据），右侧导出格式卡（Word/PDF 复选与“导出练习册”，以及“再练一组”），导出仍在首屏可直接操作。
   - 下方两栏：左栏“本次掌握度变化”（进度条与增量）与“逐题解析”卡片（compact 题干、你的答案/正确答案胶囊、`<details>查看完整解析</details>` 内包选项、解析、错因与归因面板）；每道题卡片底部固定可见 `.result-item__tools`，放置 `QuestionTutor` 与 `QuestionFeedback`（折叠面板互不遮挡，不放入 `<details>` 内，保证答题后可直接追问与提交反馈）。右栏“下一步建议”（查看学情报告等）与按 `error_cause_hint` 真实统计的“错因分布”条形图（无数据则不显示图表）。
+- 参考评分题：存在待评分/失败/轮询提示时显示 `.reference-progress-card`（待评分与失败数、重试与刷新按钮、`role="status"/"alert"`）；正确率环与统计按“已评分题数 = 总题数 − 待评分 − 失败”计算；逐题头按状态显示“AI 参考评分中/参考评分失败/未作答/AI 参考评分 X / 5”，完成时附“参考达标（≥3 分）/参考待加强（<3 分）”；作答文本用 `.result-item__answers--reference` 双栏块（≤720px 单列），代码用 `pre.result-code-block`，参考要点用 `.reference-point-list` 标注命中/未命中与 3 位相似度；`.reference-grade-detail` 固定显示“AI 参考评分，非教师评分；代码编写题不执行代码。”、参考评分/理由、失败重试按钮；未作答显示“未作答，未生成 AI 参考评分。”且不计入待评分。
 - 加载失败保留 `.result-error-card`（409/404/业务/网络错误分类 + 返回与重试）；保留 `h1`“作答结果”、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle` 等测试依赖。
 
 ### 练习记录
@@ -155,6 +157,7 @@
 
 - 头部：`h1`“错题复习” + 副标题“按复习计划回看错题，把每一道错题真正弄懂。”
 - 顶部横向概览条：左侧说明 + 今日待复习与错题本记录两指标 + 右侧“开始今日复习（N 题）→”主按钮；下方保留“错题本 / 今日复习”Tab、筛选区（搜索、错题状态、错因、收藏、日期区间、筛选/重置）、错题卡片与全部既有操作（收藏、移除、变式、归因等）。
+- 错题复习中的简答题/代码编写题复用 `.exercise-subjective.wrong-review-subjective` 作答区，提交按钮评分中显示“AI 参考评分中…”；结果区显示“AI 参考评分 X / 5”、AI 标注、评分理由、要点命中列表与参考答案/参考代码（`pre.result-code-block` / `.reference-answer-text`），`mastery_changes` 为空时隐藏掌握度区域；错题卡 `details` 内对参考评分题显示“参考要点：…；参考答案：…”。
 - 空态使用 `icon="check"` 的 `EmptyState`，不展示无效工具按钮。
 
 ### 学情报告
@@ -204,7 +207,8 @@
 ### 题目审核
 
 - 两栏 `.review-layout`（桌面 `minmax(0, 1fr) 360px` 左右布局，≤1100px 单列）：左侧队列卡（Tab、筛选、批量条、`.review-table` 表格），右侧常驻 `.review-detail` 详情卡（sticky 贴合视口，未选中时 `.review-detail--empty` 占位；`ReviewDetailDrawer` 仍渲染在右栏）。
-- 表格保留 `.review-table tbody tr` 与全部 `[data-action]` 操作；模型列隐藏视觉列但保留数据/测试语义；题目单元格首行以 `.review-inline-tags` 随行展示题型（单选/多选/判断/填空/代码填空/简答）与难度（基础/提高/进阶）标签，再显示题干与待处理反馈标签；保留批量条与键盘快捷键。
+- 表格保留 `.review-table tbody tr` 与全部 `[data-action]` 操作；模型列隐藏视觉列但保留数据/测试语义；题目单元格首行以 `.review-inline-tags` 随行展示题型（单选/多选/判断/填空/代码填空/简答/代码编写）与难度（基础/提高/进阶）标签，再显示题干与待处理反馈标签；保留批量条与键盘快捷键。
+- 题型筛选补齐七种；详情抽屉对简答题/代码编写题显示“参考要点”只读列表与“参考答案”/“参考代码”（`pre.result-code-block`），不显示“正确答案”；编辑弹窗对参考评分题隐藏选项与正确答案下拉，改为“参考要点（每行一条，3–5 条）”与“参考答案/参考代码”文本域（代码编写题用 `.review-code-textarea`）。
 - 概念稿的四颗队列 Tab 与分页受后端队列结构限制未新增，保持现有“待公共化 / 复核池”队列语义。
 
 ### 题库统计
@@ -223,6 +227,7 @@
 - 头部：`h1`“预置卷编排”（新建 / 编辑同标题），副标题说明草稿与校验后上架。
 - 主体两栏（≥1101px）：左列卷面配置表单；右列上方“已选题目”卡片与“最近一次校验结果”，下方跨两列展示“从共享题库选题”候选卡；通过 `.preset-editor__main { display: contents }` 实现不改动既有表单状态逻辑的重排，≤1100px 回落单列。
 - 操作区 `.preset-editor__actionbar` 为文档流内静态底栏（`position: static`，不再吸底遮挡内容），保留 `form="preset-editor-form"`、`.preset-editor__actions button[type=submit]`、“保存草稿 / 校验并更新”等全部按钮与文案。
+- 题型选择与候选筛选补齐七种题型；已选题目、候选题、预置卷详情题目列表与自动组卷预览/候选题中，简答题与代码编写题在题型标签后追加 `AI 参考评分` 提示标签（`.tag.amber`）。
 
 ### 补充页面
 
@@ -244,5 +249,5 @@
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线：Vitest 71 个文件 / 448 项、Playwright Chromium E2E 22 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail` 等）与隐藏兼容控件需保留。
+5. 当前回归基线：Vitest 73 个文件 / 480 项、Playwright Chromium E2E 24 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

@@ -74,6 +74,8 @@ class DeterministicLlmProvider:
             text = self._explain_result(joined, digest)
         elif feature in {"tutor_hint", "tutor_explain", "tutor_ask"}:
             text = self._tutor_result(feature, joined, digest)
+        elif feature == "reference_grade":
+            text = self._reference_grade_result(joined)
         elif feature in {"generate", "variant"}:
             text = self._generation_json(fields, digest)
         elif feature == "selfcheck":
@@ -156,6 +158,23 @@ class DeterministicLlmProvider:
             "追问提示：围绕你的问题，建议先回到题干条件与涉及考点，"
             "按步骤自行核对每个选项或空格是否满足约束；这里只给思路提示，"
             f"不直接给出答案（追问摘要 {digest[:6]}）。"
+        )
+
+    @staticmethod
+    def _reference_grade_result(joined: str) -> str:
+        answer = DeterministicLlmProvider._section(
+            joined, "【学生作答】", "【输出要求】"
+        )
+        if not answer or any(keyword in answer for keyword in ("不知道", "不会")):
+            score = 2
+            reason = "作答未覆盖主要参考要点，建议对照参考要点补充完整。"
+        else:
+            score = 4
+            reason = "作答覆盖了主要参考要点，表述基本准确。"
+        return json.dumps(
+            {"score": score, "reason": reason},
+            ensure_ascii=False,
+            sort_keys=True,
         )
 
     @staticmethod
@@ -332,6 +351,17 @@ class DeterministicLlmProvider:
                 f"代码填空（第 {question_index} 题，{digest[:32]}）："
                 f"补全程序片段，空格____处应填写____，以实现 {primary}。"
             )
+        elif question_type == "short_answer":
+            stem = (
+                f"简答题（第 {question_index} 题，{digest[:32]}）："
+                f"请简述 {primary} 的核心规则与适用条件。"
+            )
+        elif question_type == "coding":
+            stem = (
+                f"代码编写题（第 {question_index} 题，{digest[:32]}）："
+                f"请编写函数实现 {primary} 的要求。\n"
+                "```python\ndef solve(nums):\n    ...\n```"
+            )
         else:
             stem = (
                 f"单选题（第 {question_index} 题，{digest[:32]}）："
@@ -369,6 +399,28 @@ class DeterministicLlmProvider:
             base["options"] = []
             base["answer"] = {
                 "blank_answers": [[first_value], [second_value]],
+            }
+        elif question_type == "short_answer":
+            base["options"] = []
+            base["answer"] = {
+                "reference_points": [
+                    f"说明 {primary} 的核心概念",
+                    "给出关键步骤或规则",
+                    "指出适用条件与常见误区",
+                ],
+                "reference_answer": (
+                    f"{primary} 的核心规则是先明确概念与条件，再按步骤执行并检查边界。"
+                ),
+            }
+        elif question_type == "coding":
+            base["options"] = []
+            base["answer"] = {
+                "reference_points": [
+                    "思路正确，满足题目要求",
+                    "正确处理空输入与边界情况",
+                    "时间复杂度合理",
+                ],
+                "reference_answer": "def solve(nums):\n    return sum(nums)",
             }
         else:
             base["options"] = [

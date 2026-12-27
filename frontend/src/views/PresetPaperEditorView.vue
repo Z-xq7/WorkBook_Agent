@@ -1252,6 +1252,12 @@ onMounted(() => {
                     <span v-if="item.type" class="tag">
                       {{ QUESTION_TYPE_LABELS[item.type] ?? item.type }}
                     </span>
+                    <span
+                      v-if="item.type === 'short_answer' || item.type === 'coding'"
+                      class="tag amber"
+                    >
+                      AI 参考评分
+                    </span>
                     <span v-if="item.difficulty" class="tag">
                       {{ PRESET_DIFFICULTY_LABELS[item.difficulty] ?? item.difficulty }}
                     </span>
@@ -1546,6 +1552,12 @@ onMounted(() => {
                   <div class="preset-item__tags">
                     <span class="tag">
                       {{ QUESTION_TYPE_LABELS[candidate.type] ?? candidate.type }}
+                    </span>
+                    <span
+                      v-if="candidate.type === 'short_answer' || candidate.type === 'coding'"
+                      class="tag amber"
+                    >
+                      AI 参考评分
                     </span>
                     <span class="tag">
                       {{ PRESET_DIFFICULTY_LABELS[candidate.difficulty] ?? candidate.difficulty }}

@@ -167,3 +167,53 @@ describe("review detail drawer feedback section", () => {
     expect(failed.emitted("retry-feedbacks")).toHaveLength(1);
   });
 });
+
+describe("review detail drawer reference questions", () => {
+  it("shows reference points and code for coding questions", () => {
+    const wrapper = mount(ReviewDetailDrawer, {
+      props: {
+        question: {
+          ...reviewQuestion,
+          type: "coding",
+          options: [],
+          answer: {
+            reference_points: ["接收列表参数", "筛选偶数", "返回累加和"],
+            reference_answer: "def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)",
+          },
+        },
+        queue: "pending",
+        mutating: false,
+        error: "",
+        notice: "",
+      },
+    });
+    expect(wrapper.text()).toContain("参考要点");
+    expect(wrapper.text()).toContain("参考代码");
+    expect(wrapper.text()).not.toContain("正确答案");
+    expect(wrapper.findAll(".reference-point-list li")).toHaveLength(3);
+    expect(wrapper.find("pre.result-code-block").text()).toContain("def sum_even(nums):");
+  });
+
+  it("shows reference answer label for short answer questions", () => {
+    const wrapper = mount(ReviewDetailDrawer, {
+      props: {
+        question: {
+          ...reviewQuestion,
+          type: "short_answer",
+          options: [],
+          answer: {
+            reference_points: ["要点一", "要点二", "要点三"],
+            reference_answer: "break 结束整个循环。",
+          },
+        },
+        queue: "pending",
+        mutating: false,
+        error: "",
+        notice: "",
+      },
+    });
+    expect(wrapper.text()).toContain("参考答案");
+    expect(wrapper.find(".reference-answer-text").text()).toBe("break 结束整个循环。");
+    expect(wrapper.text()).not.toContain("正确答案");
+  });
+});

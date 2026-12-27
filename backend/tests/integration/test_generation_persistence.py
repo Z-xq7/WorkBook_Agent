@@ -395,9 +395,9 @@ async def test_create_task_rejects_unsupported_type_count_scope_and_model(
         store = SqlAlchemyGenerationTaskStore(session)
         for index, counts in enumerate(
             (
-                {QuestionType.SHORT_ANSWER.value: 5},
+                {"essay": 5},
                 {"unknown_type": 5},
-                {QuestionType.SINGLE_CHOICE.value: 5, "short_answer": 1},
+                {QuestionType.SINGLE_CHOICE.value: 5, "essay": 1},
             )
         ):
             with pytest.raises(GenerationTypeNotSupported):

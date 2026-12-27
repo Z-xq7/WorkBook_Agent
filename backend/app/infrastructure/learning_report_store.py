@@ -26,9 +26,10 @@ from app.domain.learning_report import (
     compute_digestion,
     ratio,
 )
-from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
 from app.infrastructure.knowledge_models import SubjectRecord
 from app.infrastructure.question_models import ExerciseItemRecord, QuestionRecord
+from app.infrastructure.scored_answers import scored_answer_filter
 from app.infrastructure.wrong_review_models import WrongQuestionRecord
 
 
@@ -43,6 +44,12 @@ def _as_date(value: object) -> date:
 class SqlAlchemyLearningReportStore(LearningReportStore):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    @staticmethod
+    def _scored_answer_filter() -> ColumnElement[bool]:
+        """参考评分题仅在完成评分或空作答时计入学习报告。"""
+
+        return scored_answer_filter()
 
     async def report(
         self,
@@ -119,7 +126,15 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
                 )
                 .select_from(AnswerRecord)
                 .join(QuestionRecord, QuestionRecord.id == AnswerRecord.question_id)
-                .where(AnswerRecord.user_id == user_id, *subject_filter)
+                .outerjoin(
+                    ReferenceGradeRecord,
+                    ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+                )
+                .where(
+                    AnswerRecord.user_id == user_id,
+                    *subject_filter,
+                    self._scored_answer_filter(),
+                )
             )
         ).one()
         return int(row[0]), int(row[1]), int(row[2])
@@ -140,11 +155,16 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
             )
             .select_from(AnswerRecord)
             .join(QuestionRecord, QuestionRecord.id == AnswerRecord.question_id)
+            .outerjoin(
+                ReferenceGradeRecord,
+                ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+            )
             .where(
                 AnswerRecord.user_id == user_id,
                 AnswerRecord.created_at >= window_start_at,
                 AnswerRecord.created_at < window_end_at,
                 *subject_filter,
+                self._scored_answer_filter(),
             )
             .group_by(day_expr)
         )
@@ -190,7 +210,15 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
                 ExerciseItemRecord,
                 ExerciseItemRecord.id == AnswerRecord.exercise_item_id,
             )
-            .where(AnswerRecord.user_id == user_id, *subject_filter)
+            .outerjoin(
+                ReferenceGradeRecord,
+                ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+            )
+            .where(
+                AnswerRecord.user_id == user_id,
+                *subject_filter,
+                self._scored_answer_filter(),
+            )
             .group_by(tier_expr)
         )
         return {

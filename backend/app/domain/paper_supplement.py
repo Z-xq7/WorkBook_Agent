@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from app.domain.knowledge import BloomLevel, Difficulty
-from app.domain.questions import QuestionType
+from app.domain.questions import ALL_QUESTION_TYPES, QuestionType
 
 SUPPLEMENT_BLOOM_LEVELS: tuple[BloomLevel, ...] = (
     BloomLevel.REMEMBER,
@@ -21,13 +21,7 @@ SUPPLEMENT_BLOOM_LEVELS: tuple[BloomLevel, ...] = (
     BloomLevel.ANALYZE,
 )
 
-QUESTION_TYPE_CYCLE: tuple[QuestionType, ...] = (
-    QuestionType.SINGLE_CHOICE,
-    QuestionType.MULTIPLE_CHOICE,
-    QuestionType.JUDGE,
-    QuestionType.FILL_BLANK,
-    QuestionType.CODE_FILL,
-)
+QUESTION_TYPE_CYCLE: tuple[QuestionType, ...] = ALL_QUESTION_TYPES
 
 _DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
     Difficulty.BASIC,

@@ -43,6 +43,7 @@ from app.application.variant_ports import (
 from app.domain.generation import TaskStage, TaskStatus, TaskStepStatus, TaskType
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import (
+    ALL_QUESTION_TYPES,
     GeneratedQuestion,
     QuestionType,
     normalize_question_stem,
@@ -101,13 +102,7 @@ class _TaskDraft:
     global_limit: int
 
 
-_OBJECTIVE_QUESTION_TYPES: tuple[QuestionType, ...] = (
-    QuestionType.SINGLE_CHOICE,
-    QuestionType.MULTIPLE_CHOICE,
-    QuestionType.JUDGE,
-    QuestionType.FILL_BLANK,
-    QuestionType.CODE_FILL,
-)
+_OBJECTIVE_QUESTION_TYPES: tuple[QuestionType, ...] = ALL_QUESTION_TYPES
 
 
 def _supplement_exercise_id(params: object) -> UUID | None:

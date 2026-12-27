@@ -135,13 +135,14 @@ def _question(
             "judge_value": True,
             "reference_points": [],
         }
-    elif question_type == "short_answer":
+    elif question_type in {"short_answer", "coding"}:
         options = []
         answer = {
             "correct_keys": [],
             "blank_answers": [],
             "judge_value": None,
             "reference_points": ["要点一", "要点二", "要点三"],
+            "reference_answer": "参考答案内容",
         }
     else:
         options = [
@@ -1050,7 +1051,7 @@ async def test_admin_create_defaults_and_validation_errors(
             "title": "题型卷非法题型",
             "subject_id": str(scope.subject),
             "kind": "type_drill",
-            "question_type": "short_answer",
+            "question_type": "essay",
         },
         {
             "title": "题型卷缺题型",
@@ -1074,7 +1075,12 @@ async def test_admin_create_defaults_and_validation_errors(
         assert response.json()["code"] == "PRESET_PAPER_SCOPE_INVALID"
 
     missing_id = uuid4()
-    invalid_ids = [missing_id, h.q("other_00"), h.q("short_00"), h.q("deleted_00")]
+    invalid_ids = [
+        missing_id,
+        h.q("other_00"),
+        h.q("inactive_subject_00"),
+        h.q("deleted_00"),
+    ]
     response = await h.client.post(
         "/api/v1/admin/preset-papers",
         headers=h.admin_auth,
@@ -2390,8 +2396,8 @@ async def test_hybrid_append_excludes_recent_and_duplicates_and_respects_scope(
     hybrid_body = hybrid.json()
     assert hybrid_body["mode"] == "hybrid"
     assert hybrid_body["append_requested"] == 5
-    assert hybrid_body["appended_count"] == 1
-    assert hybrid_body["item_count"] == 6
+    assert hybrid_body["appended_count"] == 2
+    assert hybrid_body["item_count"] == 7
     exercise_id = hybrid_body["exercise_id"]
 
     async with h.app.state.session_factory() as session:
@@ -2402,13 +2408,24 @@ async def test_hybrid_append_excludes_recent_and_duplicates_and_respects_scope(
                 .order_by(ExerciseItemRecord.seq)
             )
         )
-        assert [row.seq for row in rows] == [1, 2, 3, 4, 5, 6]
+        assert [row.seq for row in rows] == [1, 2, 3, 4, 5, 6, 7]
         assert [row.question_id for row in rows[:5]] == _basic_ids(h, 0, 5)
-        assert rows[5].question_id == available_judge
+        assert {row.question_id for row in rows[5:]} == {
+            available_judge,
+            h.q("short_00"),
+        }
         assert all(
             row.snapshot["paper_source"] == "preset" for row in rows[:5]
         )
-        assert rows[5].snapshot["paper_source"] == "personal_weak"
+        assert all(
+            row.snapshot["paper_source"] == "personal_weak"
+            for row in rows[5:]
+        )
+        short_row = next(
+            row for row in rows[5:] if row.question_id == h.q("short_00")
+        )
+        assert short_row.snapshot["type"] == "short_answer"
+        assert short_row.snapshot["answer"]["reference_answer"] == "参考答案内容"
         selected_ids = {row.question_id for row in rows}
         assert selected_ids.isdisjoint(set(recent_ids))
         assert hash_duplicate not in selected_ids
@@ -2418,8 +2435,8 @@ async def test_hybrid_append_excludes_recent_and_duplicates_and_respects_scope(
         params = exercise.params_snapshot
         assert params["mode"] == "hybrid"
         assert params["append_requested"] == 5
-        assert params["appended_count"] == 1
-        assert params["source_counts"] == {"preset": 5, "personal_weak": 1}
+        assert params["appended_count"] == 2
+        assert params["source_counts"] == {"preset": 5, "personal_weak": 2}
         assert [entry["source"] for entry in params["item_sources"]] == [
             "preset",
             "preset",
@@ -2427,13 +2444,14 @@ async def test_hybrid_append_excludes_recent_and_duplicates_and_respects_scope(
             "preset",
             "preset",
             "personal_weak",
+            "personal_weak",
         ]
     attempts = await _attempt_rows(h)
     assert attempts[0].mode == "hybrid"
     assert attempts[0].append_requested == 5
-    assert attempts[0].appended_count == 1
-    assert attempts[0].item_count == 6
-    assert attempts[0].source_counts == {"preset": 5, "personal_weak": 1}
+    assert attempts[0].appended_count == 2
+    assert attempts[0].item_count == 7
+    assert attempts[0].source_counts == {"preset": 5, "personal_weak": 2}
 
     pure = await _start(
         h,
@@ -2574,7 +2592,7 @@ async def test_validity_repair_replacement_and_revision(
     assert new_question_id != suspended
     allowed_replacements = set(_basic_ids(h, 5, 7)) | {
         h.q(f"loops_judge_{index:02d}") for index in range(3)
-    }
+    } | {h.q("short_00")}
     assert new_question_id in allowed_replacements
     assert detail_items[0]["knowledge_point_code"] == "loop-basic"
     assert detail_items[0]["difficulty"] == "basic"
@@ -2885,7 +2903,7 @@ async def test_start_repairs_before_creating_exercise(
         assert rows[0].question_id != suspended
         allowed_replacements = set(_basic_ids(h, 5, 7)) | {
             h.q(f"loops_judge_{index:02d}") for index in range(3)
-        }
+        } | {h.q("short_00")}
         assert rows[0].question_id in allowed_replacements
     attempts = await _attempt_rows(h)
     assert attempts[0].replaced_count == 1
@@ -2907,12 +2925,12 @@ async def test_admin_questions_filters_exclusions_and_order(
     )
     assert default.status_code == 200, default.text
     body = default.json()
-    assert body["total"] == 41
+    assert body["total"] == 42
     question_ids = {item["question_id"] for item in body["items"]}
     assert str(h.q("private_00")) not in question_ids
     assert str(h.q("suspended_00")) not in question_ids
     assert str(h.q("deleted_00")) not in question_ids
-    assert str(h.q("short_00")) not in question_ids
+    assert str(h.q("short_00")) in question_ids
     assert str(h.q("inactive_00")) not in question_ids
     assert str(h.q("other_00")) not in question_ids
     assert str(h.q("nested_dual")) in question_ids
@@ -2975,7 +2993,7 @@ async def test_admin_questions_filters_exclusions_and_order(
         str(h.q(f"loops_mid_{index:02d}")) for index in range(5)
     } | {
         str(h.q(f"loops_judge_{index:02d}")) for index in range(3)
-    } | {str(h.q("nested_dual"))}
+    } | {str(h.q("nested_dual")), str(h.q("short_00"))}
     assert any_ids == expected_any
 
     by_type = await h.client.get(
@@ -2991,7 +3009,7 @@ async def test_admin_questions_filters_exclusions_and_order(
         item["question_id"] for item in by_type.json()["items"]
     } == {str(h.q(f"loops_judge_{index:02d}")) for index in range(3)}
 
-    for invalid_type in ("short_answer", "bogus"):
+    for invalid_type in ("essay", "bogus"):
         bad_type = await h.client.get(
             "/api/v1/admin/questions",
             headers=h.admin_auth,
@@ -3042,7 +3060,7 @@ async def test_admin_questions_filters_exclusions_and_order(
         params={"subject_id": str(scope.subject), "page": 2, "size": 5},
     )
     paged_body = paged.json()
-    assert paged_body["total"] == 41
+    assert paged_body["total"] == 42
     assert paged_body["page"] == 2
     assert paged_body["size"] == 5
     assert len(paged_body["items"]) == 5
@@ -3230,3 +3248,89 @@ def test_difficulty_enum_matches_schema() -> None:
         "intermediate",
         "advanced",
     ]
+
+
+@pytest.mark.asyncio
+async def test_type_drill_papers_accept_reference_question_types(
+    preset_api: PresetHarness,
+) -> None:
+    h = preset_api
+    scope = h.scope
+    now = datetime.now(UTC)
+    created: dict[str, list[UUID]] = {"short_answer": [], "coding": []}
+    async with h.app.state.session_factory() as session:
+        records: list[QuestionRecord] = []
+        links: list[QuestionKnowledgePointRecord] = []
+        for question_type in ("short_answer", "coding"):
+            for index in range(5):
+                question_id = uuid4()
+                created[question_type].append(question_id)
+                records.append(
+                    _question(
+                        question_id,
+                        subject_id=scope.subject,
+                        owner_id=scope.admin,
+                        question_type=question_type,
+                        difficulty="basic",
+                        bloom_level="understand",
+                        stem=f"题型专练 {question_type} {index}",
+                        created_at=now - timedelta(seconds=index + 1),
+                    )
+                )
+                links.append(
+                    QuestionKnowledgePointRecord(
+                        question_id=question_id,
+                        knowledge_point_id=scope.kp_loops,
+                        subject_id=scope.subject,
+                        is_primary=True,
+                    )
+                )
+        session.add_all(records)
+        await session.flush()
+        session.add_all(links)
+        await session.commit()
+
+    for question_type, label in (("short_answer", "简答题"), ("coding", "代码编写题")):
+        payload = {
+            "title": f"{label}题型专练",
+            "subject_id": str(scope.subject),
+            "kind": "type_drill",
+            "question_type": question_type,
+            "target_count": 5,
+            "difficulty_ratio": _basic_ratio(),
+            "items": [
+                {"question_id": str(question_id)}
+                for question_id in created[question_type]
+            ],
+        }
+        paper = await _create_and_publish(h, payload)
+        assert paper["kind"] == "type_drill"
+        assert paper["question_type"] == question_type
+        started = await _start(
+            h,
+            str(paper["id"]),
+            key=f"preset-reference-{question_type}-0001",
+            append_weak_count=0,
+        )
+        assert started.status_code == 201, started.text
+        body = started.json()
+        assert body["item_count"] == 5
+        async with h.app.state.session_factory() as session:
+            rows = list(
+                await session.scalars(
+                    select(ExerciseItemRecord)
+                    .where(
+                        ExerciseItemRecord.exercise_id
+                        == UUID(body["exercise_id"])
+                    )
+                    .order_by(ExerciseItemRecord.seq)
+                )
+            )
+            assert len(rows) == 5
+            for row in rows:
+                snapshot = row.snapshot
+                assert snapshot["type"] == question_type
+                answer = snapshot["answer"]
+                assert isinstance(answer, dict)
+                assert len(answer["reference_points"]) == 3
+                assert answer["reference_answer"] == "参考答案内容"

@@ -25,6 +25,7 @@ from app.interfaces.http.exercise_schemas import (
     DraftResponse,
     ExerciseDetailResponse,
     HistoryResponse,
+    ReferenceRetryResponse,
     ResultResponse,
     SubmitRequest,
     SubmittedAnswerModel,
@@ -140,3 +141,22 @@ async def exercise_result(
     service: Annotated[ExerciseQueryService, Depends(get_exercise_query_service)],
 ) -> ResultResponse:
     return ResultResponse.from_view(await service.result(exercise_id, user.id))
+
+
+@router.post(
+    "/{exercise_id}/reference-grades/retry",
+    response_model=ReferenceRetryResponse,
+)
+async def retry_reference_grades(
+    exercise_id: UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ExerciseQueryService, Depends(get_exercise_query_service)],
+) -> ReferenceRetryResponse:
+    retried, pending, failed = await service.retry_reference_grades(
+        exercise_id, user.id
+    )
+    return ReferenceRetryResponse(
+        retried=retried,
+        reference_pending=pending,
+        reference_failed=failed,
+    )

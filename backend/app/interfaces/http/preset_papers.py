@@ -48,6 +48,8 @@ ObjectiveQuestionType = Literal[
     "judge",
     "fill_blank",
     "code_fill",
+    "short_answer",
+    "coding",
 ]
 
 

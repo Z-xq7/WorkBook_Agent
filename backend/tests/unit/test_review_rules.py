@@ -306,3 +306,74 @@ def test_stale_version_conflicts_before_any_state_mutation() -> None:
         )
 
     assert captured.value.current_version == 1
+
+
+def test_edit_coding_question_preserves_reference_answer_and_rejects_objective_patch() -> None:
+    from dataclasses import replace
+
+    coding_state = replace(
+        state(),
+        type=QuestionType.CODING,
+        content=ReviewContent(
+            stem="编写函数 sum_even。",
+            options=(),
+            answer=QuestionAnswer(
+                reference_points=["遍历输入列表", "筛选偶数", "返回累加和"],
+                reference_answer="def sum_even(nums):\n    return 0",
+            ),
+            analysis="代码编写题解析",
+            error_cause_hint="边界遗漏",
+            difficulty=Difficulty.BASIC,
+            bloom_level=BloomLevel.APPLY,
+            self_assessed_difficulty=Difficulty.BASIC,
+        ),
+    )
+    coding_patch = ReviewPatch(
+        stem="编写函数 sum_even，返回偶数之和。",
+        options=[],
+        answer={
+            "reference_points": ["遍历输入列表", "筛选偶数", "返回累加和"],
+            "reference_answer": (
+                "def sum_even(nums):\n"
+                "    return sum(n for n in nums if n % 2 == 0)"
+            ),
+        },
+        analysis="修订后的代码编写题解析",
+        error_cause_hint="边界遗漏",
+        difficulty=Difficulty.BASIC,
+        bloom_level=BloomLevel.APPLY,
+        self_assessed_difficulty=Difficulty.BASIC,
+    )
+    mutation = apply_review_action(
+        coding_state,
+        action=ReviewAction.EDIT_PUBLISH,
+        expected_version=1,
+        patch=coding_patch,
+    )
+    assert mutation.question is not None
+    assert mutation.question.type is QuestionType.CODING
+    assert mutation.question.options == []
+    assert list(mutation.question.answer.reference_points) == [
+        "遍历输入列表",
+        "筛选偶数",
+        "返回累加和",
+    ]
+    assert mutation.question.answer.reference_answer.startswith("def sum_even")
+
+    objective_patch = ReviewPatch(
+        stem=coding_patch.stem,
+        options=[],
+        answer={"correct_keys": ["A"]},
+        analysis=coding_patch.analysis,
+        error_cause_hint=coding_patch.error_cause_hint,
+        difficulty=coding_patch.difficulty,
+        bloom_level=coding_patch.bloom_level,
+        self_assessed_difficulty=coding_patch.self_assessed_difficulty,
+    )
+    with pytest.raises(QuestionValidationFailed):
+        apply_review_action(
+            coding_state,
+            action=ReviewAction.EDIT_PUBLISH,
+            expected_version=1,
+            patch=objective_patch,
+        )

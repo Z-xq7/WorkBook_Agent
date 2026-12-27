@@ -93,7 +93,7 @@ export const useExerciseStore = defineStore("exercise", {
           answer?.keys.length ||
             answer?.judge_value !== null ||
             answer?.blanks.some(Boolean) ||
-            answer?.text,
+            answer?.text?.trim(),
         );
       }).length;
     },

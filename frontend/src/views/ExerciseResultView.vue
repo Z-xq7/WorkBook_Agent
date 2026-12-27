@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { getExerciseResult, type ExerciseResult } from "@/api/exercises";
+import {
+  getExerciseResult,
+  retryReferenceGrades,
+  type ExerciseResult,
+  type ReferenceGrade,
+} from "@/api/exercises";
 import { ApiError } from "@/api/http";
 import {
   createWorkbookExport,
@@ -59,14 +64,160 @@ const selectedFormats = computed<ExportFormat[]>(() => {
 const canExport = computed(
   () => Boolean(result.value) && selectedFormats.value.length > 0 && !exporting.value,
 );
+const referencePendingCount = computed(() => result.value?.reference_pending ?? 0);
+const referenceFailedCount = computed(() => result.value?.reference_failed ?? 0);
+const gradedTotal = computed(() => {
+  if (!result.value) return 0;
+  return Math.max(
+    0,
+    result.value.total - referencePendingCount.value - referenceFailedCount.value,
+  );
+});
 const accuracyPercent = computed(() => {
-  if (!result.value || result.value.total <= 0) return 0;
-  return Math.round((result.value.correct_count / result.value.total) * 100);
+  if (!result.value || gradedTotal.value <= 0) return 0;
+  return Math.round((result.value.correct_count / gradedTotal.value) * 100);
 });
 const ringOffset = computed(() => {
   const circumference = 2 * Math.PI * 26;
   return circumference - (circumference * accuracyPercent.value) / 100;
 });
+
+const pollMessage = ref("");
+const retryError = ref("");
+const retrying = ref(false);
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollAttempts = 0;
+let pollSerial = 0;
+const POLL_INTERVAL_MS = 1500;
+const MAX_POLL_ATTEMPTS = 40;
+
+function clearPoll(): void {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function schedulePoll(): void {
+  clearPoll();
+  if (!result.value || referencePendingCount.value <= 0) return;
+  if (pollAttempts >= MAX_POLL_ATTEMPTS) {
+    pollMessage.value = "AI 参考评分仍在生成，可稍后刷新查看";
+    return;
+  }
+  pollTimer = setTimeout(() => {
+    void pollReferenceGrades();
+  }, POLL_INTERVAL_MS);
+}
+
+async function pollReferenceGrades(): Promise<void> {
+  if (!result.value) return;
+  const serial = ++pollSerial;
+  pollAttempts += 1;
+  try {
+    const next = await getExerciseResult(String(route.params.id));
+    if (serial !== pollSerial) return;
+    result.value = next;
+    if ((next.reference_pending ?? 0) > 0) {
+      schedulePoll();
+    } else {
+      pollMessage.value = "";
+      pollAttempts = 0;
+    }
+  } catch {
+    if (serial === pollSerial) {
+      pollMessage.value = "自动刷新失败，可点击刷新结果重试";
+    }
+  }
+}
+
+async function retryReference(): Promise<void> {
+  if (!result.value || retrying.value) return;
+  retrying.value = true;
+  retryError.value = "";
+  try {
+    const response = await retryReferenceGrades(result.value.exercise_id);
+    pollAttempts = 0;
+    pollMessage.value = "";
+    result.value = {
+      ...result.value,
+      reference_pending: response.reference_pending,
+      reference_failed: response.reference_failed,
+    };
+    if (response.reference_pending > 0) {
+      clearPoll();
+      void pollReferenceGrades();
+    }
+  } catch (reason) {
+    retryError.value =
+      reason instanceof ApiError ? reason.message : "重试失败，请稍后重试";
+  } finally {
+    retrying.value = false;
+  }
+}
+
+function isReferenceType(type: string): boolean {
+  return type === "short_answer" || type === "coding";
+}
+
+function referenceGrade(item: ExerciseResult["items"][number]): ReferenceGrade | null {
+  return item.reference_grade ?? null;
+}
+
+function referencePoints(item: ExerciseResult["items"][number]): {
+  text: string;
+  hit: boolean | null;
+  similarity: number | null;
+}[] {
+  const grade = referenceGrade(item);
+  if (grade?.status === "completed" && grade.points.length) {
+    return grade.points;
+  }
+  const raw = item.correct_answer.reference_points;
+  if (Array.isArray(raw)) {
+    return raw.map((text) => ({ text: String(text), hit: null, similarity: null }));
+  }
+  return [];
+}
+
+function referenceAnswer(item: ExerciseResult["items"][number]): string {
+  const raw = item.correct_answer.reference_answer;
+  return typeof raw === "string" ? raw : "";
+}
+
+function isWrongItem(item: ExerciseResult["items"][number]): boolean {
+  if (!isReferenceType(item.type)) return !item.is_correct;
+  const grade = referenceGrade(item);
+  if (!grade) return false;
+  if (grade.status === "unanswered") return true;
+  if (grade.status !== "completed" || grade.score === null) return false;
+  return grade.score < grade.pass_score;
+}
+
+function referenceBadgeText(item: ExerciseResult["items"][number]): string {
+  const grade = referenceGrade(item);
+  if (!grade) return "待评分";
+  if (grade.status === "pending") return "AI 参考评分中";
+  if (grade.status === "failed") return "参考评分失败";
+  if (grade.status === "unanswered") return "未作答";
+  return `AI 参考评分 ${grade.score ?? 0} / ${grade.max_score}`;
+}
+
+function referenceBadgeClass(item: ExerciseResult["items"][number]): string {
+  const grade = referenceGrade(item);
+  if (!grade || grade.status === "pending") return "indigo";
+  if (grade.status === "failed") return "amber";
+  if (grade.status === "unanswered") return "";
+  return grade.score !== null && grade.score >= grade.pass_score ? "green" : "amber";
+}
+
+function referenceStanding(item: ExerciseResult["items"][number]): string {
+  const grade = referenceGrade(item);
+  if (!grade || grade.status !== "completed" || grade.score === null) return "";
+  return grade.score >= grade.pass_score
+    ? `参考达标（≥${grade.pass_score} 分）`
+    : `参考待加强（<${grade.pass_score} 分）`;
+}
 
 function freshKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
@@ -115,7 +266,7 @@ function formatCorrect(answer: Record<string, unknown>): string {
 
 const wrongCount = computed(() => {
   if (!result.value) return 0;
-  return result.value.items.filter((item) => !item.is_correct).length;
+  return result.value.items.filter(isWrongItem).length;
 });
 const totalDuration = computed(() => {
   if (!result.value) return 0;
@@ -125,7 +276,7 @@ const errorCauseRows = computed(() => {
   if (!result.value) return [];
   const counts = new Map<string, number>();
   for (const item of result.value.items) {
-    if (item.is_correct) continue;
+    if (!isWrongItem(item)) continue;
     const label = item.error_cause_hint?.trim() || "未归因";
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
@@ -150,8 +301,13 @@ async function loadResult(): Promise<void> {
   loadingResult.value = true;
   error.value = "";
   errorHint.value = "";
+  clearPoll();
+  pollSerial += 1;
+  pollAttempts = 0;
+  pollMessage.value = "";
   try {
     result.value = await getExerciseResult(String(route.params.id));
+    if (referencePendingCount.value > 0) schedulePoll();
   } catch (reason) {
     result.value = null;
     error.value = "结果加载失败";
@@ -171,6 +327,10 @@ async function loadResult(): Promise<void> {
 
 onMounted(() => {
   void loadResult();
+});
+onBeforeUnmount(() => {
+  clearPoll();
+  pollSerial += 1;
 });
 </script>
 
@@ -226,12 +386,18 @@ onMounted(() => {
                 transform="rotate(-90 32 32)"
               />
             </svg>
-            <strong>{{ result.correct_count }} / {{ result.total }}</strong>
+            <strong>{{ result.correct_count }} / {{ gradedTotal }}</strong>
           </div>
           <div class="result-summary__meta">
             <p class="result-summary__kicker">本次正确率</p>
             <strong class="result-summary__accuracy">{{ accuracyPercent }}%</strong>
-            <span class="result-summary__title">答对 {{ result.correct_count }} 题 · 共 {{ result.total }} 题</span>
+            <span class="result-summary__title">
+              答对 {{ result.correct_count }} 题 ·
+              <template v-if="gradedTotal !== result.total">
+                已评分 {{ gradedTotal }} 题 / 共 {{ result.total }} 题
+              </template>
+              <template v-else>共 {{ result.total }} 题</template>
+            </span>
             <small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small>
           </div>
           <dl class="result-stats">
@@ -287,6 +453,43 @@ onMounted(() => {
         </aside>
       </div>
 
+      <section
+        v-if="referencePendingCount > 0 || referenceFailedCount > 0 || pollMessage"
+        class="kb-card reference-progress-card"
+        aria-labelledby="reference-progress-title"
+      >
+        <div class="reference-progress-card__copy">
+          <h2 id="reference-progress-title">主观题 AI 参考评分</h2>
+          <p v-if="referencePendingCount > 0" role="status">
+            还有 {{ referencePendingCount }} 道主观题正在生成 AI 参考评分，当前正确数暂不含待评分题。
+          </p>
+          <p v-if="referenceFailedCount > 0" role="alert">
+            有 {{ referenceFailedCount }} 道主观题参考评分失败，可重新提交评分。
+          </p>
+          <p v-if="pollMessage" role="status">{{ pollMessage }}</p>
+          <p v-if="retryError" class="form-notice" role="alert">{{ retryError }}</p>
+        </div>
+        <div class="reference-progress-card__actions">
+          <button
+            v-if="referenceFailedCount > 0"
+            class="secondary-action"
+            type="button"
+            :disabled="retrying"
+            @click="retryReference"
+          >
+            {{ retrying ? "正在重新排队…" : "重试 AI 参考评分" }}
+          </button>
+          <button
+            class="quiet-button"
+            type="button"
+            :disabled="loadingResult"
+            @click="loadResult"
+          >
+            {{ loadingResult ? "正在刷新…" : "刷新结果" }}
+          </button>
+        </div>
+      </section>
+
       <div class="result-columns">
         <div class="result-columns__main">
           <section v-if="result.mastery_changes?.length" class="kb-card mastery-changes">
@@ -326,17 +529,71 @@ onMounted(() => {
               v-for="item in result.items"
               :key="item.item_id"
               class="result-item"
-              :class="{ 'result-item--wrong': !item.is_correct }"
+              :class="{
+                'result-item--wrong': isWrongItem(item),
+                'result-item--reference': isReferenceType(item.type),
+              }"
             >
               <header class="result-item__head">
-                <span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span>
-                <span class="result-item__seq">第 {{ item.seq }} 题 · 得分 {{ item.score.toFixed(2) }}</span>
+                <template v-if="isReferenceType(item.type)">
+                  <span class="tag" :class="referenceBadgeClass(item)">
+                    {{ referenceBadgeText(item) }}
+                  </span>
+                  <span class="result-item__seq">
+                    第 {{ item.seq }} 题
+                    <template v-if="referenceStanding(item)"> · {{ referenceStanding(item) }}</template>
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span>
+                  <span class="result-item__seq">第 {{ item.seq }} 题 · 得分 {{ item.score.toFixed(2) }}</span>
+                </template>
                 <small>{{ item.duration_ms ? `耗时 ${Math.round(item.duration_ms / 1000)} 秒` : "未记录耗时" }}</small>
               </header>
               <div class="result-item__stem">
                 <QuestionStem :stem="item.stem" />
               </div>
-              <div class="result-item__answers">
+              <div v-if="isReferenceType(item.type)" class="result-item__answers result-item__answers--reference">
+                <div class="result-answer result-answer--submitted">
+                  <span>你的作答</span>
+                  <template v-if="formatSubmitted(item.submitted_answer) !== '未作答'">
+                    <pre
+                      v-if="item.type === 'coding'"
+                      class="result-code-block"
+                    >{{ formatSubmitted(item.submitted_answer) }}</pre>
+                    <strong v-else>{{ formatSubmitted(item.submitted_answer) }}</strong>
+                  </template>
+                  <strong v-else>未作答</strong>
+                </div>
+                <div class="result-answer result-answer--correct">
+                  <span>参考要点与参考答案</span>
+                  <ol
+                    v-if="referencePoints(item).length"
+                    class="reference-point-list"
+                    aria-label="参考要点"
+                  >
+                    <li
+                      v-for="(point, index) in referencePoints(item)"
+                      :key="index"
+                      :class="{ 'is-hit': point.hit === true, 'is-miss': point.hit === false }"
+                    >
+                      <span>{{ point.text }}</span>
+                      <em v-if="point.hit !== null">
+                        {{ point.hit ? "命中" : "未命中" }}
+                        <template v-if="point.similarity !== null">
+                          · 相似度 {{ point.similarity.toFixed(3) }}
+                        </template>
+                      </em>
+                    </li>
+                  </ol>
+                  <pre
+                    v-if="item.type === 'coding'"
+                    class="result-code-block"
+                  >{{ referenceAnswer(item) || "—" }}</pre>
+                  <strong v-else class="reference-answer-text">{{ referenceAnswer(item) || "—" }}</strong>
+                </div>
+              </div>
+              <div v-else class="result-item__answers">
                 <p class="result-answer result-answer--submitted">
                   <span>你的答案</span>
                   <strong>{{ formatSubmitted(item.submitted_answer) }}</strong>
@@ -345,6 +602,42 @@ onMounted(() => {
                   <span>正确答案</span>
                   <strong>{{ formatCorrect(item.correct_answer) }}</strong>
                 </p>
+              </div>
+              <div
+                v-if="isReferenceType(item.type)"
+                class="reference-grade-detail"
+              >
+                <p class="reference-ai-notice">AI 参考评分，非教师评分；代码编写题不执行代码。</p>
+                <template v-if="referenceGrade(item)?.status === 'completed'">
+                  <p>
+                    <strong>参考评分：</strong>
+                    {{ referenceGrade(item)?.score }} / {{ referenceGrade(item)?.max_score }}
+                    （{{ referenceStanding(item) }}）
+                  </p>
+                  <p v-if="referenceGrade(item)?.reason">
+                    <strong>评分理由：</strong>{{ referenceGrade(item)?.reason }}
+                  </p>
+                </template>
+                <p
+                  v-else-if="referenceGrade(item)?.status === 'pending'"
+                  role="status"
+                >
+                  AI 参考评分生成中，请稍候…
+                </p>
+                <template v-else-if="referenceGrade(item)?.status === 'failed'">
+                  <p class="form-notice" role="alert">
+                    {{ referenceGrade(item)?.error || "AI 参考评分暂时不可用，请稍后重试" }}
+                  </p>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    :disabled="retrying"
+                    @click="retryReference"
+                  >
+                    {{ retrying ? "正在重新排队…" : "重试 AI 参考评分" }}
+                  </button>
+                </template>
+                <p v-else>未作答，未生成 AI 参考评分。</p>
               </div>
               <details class="result-item__details">
                 <summary>查看完整解析</summary>

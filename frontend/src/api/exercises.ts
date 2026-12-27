@@ -19,6 +19,35 @@ export interface ExerciseHistory {
   size: number;
 }
 
+export type ReferenceGradeStatus =
+  | "pending"
+  | "completed"
+  | "failed"
+  | "unanswered";
+
+export interface ReferencePointResult {
+  text: string;
+  hit: boolean;
+  similarity: number;
+}
+
+export interface ReferenceGrade {
+  status: ReferenceGradeStatus;
+  score: number | null;
+  max_score: number;
+  pass_score: number;
+  points: ReferencePointResult[];
+  reason: string | null;
+  error: string | null;
+  ai_notice: string;
+}
+
+export interface ReferenceRetryResult {
+  retried: number;
+  reference_pending: number;
+  reference_failed: number;
+}
+
 export interface ExerciseResult {
   exercise_id: string;
   subject: { id: string; code: string; name: string };
@@ -26,6 +55,8 @@ export interface ExerciseResult {
   total: number;
   started_at: string;
   submitted_at: string;
+  reference_pending?: number;
+  reference_failed?: number;
   items: {
     item_id: string;
     question_id: string;
@@ -41,6 +72,7 @@ export interface ExerciseResult {
     error_cause_hint: string;
     duration_ms: number | null;
     attribution: AttributionResult | null;
+    reference_grade?: ReferenceGrade | null;
   }[];
   mastery_changes?: {
     knowledge_point_id: string;
@@ -92,4 +124,13 @@ export function getExerciseResult(id: string): Promise<ExerciseResult> {
 
 export function abandonExercise(id: string): Promise<ExerciseDetail> {
   return apiClient.request(`/exercises/${id}/abandon`, { method: "POST" });
+}
+
+
+export function retryReferenceGrades(
+  exerciseId: string,
+): Promise<ReferenceRetryResult> {
+  return apiClient.request(`/exercises/${exerciseId}/reference-grades/retry`, {
+    method: "POST",
+  });
 }

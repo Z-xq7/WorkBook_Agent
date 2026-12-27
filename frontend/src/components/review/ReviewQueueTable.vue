@@ -31,6 +31,7 @@ const questionTypeLabels: Record<string, string> = {
   fill_blank: "填空",
   code_fill: "代码填空",
   short_answer: "简答",
+  coding: "代码编写",
 };
 const difficultyLabels: Record<string, string> = {
   basic: "基础",

@@ -172,7 +172,8 @@ def test_short_answer_requires_three_to_five_reference_points() -> None:
             type=QuestionType.SHORT_ANSWER,
             options=[],
             answer=QuestionAnswer(
-                reference_points=["说明定义", "给出条件", "解释结果"]
+                reference_points=["说明定义", "给出条件", "解释结果"],
+                reference_answer="完整参考答案文本",
             ),
         )
     )
@@ -183,7 +184,10 @@ def test_short_answer_requires_three_to_five_reference_points() -> None:
             single_choice_payload(
                 type=QuestionType.SHORT_ANSWER,
                 options=[],
-                answer=QuestionAnswer(reference_points=["只有一点"]),
+                answer=QuestionAnswer(
+                    reference_points=["只有一点"],
+                    reference_answer="完整参考答案文本",
+                ),
             )
         )
     with pytest.raises(ValidationError):
@@ -192,7 +196,8 @@ def test_short_answer_requires_three_to_five_reference_points() -> None:
                 type=QuestionType.SHORT_ANSWER,
                 options=choice_options(4),
                 answer=QuestionAnswer(
-                    reference_points=["要点一", "要点二", "要点三"]
+                    reference_points=["要点一", "要点二", "要点三"],
+                    reference_answer="完整参考答案文本",
                 ),
             )
         )
@@ -265,6 +270,7 @@ def test_question_enums_use_stable_database_values() -> None:
         "fill_blank",
         "code_fill",
         "short_answer",
+        "coding",
     ]
     assert [item.value for item in QuestionStatus] == [
         "generating",
@@ -275,3 +281,51 @@ def test_question_enums_use_stable_database_values() -> None:
     ]
     assert [item.value for item in QuestionVisibility] == ["private", "public"]
     assert [item.value for item in QuestionSource] == ["ai", "human", "import"]
+
+
+def test_coding_requires_reference_answer_and_points() -> None:
+    valid = GeneratedQuestion.model_validate(
+        single_choice_payload(
+            type=QuestionType.CODING,
+            options=[],
+            answer=QuestionAnswer(
+                reference_points=["思路", "边界", "复杂度"],
+                reference_answer="def solve(nums):\n    return sum(nums)",
+            ),
+        )
+    )
+    assert valid.type is QuestionType.CODING
+    assert valid.answer.reference_answer.startswith("def solve")
+
+    for answer in (
+        QuestionAnswer(
+            reference_points=["思路", "边界"],
+            reference_answer="def solve(nums):\n    return sum(nums)",
+        ),
+        QuestionAnswer(
+            reference_points=["思路", "边界", "复杂度"],
+            reference_answer="",
+        ),
+        QuestionAnswer(
+            correct_keys=["A"],
+            reference_points=["思路", "边界", "复杂度"],
+            reference_answer="def solve(nums):\n    return sum(nums)",
+        ),
+    ):
+        with pytest.raises(ValidationError):
+            GeneratedQuestion.model_validate(
+                single_choice_payload(
+                    type=QuestionType.CODING, options=[], answer=answer
+                )
+            )
+
+
+def test_reference_answer_forbidden_on_objective_types() -> None:
+    with pytest.raises(ValidationError):
+        GeneratedQuestion.model_validate(
+            single_choice_payload(
+                answer=QuestionAnswer(
+                    correct_keys=["A"], reference_answer="不应存在"
+                )
+            )
+        )

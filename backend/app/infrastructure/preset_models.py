@@ -33,7 +33,8 @@ class PresetPaperRecord(Base):
         ),
         CheckConstraint(
             "question_type IS NULL OR question_type IN "
-            "('single_choice','multiple_choice','judge','fill_blank','code_fill')",
+            "('single_choice','multiple_choice','judge','fill_blank','code_fill',"
+            "'short_answer','coding')",
             name="ck_preset_papers_question_type",
         ),
         CheckConstraint(

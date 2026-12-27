@@ -330,9 +330,9 @@ async def test_rejects_unsupported_types_counts_and_invalid_scope(
     harness = generation_api
     for index, counts in enumerate(
         (
-            {"short_answer": 5},
+            {"essay": 5},
             {"unknown_type": 5},
-            {"single_choice": 5, "short_answer": 1},
+            {"single_choice": 5, "essay": 1},
         )
     ):
         unsupported_type = await create_via_api(
@@ -344,7 +344,7 @@ async def test_rejects_unsupported_types_counts_and_invalid_scope(
         assert unsupported_type.json()["code"] == "GENERATION_TYPE_NOT_SUPPORTED"
         assert (
             unsupported_type.json()["message"]
-            == "当前只支持单选、多选、判断、填空、代码填空五种客观题"
+            == "当前只支持单选、多选、判断、填空、代码填空、简答、代码编写七种题型"
         )
 
     for index, counts in enumerate(
@@ -2217,7 +2217,7 @@ async def test_variant_creation_validates_key_cause_type_and_atomic_cause_write(
         assert wrong is not None and question is not None
         assert wrong.error_cause is None
         question.status = "auto_passed"
-        question.type = "short_answer"
+        assert question.type == "single_choice"
         item = await session.scalar(
             select(ExerciseItemRecord).where(
                 ExerciseItemRecord.id == wrong.last_exercise_item_id

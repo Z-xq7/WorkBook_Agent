@@ -123,7 +123,7 @@ describe("ready question list", () => {
     expect(fill?.text()).toContain("进入作答后填写");
     expect(fill?.findAll(".ready-question__option")).toHaveLength(0);
     expect(code?.text()).toContain("共 1 空");
-    expect(short?.text()).toContain("本阶段不支持在线评分");
+    expect(short?.text()).toContain("参考评分题：提交后由 AI 给出参考评分");
     expect(wrapper.text()).not.toContain("结束循环。答案解析");
     expect(wrapper.text()).not.toContain("correct_keys");
   });

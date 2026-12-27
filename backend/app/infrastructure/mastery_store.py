@@ -20,7 +20,7 @@ from app.domain.mastery import (
     update_mastery,
 )
 from app.domain.questions import QuestionType
-from app.infrastructure.attempt_models import AnswerRecord
+from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
 from app.infrastructure.knowledge_models import (
     ChapterRecord,
     KnowledgePointRecord,
@@ -30,7 +30,9 @@ from app.infrastructure.mastery_models import MasteryHistoryRecord, MasteryRecor
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     QuestionKnowledgePointRecord,
+    QuestionRecord,
 )
+from app.infrastructure.scored_answers import scored_answer_filter
 
 
 class SqlAlchemyMasteryStore:
@@ -44,7 +46,11 @@ class SqlAlchemyMasteryStore:
         question_type: QuestionType,
         difficulty: Difficulty,
         params: MasteryParams | None = None,
+        *,
+        weight: float = 1.0,
     ) -> MasteryChangeView:
+        if not 0.0 <= weight <= 1.0:
+            raise ValueError("掌握度折算权重必须在 0 到 1 之间")
         settings = params or MasteryParams()
         point = await self._session.get(KnowledgePointRecord, knowledge_point_id)
         if point is None:
@@ -80,7 +86,10 @@ class SqlAlchemyMasteryStore:
             settings,
         )
         before = round(update.before, 3)
-        after = round(update.after, 3)
+        adjusted_after = update.before + weight * (update.after - update.before)
+        after = round(
+            min(settings.upper_bound, max(settings.lower_bound, adjusted_after)), 3
+        )
         now = datetime.now(UTC)
         if mastery is None:
             mastery = MasteryRecord(
@@ -147,11 +156,20 @@ class SqlAlchemyMasteryStore:
                     ExerciseItemRecord,
                     ExerciseItemRecord.id == AnswerRecord.exercise_item_id,
                 )
+                .join(
+                    QuestionRecord,
+                    QuestionRecord.id == AnswerRecord.question_id,
+                )
+                .outerjoin(
+                    ReferenceGradeRecord,
+                    ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+                )
                 .where(
                     AnswerRecord.user_id == record.user_id,
                     AnswerRecord.bloom_level == record.bloom_level,
                     QuestionKnowledgePointRecord.knowledge_point_id
                     == knowledge_point_id,
+                    scored_answer_filter(),
                 )
                 .order_by(
                     AnswerRecord.created_at.desc(),
@@ -204,7 +222,19 @@ class SqlAlchemyMasteryStore:
                         AnswerRecord.question_id
                         == QuestionKnowledgePointRecord.question_id,
                     )
-                    .where(AnswerRecord.user_id == user_id)
+                    .join(
+                        QuestionRecord,
+                        QuestionRecord.id == AnswerRecord.question_id,
+                    )
+                    .outerjoin(
+                        ReferenceGradeRecord,
+                        ReferenceGradeRecord.answer_record_id
+                        == AnswerRecord.id,
+                    )
+                    .where(
+                        AnswerRecord.user_id == user_id,
+                        scored_answer_filter(),
+                    )
                     .group_by(
                         QuestionKnowledgePointRecord.knowledge_point_id,
                         AnswerRecord.bloom_level,

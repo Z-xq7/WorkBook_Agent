@@ -12,11 +12,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.application.wrong_review_service import WrongReviewService
 from app.core.beijing_time import beijing_today
 from app.domain.accounts import User
 from app.domain.grading import SubmittedAnswer
 from app.infrastructure.wrong_review_store import WrongReviewStore
-from app.interfaces.http.dependencies import get_current_user, get_wrong_review_store
+from app.interfaces.http.dependencies import (
+    get_current_user,
+    get_wrong_review_service,
+    get_wrong_review_store,
+)
 from app.interfaces.http.errors import ApiError
 from app.interfaces.http.exercise_schemas import SubmittedAnswerModel
 
@@ -131,7 +136,7 @@ async def finish(
     plan_id: UUID,
     payload: FinishRequest,
     user: Annotated[User, Depends(get_current_user)],
-    store: Annotated[WrongReviewStore, Depends(get_wrong_review_store)],
+    service: Annotated[WrongReviewService, Depends(get_wrong_review_service)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict[str, object]:
     if idempotency_key is None:
@@ -158,7 +163,7 @@ async def finish(
         ).encode()
     ).hexdigest()
     try:
-        return await store.finish_review(
+        return await service.finish(
             plan_id=plan_id,
             user_id=user.id,
             submitted=submitted,

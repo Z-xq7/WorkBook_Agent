@@ -246,7 +246,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <form class="review-filters" @submit.prevent="store.load(1)">
         <label class="knowledge-field"><span>课程</span><select v-model="selectedSubjectId"><option value="">全部课程</option><option v-for="subject in tree.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option></select></label>
         <label class="knowledge-field"><span>考点</span><select v-model="store.filters.knowledge_point_id" :disabled="!selectedSubjectId"><option value="">全部考点</option><option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option></select></label>
-        <label class="knowledge-field"><span>题型</span><select v-model="store.filters.question_type"><option value="">全部题型</option><option value="single_choice">单选题</option></select></label>
+        <label class="knowledge-field"><span>题型</span><select v-model="store.filters.question_type"><option value="">全部题型</option><option value="single_choice">单选题</option><option value="multiple_choice">多选题</option><option value="judge">判断题</option><option value="fill_blank">填空题</option><option value="code_fill">代码填空题</option><option value="short_answer">简答题</option><option value="coding">代码编写题</option></select></label>
         <label class="knowledge-field"><span>模型</span><input v-model.trim="store.filters.model" placeholder="deepseek-flash" /></label>
         <label class="knowledge-field"><span>生成批次</span><input v-model.trim="store.filters.task_id" placeholder="任务 ID" /></label>
         <label class="knowledge-field"><span>排序</span><select v-model="store.filters.sort"><option value="quality_desc">质量分降序</option><option value="newest">最新优先</option><option value="oldest">最早优先</option></select></label>

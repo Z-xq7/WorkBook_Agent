@@ -29,18 +29,10 @@ from app.domain.paper import (
     PoolStats,
     UncoveredPoint,
 )
-from app.domain.questions import QuestionType
+from app.domain.questions import ALL_QUESTION_TYPES, QuestionType
 from app.interfaces.http.generation_schemas import StrictSchema
 
-_OBJECTIVE_TYPES: frozenset[QuestionType] = frozenset(
-    {
-        QuestionType.SINGLE_CHOICE,
-        QuestionType.MULTIPLE_CHOICE,
-        QuestionType.JUDGE,
-        QuestionType.FILL_BLANK,
-        QuestionType.CODE_FILL,
-    }
-)
+_OBJECTIVE_TYPES: frozenset[QuestionType] = frozenset(ALL_QUESTION_TYPES)
 
 _DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
     Difficulty.BASIC,
@@ -85,7 +77,7 @@ class PaperCandidateRequest(PaperPreviewRequest):
         cls, value: QuestionType | None
     ) -> QuestionType | None:
         if value is not None and value not in _OBJECTIVE_TYPES:
-            raise ValueError("仅支持五种客观题")
+            raise ValueError("仅支持受支持的七种题型")
         return value
 
 

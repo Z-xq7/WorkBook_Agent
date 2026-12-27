@@ -14,7 +14,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from app.domain.knowledge import BloomLevel, Difficulty
-from app.domain.questions import QuestionType
+from app.domain.questions import ALL_QUESTION_TYPES, QUESTION_TYPE_LABELS
 
 PRESET_TARGET_MIN = 5
 PRESET_TARGET_MAX = 30
@@ -32,21 +32,10 @@ DEDUPE_COSINE_THRESHOLD = 0.85
 _EPSILON = 1e-9
 _COSINE_EPSILON = 1e-12
 
-OBJECTIVE_QUESTION_TYPES: tuple[str, ...] = (
-    QuestionType.SINGLE_CHOICE.value,
-    QuestionType.MULTIPLE_CHOICE.value,
-    QuestionType.JUDGE.value,
-    QuestionType.FILL_BLANK.value,
-    QuestionType.CODE_FILL.value,
+OBJECTIVE_QUESTION_TYPES: tuple[str, ...] = tuple(
+    question_type.value for question_type in ALL_QUESTION_TYPES
 )
-
-QUESTION_TYPE_LABELS: dict[str, str] = {
-    QuestionType.SINGLE_CHOICE.value: "单选题",
-    QuestionType.MULTIPLE_CHOICE.value: "多选题",
-    QuestionType.JUDGE.value: "判断题",
-    QuestionType.FILL_BLANK.value: "填空题",
-    QuestionType.CODE_FILL.value: "代码填空题",
-}
+SUPPORTED_QUESTION_TYPES = OBJECTIVE_QUESTION_TYPES
 
 _DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
     Difficulty.BASIC,
@@ -201,7 +190,7 @@ class PresetPaperItemInvalid(ValueError):
     def __init__(
         self,
         question_ids: Sequence[UUID],
-        message: str = "所选题目不存在、不属于当前课程或不是受支持的客观题",
+        message: str = "所选题目不存在、不属于当前课程或不是受支持的题型",
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -402,7 +391,7 @@ def validate_kind_fields(
             or chapter_id is not None
             or points
         ):
-            raise PresetPaperScopeInvalid("题型专练卷必须指定受支持的客观题题型")
+            raise PresetPaperScopeInvalid("题型专练卷必须指定受支持的题型")
     elif chapter_id is not None or points or question_type is not None:
         raise PresetPaperScopeInvalid("期末模拟卷不能指定章节、考点或题型")
 
@@ -649,7 +638,7 @@ def _check_coverage(
         }
         if passed:
             return check, None
-        label = QUESTION_TYPE_LABELS.get(str(config.question_type), "客观题")
+        label = QUESTION_TYPE_LABELS.get(str(config.question_type), "题目")
         issue = PresetIssue(
             code="coverage_missing",
             message=f"题型专练卷存在非「{label}」题目 {len(wrong)} 道。",

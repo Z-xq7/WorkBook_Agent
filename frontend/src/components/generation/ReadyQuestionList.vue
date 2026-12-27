@@ -26,6 +26,7 @@ const typeLabels: Record<string, string> = {
   fill_blank: "填空题",
   code_fill: "代码填空题",
   short_answer: "简答题",
+  coding: "代码编写题",
 };
 </script>
 
@@ -81,8 +82,11 @@ const typeLabels: Record<string, string> = {
           <strong>共 {{ item.blank_count ?? 1 }} 空</strong>
           <span>进入作答后填写，提交前不显示标准答案</span>
         </div>
-        <p v-else-if="item.type === 'short_answer'" class="helper-copy">
-          本阶段不支持在线评分
+        <p
+          v-else-if="item.type === 'short_answer' || item.type === 'coding'"
+          class="helper-copy"
+        >
+          参考评分题：提交后由 AI 给出参考评分，代码编写题不执行代码。
         </p>
         <footer class="ready-question__foot">
           <span>{{ item.disclaimer }}</span>

@@ -538,3 +538,109 @@ describe("练习作答页题内提示入口", () => {
     wrapper.unmount();
   });
 });
+
+const subjectiveDetail: ExerciseDetail = {
+  ...detail,
+  total_count: 2,
+  items: [
+    {
+      ...detail.items[0]!,
+      id: "item-short",
+      seq: 1,
+      question_id: "question-short",
+      type: "short_answer",
+      stem: "说明 break 与 continue 的区别。",
+      options: [],
+      blank_count: 1,
+    },
+    {
+      ...detail.items[1]!,
+      id: "item-coding",
+      seq: 2,
+      question_id: "question-coding",
+      type: "coding",
+      stem: "编写函数 sum_even，返回列表中所有偶数之和。",
+      options: [],
+      blank_count: 1,
+    },
+  ],
+};
+
+describe("练习作答页参考评分题输入", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(generationApi.getExercise).mockResolvedValue(subjectiveDetail);
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+  });
+
+  it("简答题输入计入已作答并随草稿保存", async () => {
+    vi.useFakeTimers();
+    const wrapper = await mountView();
+    try {
+      const store = useExerciseStore();
+      const fieldset = wrapper.find("fieldset.exercise-subjective");
+      expect(fieldset.exists()).toBe(true);
+      expect(fieldset.text()).toContain("提交后由 AI 给出参考评分，非教师评分。");
+      const textarea = wrapper.find('textarea.exercise-text-answer[aria-label="简答题作答"]');
+      expect(textarea.exists()).toBe(true);
+      expect(store.answeredCount).toBe(0);
+
+      await textarea.setValue("break 结束整个循环，continue 跳过本次循环剩余语句。");
+      expect(store.answeredCount).toBe(1);
+      expect(wrapper.text()).toContain("已答 1 题");
+
+      await vi.advanceTimersByTimeAsync(500);
+      await flushPromises();
+      expect(exercisesApi.saveDraft).toHaveBeenCalledWith(
+        "exercise-1",
+        expect.objectContaining({
+          item_id: "item-short",
+          answer: expect.objectContaining({
+            text: "break 结束整个循环，continue 跳过本次循环剩余语句。",
+          }),
+        }),
+      );
+    } finally {
+      wrapper.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it("纯空白简答内容不计入已作答", async () => {
+    const wrapper = await mountView();
+    try {
+      const store = useExerciseStore();
+      const textarea = wrapper.find('textarea.exercise-text-answer[aria-label="简答题作答"]');
+      await textarea.setValue("   \n  ");
+      expect(store.answeredCount).toBe(0);
+      expect(wrapper.text()).toContain("已答 0 题");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("代码编写题使用多行代码输入并明确不执行代码", async () => {
+    const wrapper = await mountView();
+    try {
+      const store = useExerciseStore();
+      const nextButton = wrapper
+        .findAll("button")
+        .find((button) => button.text() === "下一题")!;
+      await nextButton.trigger("click");
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("代码编写题不执行代码，提交后由 AI 参考评分");
+      const editor = wrapper.find('textarea.exercise-code-editor[aria-label="代码编写题作答"]');
+      expect(editor.exists()).toBe(true);
+      expect(editor.attributes("spellcheck")).toBe("false");
+      expect(editor.classes()).toContain("exercise-code-editor");
+
+      await editor.setValue("def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)");
+      expect(store.answeredCount).toBe(1);
+      expect(store.currentItem?.type).toBe("coding");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+});

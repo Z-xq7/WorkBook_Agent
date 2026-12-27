@@ -40,11 +40,13 @@ from app.interfaces.http.app import create_app
 BACKEND = Path(__file__).resolve().parents[2]
 PASSWORD = "recommendation api integration password"
 MIXED_COUNTS = {
-    "single_choice": 4,
+    "single_choice": 3,
     "multiple_choice": 2,
-    "judge": 2,
+    "judge": 1,
     "fill_blank": 1,
     "code_fill": 1,
+    "short_answer": 1,
+    "coding": 1,
 }
 
 

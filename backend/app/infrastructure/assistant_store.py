@@ -44,7 +44,7 @@ from app.infrastructure.question_models import (
 from app.infrastructure.wrong_review_models import WrongQuestionRecord
 from app.infrastructure.wrong_review_store import WrongReviewStore
 
-_OBJECTIVE_VALUES = [value.value for value in QuestionType if value.value != "short_answer"]
+_OBJECTIVE_VALUES = [value.value for value in QuestionType]
 
 _WRONG_TYPE_LABELS = {
     "concept": "概念理解",
@@ -1213,6 +1213,7 @@ _TYPE_LABELS = {
     "fill_blank": "填空题",
     "code_fill": "代码填空",
     "short_answer": "简答题",
+    "coding": "代码编写题",
 }
 _DIFFICULTY_LABELS = {"basic": "基础", "intermediate": "提高", "advanced": "综合"}
 _BLOOM_LABELS = {

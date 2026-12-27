@@ -87,3 +87,8 @@ class ExerciseQueryService:
 
     async def result(self, exercise_id: UUID, user_id: UUID) -> ExerciseResultView:
         return await self._store.result(exercise_id, user_id)
+
+    async def retry_reference_grades(
+        self, exercise_id: UUID, user_id: UUID
+    ) -> tuple[int, int, int]:
+        return await self._store.retry_reference_grades(exercise_id, user_id)

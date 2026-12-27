@@ -645,6 +645,7 @@ async def test_export_endpoint_defaults_headers_and_event(
         "review_plans",
         "masteries",
         "mastery_history",
+        "reference_grades",
         "question_feedbacks",
         "assistant_conversations",
         "tutor_turns",
