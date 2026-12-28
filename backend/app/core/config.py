@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     generation_rag_top_k: int = 3
     reference_point_hit_threshold: float = 0.60
     reference_grade_timeout_seconds: float = 45.0
-    mastery_include_short_answer: bool = False
+    mastery_include_short_answer: bool = True
     mastery_short_answer_weight: float = 0.5
 
     @field_validator("database_url")

@@ -29,7 +29,10 @@ function validSettings(): UserSettingsView {
       default_question_count: 15,
       default_difficulty: "auto",
       default_export_formats: ["docx", "pdf"],
+      reference_mastery_enabled: true,
+      default_question_type_counts: null,
       feedback_notice_enabled: true,
+      review_due_notice_enabled: true,
       daily_reminder_enabled: false,
       daily_reminder_time: null,
     },
@@ -174,6 +177,42 @@ describe("user settings api", () => {
         (raw.preferences as unknown as Record<string, unknown>).feedback_notice_enabled = 1;
       },
       (raw) => {
+        (raw.preferences as unknown as Record<string, unknown>).reference_mastery_enabled = "yes";
+      },
+      (raw) => {
+        (raw.preferences as unknown as Record<string, unknown>).review_due_notice_enabled = 0;
+      },
+      (raw) => {
+        (raw.preferences as unknown as Record<string, unknown>).default_question_type_counts = "single";
+      },
+      (raw) => {
+        (raw.preferences as unknown as Record<string, unknown>).default_question_type_counts = {
+          single_choice: 15,
+        };
+      },
+      (raw) => {
+        (raw.preferences as unknown as Record<string, unknown>).default_question_type_counts = {
+          single_choice: 20,
+          multiple_choice: 0,
+          judge: 0,
+          fill_blank: 0,
+          code_fill: 0,
+          short_answer: 0,
+          coding: 1,
+        };
+      },
+      (raw) => {
+        (raw.preferences as unknown as Record<string, unknown>).default_question_type_counts = {
+          single_choice: -1,
+          multiple_choice: 6,
+          judge: 0,
+          fill_blank: 0,
+          code_fill: 0,
+          short_answer: 0,
+          coding: 0,
+        };
+      },
+      (raw) => {
         (raw.deletion as unknown) = {
           requested_at: "not-a-date",
           scheduled_at: "2027-01-25T04:00:00+00:00",
@@ -195,12 +234,28 @@ describe("user settings api", () => {
   it("parses deletion and normalizes export format order", () => {
     const raw = validSettings();
     raw.preferences.default_export_formats = ["pdf", "docx"];
+    raw.preferences.reference_mastery_enabled = false;
+    raw.preferences.review_due_notice_enabled = false;
+    raw.preferences.default_question_type_counts = {
+      single_choice: 6,
+      multiple_choice: 3,
+      judge: 2,
+      fill_blank: 2,
+      code_fill: 1,
+      short_answer: 1,
+      coding: 0,
+    };
     raw.deletion = {
       requested_at: "2026-12-26T04:00:00+00:00",
       scheduled_at: "2027-01-25T04:00:00+00:00",
     };
     const parsed = parseUserSettings(raw);
     expect(parsed.preferences.default_export_formats).toEqual(["docx", "pdf"]);
+    expect(parsed.preferences.reference_mastery_enabled).toBe(false);
+    expect(parsed.preferences.review_due_notice_enabled).toBe(false);
+    expect(parsed.preferences.default_question_type_counts).toEqual(
+      raw.preferences.default_question_type_counts,
+    );
     expect(parsed.deletion?.scheduled_at).toBe("2027-01-25T04:00:00+00:00");
   });
 });

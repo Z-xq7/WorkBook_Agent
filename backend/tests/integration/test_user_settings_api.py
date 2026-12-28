@@ -211,12 +211,29 @@ def _preferences_payload(**overrides: object) -> dict[str, object]:
         "default_question_count": 15,
         "default_difficulty": "auto",
         "default_export_formats": ["docx", "pdf"],
+        "reference_mastery_enabled": True,
+        "default_question_type_counts": None,
         "feedback_notice_enabled": True,
+        "review_due_notice_enabled": True,
         "daily_reminder_enabled": False,
         "daily_reminder_time": None,
     }
     payload.update(overrides)
     return payload
+
+
+def _type_counts(**overrides: object) -> dict[str, object]:
+    counts: dict[str, object] = {
+        "single_choice": 6,
+        "multiple_choice": 3,
+        "judge": 2,
+        "fill_blank": 2,
+        "code_fill": 1,
+        "short_answer": 1,
+        "coding": 0,
+    }
+    counts.update(overrides)
+    return counts
 
 
 async def _event_types(harness: SettingsHarness, user_id: UUID) -> list[str]:
@@ -404,7 +421,10 @@ async def test_preferences_update_normalization_and_validation(
             default_question_count=20,
             default_difficulty="advanced",
             default_export_formats=["pdf", "docx"],
+            reference_mastery_enabled=False,
+            default_question_type_counts=_type_counts(),
             feedback_notice_enabled=False,
+            review_due_notice_enabled=False,
             daily_reminder_enabled=True,
             daily_reminder_time="07:05",
         ),
@@ -415,7 +435,10 @@ async def test_preferences_update_normalization_and_validation(
         default_question_count=20,
         default_difficulty="advanced",
         default_export_formats=["docx", "pdf"],
+        reference_mastery_enabled=False,
+        default_question_type_counts=_type_counts(),
         feedback_notice_enabled=False,
+        review_due_notice_enabled=False,
         daily_reminder_enabled=True,
         daily_reminder_time="07:05",
     )
@@ -429,7 +452,13 @@ async def test_preferences_update_normalization_and_validation(
         ({"default_export_formats": []}, "default_export_formats"),
         ({"default_export_formats": ["docx", "docx"]}, "default_export_formats"),
         ({"default_export_formats": ["docx", "anki"]}, "default_export_formats"),
+        ({"reference_mastery_enabled": 1}, "reference_mastery_enabled"),
+        (
+            {"default_question_type_counts": _type_counts(single_choice=8, coding=5)},
+            "default_question_type_counts",
+        ),
         ({"feedback_notice_enabled": 1}, "feedback_notice_enabled"),
+        ({"review_due_notice_enabled": "yes"}, "review_due_notice_enabled"),
         ({"daily_reminder_enabled": "yes"}, "daily_reminder_enabled"),
         ({"daily_reminder_enabled": True, "daily_reminder_time": None}, "daily_reminder_time"),
         ({"daily_reminder_time": "7:05"}, "daily_reminder_time"),
@@ -659,6 +688,21 @@ async def test_export_endpoint_defaults_headers_and_event(
     assert "api_key" not in text
     assert "refresh_token" not in text
     assert "data_exported" in await _event_types(settings_api, settings_api.users["s1"])
+
+    counts = _type_counts(single_choice=5, multiple_choice=3, coding=2)
+    updated = await client.put(
+        "/api/v1/me/preferences",
+        headers=settings_api.auth["s1"],
+        json=_preferences_payload(default_question_type_counts=counts),
+    )
+    assert updated.status_code == 200, updated.text
+    exported = await client.get(
+        "/api/v1/me/export", headers=settings_api.auth["s1"]
+    )
+    assert exported.status_code == 200
+    assert exported.json()["preferences"]["default_question_type_counts"] == counts
+    assert exported.json()["preferences"]["reference_mastery_enabled"] is True
+    assert exported.json()["preferences"]["review_due_notice_enabled"] is True
 
 
 async def test_settings_persist_in_database_rows(

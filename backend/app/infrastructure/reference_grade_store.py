@@ -19,6 +19,7 @@ from app.domain.knowledge import Difficulty
 from app.domain.preset import attempt_correct_rate
 from app.domain.questions import QuestionType
 from app.domain.reference_grade import ReferenceGradeOutcome
+from app.domain.user_settings import UserPreferences
 from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
 from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
@@ -28,6 +29,7 @@ from app.infrastructure.question_models import (
     ExerciseRecord,
     QuestionKnowledgePointRecord,
 )
+from app.infrastructure.user_settings_store import load_user_preferences
 from app.infrastructure.wrong_review_store import WrongReviewStore
 
 logger = logging.getLogger(__name__)
@@ -42,8 +44,16 @@ def _job_student_text(answer: dict[str, object]) -> str:
 
 
 class SqlAlchemyReferenceGradeStore:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        reference_mastery_default: bool = True,
+    ) -> None:
         self._session = session
+        self._default_preferences = UserPreferences(
+            reference_mastery_enabled=reference_mastery_default
+        )
 
     async def expire_stale(
         self,
@@ -136,7 +146,6 @@ class SqlAlchemyReferenceGradeStore:
         job: ReferenceGradeJob,
         outcome: ReferenceGradeOutcome,
         *,
-        include_in_mastery: bool,
         mastery_weight: float,
         today: date | None = None,
     ) -> bool:
@@ -161,6 +170,11 @@ class SqlAlchemyReferenceGradeStore:
             )
             if item is None:
                 return False
+            preferences = await load_user_preferences(
+                self._session,
+                answer.user_id,
+                defaults=self._default_preferences,
+            )
             snapshot = dict(item.snapshot)
             grade.status = "completed"
             grade.score = outcome.score
@@ -230,7 +244,7 @@ class SqlAlchemyReferenceGradeStore:
                     item,
                     today or beijing_today(),
                 )
-            if include_in_mastery and mastery_weight > 0:
+            if preferences.reference_mastery_enabled and mastery_weight > 0:
                 point_ids = list(
                     await self._session.scalars(
                         select(

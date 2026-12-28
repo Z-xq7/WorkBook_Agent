@@ -35,6 +35,7 @@ from app.application.workbook_supplement_service import WorkbookSupplementServic
 from app.application.wrong_review_service import WrongReviewService
 from app.core.security import PasswordHasher
 from app.domain.accounts import Role, User
+from app.domain.user_settings import UserPreferences
 from app.infrastructure.auth_store import SqlAlchemyAuthStore
 from app.infrastructure.document_parsers import DocumentTextParser
 from app.infrastructure.document_storage import LocalDocumentStorage
@@ -211,7 +212,7 @@ async def get_exercise_query_service(
         yield ExerciseQueryService(
             SqlAlchemyExerciseStore(
                 session,
-                mastery_include_short_answer=settings.mastery_include_short_answer,
+                reference_mastery_default=settings.mastery_include_short_answer,
                 mastery_short_answer_weight=settings.mastery_short_answer_weight,
             )
         )
@@ -290,7 +291,10 @@ async def get_wrong_review_service(
     settings = request.app.state.settings
     async with request.app.state.session_factory() as session:
         yield WrongReviewService(
-            store=WrongReviewStore(session),
+            store=WrongReviewStore(
+                session,
+                reference_mastery_default=settings.mastery_include_short_answer,
+            ),
             grader=ReferenceGradeService(
                 settings=settings,
                 sessions=request.app.state.session_factory,
@@ -360,9 +364,15 @@ async def get_model_settings_service(
 async def get_user_settings_service(
     request: Request,
 ) -> AsyncIterator[UserSettingsService]:
+    settings = request.app.state.settings
     async with request.app.state.session_factory() as session:
         yield UserSettingsService(
-            store=SqlAlchemyUserSettingsStore(session),
+            store=SqlAlchemyUserSettingsStore(
+                session,
+                default_preferences=UserPreferences(
+                    reference_mastery_enabled=settings.mastery_include_short_answer
+                ),
+            ),
             export_store=SqlAlchemyUserDataExportStore(session),
             passwords=PasswordHasher(),
             clock=request.app.state.clock,

@@ -407,4 +407,136 @@ describe("学生首页用户偏好", () => {
     wrapper.unmount();
   });
 
+  it("shows the review due notice when wrong questions are due today", async () => {
+    setSettings({ preferences: { review_due_notice_enabled: true } });
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
+      items: [
+        {
+          plan_id: "plan-1",
+          round: 1,
+          due_date: "2026-12-26",
+          wrong_id: "wrong-1",
+          question_id: "question-1",
+          type: "single_choice",
+          stem: "循环题：break 的作用？",
+          options: [],
+          blank_count: 1,
+          difficulty: "basic",
+          bloom_level: "understand",
+          knowledge_point_codes: ["loops.break"],
+        },
+      ],
+    } as never);
+    const wrapper = mountHome();
+    await flushPromises();
+    const notice = wrapper.find(".home-review-notice");
+    expect(notice.exists()).toBe(true);
+    expect(notice.text()).toContain("今日有 1 道错题到期待复习");
+    expect(notice.find('[data-to="/wrong"]').exists()).toBe(true);
+    expect(wrapper.find(".home-today").text()).toContain("循环题：break 的作用？");
+    wrapper.unmount();
+  });
+
+  it("hides the review due notice when the preference is disabled or nothing is due", async () => {
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
+      items: [
+        {
+          plan_id: "plan-1",
+          round: 1,
+          due_date: "2026-12-26",
+          wrong_id: "wrong-1",
+          question_id: "question-1",
+          type: "single_choice",
+          stem: "循环题：break 的作用？",
+          options: [],
+          blank_count: 1,
+          difficulty: "basic",
+          bloom_level: "understand",
+          knowledge_point_codes: ["loops.break"],
+        },
+      ],
+    } as never);
+    setSettings({ preferences: { review_due_notice_enabled: false } });
+    let wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
+    expect(wrapper.find(".home-today").text()).toContain("循环题：break 的作用？");
+    wrapper.unmount();
+
+    setSettings({ preferences: { review_due_notice_enabled: true } });
+    resetLearningMocks();
+    wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("does not flash the review due notice before preferences are loaded", async () => {
+    useUserSettingsStore().loaded = false;
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
+      items: [
+        {
+          plan_id: "plan-1",
+          round: 1,
+          due_date: "2026-12-26",
+          wrong_id: "wrong-1",
+          question_id: "question-1",
+          type: "single_choice",
+          stem: "循环题：break 的作用？",
+          options: [],
+          blank_count: 1,
+          difficulty: "basic",
+          bloom_level: "understand",
+          knowledge_point_codes: ["loops.break"],
+        },
+      ],
+    } as never);
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+    const wrapper = mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("prioritizes wrong question review in the daily reminder when reviews are due", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setSettings({
+      preferences: {
+        daily_reminder_enabled: true,
+        daily_reminder_time: "07:30",
+        review_due_notice_enabled: true,
+      },
+    });
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
+      items: [
+        {
+          plan_id: "plan-1",
+          round: 1,
+          due_date: "2026-12-26",
+          wrong_id: "wrong-1",
+          question_id: "question-1",
+          type: "single_choice",
+          stem: "循环题：break 的作用？",
+          options: [],
+          blank_count: 1,
+          difficulty: "basic",
+          bloom_level: "understand",
+          knowledge_point_codes: ["loops.break"],
+        },
+      ],
+    } as never);
+    const wrapper = mountHome();
+    await flushPromises();
+    const reminder = wrapper.find(".home-reminder");
+    expect(reminder.exists()).toBe(true);
+    expect(reminder.text()).toContain("今日还有 1 道错题待复习");
+    expect(reminder.find('[data-to="/wrong"]').exists()).toBe(true);
+    expect(reminder.find('[data-to="/generate"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
 });

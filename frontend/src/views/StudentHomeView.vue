@@ -55,6 +55,13 @@ const reminderDue = computed(() => {
   return beijingMinutesNow(clockNow.value) >= hour * 60 + minute;
 });
 
+const reviewDueNotice = computed(
+  () =>
+    userSettings.loaded &&
+    userSettings.preferences.review_due_notice_enabled &&
+    (todayReviewCount.value ?? 0) > 0,
+);
+
 const greeting = computed(() => {
   const hour = new Date().getHours();
   if (hour < 11) return "上午好";
@@ -303,6 +310,21 @@ onBeforeUnmount(() => {
     </header>
 
     <section
+      v-if="reviewDueNotice"
+      class="home-review-notice"
+      role="status"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12a7.2 7.2 0 1 1 2.1 5.1" />
+        <path d="M5 20v-4.2h4.2" />
+      </svg>
+      <p>
+        今日有 {{ todayReviewCount ?? 0 }} 道错题到期待复习，先巩固错题再继续练习吧。
+      </p>
+      <RouterLink class="home-review-notice__link" to="/wrong">去错题复习 →</RouterLink>
+    </section>
+
+    <section
       v-if="reminderDue"
       class="home-reminder"
       role="status"
@@ -311,10 +333,18 @@ onBeforeUnmount(() => {
         <circle cx="12" cy="12" r="8.2" />
         <path d="M12 7.5V12l3 1.8" />
       </svg>
-      <p>
-        已到每日练习提醒时间（{{ userSettings.preferences.daily_reminder_time }}），今天也来练几道题吧。
-      </p>
-      <RouterLink class="home-reminder__link" to="/generate">去智能出题 →</RouterLink>
+      <template v-if="reviewDueNotice">
+        <p>
+          已到每日练习提醒时间（{{ userSettings.preferences.daily_reminder_time }}），今日还有 {{ todayReviewCount ?? 0 }} 道错题待复习，先复习错题吧。
+        </p>
+        <RouterLink class="home-reminder__link" to="/wrong">去复习错题 →</RouterLink>
+      </template>
+      <template v-else>
+        <p>
+          已到每日练习提醒时间（{{ userSettings.preferences.daily_reminder_time }}），今天也来练几道题吧。
+        </p>
+        <RouterLink class="home-reminder__link" to="/generate">去智能出题 →</RouterLink>
+      </template>
     </section>
 
     <section

@@ -36,16 +36,42 @@ def _advisory_key(identity: str) -> int:
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
-def _read_preferences(raw: object) -> UserPreferences:
+def _read_preferences(
+    raw: object,
+    defaults: UserPreferences | None = None,
+) -> UserPreferences:
+    base = defaults or UserPreferences()
     if not isinstance(raw, dict):
-        return UserPreferences()
+        return base
     try:
-        return resolve_preferences(raw)
+        return resolve_preferences(raw, defaults=base)
     except UserSettingsError:
-        return UserPreferences()
+        return base
 
 
-def _snapshot(user: UserRecord, record: UserSettingsRecord | None) -> UserSettingsSnapshot:
+async def load_user_preferences(
+    session: AsyncSession,
+    user_id: UUID,
+    *,
+    defaults: UserPreferences | None = None,
+) -> UserPreferences:
+    """读取指定用户的偏好；缺少记录或数据异常时回落平台默认值。"""
+
+    base = defaults or UserPreferences()
+    raw = await session.scalar(
+        select(UserSettingsRecord.preferences).where(
+            UserSettingsRecord.user_id == user_id
+        )
+    )
+    return _read_preferences(raw, base)
+
+
+def _snapshot(
+    user: UserRecord,
+    record: UserSettingsRecord | None,
+    defaults: UserPreferences | None = None,
+) -> UserSettingsSnapshot:
+    base = defaults or UserPreferences()
     if record is None:
         return UserSettingsSnapshot(
             login=user.login,
@@ -56,7 +82,7 @@ def _snapshot(user: UserRecord, record: UserSettingsRecord | None) -> UserSettin
             age=None,
             email=None,
             student_no=None,
-            preferences=UserPreferences(),
+            preferences=base,
             deletion_requested_at=None,
             deletion_scheduled_at=None,
         )
@@ -69,7 +95,7 @@ def _snapshot(user: UserRecord, record: UserSettingsRecord | None) -> UserSettin
         age=record.age,
         email=record.email,
         student_no=record.student_no,
-        preferences=_read_preferences(record.preferences),
+        preferences=_read_preferences(record.preferences, base),
         deletion_requested_at=record.deletion_requested_at,
         deletion_scheduled_at=record.deletion_scheduled_at,
     )
@@ -80,8 +106,14 @@ def _is_email_conflict(error: IntegrityError) -> bool:
 
 
 class SqlAlchemyUserSettingsStore:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        default_preferences: UserPreferences | None = None,
+    ) -> None:
         self._session = session
+        self._default_preferences = default_preferences or UserPreferences()
 
     async def _end_read_transaction(self) -> None:
         if self._session.in_transaction():
@@ -110,7 +142,7 @@ class SqlAlchemyUserSettingsStore:
             age=None,
             email=None,
             student_no=None,
-            preferences=UserPreferences().to_dict(),
+            preferences=self._default_preferences.to_dict(),
             deletion_requested_at=None,
             deletion_scheduled_at=None,
             created_at=now,
@@ -153,7 +185,7 @@ class SqlAlchemyUserSettingsStore:
         if row is None:
             return None
         user, record = row
-        return _snapshot(user, record)
+        return _snapshot(user, record, self._default_preferences)
 
     async def save_profile(
         self,
@@ -200,7 +232,7 @@ class SqlAlchemyUserSettingsStore:
                     now=now,
                 )
                 await self._session.flush()
-                return _snapshot(user, record)
+                return _snapshot(user, record, self._default_preferences)
         except IntegrityError as error:
             if _is_email_conflict(error):
                 raise EmailAlreadyInUse from error
@@ -231,7 +263,7 @@ class SqlAlchemyUserSettingsStore:
                 now=now,
             )
             await self._session.flush()
-            return _snapshot(user, record)
+            return _snapshot(user, record, self._default_preferences)
 
     async def change_password(
         self,
@@ -304,7 +336,7 @@ class SqlAlchemyUserSettingsStore:
                     now=now,
                 )
                 await self._session.flush()
-            return _snapshot(user, record), newly_requested
+            return _snapshot(user, record, self._default_preferences), newly_requested
 
     async def cancel_deletion(
         self,
@@ -330,7 +362,7 @@ class SqlAlchemyUserSettingsStore:
                     now=now,
                 )
                 await self._session.flush()
-            return _snapshot(user, record), cancelled
+            return _snapshot(user, record, self._default_preferences), cancelled
 
     async def record_event(
         self,

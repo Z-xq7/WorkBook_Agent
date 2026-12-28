@@ -11,6 +11,8 @@ from app.domain.reference_grade import ReferenceGradeOutcome
 
 
 class WrongReviewFinishStore(Protocol):
+    async def reference_mastery_enabled(self, user_id: UUID) -> bool: ...
+
     async def precheck_review_finish(
         self,
         *,

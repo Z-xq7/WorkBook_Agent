@@ -32,6 +32,7 @@ from app.domain.review_schedule import (
     apply_review_outcome,
     first_plan_date,
 )
+from app.domain.user_settings import UserPreferences
 from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
 from app.infrastructure.attribution_store import SqlAlchemyAttributionStore
 from app.infrastructure.generation_models import IdempotencyRecord
@@ -42,12 +43,30 @@ from app.infrastructure.question_models import (
     QuestionKnowledgePointRecord,
     QuestionRecord,
 )
+from app.infrastructure.user_settings_store import load_user_preferences
 from app.infrastructure.wrong_review_models import ReviewPlanRecord, WrongQuestionRecord
 
 
 class WrongReviewStore:
-    def __init__(self, session: AsyncSession):
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        reference_mastery_default: bool = True,
+    ):
         self._session = session
+        self._default_preferences = UserPreferences(
+            reference_mastery_enabled=reference_mastery_default
+        )
+
+    async def reference_mastery_enabled(self, user_id: UUID) -> bool:
+        async with self._session.begin():
+            preferences = await load_user_preferences(
+                self._session,
+                user_id,
+                defaults=self._default_preferences,
+            )
+        return preferences.reference_mastery_enabled
 
     async def record_wrong_answer(
         self, answer: AnswerRecord, item: ExerciseItemRecord, today: date

@@ -322,4 +322,63 @@ describe("generation form preference defaults", () => {
     wrapper.unmount();
   });
 
+  it("prefers configured question type counts over the single default count", async () => {
+    const wrapper = mountForm();
+    setPreferences({
+      default_question_count: 15,
+      default_question_type_counts: {
+        single_choice: 6,
+        multiple_choice: 2,
+        judge: 1,
+        fill_blank: 1,
+        code_fill: 0,
+        short_answer: 1,
+        coding: 0,
+      },
+    });
+    await nextTick();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("6");
+    expect(
+      (countInput(wrapper, "short_answer").element as HTMLInputElement).value,
+    ).toBe("1");
+    expect(
+      (countInput(wrapper, "multiple_choice").element as HTMLInputElement).value,
+    ).toBe("2");
+    expect(wrapper.find('[data-testid="generation-count-summary"]').text()).toContain(
+      "合计 11 题",
+    );
+
+    await countInput(wrapper, "single_choice").setValue("8");
+    setPreferences({
+      default_question_count: 20,
+      default_question_type_counts: null,
+    });
+    await nextTick();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("8");
+    expect(
+      (countInput(wrapper, "short_answer").element as HTMLInputElement).value,
+    ).toBe("1");
+    wrapper.unmount();
+  });
+
+  it("falls back to the single default count when type counts are not configured", async () => {
+    const wrapper = mountForm();
+    setPreferences({
+      default_question_count: 9,
+      default_question_type_counts: null,
+    });
+    await nextTick();
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).value,
+    ).toBe("9");
+    expect(
+      (countInput(wrapper, "short_answer").element as HTMLInputElement).value,
+    ).toBe("0");
+    wrapper.unmount();
+  });
+
 });

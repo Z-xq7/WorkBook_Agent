@@ -4214,6 +4214,10 @@ body { background:
   line-height: 1.55;
   color: var(--v3-ink-3);
   overflow-wrap: anywhere; }
+.settings-hint--invalid { color: #b42318;
+  font-weight: 600; }
+.settings-type-count-grid { grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 4px; }
 .settings-inline-form { display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
@@ -4362,6 +4366,7 @@ body { background:
   .settings-field-grid,
   .settings-field-grid--three,
   .settings-account-info { grid-template-columns: minmax(0, 1fr); }
+  .settings-type-count-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .user-menu { top: 60px;
     right: 10px;
     width: min(300px, calc(100vw - 20px)); }
@@ -4397,6 +4402,30 @@ body { background:
   text-decoration: none;
   white-space: nowrap; }
 .home-reminder__link:hover { text-decoration: underline; }
+.home-review-notice { display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fff7e8;
+  border: 1px solid #f2d9a6;
+  color: #8a5a12;
+  font-size: 12.5px;
+  box-shadow: var(--v3-shadow); }
+.home-review-notice svg { flex: 0 0 auto;
+  width: 18px;
+  height: 18px; }
+.home-review-notice p { flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere; }
+.home-review-notice__link { color: #8a5a12;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap; }
+.home-review-notice__link:hover { text-decoration: underline; }
 .sidebar-user__avatar .avatar { display: grid; }
 @media (max-width: 760px) {
   .sidebar-user__avatar .avatar { width: 26px;

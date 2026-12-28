@@ -479,8 +479,9 @@ async def test_submit_pending_then_worker_completes_and_updates_side_effects(
         assert harness.scope.questions["short_blank"] in wrong_question_ids
         mastery_rows = list(await session.scalars(select(MasteryRecord)))
         assert len(mastery_rows) == 1
+        # 客观题 1 次 + 空作答参考评分题 1 次 + Worker 完成两道参考评分题各 1 次。
         history = list(await session.scalars(select(MasteryHistoryRecord)))
-        assert len(history) == 1
+        assert len(history) == 4
         answers = {
             row.exercise_item_id: row
             for row in await session.scalars(select(AnswerRecord))
@@ -792,7 +793,7 @@ async def test_wrong_review_subjective_sync_grading_and_idempotency(
     assert body["reference_grade"]["score"] == 4
     assert body["reference_grade"]["ai_notice"] == "AI 参考评分，非教师评分"
     assert body["reference_grade"]["points"]
-    assert body["mastery_changes"] == []
+    assert len(body["mastery_changes"]) == 1
     assert body["correct_answer"]["reference_points"] == CODING_POINTS
     assert body["wrong_status"] == "active"
     assert body["next_plan_id"] is not None
@@ -1005,8 +1006,8 @@ async def test_embedding_failure_marks_failed_without_side_effects(
             assert grade["points"] == []
     async with harness.app.state.session_factory() as session:
         assert await session.scalar(select(func.count()).select_from(WrongQuestionRecord)) == 1
-        # 仅客观题写入 1 条掌握度历史；失败的参考评分不写掌握度。
-        assert await session.scalar(select(func.count()).select_from(MasteryHistoryRecord)) == 1
+        # 客观题与空作答参考评分题各写入 1 条掌握度历史；失败的参考评分不写掌握度。
+        assert await session.scalar(select(func.count()).select_from(MasteryHistoryRecord)) == 2
 
 
 @pytest.mark.asyncio
@@ -1146,7 +1147,6 @@ async def test_stale_recovery_complete_idempotency_and_preset_attempt_update(
             model="deepseek-flash",
             prompt_version="reference_grade.v1",
         ),
-        include_in_mastery=False,
         mastery_weight=0.5,
     )
     assert repeated is False
@@ -1260,3 +1260,192 @@ async def test_pending_reference_answers_do_not_pollute_mastery_window_or_attrib
         assert context.current.recent_sample_count == 3
         assert context.current.recent_accuracy == pytest.approx(0.667, abs=0.001)
         await session.commit()
+
+
+def _preferences_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "daily_goal": 15,
+        "default_question_count": 15,
+        "default_difficulty": "auto",
+        "default_export_formats": ["docx", "pdf"],
+        "reference_mastery_enabled": True,
+        "default_question_type_counts": None,
+        "feedback_notice_enabled": True,
+        "review_due_notice_enabled": True,
+        "daily_reminder_enabled": False,
+        "daily_reminder_time": None,
+    }
+    payload.update(overrides)
+    return payload
+
+
+async def _set_reference_mastery(
+    harness: ReferenceHarness, enabled: bool
+) -> None:
+    response = await harness.client.put(
+        "/api/v1/me/preferences",
+        headers=harness.auth,
+        json=_preferences_payload(reference_mastery_enabled=enabled),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["preferences"]["reference_mastery_enabled"] is enabled
+
+
+async def _mastery_state(harness: ReferenceHarness) -> tuple[int, int, float | None]:
+    async with harness.app.state.session_factory() as session:
+        history_count = await session.scalar(
+            select(func.count()).select_from(MasteryHistoryRecord)
+        )
+        wrong_count = await session.scalar(
+            select(func.count()).select_from(WrongQuestionRecord)
+        )
+        mastery = await session.scalar(select(MasteryRecord))
+        value = float(mastery.value) if mastery is not None else None
+    return int(history_count or 0), int(wrong_count or 0), value
+
+
+@pytest.mark.asyncio
+async def test_reference_mastery_preference_switch_covers_three_paths_without_backfill(
+    reference_env: ReferenceHarness,
+) -> None:
+    harness = reference_env
+    await _set_reference_mastery(harness, enabled=False)
+
+    submitted = await _submit(harness, _submitted_answers(harness))
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["reference_pending"] == 2
+    # 提交空作答参考评分题：计入错题本，但不更新掌握度。
+    history_count, wrong_count, _value = await _mastery_state(harness)
+    assert history_count == 1  # 仅客观题
+    assert wrong_count == 1  # 仅空作答参考评分题
+
+    processed = await process_reference_grades_once(
+        settings=harness.settings,
+        sessions=harness.app.state.session_factory,
+        embeddings=DeterministicEmbeddingProvider(harness.settings),
+        llm=DeterministicLlmProvider(harness.settings),
+        worker_id="preference-off-worker",
+    )
+    assert processed == 2
+    history_count, wrong_count, value_after_worker = await _mastery_state(harness)
+    assert history_count == 1
+    assert wrong_count == 2
+
+    report = await harness.client.get(
+        "/api/v1/mastery/report?days=30", headers=harness.auth
+    )
+    assert report.status_code == 200
+    # 关闭计入掌握度后，参考评分题仍完整进入学情报告与错题本。
+    assert report.json()["summary"]["total_answered"] == 4
+    assert report.json()["summary"]["overall_correct_rate"] == 0.5
+    assert report.json()["wrong_digestion"]["active"] == 2
+
+    await _make_reviews_due(harness)
+    today = await harness.client.get("/api/v1/review/today", headers=harness.auth)
+    assert today.status_code == 200
+    review_items = today.json()["items"]
+    coding_plan = next(item for item in review_items if item["type"] == "coding")
+    short_plan = next(
+        item for item in review_items if item["stem"] == "简答题题干：另一道简答"
+    )
+
+    # 错题复习同步评分：关闭时同样不更新掌握度。
+    finish_off = await harness.client.post(
+        f"/api/v1/review/{coding_plan['plan_id']}/finish",
+        headers={**harness.auth, "Idempotency-Key": "review-pref-off-key-0001"},
+        json={
+            "answer": {
+                "keys": [],
+                "judge_value": None,
+                "blanks": [],
+                "text": CODING_ANSWER,
+            },
+            "duration_ms": 1500,
+        },
+    )
+    assert finish_off.status_code == 200, finish_off.text
+    assert finish_off.json()["mastery_changes"] == []
+    history_after_off, _wrong, value_after_off = await _mastery_state(harness)
+    assert history_after_off == 1
+    assert value_after_off == value_after_worker
+
+    # 打开开关只影响后续评分，不回溯重算历史。
+    await _set_reference_mastery(harness, enabled=True)
+    history_after_enable, _wrong, value_after_enable = await _mastery_state(harness)
+    assert history_after_enable == 1
+    assert value_after_enable == value_after_worker
+
+    finish_on = await harness.client.post(
+        f"/api/v1/review/{short_plan['plan_id']}/finish",
+        headers={**harness.auth, "Idempotency-Key": "review-pref-on-key-0001"},
+        json={
+            "answer": {
+                "keys": [],
+                "judge_value": None,
+                "blanks": [],
+                "text": "要点一",
+            },
+            "duration_ms": 1500,
+        },
+    )
+    assert finish_on.status_code == 200, finish_on.text
+    assert finish_on.json()["is_correct"] is True
+    changes = finish_on.json()["mastery_changes"]
+    assert len(changes) == 1
+    assert changes[0]["knowledge_point_id"] == str(harness.scope.point_id)
+    history_after_on, _wrong, value_after_on = await _mastery_state(harness)
+    assert history_after_on == 2
+    assert value_after_on is not None
+    assert value_after_on != value_after_enable
+
+
+@pytest.mark.asyncio
+async def test_reference_mastery_platform_default_false_applies_before_user_saves(
+    reference_env: ReferenceHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = reference_env
+    settings = harness.settings.model_copy(
+        update={"mastery_include_short_answer": False}
+    )
+    monkeypatch.setattr(harness.app.state, "settings", settings)
+
+    submitted = await _submit(harness, _submitted_answers(harness))
+    assert submitted.status_code == 200, submitted.text
+    processed = await process_reference_grades_once(
+        settings=settings,
+        sessions=harness.app.state.session_factory,
+        embeddings=DeterministicEmbeddingProvider(settings),
+        llm=DeterministicLlmProvider(settings),
+        worker_id="platform-default-off-worker",
+    )
+    assert processed == 2
+    history_count, wrong_count, _value = await _mastery_state(harness)
+    assert history_count == 1
+    assert wrong_count == 2
+
+
+@pytest.mark.asyncio
+async def test_reference_mastery_zero_weight_skips_all_paths(
+    reference_env: ReferenceHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = reference_env
+    settings = harness.settings.model_copy(
+        update={"mastery_short_answer_weight": 0.0}
+    )
+    monkeypatch.setattr(harness.app.state, "settings", settings)
+
+    submitted = await _submit(harness, _submitted_answers(harness))
+    assert submitted.status_code == 200, submitted.text
+    assert (await _mastery_state(harness))[0] == 1
+
+    processed = await process_reference_grades_once(
+        settings=settings,
+        sessions=harness.app.state.session_factory,
+        embeddings=DeterministicEmbeddingProvider(settings),
+        llm=DeterministicLlmProvider(settings),
+        worker_id="zero-weight-worker",
+    )
+    assert processed == 2
+    assert (await _mastery_state(harness))[0] == 1

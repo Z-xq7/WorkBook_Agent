@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from app.domain.questions import ALL_QUESTION_TYPES, QUESTION_TYPE_LABELS
+
 
 class Gender(StrEnum):
     UNSPECIFIED = "unspecified"
@@ -85,13 +87,22 @@ class UserProfile:
     student_no: str | None
 
 
+QUESTION_TYPE_COUNT_MIN = 0
+QUESTION_TYPE_VALUES: tuple[str, ...] = tuple(
+    item.value for item in ALL_QUESTION_TYPES
+)
+
+
 @dataclass(frozen=True, slots=True)
 class UserPreferences:
     daily_goal: int = DEFAULT_DAILY_GOAL
     default_question_count: int = DEFAULT_QUESTION_COUNT
     default_difficulty: str = "auto"
     default_export_formats: tuple[ExportFormat, ...] = (ExportFormat.DOCX, ExportFormat.PDF)
+    reference_mastery_enabled: bool = True
+    default_question_type_counts: dict[str, int] | None = None
     feedback_notice_enabled: bool = True
+    review_due_notice_enabled: bool = True
     daily_reminder_enabled: bool = False
     daily_reminder_time: str | None = None
 
@@ -101,7 +112,14 @@ class UserPreferences:
             "default_question_count": self.default_question_count,
             "default_difficulty": self.default_difficulty,
             "default_export_formats": [item.value for item in self.default_export_formats],
+            "reference_mastery_enabled": self.reference_mastery_enabled,
+            "default_question_type_counts": (
+                dict(self.default_question_type_counts)
+                if self.default_question_type_counts is not None
+                else None
+            ),
             "feedback_notice_enabled": self.feedback_notice_enabled,
+            "review_due_notice_enabled": self.review_due_notice_enabled,
             "daily_reminder_enabled": self.daily_reminder_enabled,
             "daily_reminder_time": self.daily_reminder_time,
         }
@@ -246,6 +264,46 @@ def _preference_formats(raw: Mapping[str, object]) -> tuple[ExportFormat, ...]:
     return tuple(item for item in ExportFormat if item in selected)
 
 
+def _preference_type_counts(raw: Mapping[str, object]) -> dict[str, int] | None:
+    value = raw.get("default_question_type_counts")
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise InvalidPreferenceField(
+            "default_question_type_counts", "必须为题型题量设置或空"
+        )
+    unknown = sorted(set(value) - set(QUESTION_TYPE_VALUES))
+    if unknown:
+        raise InvalidPreferenceField(
+            "default_question_type_counts", f"不支持的题型：{unknown[0]}"
+        )
+    if any(item not in value for item in QUESTION_TYPE_VALUES):
+        raise InvalidPreferenceField(
+            "default_question_type_counts", "缺少题型题量设置"
+        )
+    counts: dict[str, int] = {}
+    for type_value in QUESTION_TYPE_VALUES:
+        count = value[type_value]
+        if (
+            isinstance(count, bool)
+            or not isinstance(count, int)
+            or not QUESTION_TYPE_COUNT_MIN <= count <= QUESTION_COUNT_MAX
+        ):
+            raise InvalidPreferenceField(
+                "default_question_type_counts",
+                f"{QUESTION_TYPE_LABELS[type_value]}数量必须为"
+                f" {QUESTION_TYPE_COUNT_MIN} 到 {QUESTION_COUNT_MAX} 的整数",
+            )
+        counts[type_value] = count
+    total = sum(counts.values())
+    if not QUESTION_COUNT_MIN <= total <= QUESTION_COUNT_MAX:
+        raise InvalidPreferenceField(
+            "default_question_type_counts",
+            f"题型题量合计必须在 {QUESTION_COUNT_MIN} 到 {QUESTION_COUNT_MAX} 之间",
+        )
+    return counts
+
+
 def validate_preferences(raw: Mapping[str, object]) -> UserPreferences:
     unknown = sorted(set(raw) - set(PREFERENCE_FIELDS))
     if unknown:
@@ -261,7 +319,10 @@ def validate_preferences(raw: Mapping[str, object]) -> UserPreferences:
     if not isinstance(difficulty, str) or difficulty not in DIFFICULTY_VALUES:
         raise InvalidPreferenceField("default_difficulty", "默认难度取值无效")
     formats = _preference_formats(raw)
+    reference_mastery = _preference_bool(raw, "reference_mastery_enabled")
+    type_counts = _preference_type_counts(raw)
     feedback_notice = _preference_bool(raw, "feedback_notice_enabled")
+    review_due_notice = _preference_bool(raw, "review_due_notice_enabled")
     reminder_enabled = _preference_bool(raw, "daily_reminder_enabled")
     reminder_time = raw.get("daily_reminder_time")
     if reminder_time is not None and (
@@ -278,14 +339,22 @@ def validate_preferences(raw: Mapping[str, object]) -> UserPreferences:
         default_question_count=count,
         default_difficulty=difficulty,
         default_export_formats=formats,
+        reference_mastery_enabled=reference_mastery,
+        default_question_type_counts=type_counts,
         feedback_notice_enabled=feedback_notice,
+        review_due_notice_enabled=review_due_notice,
         daily_reminder_enabled=reminder_enabled,
         daily_reminder_time=reminder_time if isinstance(reminder_time, str) else None,
     )
 
 
-def resolve_preferences(raw: Mapping[str, object]) -> UserPreferences:
+def resolve_preferences(
+    raw: Mapping[str, object],
+    *,
+    defaults: UserPreferences | None = None,
+) -> UserPreferences:
     """读取已落库的偏好：缺失项回落默认值后再做严格校验。"""
 
-    merged: dict[str, object] = {**UserPreferences().to_dict(), **raw}
+    base = defaults or UserPreferences()
+    merged: dict[str, object] = {**base.to_dict(), **raw}
     return validate_preferences(merged)

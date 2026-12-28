@@ -3,11 +3,17 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { ApiError } from "@/api/http";
+import {
+  QUESTION_TYPE_LABELS,
+  QUESTION_TYPES,
+  type QuestionTypeCode,
+} from "@/api/generation";
 import type {
   DefaultDifficulty,
   ExportFormat,
   Gender,
   ProfileUpdatePayload,
+  QuestionTypeCounts,
   UserPreferences,
   UserSettingsView,
 } from "@/api/userSettings";
@@ -38,6 +44,23 @@ const DIFFICULTY_OPTIONS: Array<{ value: DefaultDifficulty; label: string }> = [
   { value: "intermediate", label: "提高" },
   { value: "advanced", label: "进阶" },
 ];
+
+const EMPTY_TYPE_COUNTS: QuestionTypeCounts = {
+  single_choice: 0,
+  multiple_choice: 0,
+  judge: 0,
+  fill_blank: 0,
+  code_fill: 0,
+  short_answer: 0,
+  coding: 0,
+};
+
+function typeCountsDefault(count = 15): QuestionTypeCounts {
+  const single = Number.isInteger(count) && count >= 5 && count <= 20 ? count : 15;
+  return { ...EMPTY_TYPE_COUNTS, single_choice: single };
+}
+
+type TypeCountInputs = Record<QuestionTypeCode, string | number>;
 
 const auth = useAuthStore();
 const store = useUserSettingsStore();
@@ -75,15 +98,20 @@ const prefsForm = reactive({
   defaultCount: "15" as string | number,
   defaultDifficulty: "auto" as DefaultDifficulty,
   formats: ["docx", "pdf"] as ExportFormat[],
+  referenceMasteryEnabled: true,
+  typeCountsEnabled: false,
+  typeCounts: typeCountsDefault() as TypeCountInputs,
 });
 const prefsSaving = ref(false);
 const prefsError = ref("");
 const prefsStatus = ref("");
+const typeCountsConfigured = ref(false);
 
 const noticeForm = reactive({
   feedbackNoticeEnabled: true,
   reminderEnabled: false,
   reminderTime: "",
+  reviewDueNoticeEnabled: true,
 });
 const noticeSaving = ref(false);
 const noticeError = ref("");
@@ -131,12 +159,20 @@ function syncPreferences(view: UserSettingsView): void {
   prefsForm.defaultCount = String(view.preferences.default_question_count);
   prefsForm.defaultDifficulty = view.preferences.default_difficulty;
   prefsForm.formats = [...view.preferences.default_export_formats];
+  prefsForm.referenceMasteryEnabled = view.preferences.reference_mastery_enabled;
+  const counts = view.preferences.default_question_type_counts;
+  prefsForm.typeCountsEnabled = counts !== null;
+  typeCountsConfigured.value = counts !== null;
+  prefsForm.typeCounts = counts
+    ? { ...counts }
+    : typeCountsDefault(view.preferences.default_question_count);
 }
 
 function syncNotifications(view: UserSettingsView): void {
   noticeForm.feedbackNoticeEnabled = view.preferences.feedback_notice_enabled;
   noticeForm.reminderEnabled = view.preferences.daily_reminder_enabled;
   noticeForm.reminderTime = view.preferences.daily_reminder_time ?? "";
+  noticeForm.reviewDueNoticeEnabled = view.preferences.review_due_notice_enabled;
 }
 
 function applyAllFromStore(): void {
@@ -191,38 +227,121 @@ function storedProfilePayload(email: string | null): ProfileUpdatePayload {
   };
 }
 
+type LearningPreferencesPart = Pick<
+  UserPreferences,
+  | "daily_goal"
+  | "default_question_count"
+  | "default_difficulty"
+  | "default_export_formats"
+  | "reference_mastery_enabled"
+  | "default_question_type_counts"
+>;
+type NoticePreferencesPart = Pick<
+  UserPreferences,
+  | "feedback_notice_enabled"
+  | "review_due_notice_enabled"
+  | "daily_reminder_enabled"
+  | "daily_reminder_time"
+>;
+
 function buildPreferences(
-  prefsPart: Pick<UserPreferences, "daily_goal" | "default_question_count" | "default_difficulty" | "default_export_formats">,
-  noticePart: Pick<UserPreferences, "feedback_notice_enabled" | "daily_reminder_enabled" | "daily_reminder_time">,
+  learningPart: LearningPreferencesPart,
+  noticePart: NoticePreferencesPart,
 ): UserPreferences {
   return {
-    daily_goal: prefsPart.daily_goal,
-    default_question_count: prefsPart.default_question_count,
-    default_difficulty: prefsPart.default_difficulty,
-    default_export_formats: prefsPart.default_export_formats,
+    daily_goal: learningPart.daily_goal,
+    default_question_count: learningPart.default_question_count,
+    default_difficulty: learningPart.default_difficulty,
+    default_export_formats: learningPart.default_export_formats,
+    reference_mastery_enabled: learningPart.reference_mastery_enabled,
+    default_question_type_counts: learningPart.default_question_type_counts,
     feedback_notice_enabled: noticePart.feedback_notice_enabled,
+    review_due_notice_enabled: noticePart.review_due_notice_enabled,
     daily_reminder_enabled: noticePart.daily_reminder_enabled,
     daily_reminder_time: noticePart.daily_reminder_time,
   };
 }
 
-function savedPreferencesPart(view: UserSettingsView) {
+function savedPreferencesPart(view: UserSettingsView): LearningPreferencesPart {
   const { preferences } = view;
   return {
     daily_goal: preferences.daily_goal,
     default_question_count: preferences.default_question_count,
     default_difficulty: preferences.default_difficulty,
     default_export_formats: [...preferences.default_export_formats],
+    reference_mastery_enabled: preferences.reference_mastery_enabled,
+    default_question_type_counts: preferences.default_question_type_counts
+      ? { ...preferences.default_question_type_counts }
+      : null,
   };
 }
 
-function savedNoticePart(view: UserSettingsView) {
+function savedNoticePart(view: UserSettingsView): NoticePreferencesPart {
   const { preferences } = view;
   return {
     feedback_notice_enabled: preferences.feedback_notice_enabled,
+    review_due_notice_enabled: preferences.review_due_notice_enabled,
     daily_reminder_enabled: preferences.daily_reminder_enabled,
     daily_reminder_time: preferences.daily_reminder_time,
   };
+}
+
+function parseTypeCount(raw: string | number): number | null {
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return value >= 0 && value <= 20 ? value : null;
+}
+
+const typeCountsValid = computed(() =>
+  QUESTION_TYPES.every((type) => parseTypeCount(prefsForm.typeCounts[type]) !== null),
+);
+
+const typeCountsTotal = computed(() =>
+  QUESTION_TYPES.reduce(
+    (total, type) => total + (parseTypeCount(prefsForm.typeCounts[type]) ?? 0),
+    0,
+  ),
+);
+
+const typeCountsRangeValid = computed(
+  () => typeCountsTotal.value >= 5 && typeCountsTotal.value <= 20,
+);
+
+function parsedTypeCounts(): QuestionTypeCounts | null {
+  if (!prefsForm.typeCountsEnabled) return null;
+  const counts = {} as QuestionTypeCounts;
+  let total = 0;
+  for (const type of QUESTION_TYPES) {
+    const value = parseTypeCount(prefsForm.typeCounts[type]);
+    if (value === null) {
+      throw new Error(`${QUESTION_TYPE_LABELS[type]}数量必须为 0 到 20 的整数`);
+    }
+    counts[type] = value;
+    total += value;
+  }
+  if (total < 5 || total > 20) {
+    throw new Error("默认题型配比合计必须在 5 到 20 题之间");
+  }
+  return counts;
+}
+
+function toggleTypeCounts(): void {
+  if (!prefsForm.typeCountsEnabled) return;
+  if (
+    typeCountsConfigured.value &&
+    typeCountsValid.value &&
+    typeCountsRangeValid.value
+  ) {
+    return;
+  }
+  let count = 15;
+  try {
+    count = parseRange(prefsForm.defaultCount, "默认出题题量", 5, 20);
+  } catch {
+    count = 15;
+  }
+  prefsForm.typeCounts = typeCountsDefault(count);
 }
 
 async function loadSettings(): Promise<void> {
@@ -368,6 +487,8 @@ async function savePreferences(): Promise<void> {
         ),
         default_difficulty: prefsForm.defaultDifficulty,
         default_export_formats: formats,
+        reference_mastery_enabled: prefsForm.referenceMasteryEnabled,
+        default_question_type_counts: parsedTypeCounts(),
       },
       savedNoticePart(saved),
     );
@@ -398,6 +519,7 @@ async function saveNotifications(): Promise<void> {
     }
     const payload = buildPreferences(savedPreferencesPart(saved), {
       feedback_notice_enabled: noticeForm.feedbackNoticeEnabled,
+      review_due_notice_enabled: noticeForm.reviewDueNoticeEnabled,
       daily_reminder_enabled: noticeForm.reminderEnabled,
       daily_reminder_time: reminderTime,
     });
@@ -721,7 +843,7 @@ async function undoDeletion(): Promise<void> {
                   inputmode="numeric"
                   :disabled="prefsSaving"
                 />
-                <small>5–20 题，预填智能出题与自动组卷的初始题量。</small>
+                <small>5–20 题，预填智能出题与自动组卷的初始总题量。</small>
               </label>
               <label class="settings-field" for="settings-default-difficulty">
                 <span>默认难度</span>
@@ -769,6 +891,70 @@ async function undoDeletion(): Promise<void> {
                 </label>
               </div>
             </fieldset>
+            <fieldset class="settings-fieldset">
+              <legend>参考评分题掌握度</legend>
+              <label class="settings-check settings-check--block" for="settings-reference-mastery">
+                <input
+                  id="settings-reference-mastery"
+                  v-model="prefsForm.referenceMasteryEnabled"
+                  type="checkbox"
+                  :disabled="prefsSaving"
+                />
+                <span>
+                  <strong>参考评分题计入掌握度</strong>
+                  <small>开启后，简答题与代码编写题的 AI 参考评分会按平台配置的折算权重（默认 50%）计入知识点掌握度；关闭后仍进入错题本、复习计划与学情报告，仅不更新掌握度。切换只影响之后的评分，不回溯历史记录。</small>
+                </span>
+              </label>
+            </fieldset>
+            <fieldset class="settings-fieldset">
+              <legend>智能出题默认题型配比</legend>
+              <p class="settings-hint">
+                仅用于预填智能出题的题型数量，不改变自动组卷使用的默认总题量。不启用时按“默认出题题量”全部预填单选题。
+              </p>
+              <label class="settings-check" for="settings-type-counts-enabled">
+                <input
+                  id="settings-type-counts-enabled"
+                  v-model="prefsForm.typeCountsEnabled"
+                  type="checkbox"
+                  :disabled="prefsSaving"
+                  @change="toggleTypeCounts"
+                />
+                <span>启用默认题型配比</span>
+              </label>
+              <div class="settings-field-grid settings-type-count-grid">
+                <label
+                  v-for="type in QUESTION_TYPES"
+                  :key="type"
+                  class="settings-field"
+                  :for="`settings-type-count-${type}`"
+                >
+                  <span>{{ QUESTION_TYPE_LABELS[type] }}</span>
+                  <input
+                    :id="`settings-type-count-${type}`"
+                    v-model="prefsForm.typeCounts[type]"
+                    type="number"
+                    min="0"
+                    max="20"
+                    step="1"
+                    inputmode="numeric"
+                    aria-describedby="settings-type-counts-total-hint"
+                    :aria-invalid="
+                      prefsForm.typeCountsEnabled &&
+                      parseTypeCount(prefsForm.typeCounts[type]) === null
+                    "
+                    :disabled="prefsSaving || !prefsForm.typeCountsEnabled"
+                  />
+                </label>
+              </div>
+              <p
+                id="settings-type-counts-total-hint"
+                class="settings-hint"
+                :class="{ 'settings-hint--invalid': prefsForm.typeCountsEnabled && (!typeCountsValid || !typeCountsRangeValid) }"
+                data-testid="settings-type-counts-total"
+              >
+                合计 {{ typeCountsTotal }} 题（需 5–20 题，每种题型 0–20 题）
+              </p>
+            </fieldset>
             <p v-if="prefsError" class="form-notice" role="alert">{{ prefsError }}</p>
             <p v-if="prefsStatus" class="settings-status" role="status">{{ prefsStatus }}</p>
             <div class="settings-actions">
@@ -799,6 +985,18 @@ async function undoDeletion(): Promise<void> {
               <span>
                 <strong>在首页展示反馈处理结果通知</strong>
                 <small>关闭后首页不显示通知卡，我的反馈页与未读记录仍完整保留。</small>
+              </span>
+            </label>
+            <label class="settings-check settings-check--block" for="settings-review-due-notice">
+              <input
+                id="settings-review-due-notice"
+                v-model="noticeForm.reviewDueNoticeEnabled"
+                type="checkbox"
+                :disabled="noticeSaving"
+              />
+              <span>
+                <strong>今日有错题到期时在首页提醒</strong>
+                <small>开启后，今日有到期待复习的错题时，首页顶部优先展示错题复习提醒；到达每日提醒时间时也优先引导复习错题。</small>
               </span>
             </label>
             <label class="settings-check settings-check--block" for="settings-reminder-enabled">

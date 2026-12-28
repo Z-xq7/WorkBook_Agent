@@ -83,10 +83,12 @@ async def process_reference_grades_once(
             return
         try:
             async with sessions() as session:
-                await SqlAlchemyReferenceGradeStore(session).complete(
+                await SqlAlchemyReferenceGradeStore(
+                    session,
+                    reference_mastery_default=settings.mastery_include_short_answer,
+                ).complete(
                     job,
                     outcome,
-                    include_in_mastery=settings.mastery_include_short_answer,
                     mastery_weight=settings.mastery_short_answer_weight,
                 )
         except Exception as error:

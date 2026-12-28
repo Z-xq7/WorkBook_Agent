@@ -62,9 +62,10 @@ class WrongReviewService:
             )
         mastery_weight: float | None = 1.0
         if is_reference:
+            include_in_mastery = await self._store.reference_mastery_enabled(user_id)
             mastery_weight = (
                 self._settings.mastery_short_answer_weight
-                if self._settings.mastery_include_short_answer
+                if include_in_mastery
                 else None
             )
         return await self._store.finish_review(

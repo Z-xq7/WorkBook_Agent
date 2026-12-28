@@ -53,18 +53,26 @@ const selectedBloomLevels = ref<BloomLevel[]>([]);
 const localError = ref("");
 const pointQuery = ref("");
 
+function defaultSelectedCounts(): QuestionCounts {
+  const configured = userSettings?.preferences.default_question_type_counts;
+  if (configured) {
+    return { ...configured };
+  }
+  return {
+    single_choice: userSettings?.preferences.default_question_count ?? 15,
+    multiple_choice: 0,
+    judge: 0,
+    fill_blank: 0,
+    code_fill: 0,
+    short_answer: 0,
+    coding: 0,
+  };
+}
+
 function applyPreferenceDefaults(): void {
   if (!userSettings?.loaded) return;
   if (!countDefaultsTouched.value) {
-    selectedCounts.value = {
-      single_choice: userSettings.preferences.default_question_count,
-      multiple_choice: 0,
-      judge: 0,
-      fill_blank: 0,
-      code_fill: 0,
-      short_answer: 0,
-      coding: 0,
-    };
+    selectedCounts.value = defaultSelectedCounts();
   }
   if (!difficultyDefaultsTouched.value) {
     selectedDifficulty.value = userSettings.preferences.default_difficulty;
@@ -78,6 +86,7 @@ if (userSettings) {
       userSettings.loaded,
       userSettings.preferences.default_question_count,
       userSettings.preferences.default_difficulty,
+      userSettings.preferences.default_question_type_counts,
     ],
     () => {
       applyPreferenceDefaults();

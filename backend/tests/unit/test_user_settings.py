@@ -29,7 +29,10 @@ def test_default_preferences_are_stable() -> None:
         "default_question_count": 15,
         "default_difficulty": "auto",
         "default_export_formats": ["docx", "pdf"],
+        "reference_mastery_enabled": True,
+        "default_question_type_counts": None,
         "feedback_notice_enabled": True,
+        "review_due_notice_enabled": True,
         "daily_reminder_enabled": False,
         "daily_reminder_time": None,
     }
@@ -133,13 +136,25 @@ def test_new_password_length_bounds() -> None:
 
 
 def test_preferences_validate_normalizes_formats_and_time() -> None:
+    type_counts = {
+        "single_choice": 6,
+        "multiple_choice": 3,
+        "judge": 3,
+        "fill_blank": 3,
+        "code_fill": 3,
+        "short_answer": 2,
+        "coding": 0,
+    }
     preferences = validate_preferences(
         {
             "daily_goal": 5,
             "default_question_count": 20,
             "default_difficulty": "advanced",
             "default_export_formats": ["pdf", "docx"],
+            "reference_mastery_enabled": False,
+            "default_question_type_counts": type_counts,
             "feedback_notice_enabled": False,
+            "review_due_notice_enabled": False,
             "daily_reminder_enabled": True,
             "daily_reminder_time": "07:05",
         }
@@ -148,8 +163,60 @@ def test_preferences_validate_normalizes_formats_and_time() -> None:
     assert preferences.default_question_count == 20
     assert preferences.default_difficulty == "advanced"
     assert preferences.default_export_formats == (ExportFormat.DOCX, ExportFormat.PDF)
+    assert preferences.reference_mastery_enabled is False
+    assert preferences.default_question_type_counts == type_counts
     assert preferences.feedback_notice_enabled is False
+    assert preferences.review_due_notice_enabled is False
     assert preferences.daily_reminder_time == "07:05"
+
+
+def test_preferences_old_payload_resolves_new_fields_to_defaults() -> None:
+    old_payload: dict[str, object] = {
+        "daily_goal": 30,
+        "default_question_count": 10,
+        "default_difficulty": "basic",
+        "default_export_formats": ["docx"],
+        "feedback_notice_enabled": False,
+        "daily_reminder_enabled": False,
+        "daily_reminder_time": "08:00",
+    }
+    resolved = resolve_preferences(old_payload)
+    assert resolved.reference_mastery_enabled is True
+    assert resolved.default_question_type_counts is None
+    assert resolved.review_due_notice_enabled is True
+    assert resolved.daily_goal == 30
+    custom_defaults = resolve_preferences(
+        old_payload,
+        defaults=UserPreferences(reference_mastery_enabled=False),
+    )
+    assert custom_defaults.reference_mastery_enabled is False
+
+
+def test_preferences_type_counts_accept_boundaries() -> None:
+    counts = {
+        "single_choice": 0,
+        "multiple_choice": 0,
+        "judge": 0,
+        "fill_blank": 0,
+        "code_fill": 0,
+        "short_answer": 0,
+        "coding": 5,
+    }
+    prefs = validate_preferences(
+        _preferences_payload(default_question_type_counts=counts)
+    )
+    assert prefs.default_question_type_counts == counts
+    full = validate_preferences(
+        _preferences_payload(
+            default_question_type_counts={
+                **counts,
+                "single_choice": 20,
+                "coding": 0,
+            }
+        )
+    )
+    assert full.default_question_type_counts is not None
+    assert sum(full.default_question_type_counts.values()) == 20
 
 
 def test_preferences_require_all_fields_and_stored_values_resolve_defaults() -> None:
@@ -194,6 +261,10 @@ def _preferences_payload(**overrides: object) -> dict[str, object]:
         ({"daily_reminder_time": "24:00"}, "daily_reminder_time"),
         ({"daily_reminder_time": "12:60"}, "daily_reminder_time"),
         ({"daily_reminder_enabled": True}, "daily_reminder_time"),
+        ({"reference_mastery_enabled": 1}, "reference_mastery_enabled"),
+        ({"review_due_notice_enabled": "yes"}, "review_due_notice_enabled"),
+        ({"default_question_type_counts": "15"}, "default_question_type_counts"),
+        ({"default_question_type_counts": [15]}, "default_question_type_counts"),
         ({"unknown_field": 1}, "unknown_field"),
     ],
 )
@@ -218,6 +289,35 @@ def test_preferences_accept_boundaries_and_disabled_reminder_with_time() -> None
     assert prefs.default_question_count == 5
     assert prefs.daily_reminder_enabled is False
     assert prefs.daily_reminder_time == "23:59"
+
+
+def test_preferences_type_counts_reject_invalid_values() -> None:
+    base_counts = {
+        "single_choice": 5,
+        "multiple_choice": 0,
+        "judge": 0,
+        "fill_blank": 0,
+        "code_fill": 0,
+        "short_answer": 0,
+        "coding": 0,
+    }
+    invalid_values: list[object] = [
+        {key: value for key, value in base_counts.items() if key != "coding"},
+        {**base_counts, "essay": 1},
+        {**base_counts, "single_choice": -1},
+        {**base_counts, "single_choice": 21},
+        {**base_counts, "single_choice": True},
+        {**base_counts, "single_choice": 2.5},
+        {**base_counts, "single_choice": 4},
+        {**base_counts, "coding": 16},
+    ]
+    for value in invalid_values:
+        with pytest.raises(InvalidPreferenceField) as caught:
+            validate_preferences(
+                _preferences_payload(default_question_type_counts=value)
+            )
+        assert caught.value.code == "USER_PREFERENCES_INVALID"
+        assert caught.value.field == "default_question_type_counts"
 
 
 def test_deletion_deadline_is_thirty_days() -> None:

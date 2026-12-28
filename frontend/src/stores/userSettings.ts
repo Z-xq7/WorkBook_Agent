@@ -23,7 +23,10 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   default_question_count: 15,
   default_difficulty: "auto",
   default_export_formats: ["docx", "pdf"],
+  reference_mastery_enabled: true,
+  default_question_type_counts: null,
   feedback_notice_enabled: true,
+  review_due_notice_enabled: true,
   daily_reminder_enabled: false,
   daily_reminder_time: null,
 };

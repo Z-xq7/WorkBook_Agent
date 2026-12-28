@@ -51,7 +51,10 @@ function makeView(overrides: Partial<UserSettingsData> = {}): UserSettingsData {
       default_question_count: 15,
       default_difficulty: "auto",
       default_export_formats: ["docx", "pdf"],
+      reference_mastery_enabled: true,
+      default_question_type_counts: null,
       feedback_notice_enabled: true,
+      review_due_notice_enabled: true,
       daily_reminder_enabled: false,
       daily_reminder_time: null,
     },
@@ -369,9 +372,163 @@ describe("UserSettingsView", () => {
       default_question_count: 10,
       default_difficulty: "intermediate",
       default_export_formats: ["docx"],
+      reference_mastery_enabled: true,
+      default_question_type_counts: null,
       feedback_notice_enabled: false,
+      review_due_notice_enabled: true,
       daily_reminder_enabled: true,
       daily_reminder_time: "07:30",
+    });
+    expect(wrapper.find("#settings-preferences [role='status']").text()).toBe(
+      "学习偏好已保存",
+    );
+    wrapper.unmount();
+  });
+
+  it("saves reference mastery, type ratios and review due notice preferences", async () => {
+    const { wrapper } = await mountSettings();
+    const form = wrapper.find("#settings-preferences form");
+    const singleInput = wrapper.find("#settings-type-count-single_choice");
+    expect((singleInput.element as HTMLInputElement).disabled).toBe(true);
+    await wrapper.find("#settings-type-counts-enabled").setValue(true);
+    expect((singleInput.element as HTMLInputElement).disabled).toBe(false);
+    expect((singleInput.element as HTMLInputElement).value).toBe("15");
+
+    await singleInput.setValue("0");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(wrapper.find("#settings-preferences [role='alert']").text()).toBe(
+      "默认题型配比合计必须在 5 到 20 题之间",
+    );
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+
+    await singleInput.setValue("8");
+    await wrapper.find("#settings-type-count-short_answer").setValue("4");
+    await wrapper.find("#settings-type-count-coding").setValue("3");
+    await wrapper.find("#settings-reference-mastery").setValue(false);
+    const counts = {
+      single_choice: 8,
+      multiple_choice: 0,
+      judge: 0,
+      fill_blank: 0,
+      code_fill: 0,
+      short_answer: 4,
+      coding: 3,
+    };
+    const learningSaved = makeView({
+      preferences: {
+        ...makeView().preferences,
+        reference_mastery_enabled: false,
+        default_question_type_counts: counts,
+      },
+    });
+    vi.mocked(api.updatePreferences).mockResolvedValueOnce(learningSaved);
+    await form.trigger("submit");
+    await flushPromises();
+    expect(api.updatePreferences).toHaveBeenLastCalledWith({
+      daily_goal: 15,
+      default_question_count: 15,
+      default_difficulty: "auto",
+      default_export_formats: ["docx", "pdf"],
+      reference_mastery_enabled: false,
+      default_question_type_counts: counts,
+      feedback_notice_enabled: true,
+      review_due_notice_enabled: true,
+      daily_reminder_enabled: false,
+      daily_reminder_time: null,
+    });
+    expect(wrapper.find("#settings-preferences [role='status']").text()).toBe(
+      "学习偏好已保存",
+    );
+
+    const noticeForm = wrapper.find("#settings-notifications form");
+    await wrapper.find("#settings-review-due-notice").setValue(false);
+    const noticeSaved = makeView({
+      preferences: {
+        ...learningSaved.preferences,
+        review_due_notice_enabled: false,
+      },
+    });
+    vi.mocked(api.updatePreferences).mockResolvedValueOnce(noticeSaved);
+    await noticeForm.trigger("submit");
+    await flushPromises();
+    expect(api.updatePreferences).toHaveBeenLastCalledWith({
+      daily_goal: 15,
+      default_question_count: 15,
+      default_difficulty: "auto",
+      default_export_formats: ["docx", "pdf"],
+      reference_mastery_enabled: false,
+      default_question_type_counts: counts,
+      feedback_notice_enabled: true,
+      review_due_notice_enabled: false,
+      daily_reminder_enabled: false,
+      daily_reminder_time: null,
+    });
+    expect(wrapper.find("#settings-notifications [role='status']").text()).toBe(
+      "通知设置已保存",
+    );
+    wrapper.unmount();
+  });
+
+  it("loads saved type ratios and clears them when the switch is turned off", async () => {
+    const counts = {
+      single_choice: 6,
+      multiple_choice: 2,
+      judge: 1,
+      fill_blank: 1,
+      code_fill: 0,
+      short_answer: 0,
+      coding: 0,
+    };
+    const { wrapper } = await mountSettings({
+      initialView: makeView({
+        preferences: {
+          ...makeView().preferences,
+          reference_mastery_enabled: false,
+          default_question_type_counts: counts,
+          review_due_notice_enabled: false,
+        },
+      }),
+    });
+    expect(
+      (wrapper.find("#settings-reference-mastery").element as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(
+      (wrapper.find("#settings-review-due-notice").element as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(
+      (wrapper.find("#settings-type-counts-enabled").element as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (wrapper.find("#settings-type-count-single_choice").element as HTMLInputElement).value,
+    ).toBe("6");
+    expect(wrapper.find('[data-testid="settings-type-counts-total"]').text()).toContain(
+      "合计 10 题",
+    );
+
+    await wrapper.find("#settings-type-counts-enabled").setValue(false);
+    const saved = makeView({
+      preferences: {
+        ...makeView().preferences,
+        reference_mastery_enabled: false,
+        default_question_type_counts: null,
+        review_due_notice_enabled: false,
+      },
+    });
+    vi.mocked(api.updatePreferences).mockResolvedValueOnce(saved);
+    await wrapper.find("#settings-preferences form").trigger("submit");
+    await flushPromises();
+    expect(api.updatePreferences).toHaveBeenLastCalledWith({
+      daily_goal: 15,
+      default_question_count: 15,
+      default_difficulty: "auto",
+      default_export_formats: ["docx", "pdf"],
+      reference_mastery_enabled: false,
+      default_question_type_counts: null,
+      feedback_notice_enabled: true,
+      review_due_notice_enabled: false,
+      daily_reminder_enabled: false,
+      daily_reminder_time: null,
     });
     expect(wrapper.find("#settings-preferences [role='status']").text()).toBe(
       "学习偏好已保存",
@@ -465,7 +622,10 @@ describe("UserSettingsView", () => {
       default_question_count: 15,
       default_difficulty: "auto",
       default_export_formats: ["docx", "pdf"],
+      reference_mastery_enabled: true,
+      default_question_type_counts: null,
       feedback_notice_enabled: false,
+      review_due_notice_enabled: true,
       daily_reminder_enabled: true,
       daily_reminder_time: "07:30",
     });

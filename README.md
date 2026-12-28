@@ -414,11 +414,15 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 
 - `GET /api/v1/me/settings`：返回账号、资料、偏好与注销状态；无记录时返回默认值（显示名为登录名 @ 前缀）。
 - `PUT /api/v1/me/profile`：昵称（1–20 字符，空值回落默认显示名）、性别（不透露/男/女/其他）、年龄（10–100，可空）、学号（字母数字下划线连字符，≤32）、联系邮箱（格式校验、统一小写、全站不区分大小写唯一；仅作联系邮箱，不发验证码、不作为登录凭据）。非法 `422 USER_PROFILE_INVALID`（`details.field`），邮箱冲突 `409 EMAIL_ALREADY_IN_USE`。
-- `PUT /api/v1/me/preferences`：7 个字段必填——`daily_goal`（5–50，默认 15）、`default_question_count`（5–20，默认 15）、`default_difficulty`（auto/basic/intermediate/advanced，默认 auto）、`default_export_formats`（docx/pdf 非空无重复，默认两种）、`feedback_notice_enabled`（默认 true）、`daily_reminder_enabled`（默认 false）、`daily_reminder_time`（HH:MM，开启提醒时必填）；非法 `422 USER_PREFERENCES_INVALID`。
+- `PUT /api/v1/me/preferences`：10 个字段全量必填——`daily_goal`（5–50，默认 15）、`default_question_count`（5–20，默认 15）、`default_difficulty`（auto/basic/intermediate/advanced，默认 auto）、`default_export_formats`（docx/pdf 非空无重复，默认两种）、`reference_mastery_enabled`（参考评分题是否计入掌握度，默认 true）、`default_question_type_counts`（智能出题默认题型配比，`null` 表示未设置；非空时必须包含七种题型 `single_choice/multiple_choice/judge/fill_blank/code_fill/short_answer/coding` 整数键，单项 0–20、合计 5–20）、`feedback_notice_enabled`（默认 true）、`review_due_notice_enabled`（错题到期提醒，默认 true）、`daily_reminder_enabled`（默认 false）、`daily_reminder_time`（HH:MM，开启提醒时必填）；未知字段、缺失字段或非法值均 `422 USER_PREFERENCES_INVALID`。旧落库偏好缺少新字段时由 `resolve_preferences` 自动合并默认值（其中 `reference_mastery_enabled` 的默认值来自平台配置 `MASTERY_INCLUDE_SHORT_ANSWER`，默认 `true`），无需数据库迁移；复用 `user_settings.preferences` JSONB 保存。
 - `POST /api/v1/me/password`：校验当前密码后更新为 12–256 位新密码并撤销全部 refresh session，返回 `204`；当前密码错误 `400 CURRENT_PASSWORD_INVALID`，新旧相同 `422 PASSWORD_UNCHANGED`，长度非法 `422 INVALID_PASSWORD`。
 - `GET /api/v1/me/export`：下载本人学习数据 JSON 附件（`workbook-data-YYYYMMDD.json`）：账号资料与偏好、练习与题项快照、草稿、作答记录与归因、错题与复习计划、掌握度与历史、题目反馈、AI 助手会话/消息/工具调用、题内提示回合、导出记录元数据（不含文件二进制）、模型设置（不含密钥）与预置卷开练记录；不包含密码哈希、API Key、会话令牌或他人数据。
 - `POST /api/v1/me/deletion`（请求体当前密码，管理员 `403 ADMIN_DELETION_FORBIDDEN`）与 `POST /api/v1/me/deletion/cancel`：申请后立即撤销全部会话，30 天保留期内重新登录可撤销；`app.worker` 新增清理循环（默认每 60 秒最多 20 个，行锁跳过并发）在到期后删除个人学习数据、无引用的私有题目与本地导出文件，保留公开题目并把账号墓碑化停用（原登录名不可登录），同时清空相关安全事件中的登录名。
-- 前端：`api/userSettings.ts` 严格响应解析、`stores/userSettings.ts` 状态与在途请求代际保护；偏好接入智能出题默认题量/难度、自动组卷默认总题量、练习报告与预置卷详情默认导出格式、首页每日目标、每日提醒条（每 30 秒刷新）与反馈通知开关；个人设置页含五个分区、保存状态与错误提示、修改密码后重新登录、注销二次确认与管理员限制说明；1366/375/320 三档视口无横向溢出。
+- 前端：`api/userSettings.ts` 严格响应解析、`stores/userSettings.ts` 状态与在途请求代际保护；偏好接入智能出题默认难度与初始题型数量、自动组卷默认总题量、练习报告与预置卷详情默认导出格式、首页每日目标、每日提醒条（每 30 秒刷新）与反馈通知开关；个人设置页含五个分区、保存状态与错误提示、修改密码后重新登录、注销二次确认与管理员限制说明；1366/375/320 三档视口无横向溢出。
+- 三项扩展偏好（复用 JSONB，无新迁移；审查记录 `docs/reviews/2026-12-28-user-preferences-extensions-review.md`）：
+  - 参考评分题计入掌握度（学习偏好分区 `reference_mastery_enabled`，默认开启）：开启时简答题与代码编写题的参考评分按 `MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5）折算写入掌握度，贯穿提交空作答、Worker 异步完成与错题复习同步评分三条路径；关闭时仍写入错题本、复习计划与学情报告，仅不更新掌握度。切换只影响之后的评分，不回溯重算历史掌握度。平台环境变量 `MASTERY_INCLUDE_SHORT_ANSWER`（默认 `true`）仅作为用户未保存该项偏好（或落库数据异常）时的平台默认回退。
+  - 智能出题默认题型配比（学习偏好分区 `default_question_type_counts`）：设置页勾选“启用默认题型配比”后可配置七种题型各自初始题量（单项 0–20，合计 5–20），仅预填智能出题表单（`GenerationForm.vue`）的初始题型数量，用户手动修改题量后不再被偏好覆盖；不启用（`null`）时沿用“默认出题题量”全部预填单选题的旧逻辑。自动组卷（`WorkbookView.vue`）的默认总题量仍由 `default_question_count` 决定，不受题型配比影响。
+  - 错题到期提醒（通知提醒分区 `review_due_notice_enabled`，默认开启）：今日有到期待复习错题（读取首页已有的 `todayReviews` 数量，不新增后端接口）且开关开启时，首页顶部显示错题到期提醒条（`.home-review-notice`，链接 `/wrong`）；到达每日提醒时间时，每日提醒条也优先引导复习错题；偏好加载完成前不展示，避免开关关闭用户看到短暂闪现。
 
 ## 简答题与代码编写题（AI 参考评分）
 
@@ -429,10 +433,10 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 - 提交与异步评分：提交整卷时客观题仍走规则判分；非空作答的参考评分题先写入 `is_correct=false, score=0` 占位与一条 `pending` 评分记录，接口立即返回（`reference_pending` 统计待评分数）；空作答记 `unanswered`（不调用模型、不建评分行），按错题处理。`app.worker` 新增参考评分循环（默认每批 3 条、1 秒轮询、180 秒判超时；领取与完成均使用行锁；僵尸记录 `attempts < 2` 退回 `pending`，否则标为失败）。完成事务内回写作答结果与归因，达标时增加 `exercises.correct_count` 并同步预置卷开练的正确数与正确率；未达标进入错题本并按间隔规则生成复习计划；失败只落 `failed` 状态与通用错误文案，不写错题、掌握度与正确数副作用。
 - 结果与重试：`GET /api/v1/exercises/{练习ID}/result` 新增 `reference_pending`、`reference_failed` 与逐题 `reference_grade`（状态、分数、满分 5、达标分 3、要点命中/相似度、理由、错误与 AI 标注）；`POST /api/v1/exercises/{练习ID}/reference-grades/retry` 将本人已提交练习中的 `failed` 记录重置为 `pending`（不改变 `completed` 与未作答项）。结果页在存在待评分时每 1.5 秒轮询（最多 40 次）并在卸载时清理定时器，旧响应不会覆盖新结果；失败时展示通用错误与“重试 AI 参考评分”按钮。统计口径：待评分与失败的主观题不计入正确数、总分母与学习报告，完成后计入。
 - 错题复习：错题复习提交参考评分题时在事务外同步调用同一评分服务，成功后再在一个短事务内写复习结果、评分记录、错题推进与幂等快照；空作答记未作答（不调用模型）；评分服务不可用时返回 `503 REFERENCE_GRADE_UNAVAILABLE` 且不消费幂等键、不留半状态。结果区展示 AI 参考评分、要点命中与评分理由，掌握度区域无变化时隐藏。
-- 掌握度与学情：`MASTERY_INCLUDE_SHORT_ANSWER` 默认 `false`（参考评分题不计入掌握度）；开启后按 `MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5，范围 0–1）对 BKT 增量折算并写入参数快照。学情报告只统计非参考评分题、`completed` 的参考评分题与空作答记录。
+- 掌握度与学情：是否计入掌握度由用户在个人设置中的 `reference_mastery_enabled` 决定（默认开启，覆盖提交空作答、Worker 异步完成与错题复习同步评分三处）；用户未保存该偏好时回退平台配置 `MASTERY_INCLUDE_SHORT_ANSWER`（默认 `true`）。开启且权重 `MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5，范围 0–1，为 0 时三处均不写掌握度）大于 0 时对 BKT 增量折算并写入参数快照；切换偏好不回溯历史。学情报告统计非参考评分题、`completed` 的参考评分题与空作答记录（不受掌握度开关影响）。
 - 全模块接入：智能出题（七种题型计数，生成提示词 `generation.v4` / 自检 `selfcheck.v3`，固定顺序 `single_choice → multiple_choice → judge → fill_blank → code_fill → short_answer → coding`）、自动组卷/手动增改/一键补题（补题周期七种题型）、预置卷题型专练与候选题池、薄弱点推荐 10 题配比（单选 3、多选 2、判断 1、填空 1、代码填空 1、简答 1、代码编写 1）、错因驱动变式（`variant.v2`，原题与变式保持同题型）及 AI 助手工具参数与检索均支持两种新题型；审核队列、详情、编辑面板支持参考评分题的参考要点与参考答案/参考代码编辑（无选项字段）。
 - 双卷导出：题目卷为主观题保留作答区（简答文本区 / 代码编写题代码区）；答案卷在 DOCX/PDF 中输出“参考要点”逐条列表、“参考答案”文本或“参考代码”等宽代码块，以及解析与考点；导出校验器按题项类型统计答案标记，确保题目卷不泄露答案信息。
-- 配置项（`.env.example` 已补注释）：`REFERENCE_POINT_HIT_THRESHOLD`、`REFERENCE_GRADE_TIMEOUT_SECONDS`（默认 45 秒）、`MASTERY_INCLUDE_SHORT_ANSWER`、`MASTERY_SHORT_ANSWER_WEIGHT`。
+- 配置项（`.env.example` 已补注释）：`REFERENCE_POINT_HIT_THRESHOLD`、`REFERENCE_GRADE_TIMEOUT_SECONDS`（默认 45 秒）、`MASTERY_INCLUDE_SHORT_ANSWER`（默认 `true`，仅作参考评分题计入掌握度的平台默认回退，用户已保存偏好时以个人设置为准）、`MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5，权重固定不开放用户单独调节）。
 - 前端：生成表单七种题型与参考评分提示；作答页主观题多行文本/等宽代码输入（代码不执行）与草稿保存；结果页参考评分进度卡、逐题徽标、要点命中/相似度、理由、失败重试与轮询；错题复习主观题作答与结果；审核详情/编辑与题型筛选；组卷与预置卷候选题的“AI 参考评分”提示标签；1366/375/320 三档视口无横向溢出。
 - 范围边界：不执行学生代码、不做沙箱/判题机/测试用例、不做教师评分/人工复核/改分、不做参考评分历史重评（仅失败重试）。
 

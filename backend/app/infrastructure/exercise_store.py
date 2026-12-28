@@ -45,6 +45,7 @@ from app.domain.questions import (
     QuestionType,
 )
 from app.domain.reference_grade import AI_NOTICE, MAX_SCORE, PASS_SCORE
+from app.domain.user_settings import UserPreferences
 from app.infrastructure.attempt_models import (
     AnswerDraftRecord,
     AnswerRecord,
@@ -64,6 +65,7 @@ from app.infrastructure.question_models import (
     ExerciseRecord,
     QuestionKnowledgePointRecord,
 )
+from app.infrastructure.user_settings_store import load_user_preferences
 from app.infrastructure.wrong_review_store import WrongReviewStore
 
 
@@ -72,11 +74,13 @@ class SqlAlchemyExerciseStore:
         self,
         session: AsyncSession,
         *,
-        mastery_include_short_answer: bool = False,
+        reference_mastery_default: bool = True,
         mastery_short_answer_weight: float = 0.5,
     ) -> None:
         self._session = session
-        self._mastery_include_short_answer = mastery_include_short_answer
+        self._default_preferences = UserPreferences(
+            reference_mastery_enabled=reference_mastery_default
+        )
         self._mastery_short_answer_weight = mastery_short_answer_weight
 
     async def get_for_user(
@@ -383,6 +387,11 @@ class SqlAlchemyExerciseStore:
             }
             now = datetime.now(UTC)
             correct = 0
+            reference_preferences = await load_user_preferences(
+                self._session,
+                command.user_id,
+                defaults=self._default_preferences,
+            )
             mastery_store = SqlAlchemyMasteryStore(self._session)
             attribution_service = AttributionService(
                 store=SqlAlchemyAttributionStore(self._session)
@@ -465,7 +474,10 @@ class SqlAlchemyExerciseStore:
                         raise ExerciseInvalidAnswer(
                             "题目缺少关联知识点，无法更新掌握度"
                         )
-                    if self._mastery_include_short_answer:
+                    if (
+                        reference_preferences.reference_mastery_enabled
+                        and self._mastery_short_answer_weight > 0
+                    ):
                         for point_id in point_ids:
                             await mastery_store.apply_answer(
                                 answer_record,

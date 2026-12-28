@@ -23,7 +23,10 @@ const DEFAULT_PREFERENCES = {
   default_question_count: 15,
   default_difficulty: "auto",
   default_export_formats: ["docx", "pdf"],
+  reference_mastery_enabled: true,
+  default_question_type_counts: null,
   feedback_notice_enabled: true,
+  review_due_notice_enabled: true,
   daily_reminder_enabled: false,
   daily_reminder_time: null,
 };
@@ -165,6 +168,14 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await page.locator("#settings-default-count").fill("8");
     await page.locator("#settings-default-difficulty").selectOption("basic");
     await page.locator("#settings-format-pdf").uncheck();
+    await page.locator("#settings-type-counts-enabled").check();
+    await expect(page.locator("#settings-type-count-single_choice")).toHaveValue("8");
+    await page.locator("#settings-type-count-short_answer").fill("2");
+    await page.locator("#settings-type-count-coding").fill("1");
+    await page.locator("#settings-reference-mastery").uncheck();
+    await expect(page.locator('[data-testid="settings-type-counts-total"]')).toContainText(
+      "合计 11 题",
+    );
     await page.getByRole("button", { name: "保存学习偏好" }).click();
     await expect(page.locator("#settings-preferences [role='status']")).toHaveText(
       "学习偏好已保存",
@@ -172,15 +183,24 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await page.goto("/generate");
     await expect(page.locator("#generation-difficulty")).toHaveValue("basic");
     await expect(page.locator('input[name="count-single_choice"]')).toHaveValue("8");
+    await expect(page.locator('input[name="count-short_answer"]')).toHaveValue("2");
+    await expect(page.locator('input[name="count-coding"]')).toHaveValue("1");
 
     // 通知提醒与首页每日目标、提醒条。
     await page.goto("/settings");
+    await expect(page.locator("#settings-reference-mastery")).not.toBeChecked();
+    await expect(page.locator("#settings-review-due-notice")).toBeChecked();
+    await page.locator("#settings-review-due-notice").uncheck();
     await page.locator("#settings-reminder-enabled").check();
     await page.locator("#settings-reminder-time").fill("00:00");
     await page.getByRole("button", { name: "保存通知设置" }).click();
     await expect(page.locator("#settings-notifications [role='status']")).toHaveText(
       "通知设置已保存",
     );
+    await page.reload();
+    await expect(page.locator("#settings-review-due-notice")).not.toBeChecked();
+    await expect(page.locator("#settings-type-counts-enabled")).toBeChecked();
+    await expect(page.locator("#settings-type-count-short_answer")).toHaveValue("2");
     await page.goto("/");
     await expect(page.locator(".home-plan-panel__goal")).toHaveText("每日目标 25 题");
     await expect(page.locator(".home-reminder")).toBeVisible();
@@ -197,10 +217,26 @@ test("student manages menu, profile, preferences, export, password and deletion"
     const raw = await readFile(downloadPath!, "utf8");
     const exported = JSON.parse(raw) as {
       profile: { nickname: string | null };
-      preferences: { daily_goal: number };
+      preferences: {
+        daily_goal: number;
+        reference_mastery_enabled: boolean;
+        default_question_type_counts: Record<string, number> | null;
+        review_due_notice_enabled: boolean;
+      };
     };
     expect(exported.profile.nickname).toBe(nickname);
     expect(exported.preferences.daily_goal).toBe(25);
+    expect(exported.preferences.reference_mastery_enabled).toBe(false);
+    expect(exported.preferences.default_question_type_counts).toEqual({
+      single_choice: 8,
+      multiple_choice: 0,
+      judge: 0,
+      fill_blank: 0,
+      code_fill: 0,
+      short_answer: 2,
+      coding: 1,
+    });
+    expect(exported.preferences.review_due_notice_enabled).toBe(false);
     expect(raw).not.toContain("password_hash");
     expect(raw).not.toContain("api_key");
     expect(raw).not.toContain("cipher");

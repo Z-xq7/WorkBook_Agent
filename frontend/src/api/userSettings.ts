@@ -1,3 +1,7 @@
+import {
+  QUESTION_TYPES,
+  type QuestionTypeCode,
+} from "./generation";
 import { ApiError, apiClient } from "./http";
 import type { DownloadResult } from "./http";
 
@@ -5,6 +9,7 @@ export type Gender = "unspecified" | "male" | "female" | "other";
 export type AccountRole = "student" | "admin";
 export type DefaultDifficulty = "auto" | "basic" | "intermediate" | "advanced";
 export type ExportFormat = "docx" | "pdf";
+export type QuestionTypeCounts = Record<QuestionTypeCode, number>;
 
 export const GENDER_VALUES: Gender[] = [
   "unspecified",
@@ -34,7 +39,10 @@ export interface UserPreferences {
   default_question_count: number;
   default_difficulty: DefaultDifficulty;
   default_export_formats: ExportFormat[];
+  reference_mastery_enabled: boolean;
+  default_question_type_counts: QuestionTypeCounts | null;
   feedback_notice_enabled: boolean;
+  review_due_notice_enabled: boolean;
   daily_reminder_enabled: boolean;
   daily_reminder_time: string | null;
 }
@@ -162,6 +170,35 @@ function parseProfile(value: unknown): UserProfile {
   };
 }
 
+function parseTypeCounts(value: unknown): QuestionTypeCounts | null {
+  if (value === null) return null;
+  if (!isRecord(value)) throw invalid();
+  const keys = Object.keys(value);
+  if (
+    keys.length !== QUESTION_TYPES.length ||
+    keys.some((key) => !(QUESTION_TYPES as readonly string[]).includes(key))
+  ) {
+    throw invalid();
+  }
+  const counts = {} as QuestionTypeCounts;
+  let total = 0;
+  for (const type of QUESTION_TYPES) {
+    const count = value[type];
+    if (
+      typeof count !== "number" ||
+      !Number.isInteger(count) ||
+      count < 0 ||
+      count > 20
+    ) {
+      throw invalid();
+    }
+    counts[type] = count;
+    total += count;
+  }
+  if (total < 5 || total > 20) throw invalid();
+  return counts;
+}
+
 function parsePreferences(value: unknown): UserPreferences {
   if (!isRecord(value)) throw invalid();
   const rawFormats = value.default_export_formats;
@@ -185,7 +222,10 @@ function parsePreferences(value: unknown): UserPreferences {
     value.default_difficulty,
     DEFAULT_DIFFICULTY_VALUES,
   );
+  const referenceMasteryEnabled = bool(value, "reference_mastery_enabled");
+  const typeCounts = parseTypeCounts(value.default_question_type_counts);
   const feedbackEnabled = bool(value, "feedback_notice_enabled");
+  const reviewDueNoticeEnabled = bool(value, "review_due_notice_enabled");
   const reminderEnabled = bool(value, "daily_reminder_enabled");
   if (reminderEnabled && reminderTime === null) throw invalid();
   return {
@@ -195,7 +235,10 @@ function parsePreferences(value: unknown): UserPreferences {
     default_export_formats: EXPORT_FORMAT_VALUES.filter((format) =>
       formats.includes(format),
     ),
+    reference_mastery_enabled: referenceMasteryEnabled,
+    default_question_type_counts: typeCounts,
     feedback_notice_enabled: feedbackEnabled,
+    review_due_notice_enabled: reviewDueNoticeEnabled,
     daily_reminder_enabled: reminderEnabled,
     daily_reminder_time: reminderTime,
   };
