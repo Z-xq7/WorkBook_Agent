@@ -17,10 +17,10 @@ type NavIconName =
   | "history"
   | "download"
   | "chart"
-  | "target"
   | "retry"
   | "feedback"
   | "sliders"
+  | "gear"
   | "network"
   | "bookOpen"
   | "clipboard"
@@ -65,11 +65,6 @@ const NAV_ICONS: Record<NavIconName, string[]> = {
   ],
   download: ["M12 4v11", "m8 11.5 4 4 4-4", "M5 19.5h14"],
   chart: ["M5 20V10.5", "M12 20V4.5", "M19 20v-7", "M3.5 20h17"],
-  target: [
-    "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z",
-    "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
-    "M12 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2z",
-  ],
   retry: [
     "M5 12a7.2 7.2 0 1 1 2.1 5.1",
     "M5 20v-4.2h4.2",
@@ -79,6 +74,17 @@ const NAV_ICONS: Record<NavIconName, string[]> = {
   feedback: [
     "M4.5 5.5h15v10.5H9.5l-5 4z",
     "m9.2 10.6 2 2 3.8-3.8",
+  ],
+  gear: [
+    "M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z",
+    "M12 3.2v2.4",
+    "M12 18.4v2.4",
+    "M3.2 12h2.4",
+    "M18.4 12h2.4",
+    "M5.8 5.8l1.7 1.7",
+    "M16.5 16.5l1.7 1.7",
+    "M18.2 5.8l-1.7 1.7",
+    "M7.5 16.5l-1.7 1.7",
   ],
   sliders: [
     "M4 7.5h9",
@@ -116,24 +122,33 @@ const NAV_ICONS: Record<NavIconName, string[]> = {
   ],
 };
 
-const learningItems: NavItem[] = [
-  { to: "/generate", label: "智能出题", icon: "spark" },
-  { to: "/assistant", label: "AI 助手", icon: "chat" },
-  { to: "/workbook/new", label: "自动组卷", icon: "layers" },
-  { to: "/preset-papers", label: "预置练习册", icon: "book" },
-];
-
-const recordItems: NavItem[] = [
-  { to: "/history", label: "练习记录", icon: "history" },
-  { to: "/wrong", label: "错题复习", icon: "retry" },
-  { to: "/mastery", label: "学情报告", icon: "chart" },
-];
-
-const studentUtilityItems: NavItem[] = [
-  { to: "/recommendations", label: "薄弱点推荐", icon: "target" },
-  { to: "/workbooks", label: "导出记录", icon: "download" },
-  { to: "/feedback", label: "我的反馈", icon: "feedback" },
-  { to: "/settings/model", label: "模型设置", icon: "sliders" },
+const studentNavGroups: NavGroup[] = [
+  {
+    label: "学习",
+    items: [
+      { to: "/", label: "学习首页", icon: "home", exact: true },
+      { to: "/generate", label: "智能出题", icon: "spark" },
+      { to: "/workbook/new", label: "自动组卷", icon: "layers" },
+      { to: "/preset-papers", label: "预置练习册", icon: "book" },
+      { to: "/assistant", label: "AI 助手", icon: "chat" },
+    ],
+  },
+  {
+    label: "记录",
+    items: [
+      { to: "/history", label: "练习记录", icon: "history" },
+      { to: "/wrong", label: "错题复习", icon: "retry" },
+      { to: "/mastery", label: "学情报告", icon: "chart" },
+    ],
+  },
+  {
+    label: "工具",
+    items: [
+      { to: "/workbooks", label: "导出记录", icon: "download" },
+      { to: "/feedback", label: "我的反馈", icon: "feedback" },
+      { to: "/settings", label: "个人设置", icon: "gear" },
+    ],
+  },
 ];
 
 const adminUtilityItems: NavItem[] = [
@@ -205,21 +220,12 @@ const navGroups = computed<NavGroup[]>(() => {
       },
     ];
   }
-  return [
-    {
-      label: "学习",
-      items: [
-        { to: "/", label: "学习首页", icon: "home", exact: true },
-        ...learningItems,
-      ],
-    },
-    { label: "记录", items: recordItems },
-  ];
+  return studentNavGroups;
 });
 
 const utilityItems = computed<NavItem[]>(() => {
-  if (!auth.user) return [];
-  return auth.user.role === "admin" ? adminUtilityItems : studentUtilityItems;
+  if (!auth.user || auth.user.role !== "admin") return [];
+  return adminUtilityItems;
 });
 
 function openMenu(event: MouseEvent): void {
@@ -318,7 +324,11 @@ onBeforeUnmount(() => {
               <span>{{ item.label }}</span>
             </RouterLink>
           </div>
-          <div class="sidebar-utilities" aria-label="更多功能">
+          <div
+            v-if="utilityItems.length > 0"
+            class="sidebar-utilities"
+            aria-label="更多功能"
+          >
             <RouterLink
               v-for="item in utilityItems"
               :key="item.to"
