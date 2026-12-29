@@ -1,12 +1,14 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as exercisesApi from "@/api/exercises";
 import * as feedbackApi from "@/api/feedback";
 import { ApiError } from "@/api/http";
 import type { MyFeedbackPage } from "@/api/feedback";
 import * as masteryApi from "@/api/mastery";
+import type { LearningReport, LearningTrendPoint } from "@/api/mastery";
 import * as recommendationsApi from "@/api/recommendations";
 import * as wrongReviewApi from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
@@ -22,6 +24,7 @@ vi.mock("@/api/exercises", () => ({
 }));
 vi.mock("@/api/mastery", () => ({
   getMasteryOverview: vi.fn(),
+  getLearningReport: vi.fn(),
 }));
 vi.mock("@/api/recommendations", () => ({
   getRecommendations: vi.fn(),
@@ -29,6 +32,95 @@ vi.mock("@/api/recommendations", () => ({
 vi.mock("@/api/wrongReview", () => ({
   todayReviews: vi.fn(),
 }));
+
+const TREND_DATES = [
+  "2026-12-24",
+  "2026-12-25",
+  "2026-12-26",
+  "2026-12-27",
+  "2026-12-28",
+  "2026-12-29",
+  "2026-12-30",
+];
+
+interface ReportOptions {
+  daily?: number[];
+  practiceDays?: number;
+  totalAnswered?: number;
+  streakDays?: number;
+}
+
+function trendPoints(daily: number[]): LearningTrendPoint[] {
+  return daily.map((answered, index) => ({
+    date: TREND_DATES[index]!,
+    answered,
+    correct: answered,
+    correct_rate: answered > 0 ? 1 : null,
+  }));
+}
+
+function makeReport(options: ReportOptions = {}): LearningReport {
+  const daily = options.daily ?? [0, 0, 0, 0, 0, 0, 0];
+  const points = trendPoints(daily);
+  const windowAnswered = daily.reduce((sum, value) => sum + value, 0);
+  const totalAnswered = options.totalAnswered ?? windowAnswered;
+  const practiceDays = options.practiceDays ?? (windowAnswered > 0 ? 1 : 0);
+  return {
+    scope: {
+      days: 7,
+      window_start: TREND_DATES[0]!,
+      window_end: TREND_DATES[6]!,
+      subject: null,
+    },
+    summary: {
+      practice_days: practiceDays,
+      total_answered: totalAnswered,
+      overall_correct_rate: totalAnswered > 0 ? 1 : null,
+      window_answered: windowAnswered,
+      window_correct_rate: windowAnswered > 0 ? 1 : null,
+      today_answered: daily[6] ?? 0,
+      streak_days: options.streakDays ?? (totalAnswered > 0 ? 1 : 0),
+    },
+    trend: { points },
+    wrong_digestion: {
+      active: 0,
+      mastered: 0,
+      removed: 0,
+      total: 0,
+      rate: null,
+    },
+    difficulty_calibration: {
+      sample_count: 0,
+      mean_abs_deviation: null,
+      tiers: [
+        {
+          difficulty: "basic",
+          label: "基础",
+          target_rate: 0.85,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+        {
+          difficulty: "intermediate",
+          label: "提高",
+          target_rate: 0.65,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+        {
+          difficulty: "advanced",
+          label: "进阶",
+          target_rate: 0.45,
+          actual_rate: null,
+          deviation: null,
+          answered: 0,
+        },
+      ],
+    },
+  };
+}
 
 function resetLearningMocks(): void {
   vi.mocked(exercisesApi.listExercises).mockResolvedValue({
@@ -44,6 +136,7 @@ function resetLearningMocks(): void {
     items: [],
   } as never);
   vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({ items: [] } as never);
+  vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
 }
 
 function page(unread = 1): MyFeedbackPage {
@@ -78,9 +171,66 @@ function page(unread = 1): MyFeedbackPage {
   };
 }
 
-function mountHome() {
-  return mount(StudentHomeView, {
+function reviewItems(count: number) {
+  return {
+    items: Array.from({ length: count }, (_, index) => ({
+      plan_id: `plan-${index + 1}`,
+      round: 1,
+      due_date: "2026-12-30",
+      wrong_id: `wrong-${index + 1}`,
+      question_id: `question-${index + 1}`,
+      type: "single_choice",
+      stem: `循环题：break 的作用 ${index + 1}？`,
+      options: [],
+      blank_count: 1,
+      difficulty: "basic",
+      bloom_level: "understand",
+      knowledge_point_codes: ["loops.break"],
+    })),
+  } as never;
+}
+
+function recommendationItem(kpName = "break 语句") {
+  return {
+    kp_id: "kp-1",
+    kp_name: kpName,
+    kp_code: "loops.break",
+    subject_id: "subject-1",
+    subject_name: "Python 程序设计",
+    chapter_id: "chapter-1",
+    chapter_name: "循环结构",
+    bloom_level: "understand",
+    mastery: 0.25,
+    recommended_path: "prerequisite",
+    paths: [],
+  };
+}
+
+function exerciseItem(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "exercise-1",
+    subject: { id: "subject-1", code: "py", name: "Python 程序设计" },
+    source: "generation",
+    status: "submitted",
+    item_count: 4,
+    answered_count: 4,
+    correct_count: 3,
+    started_at: "2026-12-25T08:00:00Z",
+    submitted_at: "2026-12-25T08:10:00Z",
+    ...overrides,
+  };
+}
+
+async function mountHome() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/:pathMatch(.*)*", component: { template: "<div />" } }],
+  });
+  await router.push("/");
+  await router.isReady();
+  const wrapper = mount(StudentHomeView, {
     global: {
+      plugins: [router],
       stubs: {
         RouterLink: {
           props: ["to"],
@@ -89,25 +239,401 @@ function mountHome() {
       },
     },
   });
+  return { wrapper, router };
 }
 
-describe("学生首页反馈处理结果通知", () => {
-  beforeEach(() => {
-    setActivePinia(createPinia());
-    const auth = useAuthStore();
-    auth.user = {
-      id: "student-1",
-      login: "student@example.com",
-      role: "student",
-    };
-    vi.resetAllMocks();
-    resetLearningMocks();
+function setSettings(overrides: {
+  displayName?: string;
+  preferences?: Partial<typeof DEFAULT_PREFERENCES>;
+} = {}): void {
+  const store = useUserSettingsStore();
+  store.settings = {
+    account: { login: "student@example.com", role: "student" },
+    profile: {
+      nickname: overrides.displayName ?? null,
+      display_name: overrides.displayName ?? "student",
+      gender: "unspecified",
+      age: null,
+      email: null,
+      student_no: null,
+    },
+    preferences: {
+      ...DEFAULT_PREFERENCES,
+      ...overrides.preferences,
+    },
+    deletion: null,
+  };
+  store.loaded = true;
+}
+
+function baseBeforeEach(): void {
+  setActivePinia(createPinia());
+  useAuthStore().user = {
+    id: "student-1",
+    login: "student@example.com",
+    role: "student",
+  };
+  vi.resetAllMocks();
+  resetLearningMocks();
+  vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("学生首页今日任务卡", () => {
+  beforeEach(baseBeforeEach);
+
+  it("有进行中练习时主按钮继续作答并跳到作答页", async () => {
+    setSettings();
+    vi.mocked(exercisesApi.listExercises).mockResolvedValue({
+      items: [
+        exerciseItem({
+          id: "exercise-ongoing",
+          status: "ongoing",
+          item_count: 5,
+          answered_count: 3,
+          correct_count: null,
+          submitted_at: null,
+        }),
+      ],
+      total: 1,
+      page: 1,
+      size: 50,
+    } as never);
+    const { wrapper, router } = await mountHome();
+    await flushPromises();
+
+    expect(wrapper.find(".home-task-card__reason").text()).toBe(
+      "继续完成「Python 程序设计 · 智能生成」，还剩 2 题",
+    );
+    const cta = wrapper.find(".home-task-card__cta");
+    expect(cta.text()).toBe("继续作答");
+    await cta.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/exercises/exercise-ongoing");
   });
 
-  it("存在未读处理结果时展示通知卡并可全部标为已读", async () => {
+  it("无进行中练习但今日有到期错题时优先复习", async () => {
+    setSettings();
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(2));
+    const { wrapper, router } = await mountHome();
+    await flushPromises();
+
+    expect(wrapper.find(".home-task-card__reason").text()).toBe(
+      "今天有 2 道错题到期待复习，先巩固错题",
+    );
+    expect(wrapper.find(".home-task-stat--review dd").text()).toContain("2");
+    const cta = wrapper.find(".home-task-card__cta");
+    expect(cta.text()).toBe("开始今日练习");
+    await cta.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/wrong?tab=today");
+  });
+
+  it("无到期错题但有薄弱点推荐时进入推荐页查看路径", async () => {
+    setSettings();
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      items: [recommendationItem("函数参数")],
+    } as never);
+    const { wrapper, router } = await mountHome();
+    await flushPromises();
+
+    expect(wrapper.find(".home-task-card__reason").text()).toBe(
+      "先补强薄弱考点「函数参数」",
+    );
+    expect(wrapper.find(".home-weak").text()).toContain("函数参数");
+    await wrapper.find(".home-task-card__cta").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/recommendations");
+  });
+
+  it("没有推荐时主按钮落到智能出题", async () => {
+    setSettings();
+    const { wrapper, router } = await mountHome();
+    await flushPromises();
+
+    expect(wrapper.find(".home-task-card__reason").text()).toBe(
+      "按你的学情生成一组新练习",
+    );
+    await wrapper.find(".home-task-card__cta").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/generate");
+  });
+
+  it("请求失败的来源自动跳过对应分支", async () => {
+    setSettings();
+    vi.mocked(wrongReviewApi.todayReviews).mockRejectedValue(new Error("down"));
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      items: [recommendationItem("函数参数")],
+    } as never);
+    let mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-task-card__reason").text()).toBe(
+      "先补强薄弱考点「函数参数」",
+    );
+    mounted.wrapper.unmount();
+
+    resetLearningMocks();
+    vi.mocked(exercisesApi.listExercises).mockRejectedValue(new Error("down"));
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(1));
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      items: [recommendationItem("函数参数")],
+    } as never);
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-task-card__reason").text()).toBe(
+      "按你的学情生成一组新练习",
+    );
+    expect(mounted.wrapper.find(".home-task-card__error").text()).toContain(
+      "学习数据加载失败",
+    );
+    mounted.wrapper.unmount();
+  });
+
+  it("初始加载未完成时主按钮禁用并显示准备文案", async () => {
+    setSettings();
+    vi.mocked(exercisesApi.listExercises).mockReturnValue(
+      new Promise(() => {}) as never,
+    );
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    const cta = wrapper.find(".home-task-card__cta");
+    expect(cta.attributes("disabled")).toBeDefined();
+    expect(cta.text()).toBe("正在准备今日任务…");
+    wrapper.unmount();
+  });
+
+  it("展示真实今日进度、达成徽标与连续打卡天数", async () => {
+    setSettings({ displayName: "祥奇同学", preferences: { daily_goal: 10 } });
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        daily: [0, 0, 0, 0, 0, 0, 4],
+        totalAnswered: 4,
+        practiceDays: 2,
+        streakDays: 3,
+      }),
+    );
+    let mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find("#student-home-title").text()).toContain("祥奇同学");
+    expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("4 / 10 题");
+    expect(
+      mounted.wrapper.find(".home-task-goal-bar").attributes("aria-valuenow"),
+    ).toBe("4");
+    expect(
+      mounted.wrapper.find(".home-task-goal-bar").attributes("aria-valuemax"),
+    ).toBe("10");
+    expect(
+      mounted.wrapper.find(".home-task-goal-bar i").attributes("style"),
+    ).toContain("width: 40%");
+    expect(mounted.wrapper.find(".home-task-goal-badge").exists()).toBe(false);
+    expect(mounted.wrapper.find(".home-task-stat--streak dd").text()).toBe("3 天");
+    mounted.wrapper.unmount();
+
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        daily: [0, 0, 0, 0, 0, 2, 10],
+        totalAnswered: 12,
+        practiceDays: 3,
+        streakDays: 4,
+      }),
+    );
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("10 / 10 题");
+    expect(
+      mounted.wrapper.find(".home-task-goal-bar i").attributes("style"),
+    ).toContain("width: 100%");
+    expect(mounted.wrapper.find(".home-task-goal-badge").text()).toBe("今日目标已达成");
+    expect(mounted.wrapper.find(".home-task-stat--streak dd").text()).toBe("4 天");
+    mounted.wrapper.unmount();
+  });
+
+  it("偏好未加载时连续打卡显示占位且不展示达成徽标", async () => {
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        daily: [0, 0, 0, 0, 0, 0, 20],
+        totalAnswered: 20,
+        practiceDays: 1,
+        streakDays: 1,
+      }),
+    );
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-task-stat--streak dd").text()).toBe("—");
+    expect(wrapper.find(".home-task-goal-badge").exists()).toBe(false);
+    expect(wrapper.find(".home-task-stat--goal dd").text()).toBe("20 / 15 题");
+    wrapper.unmount();
+  });
+
+  it("待复习加载失败显示占位并在卡片底部提供重试", async () => {
+    setSettings();
+    vi.mocked(wrongReviewApi.todayReviews).mockRejectedValue(new Error("down"));
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-task-stat--review dd").text()).toBe("—");
+    expect(wrapper.find(".home-task-card__error").text()).toContain("学习数据加载失败");
+    wrapper.unmount();
+  });
+});
+
+describe("学生首页近 7 天真实趋势卡", () => {
+  beforeEach(baseBeforeEach);
+
+  it("指标与柱高来自学情报告且随数据变化", async () => {
+    setSettings();
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        daily: [0, 1, 2, 5, 0, 0, 10],
+        totalAnswered: 18,
+        practiceDays: 4,
+        streakDays: 2,
+      }),
+    );
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(masteryApi.getLearningReport).toHaveBeenCalledWith(7);
+    expect(wrapper.find(".home-week-card__metrics").text()).toContain(
+      "近 7 天作答 18 题",
+    );
+    expect(wrapper.find(".home-week-card__metrics").text()).toContain("正确率 100%");
+    const heights = wrapper
+      .findAll(".home-week-trend__bar")
+      .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
+    expect(heights).toEqual([
+      "height:4px;",
+      "height:6px;",
+      "height:11px;",
+      "height:28px;",
+      "height:4px;",
+      "height:4px;",
+      "height:56px;",
+    ]);
+    expect(
+      wrapper.findAll(".home-week-trend__bar--today"),
+    ).toHaveLength(1);
+    expect(wrapper.findAll(".home-week-trend__bar")[6]!.classes()).toContain(
+      "home-week-trend__bar--today",
+    );
+    const chart = wrapper.find(".home-week-trend");
+    expect(chart.attributes("role")).toBe("img");
+    expect(chart.attributes("aria-label")).toContain("12-24 0 题");
+    expect(chart.attributes("aria-label")).toContain("12-30 10 题");
+    const hiddenList = wrapper
+      .findAll(".visually-hidden li")
+      .map((item) => item.text());
+    expect(hiddenList).toHaveLength(7);
+    expect(hiddenList[6]).toBe("2026-12-30 作答 10 题");
+    wrapper.unmount();
+
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        daily: [3, 0, 0, 0, 0, 0, 6],
+        totalAnswered: 9,
+        practiceDays: 2,
+        streakDays: 1,
+      }),
+    );
+    const second = await mountHome();
+    await flushPromises();
+    const secondHeights = second.wrapper
+      .findAll(".home-week-trend__bar")
+      .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
+    expect(secondHeights).toEqual([
+      "height:28px;",
+      "height:4px;",
+      "height:4px;",
+      "height:4px;",
+      "height:4px;",
+      "height:4px;",
+      "height:56px;",
+    ]);
+    expect(secondHeights).not.toEqual(heights);
+    second.wrapper.unmount();
+  });
+
+  it("近 7 天无作答时显示基线柱与空状态说明", async () => {
+    setSettings();
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-week-card__empty").text()).toBe(
+      "近 7 天还没有作答记录",
+    );
+    const heights = wrapper
+      .findAll(".home-week-trend__bar")
+      .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
+    expect(heights).toEqual(Array(7).fill("height:4px;"));
+    expect(wrapper.find(".home-week-card__metrics").text()).toContain(
+      "正确率 —",
+    );
+    wrapper.unmount();
+  });
+
+  it("报告加载中显示加载提示，失败显示错误并可重试", async () => {
+    setSettings();
+    vi.mocked(masteryApi.getLearningReport).mockReturnValue(
+      new Promise(() => {}) as never,
+    );
+    let mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-week-card__loading").text()).toBe(
+      "正在加载近 7 天数据…",
+    );
+    mounted.wrapper.unmount();
+
+    vi.mocked(masteryApi.getLearningReport).mockRejectedValue(new Error("down"));
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-week-card [role='alert']").text()).toContain(
+      "近 7 天数据加载失败，请重试",
+    );
+    expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("—");
+    expect(mounted.wrapper.find(".home-task-stat--streak dd").text()).toBe("—");
+    // 报告失败不阻塞主按钮，仍可按其余数据路由。
+    expect(
+      mounted.wrapper.find(".home-task-card__cta").attributes("disabled"),
+    ).toBeUndefined();
+    expect(mounted.wrapper.find(".home-task-card__reason").text()).toBe(
+      "按你的学情生成一组新练习",
+    );
+
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({ daily: [0, 0, 0, 0, 0, 0, 3], totalAnswered: 3, streakDays: 1 }),
+    );
+    await mounted.wrapper
+      .find(".home-week-card")
+      .findAll("button")
+      .find((button) => button.text() === "重试")!
+      .trigger("click");
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-week-card [role='alert']").exists()).toBe(false);
+    expect(mounted.wrapper.find(".home-week-card__metrics").text()).toContain(
+      "近 7 天作答 3 题",
+    );
+    expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("3 / 15 题");
+    mounted.wrapper.unmount();
+  });
+});
+
+describe("学生首页通知横幅", () => {
+  beforeEach(baseBeforeEach);
+
+  it("未读反馈优先于提醒与到期错题，且仅渲染一条横幅", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setSettings({
+      preferences: {
+        daily_reminder_enabled: true,
+        daily_reminder_time: "07:30",
+        review_due_notice_enabled: true,
+      },
+    });
     vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(1));
     vi.mocked(feedbackApi.markAllFeedbacksRead).mockResolvedValue({ updated: 1 });
-    const wrapper = mountHome();
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(1));
+    const { wrapper } = await mountHome();
     await flushPromises();
 
     expect(feedbackApi.listMyFeedbacks).toHaveBeenCalledWith({
@@ -115,6 +641,7 @@ describe("学生首页反馈处理结果通知", () => {
       page: 1,
       size: 3,
     });
+    expect(wrapper.findAll(".home-notice")).toHaveLength(1);
     const notice = wrapper.find(".home-feedback-notice");
     expect(notice.exists()).toBe(true);
     expect(notice.text()).toContain("题目反馈处理结果");
@@ -124,6 +651,8 @@ describe("学生首页反馈处理结果通知", () => {
     expect(notice.text()).toContain("循环题：break 的作用？");
     expect(notice.text()).toContain("已修正答案");
     expect(notice.find("a[data-to='/feedback']").exists()).toBe(true);
+    expect(wrapper.find(".home-reminder").exists()).toBe(false);
+    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
 
     await notice
       .findAll("button")
@@ -132,47 +661,36 @@ describe("学生首页反馈处理结果通知", () => {
     await flushPromises();
     expect(feedbackApi.markAllFeedbacksRead).toHaveBeenCalled();
     expect(wrapper.find(".home-feedback-notice").exists()).toBe(false);
-    expect(wrapper.text()).toContain("开始生成练习");
+    // 标为已读后按优先级切到到点提醒（含到期错题文案）。
+    const reminder = wrapper.find(".home-reminder");
+    expect(wrapper.findAll(".home-notice")).toHaveLength(1);
+    expect(reminder.exists()).toBe(true);
+    expect(reminder.text()).toContain("今日还有 1 道错题待复习");
+    expect(reminder.find("a[data-to='/wrong?tab=today']").exists()).toBe(true);
+    wrapper.unmount();
   });
 
-  it("无未读时不展示通知卡", async () => {
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    const wrapper = mountHome();
+  it("关闭首页反馈通知后不展示反馈横幅", async () => {
+    setSettings({ preferences: { feedback_notice_enabled: false } });
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(1));
+    const { wrapper } = await mountHome();
     await flushPromises();
+    expect(feedbackApi.listMyFeedbacks).toHaveBeenCalledWith({
+      unreadOnly: true,
+      page: 1,
+      size: 3,
+    });
     expect(wrapper.find(".home-feedback-notice").exists()).toBe(false);
-    expect(wrapper.text()).toContain("开始生成练习");
+    wrapper.unmount();
   });
 
-  it("通知加载失败不影响首页其它入口", async () => {
-    vi.mocked(feedbackApi.listMyFeedbacks).mockRejectedValue(
-      new Error("network down"),
-    );
-    const wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find(".home-feedback-notice").exists()).toBe(false);
-    expect(wrapper.text()).toContain("开始生成练习");
-    expect(wrapper.text()).toContain("进入 AI 助手");
-  });
-});
-
-describe("学生首页反馈通知全部已读失败", () => {
-  beforeEach(() => {
-    setActivePinia(createPinia());
-    useAuthStore().user = {
-      id: "student-1",
-      login: "student@example.com",
-      role: "student",
-    };
-    vi.resetAllMocks();
-    resetLearningMocks();
-  });
-
-  it("全部标为已读失败时保留通知卡并展示错误", async () => {
+  it("全部标为已读失败时保留反馈横幅并展示错误", async () => {
+    setSettings();
     vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(1));
     vi.mocked(feedbackApi.markAllFeedbacksRead).mockRejectedValue(
       new ApiError(500, "SERVER_ERROR", "标记失败，请稍后重试"),
     );
-    const wrapper = mountHome();
+    const { wrapper } = await mountHome();
     await flushPromises();
     const notice = wrapper.find(".home-feedback-notice");
     await notice
@@ -186,39 +704,181 @@ describe("学生首页反馈通知全部已读失败", () => {
     );
     wrapper.unmount();
   });
-});
 
-describe("学生首页学习数据加载状态", () => {
-  beforeEach(() => {
-    setActivePinia(createPinia());
-    useAuthStore().user = {
-      id: "student-1",
-      login: "student@example.com",
-      role: "student",
-    };
-    vi.resetAllMocks();
-    resetLearningMocks();
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
+  it("每日提醒仅在开启且北京时间到点后展示", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setSettings({
+      preferences: { daily_reminder_enabled: true, daily_reminder_time: "07:30" },
+    });
+    let mounted = await mountHome();
+    await flushPromises();
+    const reminder = mounted.wrapper.find(".home-reminder");
+    expect(reminder.exists()).toBe(true);
+    expect(reminder.text()).toContain("已到练习时间（07:30），开始今天的练习吧");
+    expect(reminder.find("a[data-to='/generate']").exists()).toBe(true);
+    mounted.wrapper.unmount();
+
+    setSettings({
+      preferences: { daily_reminder_enabled: true, daily_reminder_time: "09:00" },
+    });
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-reminder").exists()).toBe(false);
+    mounted.wrapper.unmount();
+
+    setSettings({
+      preferences: {
+        daily_reminder_enabled: false,
+        daily_reminder_time: "07:30",
+      },
+    });
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-reminder").exists()).toBe(false);
+    mounted.wrapper.unmount();
   });
 
-  it("数据接口失败时展示错误与重试，不显示误导性空状态", async () => {
+  it("页面保持打开跨过每日提醒时间时刷新提醒", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-25T22:59:00Z"));
+    setSettings({
+      preferences: { daily_reminder_enabled: true, daily_reminder_time: "07:00" },
+    });
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-reminder").exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flushPromises();
+    expect(wrapper.find(".home-reminder").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("未开启每日提醒时展示到期错题横幅，关闭错题提醒后隐藏", async () => {
+    setSettings({ preferences: { review_due_notice_enabled: true } });
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(1));
+    let mounted = await mountHome();
+    await flushPromises();
+    let notice = mounted.wrapper.find(".home-review-notice");
+    expect(notice.exists()).toBe(true);
+    expect(notice.text()).toContain("今日有 1 道错题到期待复习");
+    expect(notice.find("a[data-to='/wrong?tab=today']").exists()).toBe(true);
+    expect(mounted.wrapper.findAll(".home-notice")).toHaveLength(1);
+    mounted.wrapper.unmount();
+
+    setSettings({ preferences: { review_due_notice_enabled: false } });
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find(".home-review-notice").exists()).toBe(false);
+    // 开关只控制提醒类内容；任务卡仍显示待复习并优先路由到错题复习。
+    expect(mounted.wrapper.find(".home-task-stat--review dd").text()).toContain("1");
+    expect(mounted.wrapper.find(".home-task-card__reason").text()).toContain(
+      "1 道错题到期待复习",
+    );
+    mounted.wrapper.unmount();
+  });
+
+  it("错题提醒开关关闭时到点提醒不提错题", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
+    setSettings({
+      preferences: {
+        daily_reminder_enabled: true,
+        daily_reminder_time: "07:30",
+        review_due_notice_enabled: false,
+      },
+    });
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(1));
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    const reminder = wrapper.find(".home-reminder");
+    expect(reminder.exists()).toBe(true);
+    expect(reminder.text()).toContain("开始今天的练习吧");
+    expect(reminder.text()).not.toContain("错题");
+    expect(reminder.find("a[data-to='/generate']").exists()).toBe(true);
+    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("偏好未加载时不闪现到期错题与提醒横幅", async () => {
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(1));
+    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(1));
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
+    expect(wrapper.find(".home-reminder").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe("学生首页北京时间与数据加载", () => {
+  beforeEach(baseBeforeEach);
+
+  it("问候语与日期按北京时间而非设备本地时间", async () => {
+    vi.useFakeTimers();
+    // UTC 2026-12-29 16:30 = 北京时间 2026-12-30 00:30（跨日）。
+    vi.setSystemTime(new Date("2026-12-29T16:30:00Z"));
+    setSettings({ displayName: "祥奇同学" });
+    let mounted = await mountHome();
+    await flushPromises();
+    const title = mounted.wrapper.find("#student-home-title").text();
+    expect(title).toContain("上午好，祥奇同学");
+    expect(title).not.toContain("👋");
+    expect(mounted.wrapper.find(".home-hero__date").text()).toContain("12月30日");
+    expect(mounted.wrapper.find(".home-hero__date").text()).toContain("星期三");
+    mounted.wrapper.unmount();
+
+    vi.setSystemTime(new Date("2026-12-30T10:30:00Z"));
+    mounted = await mountHome();
+    await flushPromises();
+    expect(mounted.wrapper.find("#student-home-title").text()).toContain("晚上好");
+    mounted.wrapper.unmount();
+  });
+
+  it("页面停留跨过北京零点后自动刷新今日数据", async () => {
+    vi.useFakeTimers();
+    // 北京时间 2026-12-25 23:59:40。
+    vi.setSystemTime(new Date("2026-12-25T15:59:40Z"));
+    setSettings();
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(exercisesApi.listExercises).toHaveBeenCalledTimes(1);
+    expect(masteryApi.getLearningReport).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await flushPromises();
+    expect(exercisesApi.listExercises).toHaveBeenCalledTimes(2);
+    expect(masteryApi.getLearningReport).toHaveBeenCalledTimes(2);
+
+    // 同一天内继续走动不重复拉取。
+    await vi.advanceTimersByTimeAsync(30_000);
+    await flushPromises();
+    expect(exercisesApi.listExercises).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("接口失败时展示错误与重试，不显示误导性空状态", async () => {
+    setSettings();
     vi.mocked(exercisesApi.listExercises).mockRejectedValue(new Error("down"));
     vi.mocked(masteryApi.getMasteryOverview).mockRejectedValue(new Error("down"));
     vi.mocked(recommendationsApi.getRecommendations).mockRejectedValue(
       new Error("down"),
     );
     vi.mocked(wrongReviewApi.todayReviews).mockRejectedValue(new Error("down"));
-    const wrapper = mountHome();
+    vi.mocked(masteryApi.getLearningReport).mockRejectedValue(new Error("down"));
+    const { wrapper } = await mountHome();
     await flushPromises();
 
     const text = wrapper.text();
-    expect(text).toContain("今日复习数量加载失败，请重试。");
+    expect(text).toContain("学习数据加载失败");
     expect(text).toContain("薄弱点推荐加载失败，请重试。");
     expect(text).toContain("最近练习加载失败");
     expect(text).toContain("学情概览加载失败");
+    expect(text).toContain("近 7 天数据加载失败，请重试");
     expect(text).not.toContain("还没有练习记录");
     expect(text).not.toContain("完成练习后，这里会展示你的掌握度");
-    expect(wrapper.findAll('[role="alert"]').length).toBeGreaterThanOrEqual(2);
+    expect(text).not.toContain("今日复习数量加载失败");
+    expect(wrapper.findAll('[role="alert"]').length).toBeGreaterThanOrEqual(4);
 
     resetLearningMocks();
     await wrapper
@@ -231,42 +891,35 @@ describe("学生首页学习数据加载状态", () => {
     expect(after).not.toContain("最近练习加载失败");
     expect(after).not.toContain("学情概览加载失败");
     expect(after).toContain("还没有练习记录");
+    expect(after).toContain("近 7 天还没有作答记录");
     wrapper.unmount();
   });
 
   it("最近练习使用统一的中文来源标签（含自动组卷）", async () => {
+    setSettings();
     vi.mocked(exercisesApi.listExercises).mockResolvedValue({
       items: [
-        {
+        exerciseItem({
           id: "exercise-workbook",
-          subject: { id: "subject-1", code: "py", name: "Python 程序设计" },
           source: "workbook",
-          status: "submitted",
-          item_count: 4,
-          answered_count: 4,
-          correct_count: 3,
-          started_at: "2026-12-25T08:00:00Z",
-          submitted_at: "2026-12-25T08:10:00Z",
-        },
-        {
+        }),
+        exerciseItem({
           id: "exercise-variant",
-          subject: { id: "subject-1", code: "py", name: "Python 程序设计" },
           source: "variant",
           status: "ongoing",
           item_count: 2,
           answered_count: 1,
           correct_count: null,
-          started_at: "2026-12-25T09:00:00Z",
           submitted_at: null,
-        },
+        }),
       ],
       total: 2,
       page: 1,
       size: 4,
     } as never);
-    const wrapper = mountHome();
+    const { wrapper } = await mountHome();
     await flushPromises();
-    const text = wrapper.text();
+    const text = wrapper.find(".home-recent").text();
     expect(text).toContain("自动组卷");
     expect(text).toContain("错题变式");
     expect(text).not.toContain("workbook");
@@ -274,268 +927,76 @@ describe("学生首页学习数据加载状态", () => {
     wrapper.unmount();
   });
 
-  it("加载中显示加载提示而不是空记录提示", async () => {
+  it("最近练习加载中显示加载提示而不是空记录提示", async () => {
+    setSettings();
     vi.mocked(exercisesApi.listExercises).mockReturnValue(
       new Promise(() => {}) as never,
     );
     vi.mocked(masteryApi.getMasteryOverview).mockReturnValue(
       new Promise(() => {}) as never,
     );
-    const wrapper = mountHome();
+    const { wrapper } = await mountHome();
     await flushPromises();
-    const text = wrapper.text();
+    const text = wrapper.find(".home-board").text();
     expect(text).toContain("正在加载最近练习…");
     expect(text).toContain("正在加载学情概览…");
+    expect(text).toContain("正在加载薄弱点推荐…");
     expect(text).not.toContain("还没有练习记录");
     wrapper.unmount();
   });
-});
 
-
-describe("学生首页用户偏好", () => {
-  function setSettings(overrides: {
-    displayName?: string;
-    preferences?: Partial<typeof DEFAULT_PREFERENCES>;
-  }): void {
-    const store = useUserSettingsStore();
-    store.settings = {
-      account: { login: "student@example.com", role: "student" },
-      profile: {
-        nickname: overrides.displayName ?? null,
-        display_name: overrides.displayName ?? "student",
-        gender: "unspecified",
-        age: null,
-        email: null,
-        student_no: null,
-      },
-      preferences: {
-        ...DEFAULT_PREFERENCES,
-        ...overrides.preferences,
-      },
-      deletion: null,
-    };
-    store.loaded = true;
-  }
-
-  beforeEach(() => {
-    setActivePinia(createPinia());
-    const auth = useAuthStore();
-    auth.user = {
-      id: "student-1",
-      login: "student@example.com",
-      role: "student",
-    };
-    vi.resetAllMocks();
-    resetLearningMocks();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("uses the saved display name and daily goal in the plan card", async () => {
-    setSettings({ displayName: "祥奇同学", preferences: { daily_goal: 25 } });
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    const wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find("#student-home-title").text()).toContain("祥奇同学");
-    expect(wrapper.find(".home-plan-panel__goal").text()).toBe("每日目标 25 题");
-  });
-
-  it("hides the feedback notice card when feedback notifications are disabled", async () => {
-    setSettings({ preferences: { feedback_notice_enabled: false } });
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(1));
-    const wrapper = mountHome();
-    await flushPromises();
-    expect(feedbackApi.listMyFeedbacks).toHaveBeenCalledWith({
-      unreadOnly: true,
-      page: 1,
-      size: 3,
-    });
-    expect(wrapper.find(".home-feedback-notice").exists()).toBe(false);
-  });
-
-  it("shows the reminder only when enabled and the Beijing time has been reached", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-
-    setSettings({
-      preferences: { daily_reminder_enabled: true, daily_reminder_time: "07:30" },
-    });
-    let wrapper = mountHome();
-    await flushPromises();
-    const reminder = wrapper.find(".home-reminder");
-    expect(reminder.exists()).toBe(true);
-    expect(reminder.text()).toContain("07:30");
-    expect(reminder.find('[data-to="/generate"]').exists()).toBe(true);
-    wrapper.unmount();
-
-    setSettings({
-      preferences: { daily_reminder_enabled: true, daily_reminder_time: "09:00" },
-    });
-    wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find(".home-reminder").exists()).toBe(false);
-    wrapper.unmount();
-
-    setSettings({
-      preferences: {
-        daily_reminder_enabled: false,
-        daily_reminder_time: "07:30",
-      },
-    });
-    wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find(".home-reminder").exists()).toBe(false);
-    wrapper.unmount();
-  });
-  it("refreshes the reminder when the scheduled time arrives while the page stays open", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-25T22:59:00Z"));
-    setSettings({
-      preferences: { daily_reminder_enabled: true, daily_reminder_time: "07:00" },
-    });
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    const wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find(".home-reminder").exists()).toBe(false);
-    await vi.advanceTimersByTimeAsync(60_000);
-    await flushPromises();
-    expect(wrapper.find(".home-reminder").exists()).toBe(true);
-    wrapper.unmount();
-  });
-
-  it("shows the review due notice when wrong questions are due today", async () => {
-    setSettings({ preferences: { review_due_notice_enabled: true } });
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
-      items: [
+  it("保留掌握度概览、薄弱点推荐与最近练习，移除旧卡片并提供次级文字链接", async () => {
+    setSettings();
+    vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue({
+      subjects: [
         {
-          plan_id: "plan-1",
-          round: 1,
-          due_date: "2026-12-26",
-          wrong_id: "wrong-1",
-          question_id: "question-1",
-          type: "single_choice",
-          stem: "循环题：break 的作用？",
-          options: [],
-          blank_count: 1,
-          difficulty: "basic",
-          bloom_level: "understand",
-          knowledge_point_codes: ["loops.break"],
+          id: "subject-1",
+          code: "py",
+          name: "Python 程序设计",
+          knowledge_points: [
+            {
+              id: "point-1",
+              code: "loops.break",
+              name: "break 语句",
+              chapter_id: "chapter-1",
+              chapter_code: "loops",
+              chapter_name: "循环结构",
+              chapter_sort_order: 1,
+              overall: 0.5,
+              answered_count: 2,
+              is_recommendation_candidate: true,
+              levels: [],
+            },
+          ],
         },
       ],
     } as never);
-    const wrapper = mountHome();
-    await flushPromises();
-    const notice = wrapper.find(".home-review-notice");
-    expect(notice.exists()).toBe(true);
-    expect(notice.text()).toContain("今日有 1 道错题到期待复习");
-    expect(notice.find('[data-to="/wrong"]').exists()).toBe(true);
-    expect(wrapper.find(".home-today").text()).toContain("循环题：break 的作用？");
-    wrapper.unmount();
-  });
-
-  it("hides the review due notice when the preference is disabled or nothing is due", async () => {
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
-      items: [
-        {
-          plan_id: "plan-1",
-          round: 1,
-          due_date: "2026-12-26",
-          wrong_id: "wrong-1",
-          question_id: "question-1",
-          type: "single_choice",
-          stem: "循环题：break 的作用？",
-          options: [],
-          blank_count: 1,
-          difficulty: "basic",
-          bloom_level: "understand",
-          knowledge_point_codes: ["loops.break"],
-        },
-      ],
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      items: [recommendationItem("break 语句")],
     } as never);
-    setSettings({ preferences: { review_due_notice_enabled: false } });
-    let wrapper = mountHome();
+    const { wrapper } = await mountHome();
     await flushPromises();
-    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
-    expect(wrapper.find(".home-today").text()).toContain("循环题：break 的作用？");
-    wrapper.unmount();
 
-    setSettings({ preferences: { review_due_notice_enabled: true } });
-    resetLearningMocks();
-    wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
-    wrapper.unmount();
-  });
+    expect(wrapper.find(".home-mastery").exists()).toBe(true);
+    expect(wrapper.find(".home-weak").text()).toContain("break 语句");
+    expect(wrapper.find(".home-recent").exists()).toBe(true);
+    expect(wrapper.find(".home-today").exists()).toBe(false);
+    expect(wrapper.find(".home-kpi-card").exists()).toBe(false);
+    expect(wrapper.find(".home-quick").exists()).toBe(false);
+    expect(wrapper.find(".home-assistant").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("开始生成练习");
+    expect(wrapper.text()).not.toContain("挑选一套练习");
+    expect(wrapper.findAll(".primary-action, .primary-link")).toHaveLength(1);
 
-  it("does not flash the review due notice before preferences are loaded", async () => {
-    useUserSettingsStore().loaded = false;
-    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
-      items: [
-        {
-          plan_id: "plan-1",
-          round: 1,
-          due_date: "2026-12-26",
-          wrong_id: "wrong-1",
-          question_id: "question-1",
-          type: "single_choice",
-          stem: "循环题：break 的作用？",
-          options: [],
-          blank_count: 1,
-          difficulty: "basic",
-          bloom_level: "understand",
-          knowledge_point_codes: ["loops.break"],
-        },
-      ],
-    } as never);
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    const wrapper = mountHome();
-    await flushPromises();
-    expect(wrapper.find(".home-review-notice").exists()).toBe(false);
+    const links = wrapper
+      .findAll(".home-secondary-links a")
+      .map((link) => [link.text(), link.attributes("data-to")]);
+    expect(links).toEqual([
+      ["自动组卷", "/workbook/new"],
+      ["预置练习册", "/preset-papers"],
+      ["AI 助手", "/assistant"],
+      ["导出记录", "/workbooks"],
+    ]);
     wrapper.unmount();
   });
-
-  it("prioritizes wrong question review in the daily reminder when reviews are due", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-26T00:00:00Z"));
-    setSettings({
-      preferences: {
-        daily_reminder_enabled: true,
-        daily_reminder_time: "07:30",
-        review_due_notice_enabled: true,
-      },
-    });
-    vi.mocked(feedbackApi.listMyFeedbacks).mockResolvedValue(page(0));
-    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
-      items: [
-        {
-          plan_id: "plan-1",
-          round: 1,
-          due_date: "2026-12-26",
-          wrong_id: "wrong-1",
-          question_id: "question-1",
-          type: "single_choice",
-          stem: "循环题：break 的作用？",
-          options: [],
-          blank_count: 1,
-          difficulty: "basic",
-          bloom_level: "understand",
-          knowledge_point_codes: ["loops.break"],
-        },
-      ],
-    } as never);
-    const wrapper = mountHome();
-    await flushPromises();
-    const reminder = wrapper.find(".home-reminder");
-    expect(reminder.exists()).toBe(true);
-    expect(reminder.text()).toContain("今日还有 1 道错题待复习");
-    expect(reminder.find('[data-to="/wrong"]').exists()).toBe(true);
-    expect(reminder.find('[data-to="/generate"]').exists()).toBe(false);
-    wrapper.unmount();
-  });
-
 });

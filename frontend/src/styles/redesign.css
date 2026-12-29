@@ -4872,3 +4872,141 @@ body { background:
   .reference-progress-card { padding: 13px 14px; }
   .reference-progress-card__actions > button { flex: 1 1 auto; justify-content: center; }
 }
+
+/* ---------- 学生首页：今日任务卡、近 7 天趋势与次级入口 ---------- */
+.student-home .home-notice { min-width: 0; }
+.student-home .home-task-card { display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 18px 28px;
+  align-items: center;
+  margin-bottom: 16px;
+  padding: 20px 24px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid #e4e8f7;
+  box-shadow: var(--v3-shadow); }
+.student-home .home-task-card__main { display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0; }
+.student-home .home-task-card__main h2 { margin: 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--v3-ink-3); }
+.student-home .home-task-card__reason { margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 740;
+  letter-spacing: -0.01em;
+  color: var(--v3-ink);
+  overflow-wrap: anywhere; }
+.student-home .home-task-card__cta { min-height: 40px;
+  padding: 0 22px;
+  border-radius: 999px;
+  cursor: pointer; }
+.student-home .home-task-card__cta:disabled { background: #dfe2f2;
+  color: #8a91ad;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+  filter: none; }
+.student-home .home-task-card__stats { display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0; }
+.student-home .home-task-stat { display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f7f8fd; }
+.student-home .home-task-stat dt { font-size: 11px;
+  color: var(--v3-ink-3); }
+.student-home .home-task-stat dd { margin: 0;
+  font-size: 12px;
+  color: var(--v3-ink-2);
+  overflow-wrap: anywhere; }
+.student-home .home-task-stat dd strong { font-size: 22px;
+  font-weight: 740;
+  color: var(--v3-ink);
+  letter-spacing: -0.01em; }
+.student-home .home-task-stat dd small { font-size: 11.5px;
+  color: var(--v3-ink-3); }
+.student-home .home-task-goal-bar { height: 6px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: #e6e9f6;
+  overflow: hidden; }
+.student-home .home-task-goal-bar i { display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #6c6ef5, #b063ea); }
+.student-home .home-task-goal-badge { justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e4f6ec;
+  color: #1e8b60;
+  font-size: 11px;
+  font-weight: 650; }
+.student-home .home-task-card__error { grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  color: #b0552d; }
+.student-home .home-week-card { margin-bottom: 16px;
+  padding: 16px 22px;
+  border-radius: 16px; }
+.student-home .home-week-card__metrics { display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--v3-ink-2); }
+.student-home .home-week-card__metrics strong { font-size: 18px;
+  font-weight: 740;
+  color: var(--v3-ink); }
+.student-home .home-week-card__loading,
+.student-home .home-week-card__empty { margin: 0 0 8px; }
+.student-home .home-week-trend { display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  height: 84px;
+  padding-top: 6px; }
+.student-home .home-week-trend__col { display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: end;
+  gap: 6px;
+  min-width: 0;
+  height: 100%; }
+.student-home .home-week-trend__bar { display: block;
+  width: 100%;
+  max-width: 30px;
+  border-radius: 4px 4px 2px 2px;
+  background: #d9dffb; }
+.student-home .home-week-trend__bar--today { background: linear-gradient(180deg, #7a6cf4, #a85de8); }
+.student-home .home-week-trend__tick { font-size: 10px;
+  color: var(--v3-ink-3); }
+.student-home .home-secondary-links { display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 18px;
+  padding: 0 2px;
+  font-size: 12.5px; }
+.student-home .home-secondary-links a { color: #5b63e8;
+  font-weight: 600;
+  text-decoration: none; }
+.student-home .home-secondary-links a:hover { text-decoration: underline; }
+@media (max-width: 900px) {
+  .student-home .home-task-card { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .student-home .home-task-card { padding: 16px 14px;
+    border-radius: 16px; }
+  .student-home .home-task-card__reason { font-size: 17px; }
+  .student-home .home-task-card__stats { grid-template-columns: minmax(0, 1fr); }
+  .student-home .home-week-card { padding: 14px; }
+  .student-home .home-week-trend { gap: 5px;
+    height: 76px; }
+}
