@@ -481,7 +481,10 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: /欢迎回来/ })).toBeVisible();
-  await page.getByRole("link", { name: "挑选一套练习" }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("link", { name: "预置练习册" })
+    .click();
   await expect(page).toHaveURL(/\/preset-papers$/);
   await expect(
     page.getByRole("heading", { name: "预置练习册", exact: true }),

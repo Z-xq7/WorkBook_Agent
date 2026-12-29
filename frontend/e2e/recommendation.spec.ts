@@ -323,10 +323,12 @@ test("student views ranked weak points with three paths and generates a 10-quest
   });
 
   await loginStudent(page, login, password);
+  const mainNav = page.getByRole("navigation", { name: "主导航" });
   await expect(
-    page
-      .getByRole("navigation", { name: "主导航" })
-      .getByRole("link", { name: "薄弱点推荐" }),
+    mainNav.getByRole("link", { name: "薄弱点推荐" }),
+  ).toHaveCount(0);
+  await expect(
+    mainNav.getByRole("link", { name: "个人设置" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "查看薄弱点推荐" }).click();
   await expect(page).toHaveURL(/\/recommendations$/);

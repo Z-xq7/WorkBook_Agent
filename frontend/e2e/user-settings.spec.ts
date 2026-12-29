@@ -200,7 +200,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await expect(page.locator("#settings-type-counts-enabled")).toBeChecked();
     await expect(page.locator("#settings-type-count-short_answer")).toHaveValue("2");
     await page.goto("/");
-    await expect(page.locator(".home-plan-panel__goal")).toHaveText("每日目标 25 题");
+    await expect(page.locator(".home-task-stat--goal")).toContainText("/ 25 题");
     await expect(page.locator(".home-reminder")).toBeVisible();
     await expect(page.locator(".home-reminder")).toContainText("00:00");
 

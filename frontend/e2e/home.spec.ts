@@ -1,0 +1,280 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { expect, test } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+
+const frontendRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const repositoryRoot = resolve(frontendRoot, "..");
+const backendRoot = resolve(repositoryRoot, "backend");
+const python = resolve(repositoryRoot, ".venv", "Scripts", "python.exe");
+
+const admin = {
+  login: "e2e.admin@example.com",
+  password: "E2E admin password 2026",
+};
+
+function testDatabaseUrl(): string {
+  const content = readFileSync(
+    resolve(repositoryRoot, ".local", "env.local"),
+    "utf8",
+  );
+  const match = /^TEST_DATABASE_URL=(.*)$/m.exec(content);
+  if (!match?.[1]) throw new Error("TEST_DATABASE_URL 未配置");
+  return match[1].trim();
+}
+
+function createStudentAccount(login: string, password: string): void {
+  const output = execFileSync(
+    python,
+    [
+      "-m",
+      "app.manage",
+      "create-account",
+      "--role",
+      "student",
+      "--login",
+      login,
+    ],
+    {
+      cwd: backendRoot,
+      env: {
+        ...process.env,
+        DATABASE_URL: testDatabaseUrl(),
+        ACCOUNT_PASSWORD: password,
+      },
+      encoding: "utf8",
+    },
+  );
+  expect(output).toContain("Account created:");
+}
+
+async function loginApi(
+  request: APIRequestContext,
+  login: string,
+  password: string,
+): Promise<Record<string, string>> {
+  const response = await request.post("/api/v1/auth/login", {
+    data: { login, password },
+  });
+  expect(response.status()).toBe(200);
+  return {
+    Authorization: `Bearer ${(await response.json()).access_token as string}`,
+  };
+}
+
+async function prepareRecommendationScope(
+  request: APIRequestContext,
+  adminHeaders: Record<string, string>,
+  studentHeaders: Record<string, string>,
+  suffix: string,
+): Promise<{ subjectName: string; wrongCount: number }> {
+  const subjectName = `首页改造课程-${suffix}`;
+  const subject = await request.post("/api/v1/admin/knowledge/subjects", {
+    headers: adminHeaders,
+    data: { code: `e2e-home-${suffix}`, name: subjectName, sort_order: 0 },
+  });
+  expect(subject.status(), await subject.text()).toBe(201);
+  const subjectId = (await subject.json()).id as string;
+  const chapter = await request.post("/api/v1/admin/knowledge/chapters", {
+    headers: adminHeaders,
+    data: { subject_id: subjectId, code: "home-ia", name: "首页改造章节", sort_order: 0 },
+  });
+  expect(chapter.status(), await chapter.text()).toBe(201);
+  const point = await request.post("/api/v1/admin/knowledge/knowledge-points", {
+    headers: adminHeaders,
+    data: {
+      subject_id: subjectId,
+      chapter_id: (await chapter.json()).id as string,
+      code: `home.ia.${suffix}`,
+      name: `首页改造考点-${suffix}`,
+      reference_difficulty: "basic",
+      bloom_levels: ["understand"],
+      sort_order: 0,
+    },
+  });
+  expect(point.status(), await point.text()).toBe(201);
+  const created = await request.post("/api/v1/generation-tasks", {
+    headers: { ...studentHeaders, "Idempotency-Key": `e2e-home-${suffix}-gen` },
+    data: {
+      subject_id: subjectId,
+      knowledge_point_ids: [(await point.json()).id as string],
+      question_counts: { single_choice: 5 },
+      difficulty: "basic",
+      bloom_levels: ["understand"],
+    },
+  });
+  expect(created.status(), await created.text()).toBe(202);
+  const taskId = (await created.json()).task_id as string;
+  let exerciseId = "";
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const task = await (
+      await request.get(`/api/v1/generation-tasks/${taskId}`, {
+        headers: studentHeaders,
+      })
+    ).json();
+    if (task.status === "succeeded") {
+      exerciseId = task.exercise_id as string;
+      break;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
+  }
+  expect(exerciseId).not.toBe("");
+  const submitted = await request.post(`/api/v1/exercises/${exerciseId}/submit`, {
+    headers: { ...studentHeaders, "Idempotency-Key": `e2e-home-${suffix}-submit` },
+    data: { answers: [] },
+  });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+  const wrongPage = await request.get(
+    "/api/v1/wrong-questions?size=100&status=active",
+    { headers: studentHeaders },
+  );
+  expect(wrongPage.status()).toBe(200);
+  const wrongs = (await wrongPage.json()).items as unknown[];
+  return { subjectName, wrongCount: wrongs.length };
+}
+
+async function expectNoHorizontalOverflow(page: Page, label: string): Promise<void> {
+  const fits = await page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  );
+  expect(fits, `${label} 出现横向溢出`).toBe(true);
+}
+
+test("student home shows task card, three sidebar groups, model settings entry and wrong deep link", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(240_000);
+  const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const studentLogin = `e2e.home.${suffix}@example.com`;
+  const studentPassword = "E2E home password 2026";
+  createStudentAccount(studentLogin, studentPassword);
+  const adminHeaders = await loginApi(request, admin.login, admin.password);
+  const studentHeaders = await loginApi(request, studentLogin, studentPassword);
+  const { wrongCount } = await prepareRecommendationScope(
+    request,
+    adminHeaders,
+    studentHeaders,
+    suffix,
+  );
+  expect(wrongCount).toBe(5);
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/login");
+  await page.getByLabel("学号 / 邮箱").fill(studentLogin);
+  await page.getByLabel("密码").fill(studentPassword);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  const mainNav = page.getByRole("navigation", { name: "主导航" });
+  await expect(mainNav.locator(".sidebar-group__label")).toHaveText([
+    "学习",
+    "记录",
+    "工具",
+  ]);
+  const groups = mainNav.locator(".sidebar-group");
+  const learningLinks = groups.nth(0).getByRole("link");
+  await expect(learningLinks).toHaveCount(5);
+  for (const name of ["学习首页", "智能出题", "自动组卷", "预置练习册", "AI 助手"]) {
+    await expect(
+      groups.nth(0).getByRole("link", { name, exact: true }),
+    ).toBeVisible();
+  }
+  const recordLinks = groups.nth(1).getByRole("link");
+  await expect(recordLinks).toHaveCount(3);
+  for (const name of ["练习记录", "错题复习", "学情报告"]) {
+    await expect(
+      groups.nth(1).getByRole("link", { name, exact: true }),
+    ).toBeVisible();
+  }
+  const toolLinks = groups.nth(2).getByRole("link");
+  await expect(toolLinks).toHaveCount(3);
+  for (const name of ["导出记录", "我的反馈", "个人设置"]) {
+    await expect(
+      groups.nth(2).getByRole("link", { name, exact: true }),
+    ).toBeVisible();
+  }
+  await expect(page.locator(".sidebar-utilities")).toHaveCount(0);
+  await expect(mainNav.getByRole("link", { name: "薄弱点推荐" })).toHaveCount(0);
+  await expect(mainNav.getByRole("link", { name: "模型设置" })).toHaveCount(0);
+
+  // 首页首屏：单横幅为空、今日任务卡与真实近 7 天趋势卡。
+  await expect(page.locator(".home-task-card")).toBeVisible();
+  await expect(page.locator(".home-notice")).toHaveCount(0);
+  await expect(page.locator(".home-task-card__reason")).toContainText(
+    "先补强薄弱考点「",
+  );
+  const cta = page.locator(".home-task-card__cta");
+  await expect(cta).toBeEnabled();
+  await expect(cta).toHaveText("开始今日练习");
+  await expect(page.locator(".home-task-stat--review")).toContainText("0");
+  // 刚提交的 5 道作答（全部答错）计入今日已练与连续打卡。
+  await expect(page.locator(".home-task-stat--goal")).toContainText("5 / 15 题");
+  await expect(page.locator(".home-task-stat--streak")).toContainText("1 天");
+  await expect(page.locator(".home-week-card__metrics")).toContainText(
+    "近 7 天作答 5 题",
+  );
+  await expect(page.locator(".home-week-trend__bar")).toHaveCount(7);
+  await expect(
+    page.locator(".home-today, .home-quick, .home-assistant, .home-kpi-card"),
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "开始生成练习" })).toHaveCount(0);
+  await expect(page.locator(".home-secondary-links a")).toHaveCount(4);
+  await expectNoHorizontalOverflow(page, "首页 1366px");
+
+  await cta.click();
+  await expect(page).toHaveURL(/\/recommendations$/);
+  await expect(
+    page.getByRole("heading", { name: "薄弱点推荐" }),
+  ).toBeVisible();
+
+  // 个人设置内的模型设置入口与返回链接。
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "个人设置" })).toBeVisible();
+  const modelNavLink = page.locator(".settings-nav__link");
+  await expect(modelNavLink).toContainText("模型设置");
+  await expect(
+    page.locator("#settings-preferences").getByRole("link", { name: "前往模型设置" }),
+  ).toBeVisible();
+  await expect(
+    page.locator("#settings-reminder-enabled").locator(".."),
+  ).toContainText("打开首页时在页面顶部显示站内提醒");
+  await modelNavLink.click();
+  await expect(page).toHaveURL(/\/settings\/model$/);
+  await expect(page.getByRole("heading", { name: "模型设置" })).toBeVisible();
+  const backLink = page.getByRole("link", { name: "← 返回个人设置" });
+  await expect(backLink).toBeVisible();
+  await backLink.click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("heading", { name: "个人设置" })).toBeVisible();
+
+  // 今日复习深链默认选中今日复习标签，并同步真实错题本数量。
+  await page.goto("/wrong?tab=today");
+  await expect(page.locator("#today-review-tab")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.locator("#wrong-tab")).toHaveAttribute(
+    "aria-selected",
+    "false",
+  );
+  const wrongStat = page.locator(".wrong-review-hero__stats > div").nth(1);
+  await expect(wrongStat).toContainText("错题本记录");
+  await expect(wrongStat).toContainText("5");
+  await expect(wrongStat).not.toContainText("—");
+  await expect(page.locator("#wrong-tab")).toContainText("5");
+  await expect(page.locator("#wrong-tab")).not.toContainText("—");
+
+  // 三档视口首页无横向溢出。
+  for (const width of [1366, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await expect(page.locator(".home-task-card")).toBeVisible();
+    await expect(page.locator(".home-week-card__metrics")).toBeVisible();
+    await expectNoHorizontalOverflow(page, `首页 ${width}px`);
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
+});

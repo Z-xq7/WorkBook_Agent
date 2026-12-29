@@ -5010,3 +5010,12 @@ body { background:
   .student-home .home-week-trend { gap: 5px;
     height: 76px; }
 }
+
+/* 窄屏约束：看板卡片与内部网格允许收缩，避免长章节名撑出横向滚动。 */
+.student-home .home-board__main > .home-card,
+.student-home .home-board__side > .home-card { min-width: 0; }
+.student-home .home-card__head > div { min-width: 0; }
+.student-home .home-mastery-rows { grid-template-columns: minmax(0, 1fr); }
+.student-home .home-mastery-row,
+.student-home .home-mastery-row__head { min-width: 0; }
+.student-home .home-weak__list li { min-width: 0; }

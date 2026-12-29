@@ -255,7 +255,10 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await page.locator("#password").fill(studentPassword);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("link", { name: "进入 AI 助手" }).click();
+  await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("link", { name: "AI 助手" })
+    .click();
   await expect(page).toHaveURL(/\/assistant$/);
   await expect(
     page.getByText("助手模型：平台默认模型 deepseek-flash"),
