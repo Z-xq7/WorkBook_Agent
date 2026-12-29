@@ -26,7 +26,8 @@ class WorkbookRecord(Base):
     __tablename__ = "workbooks"
     __table_args__ = (
         CheckConstraint(
-            "source IN ('preset_paper','exercise')", name="ck_workbooks_source"
+            "source IN ('preset_paper','exercise','wrong_questions')",
+            name="ck_workbooks_source",
         ),
         CheckConstraint("item_count >= 1", name="ck_workbooks_item_count"),
         CheckConstraint("replaced_count >= 0", name="ck_workbooks_replaced_count"),
@@ -45,14 +46,16 @@ class WorkbookRecord(Base):
         ForeignKey("users.id", name="fk_workbooks_user"),
         nullable=False,
     )
-    subject_id: Mapped[uuid.UUID] = mapped_column(
+    subject_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("subjects.id", name="fk_workbooks_subject"),
-        nullable=False,
+        nullable=True,
     )
     subject_name: Mapped[str] = mapped_column(String(128), nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
-    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     formats: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     item_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -75,10 +78,11 @@ class WorkbookFileRecord(Base):
     __tablename__ = "workbook_files"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('question','answer')", name="ck_workbook_files_kind"
+            "kind IN ('question','answer','wrong')", name="ck_workbook_files_kind"
         ),
         CheckConstraint(
-            "format IN ('docx','pdf')", name="ck_workbook_files_format"
+            "format IN ('docx','pdf','markdown')",
+            name="ck_workbook_files_format",
         ),
         CheckConstraint("size_bytes >= 1", name="ck_workbook_files_size"),
         UniqueConstraint(
