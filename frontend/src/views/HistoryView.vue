@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
 import { ApiError } from "@/api/http";
-import { createWorkbookExport } from "@/api/workbookExports";
+import { createWorkbookExport, type ExportFormat } from "@/api/workbookExports";
 import EmptyState from "@/components/EmptyState.vue";
 
 const router = useRouter();
@@ -12,6 +12,16 @@ const status = ref("");
 const exportingId = ref("");
 const exportError = ref("");
 const exportKeys = new Map<string, string>();
+const exportDocx = ref(false);
+const exportPdf = ref(true);
+const exportMarkdown = ref(false);
+const exportFormats = computed<ExportFormat[]>(() => {
+  const formats: ExportFormat[] = [];
+  if (exportDocx.value) formats.push("docx");
+  if (exportPdf.value) formats.push("pdf");
+  if (exportMarkdown.value) formats.push("markdown");
+  return formats;
+});
 const page = ref(1);
 const error = ref("");
 const totalPages = computed(() => Math.max(1, Math.ceil((history.value?.total ?? 0) / 20)));
@@ -61,6 +71,10 @@ function freshKey(): string {
 
 async function exportItem(item: ExerciseHistory["items"][number]): Promise<void> {
   if (item.status !== "submitted" || exportingId.value) return;
+  if (exportFormats.value.length === 0) {
+    exportError.value = "请至少选择一种导出格式。";
+    return;
+  }
   exportingId.value = item.id;
   exportError.value = "";
   let key = exportKeys.get(item.id);
@@ -69,7 +83,7 @@ async function exportItem(item: ExerciseHistory["items"][number]): Promise<void>
     exportKeys.set(item.id, key);
   }
   try {
-    await createWorkbookExport("exercise", item.id, ["docx", "pdf"], key);
+    await createWorkbookExport("exercise", item.id, exportFormats.value, key);
     exportKeys.delete(item.id);
     await router.push("/workbooks");
   } catch (reason) {
@@ -78,6 +92,11 @@ async function exportItem(item: ExerciseHistory["items"][number]): Promise<void>
     exportingId.value = "";
   }
 }
+
+watch([exportDocx, exportPdf, exportMarkdown], () => {
+  exportKeys.clear();
+  exportError.value = "";
+});
 
 onMounted(() => { void load(); });
 </script>
@@ -120,6 +139,27 @@ onMounted(() => { void load(); });
       </div>
     </div>
 
+    <div class="history-export-bar">
+      <fieldset class="export-format-fieldset">
+        <legend>导出格式</legend>
+        <label class="preset-check">
+          <input v-model="exportDocx" type="checkbox" name="history_export_docx" />
+          <span>Word（.docx）</span>
+        </label>
+        <label class="preset-check">
+          <input v-model="exportPdf" type="checkbox" name="history_export_pdf" />
+          <span>PDF</span>
+        </label>
+        <label class="preset-check">
+          <input v-model="exportMarkdown" type="checkbox" name="history_export_markdown" />
+          <span>Markdown（.md）</span>
+        </label>
+      </fieldset>
+      <p v-if="exportFormats.length === 0" class="field-error" role="alert">
+        请至少选择一种导出格式。
+      </p>
+    </div>
+
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
     <div v-if="history" class="history-list">
@@ -159,7 +199,7 @@ onMounted(() => { void load(); });
           <button
             class="secondary-action"
             type="button"
-            :disabled="Boolean(exportingId)"
+            :disabled="Boolean(exportingId) || exportFormats.length === 0"
             @click="exportItem(item)"
           >
             {{ exportingId === item.id ? "正在创建…" : "导出" }}

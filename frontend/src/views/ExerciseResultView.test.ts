@@ -118,15 +118,17 @@ describe("练习结果诊断展示", () => {
     ).toBe(true);
   });
 
-  it("结果页默认导出双格式并在成功后跳转导出记录", async () => {
+  it("结果页默认仅勾选 PDF 并在成功后跳转导出记录", async () => {
     const wrapper = mount(ExerciseResultView, {
       global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
     });
     await flushPromises();
     const word = wrapper.find('input[name="result_export_docx"]');
     const pdf = wrapper.find('input[name="result_export_pdf"]');
-    expect((word.element as HTMLInputElement).checked).toBe(true);
+    const markdown = wrapper.find('input[name="result_export_markdown"]');
+    expect((word.element as HTMLInputElement).checked).toBe(false);
     expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    expect((markdown.element as HTMLInputElement).checked).toBe(false);
     const button = () =>
       wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
     await button().trigger("click");
@@ -134,15 +136,24 @@ describe("练习结果诊断展示", () => {
     expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
       "exercise",
       "exercise-1",
-      ["docx", "pdf"],
+      ["pdf"],
       expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
     );
     expect(pushMock).toHaveBeenCalledWith("/workbooks");
 
-    await word.setValue(false);
     await pdf.setValue(false);
     expect(wrapper.text()).toContain("请至少选择一种导出格式。");
     expect(button().attributes("disabled")).toBeDefined();
+
+    await markdown.setValue(true);
+    await button().trigger("click");
+    await flushPromises();
+    expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
+      "exercise",
+      "exercise-1",
+      ["markdown"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
   });
 
   it("结果页导出失败时展示错误并复用幂等键", async () => {
@@ -325,7 +336,7 @@ describe("练习结果页掌握度标签", () => {
 });
 
 
-describe("练习结果页默认导出格式偏好", () => {
+describe("练习结果页导出默认格式不受用户偏好影响", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     setActivePinia(createPinia());
@@ -378,22 +389,23 @@ describe("练习结果页默认导出格式偏好", () => {
       },
       preferences: {
         ...DEFAULT_PREFERENCES,
-        default_export_formats: ["pdf"],
       },
       deletion: null,
     };
     store.loaded = true;
   });
 
-  it("checks only the saved default export formats", async () => {
+  it("始终默认仅勾选 PDF 且不读取用户偏好", async () => {
     const wrapper = mount(ExerciseResultView, {
       global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
     });
     await flushPromises();
     const word = wrapper.find('input[name="result_export_docx"]');
     const pdf = wrapper.find('input[name="result_export_pdf"]');
+    const markdown = wrapper.find('input[name="result_export_markdown"]');
     expect((word.element as HTMLInputElement).checked).toBe(false);
     expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    expect((markdown.element as HTMLInputElement).checked).toBe(false);
     const button = wrapper
       .findAll("button")
       .find((item) => item.text().startsWith("导出练习册"))!;

@@ -390,21 +390,27 @@ describe("预置卷详情与开练", () => {
     expect(pushMock).toHaveBeenCalledWith("/exercises/exercise-new");
   });
 
-  it("默认勾选双格式并校验至少选择一种导出格式", async () => {
+  it("默认仅勾选 PDF 并校验至少选择一种导出格式", async () => {
     const wrapper = mountView();
     await flushPromises();
     const word = wrapper.find('input[name="export_docx"]');
     const pdf = wrapper.find('input[name="export_pdf"]');
-    expect((word.element as HTMLInputElement).checked).toBe(true);
+    const markdown = wrapper.find('input[name="export_markdown"]');
+    expect((word.element as HTMLInputElement).checked).toBe(false);
     expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    expect((markdown.element as HTMLInputElement).checked).toBe(false);
     const findExport = () =>
       wrapper.findAll("button").find((item) => item.text().startsWith("导出练习册"))!;
     expect(findExport().attributes("disabled")).toBeUndefined();
 
-    await word.setValue(false);
     await pdf.setValue(false);
     expect(wrapper.text()).toContain("请至少选择一种导出格式。");
     expect(findExport().attributes("disabled")).toBeDefined();
+
+    await word.setValue(true);
+    await markdown.setValue(true);
+    expect(wrapper.text()).not.toContain("请至少选择一种导出格式。");
+    expect(findExport().attributes("disabled")).toBeUndefined();
   });
 
   it("提交导出请求后跳转导出记录，失败重试复用幂等键且格式变化换新键", async () => {
@@ -429,14 +435,19 @@ describe("预置卷详情与开练", () => {
     const secondKey = vi.mocked(exportPresetPaper).mock.calls[1]?.[2];
     expect(firstKey).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     expect(secondKey).toBe(firstKey);
-    expect(vi.mocked(exportPresetPaper).mock.calls[1]?.[1]).toEqual(["docx", "pdf"]);
+    expect(vi.mocked(exportPresetPaper).mock.calls[1]?.[1]).toEqual(["pdf"]);
 
     await wrapper.find('input[name="export_pdf"]').setValue(false);
+    await wrapper.find('input[name="export_docx"]').setValue(true);
+    await wrapper.find('input[name="export_markdown"]').setValue(true);
     await findExport().trigger("click");
     await flushPromises();
     const thirdKey = vi.mocked(exportPresetPaper).mock.calls[2]?.[2];
     expect(thirdKey).not.toBe(firstKey);
-    expect(vi.mocked(exportPresetPaper).mock.calls[2]?.[1]).toEqual(["docx"]);
+    expect(vi.mocked(exportPresetPaper).mock.calls[2]?.[1]).toEqual([
+      "docx",
+      "markdown",
+    ]);
   });
 
   it("PRESET_PAPER_UNAVAILABLE 时清空导出幂等键并重新加载详情", async () => {
@@ -518,7 +529,7 @@ describe("预置卷详情与开练", () => {
 });
 
 
-describe("预置卷详情默认导出格式偏好", () => {
+describe("预置卷详情导出默认格式不受用户偏好影响", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     setActivePinia(createPinia());
@@ -541,20 +552,31 @@ describe("预置卷详情默认导出格式偏好", () => {
       },
       preferences: {
         ...DEFAULT_PREFERENCES,
-        default_export_formats: ["pdf"],
       },
       deletion: null,
     };
     store.loaded = true;
   });
 
-  it("checks only the saved default export formats", async () => {
+  it("始终默认仅勾选 PDF 且不读取用户偏好", async () => {
     const wrapper = mountView();
     await flushPromises();
     const word = wrapper.find('input[name="export_docx"]');
     const pdf = wrapper.find('input[name="export_pdf"]');
+    const markdown = wrapper.find('input[name="export_markdown"]');
     expect((word.element as HTMLInputElement).checked).toBe(false);
     expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    expect((markdown.element as HTMLInputElement).checked).toBe(false);
+    const button = wrapper
+      .findAll("button")
+      .find((item) => item.text().startsWith("导出练习册"))!;
+    await button.trigger("click");
+    await flushPromises();
+    expect(exportPresetPaper).toHaveBeenCalledWith(
+      "paper-1",
+      ["pdf"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
     wrapper.unmount();
   });
 });

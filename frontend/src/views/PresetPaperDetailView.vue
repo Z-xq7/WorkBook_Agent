@@ -17,7 +17,6 @@ import {
 } from "@/api/presetPapers";
 import type { ExportFormat } from "@/api/workbookExports";
 import { exportPresetPaper } from "@/api/workbookExports";
-import { useOptionalUserSettings } from "@/stores/userSettings";
 import { presetProgressText, presetRatioText } from "@/utils/presetDisplay";
 
 const route = useRoute();
@@ -33,30 +32,9 @@ const appendCountInput = ref(String(PRESET_APPEND_DEFAULT));
 const starting = ref(false);
 const startError = ref("");
 const idempotencyKey = ref("");
-const userSettings = useOptionalUserSettings();
-const exportTouched = ref(false);
-const exportWord = ref(true);
+const exportWord = ref(false);
 const exportPdf = ref(true);
-
-function applyDefaultExportFormats(): void {
-  if (exportTouched.value || !userSettings?.loaded) return;
-  const formats = userSettings.preferences.default_export_formats;
-  exportWord.value = formats.includes("docx");
-  exportPdf.value = formats.includes("pdf");
-}
-
-applyDefaultExportFormats();
-if (userSettings) {
-  watch(
-    () => [
-      userSettings.loaded,
-      userSettings.preferences.default_export_formats,
-    ],
-    () => {
-      applyDefaultExportFormats();
-    },
-  );
-}
+const exportMarkdown = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
 const exportIdempotencyKey = ref("");
@@ -89,6 +67,7 @@ const selectedFormats = computed<ExportFormat[]>(() => {
   const formats: ExportFormat[] = [];
   if (exportWord.value) formats.push("docx");
   if (exportPdf.value) formats.push("pdf");
+  if (exportMarkdown.value) formats.push("markdown");
   return formats;
 });
 
@@ -219,7 +198,7 @@ async function exportBook(): Promise<void> {
 }
 
 watch([appendWeak, appendCountInput], changeCondition);
-watch([exportWord, exportPdf], () => {
+watch([exportWord, exportPdf, exportMarkdown], () => {
   exportError.value = "";
 });
 
@@ -401,19 +380,23 @@ onMounted(() => {
         <fieldset class="export-format-fieldset">
           <legend>导出格式</legend>
           <label class="preset-check">
-            <input v-model="exportWord" type="checkbox" name="export_docx" @change="exportTouched = true" />
+            <input v-model="exportWord" type="checkbox" name="export_docx" />
             <span>Word（.docx）</span>
           </label>
           <label class="preset-check">
-            <input v-model="exportPdf" type="checkbox" name="export_pdf" @change="exportTouched = true" />
+            <input v-model="exportPdf" type="checkbox" name="export_pdf" />
             <span>PDF</span>
+          </label>
+          <label class="preset-check">
+            <input v-model="exportMarkdown" type="checkbox" name="export_markdown" />
+            <span>Markdown（.md）</span>
           </label>
         </fieldset>
         <p v-if="selectedFormats.length === 0" class="field-error" role="alert">
           请至少选择一种导出格式。
         </p>
         <p v-else class="field-hint">
-          同时生成题目卷与答案卷，两卷题号严格对应；导出在后台异步完成。
+          可选择 Word、PDF 或 Markdown，同时生成题目卷与答案卷，两卷题号严格对应；导出在后台异步完成。
         </p>
         <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
 

@@ -1390,6 +1390,19 @@ body { color: var(--v3-ink); background-attachment: fixed; }
   font-size: 12px; }
 /* ---------- 练习记录 ---------- */
 .history-workspace .workspace-title-row { margin-bottom: 14px; }
+.history-export-bar { display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72); }
+.history-export-bar .export-format-fieldset { align-items: center;
+  gap: 4px 14px; }
+.history-export-bar .export-format-fieldset legend { width: auto;
+  margin: 0 2px 0 0; }
+.history-export-bar .field-error { margin: 0; }
 .history-filterbar { display: flex;
   align-items: center;
   justify-content: space-between;

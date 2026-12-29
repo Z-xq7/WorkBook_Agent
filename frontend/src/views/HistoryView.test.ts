@@ -97,7 +97,7 @@ describe("练习历史来源", () => {
     expect(articles[3]!.text()).toContain("预置练习册");
   });
 
-  it("仅已提交记录显示导出按钮，点击默认导出双格式并跳转", async () => {
+  it("仅已提交记录显示导出按钮，点击默认仅导出 PDF 并跳转", async () => {
     const wrapper = mount(HistoryView, {
       global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
     });
@@ -114,10 +114,70 @@ describe("练习历史来源", () => {
     expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
       "exercise",
       "exercise-generation",
-      ["docx", "pdf"],
+      ["pdf"],
       expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
     );
     expect(pushMock).toHaveBeenCalledWith("/workbooks");
+  });
+
+  it("导出格式复选框默认仅勾选 PDF，改格式换幂等键且全部取消时禁用", async () => {
+    vi.mocked(exportsApi.createWorkbookExport)
+      .mockRejectedValueOnce(
+        new ApiError(409, "EXPORT_ACTIVE_EXISTS", "已有进行中的导出任务"),
+      )
+      .mockResolvedValueOnce({ workbook_id: "workbook-1", task_id: "task-1" });
+    const wrapper = mount(HistoryView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const docx = wrapper.find('input[name="history_export_docx"]');
+    const pdf = wrapper.find('input[name="history_export_pdf"]');
+    const markdown = wrapper.find('input[name="history_export_markdown"]');
+    expect((docx.element as HTMLInputElement).checked).toBe(false);
+    expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    expect((markdown.element as HTMLInputElement).checked).toBe(false);
+    const exportButton = () =>
+      wrapper
+        .findAll(".history-item")[0]!
+        .findAll("button")
+        .find((button) => button.text() === "导出")!;
+
+    await exportButton().trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("已有进行中的导出任务");
+    expect(exportsApi.createWorkbookExport).toHaveBeenCalledWith(
+      "exercise",
+      "exercise-generation",
+      ["pdf"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+    const firstKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[0]?.[3];
+
+    await pdf.setValue(false);
+    await markdown.setValue(true);
+    await docx.setValue(true);
+    await exportButton().trigger("click");
+    await flushPromises();
+    expect(exportsApi.createWorkbookExport).toHaveBeenLastCalledWith(
+      "exercise",
+      "exercise-generation",
+      ["docx", "markdown"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+    const secondKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[1]?.[3];
+    expect(secondKey).not.toBe(firstKey);
+
+    const fresh = mount(HistoryView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    await fresh.find('input[name="history_export_pdf"]').setValue(false);
+    expect(fresh.text()).toContain("请至少选择一种导出格式。");
+    const freshExport = fresh
+      .findAll(".history-item")[0]!
+      .findAll("button")
+      .find((button) => button.text() === "导出")!;
+    expect(freshExport.attributes("disabled")).toBeDefined();
   });
 
   it("历史页导出失败展示错误并复用同一行的幂等键", async () => {

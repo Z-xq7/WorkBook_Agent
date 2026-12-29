@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import {
@@ -17,7 +17,6 @@ import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
-import { useOptionalUserSettings } from "@/stores/userSettings";
 import { bloomLabel } from "@/utils/displayLabels";
 
 const route = useRoute();
@@ -26,30 +25,9 @@ const result = ref<ExerciseResult | null>(null);
 const error = ref("");
 const errorHint = ref("");
 const loadingResult = ref(false);
-const userSettings = useOptionalUserSettings();
-const exportTouched = ref(false);
-const exportWord = ref(true);
+const exportWord = ref(false);
 const exportPdf = ref(true);
-
-function applyDefaultExportFormats(): void {
-  if (exportTouched.value || !userSettings?.loaded) return;
-  const formats = userSettings.preferences.default_export_formats;
-  exportWord.value = formats.includes("docx");
-  exportPdf.value = formats.includes("pdf");
-}
-
-applyDefaultExportFormats();
-if (userSettings) {
-  watch(
-    () => [
-      userSettings.loaded,
-      userSettings.preferences.default_export_formats,
-    ],
-    () => {
-      applyDefaultExportFormats();
-    },
-  );
-}
+const exportMarkdown = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
 const exportKey = ref("");
@@ -59,6 +37,7 @@ const selectedFormats = computed<ExportFormat[]>(() => {
   const formats: ExportFormat[] = [];
   if (exportWord.value) formats.push("docx");
   if (exportPdf.value) formats.push("pdf");
+  if (exportMarkdown.value) formats.push("markdown");
   return formats;
 });
 const canExport = computed(
@@ -427,12 +406,16 @@ onBeforeUnmount(() => {
           <fieldset class="export-format-fieldset">
             <legend>导出格式</legend>
             <label class="preset-check">
-              <input v-model="exportWord" type="checkbox" name="result_export_docx" @change="exportTouched = true" />
+              <input v-model="exportWord" type="checkbox" name="result_export_docx" />
               <span>Word（.docx）</span>
             </label>
             <label class="preset-check">
-              <input v-model="exportPdf" type="checkbox" name="result_export_pdf" @change="exportTouched = true" />
+              <input v-model="exportPdf" type="checkbox" name="result_export_pdf" />
               <span>PDF</span>
+            </label>
+            <label class="preset-check">
+              <input v-model="exportMarkdown" type="checkbox" name="result_export_markdown" />
+              <span>Markdown（.md）</span>
             </label>
           </fieldset>
           <p v-if="selectedFormats.length === 0" class="field-error" role="alert">
