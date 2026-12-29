@@ -20,7 +20,10 @@ import pytest
 from docx import Document
 from sqlalchemy import select
 
-from app.application.export_worker import process_next_export_task
+from app.application.export_worker import (
+    _expire_and_cleanup,
+    process_next_export_task,
+)
 from app.core.config import Settings
 from app.core.security import PasswordHasher
 from app.infrastructure.attempt_models import AnswerRecord
@@ -1694,3 +1697,311 @@ async def test_export_defaults_to_pdf_only(export_api: ExportHarness) -> None:
     ).json()
     assert detail["formats"] == ["pdf"]
     assert detail["progress"] == {"done": 0, "total": 2}
+
+
+@pytest.mark.asyncio
+async def test_export_renders_markdown_and_three_formats(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    paper_id = await _publish_paper(h, list(h.scope.questions[:5]))
+    renderer = create_pdf_renderer(h.settings)
+    if renderer is None:
+        pytest.skip("本机没有可用的 PDF 渲染器")
+    created = await _create_export(
+        h,
+        preset_paper_id=paper_id,
+        formats=["docx", "pdf", "markdown"],
+        key="markdown-three-key1",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = created.json()["workbook_id"]
+    assert await _run_export_once(h, use_real_pdf=True) is True
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert detail["status"] == "succeeded"
+    assert detail["progress"] == {"done": 6, "total": 6}
+    assert {(f["kind"], f["format"]) for f in detail["files"]} == {
+        ("question", "docx"),
+        ("question", "pdf"),
+        ("question", "markdown"),
+        ("answer", "docx"),
+        ("answer", "pdf"),
+        ("answer", "markdown"),
+    }
+    expected_date = datetime.now(UTC).astimezone(
+        __import__("datetime").timezone(timedelta(hours=8))
+    ).strftime("%Y-%m-%d")
+    short_id = workbook_id.replace("-", "")[:8]
+    question_md = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "question", "format": "markdown"},
+        headers=h.student_auth,
+    )
+    assert question_md.status_code == 200
+    assert question_md.headers["content-type"].startswith("text/markdown")
+    assert "charset=utf-8" in question_md.headers["content-type"].lower()
+    assert (
+        quote(f"题目卷_Python 程序设计_{expected_date}_{short_id}.md", safe="")
+        in question_md.headers["content-disposition"]
+    )
+    question_text = question_md.content.decode("utf-8")
+    assert question_text.startswith("# 循环结构专项\n")
+    assert "题目卷（请在作答区作答） · 共 5 题" in question_text
+    assert "第 1 题" in question_text and "第 5 题" in question_text
+    assert "答案：" not in question_text
+    assert "解析：" not in question_text
+    assert "考点：" not in question_text
+
+    answer_md = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "answer", "format": "markdown"},
+        headers=h.student_auth,
+    )
+    assert answer_md.status_code == 200
+    answer_text = answer_md.content.decode("utf-8")
+    assert answer_text.startswith("# 循环结构专项\n")
+    assert "答案卷（含答案与解析） · 共 5 题" in answer_text
+    assert answer_text.count("**答案：**") == 5
+    assert "**解析：** 本模块解析说明" in answer_text
+    assert "**考点：** loops.for" in answer_text
+
+    second = await _create_export(
+        h,
+        source="exercise",
+        source_id=await _insert_exercise(
+            h, user_id=h.scope.student, status="submitted"
+        ),
+        formats=["markdown"],
+        key="markdown-only-key01",
+    )
+    assert second.status_code == 202, second.text
+    assert await _run_export_once(h, use_real_pdf=False) is True
+    second_detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{second.json()['workbook_id']}",
+            headers=h.student_auth,
+        )
+    ).json()
+    assert second_detail["status"] == "succeeded"
+    assert second_detail["progress"] == {"done": 2, "total": 2}
+    assert {(f["kind"], f["format"]) for f in second_detail["files"]} == {
+        ("question", "markdown"),
+        ("answer", "markdown"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_wrong_export_worker_renders_single_volume_markdown_and_docx(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    now = datetime.now(UTC)
+    objective_wrong = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[0],
+        wrong_at=now - timedelta(hours=1),
+        snapshot=_exercise_item_payload(
+            seq=1,
+            question_id=h.scope.questions[0],
+            paper_source=None,
+        ),
+    )
+    reference_wrong = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[1],
+        wrong_at=now,
+        snapshot=_reference_exercise_payload(seq=1, question_type="coding"),
+    )
+    await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[2],
+        wrong_at=now,
+        snapshot=_exercise_item_payload(
+            seq=1,
+            question_id=h.scope.questions[2],
+            paper_source=None,
+        ),
+    )
+    created = await _create_wrong_export(
+        h,
+        wrong_ids=[objective_wrong, reference_wrong],
+        formats=["docx", "markdown"],
+        key="wrong-worker-key-01",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = created.json()["workbook_id"]
+    assert await _run_export_once(h, use_real_pdf=False) is True
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert detail["status"] == "succeeded"
+    assert detail["progress"] == {"done": 2, "total": 2}
+    assert len(detail["files"]) == 2
+    assert {(f["kind"], f["format"]) for f in detail["files"]} == {
+        ("wrong", "docx"),
+        ("wrong", "markdown"),
+    }
+
+    expected_date = datetime.now(UTC).astimezone(
+        __import__("datetime").timezone(timedelta(hours=8))
+    ).strftime("%Y-%m-%d")
+    short_id = workbook_id.replace("-", "")[:8]
+    markdown = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "wrong", "format": "markdown"},
+        headers=h.student_auth,
+    )
+    assert markdown.status_code == 200
+    assert markdown.headers["content-type"].startswith("text/markdown")
+    assert (
+        quote(f"错题集_Python 程序设计_{expected_date}_{short_id}.md", safe="")
+        in markdown.headers["content-disposition"]
+    )
+    text = markdown.content.decode("utf-8")
+    assert text.startswith("# 错题集\n")
+    assert "错题集（含答案与解析） · 共 2 题" in text
+    assert "错题集按错题最近答错时间排序" in text
+    assert "## 第 1 题 · 代码编写题" in text
+    assert "## 第 2 题 · 单选题" in text
+    assert text.index("def sum_even(nums):") < text.index("练习冻结题干 1")
+    assert "**参考要点：**" in text
+    assert "**参考代码：**" in text
+    assert "**答案：** A" in text
+    assert "**解析：** 练习解析" in text
+    assert "**考点：** loops.for" in text
+    assert "练习冻结题干 3" not in text
+
+    docx_download = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}/download",
+        params={"kind": "wrong", "format": "docx"},
+        headers=h.student_auth,
+    )
+    assert docx_download.status_code == 200
+    assert docx_download.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    document = Document(io.BytesIO(docx_download.content))
+    paragraph_text = "\n".join(p.text for p in document.paragraphs)
+    table_text = "\n".join(
+        p.text
+        for table in document.tables
+        for row in table.rows
+        for cell in row.cells
+        for p in cell.paragraphs
+    )
+    assert "错题集（含答案与解析）" in paragraph_text
+    assert "错题集按错题最近答错时间排序" in paragraph_text
+    assert table_text.count("答案：") == 1
+    assert table_text.count("参考代码：") == 1
+    assert "练习冻结题干 3" not in table_text
+
+    for kind in ("question", "answer"):
+        missing = await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}/download",
+            params={"kind": kind, "format": "markdown"},
+            headers=h.student_auth,
+        )
+        assert missing.status_code == 404
+        assert missing.json()["code"] == "WORKBOOK_FILE_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_wrong_export_retry_and_expiry_cleans_wrong_keys(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    now = datetime.now(UTC)
+    wrong_id = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[0],
+        wrong_at=now,
+    )
+    created = await _create_wrong_export(
+        h,
+        wrong_ids=[wrong_id],
+        formats=["pdf"],
+        key="wrong-fail-key-01",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = created.json()["workbook_id"]
+    assert await _run_export_once(h, use_real_pdf=False) is True
+    failed = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == "PDF 渲染器不可用，请检查运行环境"
+    retry = await h.client.post(
+        f"/api/v1/workbooks/{workbook_id}/retry", headers=h.student_auth
+    )
+    assert retry.status_code == 202, retry.text
+    async with h.sessions() as session:
+        task = await session.get(
+            GenerationTaskRecord, UUID(created.json()["task_id"])
+        )
+        assert task is not None
+        assert task.status == "pending"
+        assert task.progress == {"done": 0, "total": 1}
+    renderer = create_pdf_renderer(h.settings)
+    if renderer is None:
+        pytest.skip("本机没有可用的 PDF 渲染器")
+    assert await _run_export_once(h, use_real_pdf=True) is True
+    done = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert done["status"] == "succeeded"
+    assert done["progress"] == {"done": 1, "total": 1}
+    assert {(f["kind"], f["format"]) for f in done["files"]} == {("wrong", "pdf")}
+
+    second = await _create_wrong_export(
+        h,
+        wrong_ids=[wrong_id],
+        formats=["markdown"],
+        key="wrong-expire-key-1",
+    )
+    assert second.status_code == 202, second.text
+    second_workbook = UUID(second.json()["workbook_id"])
+    second_task = UUID(second.json()["task_id"])
+    wrong_key = f"exports/{h.scope.student}/{second_workbook}/wrong.md"
+    untouched_key = f"exports/{h.scope.student}/{second_workbook}/question.md"
+    await h.storage.put(wrong_key, b"stale")
+    await h.storage.put(untouched_key, b"keep")
+    async with h.sessions() as session:
+        task = await session.get(GenerationTaskRecord, second_task)
+        assert task is not None
+        task.status = "running"
+        task.worker_id = "crashed-worker"
+        task.started_at = now - timedelta(seconds=120)
+        task.heartbeat_at = now - timedelta(seconds=90)
+        task.timeout_at = now - timedelta(seconds=30)
+        await session.commit()
+    expired = await _expire_and_cleanup(
+        h.sessions,
+        h.storage,
+        now=datetime.now(UTC),
+        heartbeat_timeout_seconds=30,
+    )
+    assert expired == 1
+    with pytest.raises((FileNotFoundError, OSError, ValueError)):
+        await h.storage.read(wrong_key)
+    assert await h.storage.read(untouched_key) == b"keep"
+    expired_detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{second_workbook}", headers=h.student_auth
+        )
+    ).json()
+    assert expired_detail["status"] == "failed"
+    assert expired_detail["error_message"] == "导出超时，请重试"

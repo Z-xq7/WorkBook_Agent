@@ -24,10 +24,12 @@ from app.domain.export import (
     ExportSnapshot,
     build_export_view,
     export_storage_key,
+    kinds_for_source,
 )
 from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.export.docx_renderer import render_docx
 from app.infrastructure.export.html_renderer import render_html
+from app.infrastructure.export.markdown_renderer import render_markdown
 from app.infrastructure.export.pdf_renderer import create_pdf_renderer
 from app.infrastructure.export.validation import (
     ExportRenderFailed,
@@ -75,6 +77,8 @@ async def _render_file(
     view = build_export_view(snapshot, kind, export_date)
     if fmt is ExportFormat.DOCX:
         content = render_docx(view)
+    elif fmt is ExportFormat.MARKDOWN:
+        content = render_markdown(view)
     else:
         if pdf_renderer is None:
             raise ExportRenderFailed(PDF_UNAVAILABLE_MESSAGE)
@@ -183,7 +187,7 @@ async def process_next_export_task(
             message=GENERIC_FAILURE_MESSAGE,
         )
         return True
-    total = 2 * len(formats)
+    total = len(kinds_for_source(snapshot.source)) * len(formats)
     done = 0
     written_keys: list[str] = []
     lost = asyncio.Event()
@@ -200,7 +204,7 @@ async def process_next_export_task(
         async with asyncio.timeout(timeout_seconds):
             export_date = current.astimezone(BEIJING).strftime("%Y-%m-%d")
             rendered: list[_RenderedFile] = []
-            for kind in (ExportKind.QUESTION, ExportKind.ANSWER):
+            for kind in kinds_for_source(snapshot.source):
                 for fmt in formats:
                     if lost.is_set():
                         raise GenerationJobLost()
@@ -327,13 +331,13 @@ async def _expire_and_cleanup(
             heartbeat_timeout_seconds=heartbeat_timeout_seconds,
         )
     keys: list[str] = []
-    for user_id, workbook_id, formats in expired:
+    for user_id, workbook_id, source, formats in expired:
         for raw_format in formats:
             try:
                 fmt = ExportFormat(raw_format)
             except ValueError:
                 continue
-            for kind in ExportKind:
+            for kind in kinds_for_source(source):
                 keys.append(
                     export_storage_key(
                         user_id=user_id,

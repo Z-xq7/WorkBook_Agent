@@ -851,7 +851,7 @@ class SqlAlchemyWorkbookExportStore:
         *,
         now: datetime,
         heartbeat_timeout_seconds: float,
-    ) -> list[tuple[UUID, UUID, tuple[str, ...]]]:
+    ) -> list[tuple[UUID, UUID, str, tuple[str, ...]]]:
         heartbeat_before = now - timedelta(seconds=heartbeat_timeout_seconds)
         async with self._session.begin():
             tasks = list(
@@ -877,7 +877,7 @@ class SqlAlchemyWorkbookExportStore:
                     .with_for_update(skip_locked=True)
                 )
             )
-            expired: list[tuple[UUID, UUID, tuple[str, ...]]] = []
+            expired: list[tuple[UUID, UUID, str, tuple[str, ...]]] = []
             for task in tasks:
                 task.status = "failed"
                 task.error_code = "EXPORT_FAILED"
@@ -894,7 +894,13 @@ class SqlAlchemyWorkbookExportStore:
                             if isinstance(raw_formats, list)
                             else ()
                         )
-                        expired.append((task.user_id, workbook_id, formats))
+                        workbook = await self._session.get(
+                            WorkbookRecord, workbook_id
+                        )
+                        source = workbook.source if workbook is not None else ""
+                        expired.append(
+                            (task.user_id, workbook_id, source, formats)
+                        )
                     except ValueError:
                         continue
             return expired
