@@ -95,6 +95,24 @@ def test_six_whitelisted_tools_with_consistent_schemas_and_definitions() -> None
         assert isinstance(parameters["properties"], dict)
 
 
+def test_build_workbook_formats_allow_markdown_and_default_definition() -> None:
+    definitions = {
+        definition["function"]["name"]: definition["function"]
+        for definition in tool_definitions()
+    }
+    parameters = definitions["build_workbook"]["parameters"]
+    formats_schema = parameters["properties"]["formats"]
+    assert formats_schema["items"]["enum"] == ["docx", "pdf", "markdown"]
+    assert formats_schema["maxItems"] == 3
+    assert "Markdown" in definitions["build_workbook"]["description"]
+    parsed = validate_tool_args(
+        BuildWorkbookArgs,
+        {"subject_code": "python", "formats": ["markdown", "docx", "pdf"]},
+    )
+    assert parsed.formats == ["docx", "pdf", "markdown"]
+    assert validate_tool_args(BuildWorkbookArgs, {"subject_code": "python"}).formats == []
+
+
 def test_parse_tool_args_accepts_valid_payloads_and_normalizes_json() -> None:
     question_id = uuid4()
     explain = parse_tool_args(
@@ -133,11 +151,11 @@ def test_parse_tool_args_accepts_valid_payloads_and_normalizes_json() -> None:
                 "strategy": "difficulty_gradient",
                 "total_count": 15,
                 "chapter_codes": ["loops"],
-                "formats": ["pdf", "docx"],
+                "formats": ["markdown", "pdf", "docx"],
             }
         ),
     )
-    assert workbook["formats"] == ["docx", "pdf"]
+    assert workbook["formats"] == ["docx", "pdf", "markdown"]
     assert workbook["strategy"] == PaperStrategy.DIFFICULTY_GRADIENT.value
 
     variants = parse_tool_args(
@@ -183,6 +201,10 @@ def test_parse_tool_args_accepts_valid_payloads_and_normalizes_json() -> None:
         ),
         (ToolName.BUILD_WORKBOOK, {"subject_code": "python", "formats": ["docx", "docx"]}),
         (ToolName.BUILD_WORKBOOK, {"subject_code": "python", "formats": ["html"]}),
+        (
+            ToolName.BUILD_WORKBOOK,
+            {"subject_code": "python", "formats": ["docx", "pdf", "markdown", "pdf"]},
+        ),
         (ToolName.BUILD_WORKBOOK, {"subject_code": "python", "total_count": 31}),
         (ToolName.GENERATE_VARIANTS, {"wrong_id": str(uuid4()), "count": 4}),
         (ToolName.GENERATE_VARIANTS, {"wrong_id": str(uuid4()), "error_cause": "lazy"}),
@@ -571,6 +593,15 @@ async def test_deterministic_assistant_maps_intents_to_whitelisted_tool_calls() 
     args = json.loads(calls[0].arguments)
     assert calls[0].name == "build_workbook"
     assert args == {"subject_code": "python", "total_count": 15, "formats": ["docx"]}
+
+    _, calls = await _assistant_turn(
+        provider,
+        system_prompt=system_prompt,
+        user_text="帮我组卷导出练习册，15 道，只要 Markdown",
+    )
+    args = json.loads(calls[0].arguments)
+    assert calls[0].name == "build_workbook"
+    assert args == {"subject_code": "python", "total_count": 15, "formats": ["markdown"]}
 
     _, calls = await _assistant_turn(
         provider,

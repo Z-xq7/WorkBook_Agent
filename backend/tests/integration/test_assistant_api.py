@@ -1353,3 +1353,80 @@ async def test_generate_variants_confirm_and_custom_model_source(
             )
         )
     assert all(float(value) == 0.0 for value in costs)
+
+
+@pytest.mark.asyncio
+async def test_build_workbook_confirm_defaults_to_pdf(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    status, _, _, events = await send_message(
+        harness, conversation_id, "帮我组卷导出练习册，6 道"
+    )
+    assert status == 200
+    confirm_event = one_event(events, "confirm_card")
+    assert confirm_event["tool"] == "build_workbook"
+    detail = confirm_event["detail"]
+    assert isinstance(detail, list)
+    assert any("导出格式：PDF" in line for line in detail)
+    assert not any(
+        "导出格式：" in line and "Word" in line for line in detail
+    )
+    confirmed = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_event['tool_call_id']}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["status"] == "succeeded", payload
+    card = payload["card"]
+    assert card["formats"] == ["pdf"]
+    async with harness.sessions() as session:
+        task = await session.get(
+            GenerationTaskRecord, UUID(card["task_id"])
+        )
+        workbook = await session.get(WorkbookRecord, UUID(card["workbook_id"]))
+    assert task is not None
+    assert task.params["formats"] == ["pdf"]
+    assert workbook is not None
+    assert workbook.formats == ["pdf"]
+
+
+@pytest.mark.asyncio
+async def test_build_workbook_confirm_supports_markdown(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    status, _, _, events = await send_message(
+        harness, conversation_id, "帮我组卷导出练习册，6 道，只要 Markdown"
+    )
+    assert status == 200
+    confirm_event = one_event(events, "confirm_card")
+    assert confirm_event["tool"] == "build_workbook"
+    detail = confirm_event["detail"]
+    assert isinstance(detail, list)
+    assert any("导出格式：Markdown（.md）" in line for line in detail)
+    confirmed = await harness.client.post(
+        f"/api/v1/assistant/tool-calls/{confirm_event['tool_call_id']}/confirm",
+        headers=harness.student_auth,
+        json={"confirm": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    payload = confirmed.json()
+    assert payload["status"] == "succeeded", payload
+    card = payload["card"]
+    assert card["formats"] == ["markdown"]
+    async with harness.sessions() as session:
+        task = await session.get(
+            GenerationTaskRecord, UUID(card["task_id"])
+        )
+        workbook = await session.get(WorkbookRecord, UUID(card["workbook_id"]))
+    assert task is not None
+    assert task.params["formats"] == ["markdown"]
+    assert workbook is not None
+    assert workbook.formats == ["markdown"]

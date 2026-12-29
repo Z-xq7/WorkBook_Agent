@@ -277,6 +277,13 @@ class DeterministicLlmProvider:
                     arguments["formats"] = ["docx"]
                 elif "只要 pdf" in lower or "仅 pdf" in lower or "仅pdf" in lower:
                     arguments["formats"] = ["pdf"]
+                elif (
+                    "只要 markdown" in lower
+                    or "仅 markdown" in lower
+                    or "仅markdown" in lower
+                    or "只要 md" in lower
+                ):
+                    arguments["formats"] = ["markdown"]
                 return call("build_workbook", arguments)
         if "生成" in user_text or "出题" in user_text or "练习题" in user_text:
             subject_code = self._subject_code(system_text)

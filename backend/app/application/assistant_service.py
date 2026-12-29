@@ -144,7 +144,11 @@ _STRATEGY_LABELS = {
     "difficulty_gradient": "难度梯度",
     "random": "随机组卷",
 }
-_FORMAT_LABELS = {"docx": "Word（.docx）", "pdf": "PDF"}
+_FORMAT_LABELS = {
+    "docx": "Word（.docx）",
+    "pdf": "PDF",
+    "markdown": "Markdown（.md）",
+}
 _ALTERNATIVES: list[dict[str, str]] = [
     {"label": "智能出题", "path": "/generate"},
     {"label": "薄弱点推荐", "path": "/recommendations"},

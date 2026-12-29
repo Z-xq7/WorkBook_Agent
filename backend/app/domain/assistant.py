@@ -217,7 +217,9 @@ class BuildWorkbookArgs(AssistantStrict):
     knowledge_point_codes: list[Annotated[StrictStr, Field(pattern=_CODE_PATTERN)]] = Field(
         default_factory=list, max_length=20
     )
-    formats: list[Literal["docx", "pdf"]] = Field(default_factory=list, max_length=2)
+    formats: list[Literal["docx", "pdf", "markdown"]] = Field(
+        default_factory=list, max_length=3
+    )
 
     @field_validator("chapter_codes", "knowledge_point_codes")
     @classmethod
@@ -231,9 +233,8 @@ class BuildWorkbookArgs(AssistantStrict):
     def unique_formats(cls, values: list[str]) -> list[str]:
         if len(set(values)) != len(values):
             raise ValueError("导出格式不能重复")
-        if len(values) == 2:
-            return sorted(values)
-        return values
+        order = {"docx": 0, "pdf": 1, "markdown": 2}
+        return sorted(values, key=lambda value: order[value])
 
 
 class GenerateVariantsArgs(AssistantStrict):
@@ -290,7 +291,7 @@ TOOL_DEFINITIONS: dict[ToolName, ToolDefinition] = {
     ),
     ToolName.BUILD_WORKBOOK: ToolDefinition(
         name=ToolName.BUILD_WORKBOOK,
-        description="按课程范围自动组卷并创建题目卷/答案卷导出任务（Word/PDF）。需要学生确认。",
+        description="按课程范围自动组卷并创建题目卷/答案卷导出任务（Word/PDF/Markdown）。需要学生确认。",
         args_model=BuildWorkbookArgs,
         read_only=False,
         requires_confirm=True,
@@ -394,8 +395,11 @@ _TOOL_SCHEMAS: dict[ToolName, dict[str, object]] = {
             },
             "formats": {
                 "type": "array",
-                "items": {"type": "string", "enum": ["docx", "pdf"]},
-                "maxItems": 2,
+                "items": {
+                    "type": "string",
+                    "enum": ["docx", "pdf", "markdown"],
+                },
+                "maxItems": 3,
             },
         },
         "required": ["subject_code"],
