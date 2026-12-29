@@ -201,6 +201,13 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await expect(page.locator("#settings-type-count-short_answer")).toHaveValue("2");
     await page.goto("/");
     await expect(page.locator(".home-task-stat--goal")).toContainText("/ 25 题");
+    // 首页只显示一条优先级最高的横幅：共享学生可能残留未读反馈，先标为已读再看提醒。
+    await expect(page.locator(".home-notice")).toHaveCount(1);
+    const feedbackNotice = page.locator(".home-feedback-notice");
+    if ((await feedbackNotice.count()) > 0) {
+      await feedbackNotice.getByRole("button", { name: "全部标为已读" }).click();
+      await expect(feedbackNotice).toHaveCount(0);
+    }
     await expect(page.locator(".home-reminder")).toBeVisible();
     await expect(page.locator(".home-reminder")).toContainText("00:00");
 

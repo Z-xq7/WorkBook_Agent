@@ -280,8 +280,9 @@ test("student previews and confirms an auto-assembled workbook exercise", async 
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 
-  await expect(page.getByRole("link", { name: "设置组卷条件" })).toBeVisible();
-  await page.getByRole("link", { name: "设置组卷条件" }).click();
+  const mainNav = page.getByRole("navigation", { name: "主导航" });
+  await expect(mainNav.getByRole("link", { name: "自动组卷" })).toBeVisible();
+  await mainNav.getByRole("link", { name: "自动组卷" }).click();
   await expect(page).toHaveURL(/\/workbook\/new$/);
   await expect(
     page.getByRole("heading", { name: "自动组卷", exact: true }),
