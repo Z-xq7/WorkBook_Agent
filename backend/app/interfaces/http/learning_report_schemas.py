@@ -58,6 +58,8 @@ class LearningReportSummaryResponse(BaseModel):
     overall_correct_rate: float | None
     window_answered: int
     window_correct_rate: float | None
+    today_answered: int
+    streak_days: int
 
     @classmethod
     def from_view(cls, value: LearningReportSummary) -> LearningReportSummaryResponse:
@@ -67,6 +69,8 @@ class LearningReportSummaryResponse(BaseModel):
             overall_correct_rate=value.overall_correct_rate,
             window_answered=value.window_answered,
             window_correct_rate=value.window_correct_rate,
+            today_answered=value.today_answered,
+            streak_days=value.streak_days,
         )
 
 

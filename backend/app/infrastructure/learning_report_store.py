@@ -24,6 +24,7 @@ from app.domain.learning_report import (
     build_trend,
     compute_calibration,
     compute_digestion,
+    compute_streak,
     ratio,
 )
 from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
@@ -75,6 +76,8 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
         trend = build_trend(window_start, days, daily_counts)
         window_answered = sum(point.answered for point in trend)
         window_correct = sum(point.correct for point in trend)
+        today_answered = daily_counts.get(today, (0, 0))[0]
+        active_days = await self._answered_days(user_id, subject_filter)
 
         wrong_counts = await self._wrong_counts(user_id, subject_filter)
         calibration_counts = await self._calibration_counts(user_id, subject_filter)
@@ -91,6 +94,8 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
                 overall_correct_rate=ratio(total_correct, total_answered),
                 window_answered=window_answered,
                 window_correct_rate=ratio(window_correct, window_answered),
+                today_answered=today_answered,
+                streak_days=compute_streak(active_days, today),
             ),
             trend=tuple(trend),
             wrong_digestion=compute_digestion(wrong_counts),
@@ -138,6 +143,31 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
             )
         ).one()
         return int(row[0]), int(row[1]), int(row[2])
+
+    async def _answered_days(
+        self,
+        user_id: UUID,
+        subject_filter: Sequence[ColumnElement[bool]],
+    ) -> set[date]:
+        """全历史有有效作答的北京自然日集合，口径与累计统计一致。"""
+
+        day_expr = func.date(func.timezone("Asia/Shanghai", AnswerRecord.created_at))
+        rows = await self._session.execute(
+            select(day_expr)
+            .select_from(AnswerRecord)
+            .join(QuestionRecord, QuestionRecord.id == AnswerRecord.question_id)
+            .outerjoin(
+                ReferenceGradeRecord,
+                ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+            )
+            .where(
+                AnswerRecord.user_id == user_id,
+                *subject_filter,
+                self._scored_answer_filter(),
+            )
+            .group_by(day_expr)
+        )
+        return {_as_date(row[0]) for row in rows}
 
     async def _daily_counts(
         self,

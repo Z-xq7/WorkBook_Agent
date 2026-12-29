@@ -499,6 +499,8 @@ async def test_report_empty_user_returns_zero_structure(report_api: ReportHarnes
         "overall_correct_rate": None,
         "window_answered": 0,
         "window_correct_rate": None,
+        "today_answered": 0,
+        "streak_days": 0,
     }
     points = payload["trend"]["points"]
     assert len(points) == 7
@@ -554,13 +556,15 @@ async def test_report_aggregates_metrics_filters_and_isolation(
         "window_end": today.isoformat(),
         "subject": None,
     }
-    # 九条作答、五个正确，覆盖七个不同北京时间日期。
+    # 九条作答、五个正确，覆盖七个不同北京时间日期；今天 2 条，连续打卡覆盖 T-3 至今天。
     assert payload["summary"] == {
         "practice_days": 7,
         "total_answered": 9,
         "overall_correct_rate": 0.556,
         "window_answered": 8,
         "window_correct_rate": 0.5,
+        "today_answered": 2,
+        "streak_days": 4,
     }
 
     points = payload["trend"]["points"]
@@ -655,6 +659,8 @@ async def test_report_aggregates_metrics_filters_and_isolation(
         "overall_correct_rate": 0.556,
         "window_answered": 6,
         "window_correct_rate": 0.5,
+        "today_answered": 2,
+        "streak_days": 4,
     }
     assert len(week["trend"]["points"]) == 7
     assert week["wrong_digestion"] == payload["wrong_digestion"]
@@ -672,6 +678,8 @@ async def test_report_aggregates_metrics_filters_and_isolation(
         "overall_correct_rate": 0.571,
         "window_answered": 6,
         "window_correct_rate": 0.5,
+        "today_answered": 1,
+        "streak_days": 4,
     }
     assert subject_a["wrong_digestion"] == {
         "active": 2,
@@ -694,6 +702,8 @@ async def test_report_aggregates_metrics_filters_and_isolation(
     week_a = await _report(client, main_auth, days=7, subject_id=scope.subject_a)
     assert week_a["summary"]["window_answered"] == 5
     assert week_a["summary"]["window_correct_rate"] == 0.4
+    assert week_a["summary"]["today_answered"] == 1
+    assert week_a["summary"]["streak_days"] == 4
 
     # 其他用户只看到自己的 5 条作答与 5 条待复习错题。
     other = await _report(client, report_api.auth["other"], days=30)
@@ -726,6 +736,8 @@ async def test_report_aggregates_metrics_filters_and_isolation(
     assert updated["summary"]["practice_days"] == 7
     assert updated["summary"]["window_answered"] == 7
     assert updated["summary"]["window_correct_rate"] == 0.571
+    assert updated["summary"]["today_answered"] == 3
+    assert updated["summary"]["streak_days"] == 4
     today_point = updated["trend"]["points"][-1]
     assert today_point == {
         "date": today.isoformat(),
@@ -819,3 +831,80 @@ async def test_report_prefers_snapshot_self_difficulty_and_handles_edge_cases(
     assert inactive["wrong_digestion"]["rate"] is None
     assert inactive["difficulty_calibration"]["mean_abs_deviation"] is None
 
+
+
+@pytest.mark.asyncio
+async def test_report_streak_starts_from_yesterday_when_today_not_answered(
+    report_api: ReportHarness,
+) -> None:
+    scope = report_api.scope
+    today = scope.today
+    yesterday_user = uuid4()
+    async with report_api.app.state.session_factory() as session:
+        session.add(
+            UserRecord(
+                id=yesterday_user,
+                login="report-yesterday@example.com",
+                password_hash=PasswordHasher().hash(PASSWORD),
+                role="student",
+                status="active",
+            )
+        )
+        await session.flush()
+        # 昨天与前天有作答、今天没有；另在课程 B 有一条 20 天前的作答。
+        await add_answer_chain(
+            session,
+            user_id=yesterday_user,
+            subject_id=scope.subject_a,
+            created_at=beijing_datetime(_date_at(today, 1), 21),
+            is_correct=True,
+            difficulty="basic",
+            snapshot_self="basic",
+        )
+        await add_answer_chain(
+            session,
+            user_id=yesterday_user,
+            subject_id=scope.subject_a,
+            created_at=beijing_datetime(_date_at(today, 2), 8),
+            is_correct=False,
+            difficulty="basic",
+            snapshot_self="basic",
+        )
+        await add_answer_chain(
+            session,
+            user_id=yesterday_user,
+            subject_id=scope.subject_b,
+            created_at=beijing_datetime(_date_at(today, 20), 8),
+            is_correct=True,
+            difficulty="basic",
+            snapshot_self="basic",
+        )
+        await session.commit()
+
+    auth = await _sign_in(report_api.client, "report-yesterday@example.com")
+    all_subjects = await _report(report_api.client, auth, days=7)
+    assert all_subjects["summary"] == {
+        "practice_days": 3,
+        "total_answered": 3,
+        "overall_correct_rate": 0.667,
+        "window_answered": 2,
+        "window_correct_rate": 0.5,
+        "today_answered": 0,
+        "streak_days": 2,
+    }
+    subject_a = await _report(
+        report_api.client,
+        auth,
+        days=7,
+        subject_id=scope.subject_a,
+    )
+    assert subject_a["summary"]["today_answered"] == 0
+    assert subject_a["summary"]["streak_days"] == 2
+    subject_b = await _report(
+        report_api.client,
+        auth,
+        days=7,
+        subject_id=scope.subject_b,
+    )
+    assert subject_b["summary"]["today_answered"] == 0
+    assert subject_b["summary"]["streak_days"] == 0

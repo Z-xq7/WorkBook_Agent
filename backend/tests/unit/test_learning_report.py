@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.domain.learning_report import (
@@ -13,6 +13,7 @@ from app.domain.learning_report import (
     build_trend,
     compute_calibration,
     compute_digestion,
+    compute_streak,
     rate_decimal,
     ratio,
     round_rate,
@@ -138,3 +139,25 @@ def test_compute_calibration_empty_samples() -> None:
     assert all(tier.actual_rate is None for tier in result.tiers)
     assert all(tier.deviation is None for tier in result.tiers)
     assert [tier.target_rate for tier in result.tiers] == [0.85, 0.65, 0.45]
+
+
+def test_compute_streak_counts_backwards_without_cap() -> None:
+    today = date(2026, 12, 30)
+    assert compute_streak([], today) == 0
+    assert compute_streak([today], today) == 1
+    assert compute_streak([today, date(2026, 12, 29)], today) == 2
+    # 今天尚未作答时从昨天起算。
+    assert compute_streak([date(2026, 12, 29), date(2026, 12, 28)], today) == 2
+    # 断档即停。
+    assert compute_streak(
+        [today, date(2026, 12, 29), date(2026, 12, 27), date(2026, 12, 26)],
+        today,
+    ) == 2
+    # 未来日期忽略，不延续也不打断。
+    assert compute_streak([date(2027, 1, 1), today], today) == 1
+    assert compute_streak([date(2027, 1, 1)], today) == 0
+    # 超过 30 天连续不封顶。
+    long_run = [today - timedelta(days=offset) for offset in range(45)]
+    assert compute_streak(long_run, today) == 45
+    # 仅更早的连续记录不构成当前打卡。
+    assert compute_streak([today - timedelta(days=2), today - timedelta(days=3)], today) == 0

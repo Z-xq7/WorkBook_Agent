@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -100,6 +100,17 @@ def build_trend(
             )
         )
     return points
+
+
+def compute_streak(active_days: Iterable[date], today: date) -> int:
+    """截止今天的连续打卡天数：今天未作答时从昨天起算，断档即停，不封顶。"""
+    days = set(active_days)
+    cursor = today if today in days else today - timedelta(days=1)
+    count = 0
+    while cursor in days:
+        count += 1
+        cursor -= timedelta(days=1)
+    return count
 
 
 def compute_digestion(counts: Mapping[str, int]) -> WrongDigestion:

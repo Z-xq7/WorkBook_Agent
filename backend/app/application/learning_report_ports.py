@@ -39,6 +39,8 @@ class LearningReportSummary:
     overall_correct_rate: float | None
     window_answered: int
     window_correct_rate: float | None
+    today_answered: int
+    streak_days: int
 
 
 @dataclass(frozen=True, slots=True)
