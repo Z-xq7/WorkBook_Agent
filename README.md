@@ -1,6 +1,6 @@
 # 个性化练习册系统
 
-本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的七种题型（五客观题 + 简答题/代码编写题 AI 参考评分）混合生成任务、练习作答与分层掌握度、七题型错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF 双卷导出，AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置、题内三级提示与追问、题目反馈与复核闭环、按课程查看题库结构分布与反馈治理热点的题库质量统计页、账号菜单、个人设置（含参考评分题计入掌握度开关、智能出题默认题型配比、错题到期提醒）、学习偏好、通知提醒、JSON 数据导出与 30 天注销冷静期等用户设置与个人数据能力，以及学情看板（练习天数、累计作答与正确率、近 7/30 天正确率趋势、错题消化率、难度标定偏差内部观测与错题/推荐入口）。
+本仓库正在实现“基于大语言模型的个性化练习册系统”。当前可运行范围包括学生与管理员账号认证、课程知识体系维护、课程资料解析与 pgvector 检索、基于 DeepSeek Flash 的七种题型（五客观题 + 简答题/代码编写题 AI 参考评分）混合生成任务、练习作答与分层掌握度、七题型错题复习与变式、双阈值前序归因、薄弱点推荐与一键生成专项练习，不调用模型的自动组卷（含手动增删题目、调整题序与缺口一键补题回填）、预置练习册与 Word/PDF/Markdown 双卷导出、错题本勾选导出错题集（Word/PDF/Markdown，每次导出由用户选择格式并默认 PDF），AI 学习助手（6 个白名单工具、SSE 事件流与确认卡）、按用户配置的模型设置、题内三级提示与追问、题目反馈与复核闭环、按课程查看题库结构分布与反馈治理热点的题库质量统计页、账号菜单、个人设置（含参考评分题计入掌握度开关、智能出题默认题型配比、错题到期提醒）、学习偏好、通知提醒、JSON 数据导出与 30 天注销冷静期等用户设置与个人数据能力，以及学情看板（练习天数、累计作答与正确率、近 7/30 天正确率趋势、错题消化率、难度标定偏差内部观测与错题/推荐入口）。
 
 ## 本地前置条件
 
@@ -323,27 +323,28 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 - `POST /api/v1/admin/preset-papers/{预置卷ID}/copy`、`/publish`、`/offline`、`/validate`：复制改卷、上架、下架与校验并修复。
 - `GET /api/v1/admin/questions`：编排页候选题查询，支持课程、考点、题型、难度、题干搜索与分页，仅返回启用共享题目（七种题型）。
 
-本模块不包含 AI 补齐缺口与缺口回写、手动调整自动组卷、配置中心接入及预置卷内直接编辑题目内容；不调用模型。Word/PDF 双卷导出见下一节。
+本模块不包含 AI 补齐缺口与缺口回写、手动调整自动组卷、配置中心接入及预置卷内直接编辑题目内容；不调用模型。练习册与错题导出见下一节。
 
-## Word/PDF 双卷导出
+## 练习册与错题集导出（Word / PDF / Markdown）
 
-迁移 `0012_workbook_exports` 新增 `workbooks` 与 `workbook_files` 两表，复用 `generation_tasks` 的 `task_type='export'`、`task_group='export'`。同一份不可变快照生成题目卷、答案卷，题号严格对应；题目卷不出现答案、解析、考点，答案卷逐题包含答案、解析、全部关联考点（主考点在前）。导出链路不调用模型，后端新增 `jinja2` 依赖，无新增前端依赖。
+迁移 `0012_workbook_exports` 新增 `workbooks` 与 `workbook_files` 两表，复用 `generation_tasks` 的 `task_type='export'`、`task_group='export'`；迁移 `0019_markdown_wrong_export` 放宽导出约束（新增来源 `wrong_questions`、卷别 `wrong`、格式 `markdown`，`workbooks.subject_id`/`source_id` 允许为空以容纳跨课程错题集）。练习册导出由同一份不可变快照生成题目卷、答案卷，题号严格对应；题目卷不出现答案、解析、考点，答案卷逐题包含答案、解析、全部关联考点（主考点在前）。错题导出按用户勾选的错题生成单卷「错题集」，按最近答错时间倒序编号，每题包含题干、选项、答案与解析、考点。导出链路不调用模型，后端新增 `jinja2` 依赖，无新增前端依赖。
 
-- 题源：预置卷导出在行锁下执行既有有效性修复，修复后范围失效或已转待维护时提交修复再返回 `409 PRESET_PAPER_UNAVAILABLE`，不创建导出记录；已提交练习导出直接冻结 `exercise_items.snapshot`，不重新查询题库。准备中、作答中、已放弃练习返回 `409 WORKBOOK_SOURCE_INVALID`；非本人预置卷、练习、导出记录统一 404。
-- 格式：请求 `formats` 为 `docx`、`pdf` 非空子集，默认两者；重复项去重并按固定顺序处理。每次按所选格式各生成题目卷、答案卷，下载文件名格式为 `{题目卷|答案卷}_{课程名}_{北京日期}_{导出ID前8位}.{docx|pdf}`。
-- 异步：`POST /api/v1/preset-papers/{ID}/export` 与 `POST /api/v1/workbooks` 需登录并携带 16—64 位 `Idempotency-Key`（操作 `workbook.export`，有效期 24 小时），返回 `202 {workbook_id, task_id}`。同键同请求重放原记录，同键不同请求 `409 IDEMPOTENCY_KEY_CONFLICT`，过期同键覆盖；同一用户同时最多一个活动导出任务，冲突 `409 EXPORT_ACTIVE_EXISTS`。导出 Worker 作为 `app.worker` 第三条并发循环运行，领取 `task_type='export'` 待处理任务，心跳、超时扫描仅作用于导出任务；生成任务查询、领取、取消、并发计数与队列位置均排除导出任务。
-- 渲染校验：HTML 中间模板强制 `autoescape=True`；Word 由 `python-docx` 生成，使用微软雅黑、代码填空题干 Consolas 灰底、题目块表格行 `cantSplit`、页脚 PAGE/NUMPAGES 域与 AI 提示；PDF 优先 WeasyPrint，Windows 本地回退无头 Edge/Chrome，可用 `EXPORT_BROWSER_PATH` 指定浏览器路径；每次渲染使用独立临时 profile，浏览器进程提前返回时在剩余超时预算内等待 PDF 落盘且大小稳定，单个浏览器失败自动尝试下一候选，临时目录清理容忍占用错误。产物先在内存中校验（可打开、标题/题号/AI 提示完整、题目卷无答案关键词、答案卷逐题含答案/解析/考点、Word 等宽字体与防截断），全部通过后按 `exports/{user_id}/{workbook_id}/{kind}.{format}` 原子写入，单事务写 `workbook_files` 并置任务成功；失败清理已写键、任务置 `failed`、`error_code='EXPORT_FAILED'` 与固定中文提示，不产生可下载文件。
+- 题源：预置卷导出在行锁下执行既有有效性修复，修复后范围失效或已转待维护时提交修复再返回 `409 PRESET_PAPER_UNAVAILABLE`，不创建导出记录；已提交练习导出直接冻结 `exercise_items.snapshot`，不重新查询题库。准备中、作答中、已放弃练习返回 `409 WORKBOOK_SOURCE_INVALID`；非本人预置卷、练习、导出记录统一 404。错题导出冻结所选错题最近一次作答的 `exercise_items.snapshot`，所选错题不存在或不属于本人统一返回 `404 WRONG_QUESTION_NOT_FOUND`；单课程取课程名，跨课程 `subject_name` 为「多门课程」且 `subject_id` 为空；快照内容不合法返回 `409 WORKBOOK_SOURCE_INVALID`。
+- 格式：请求 `formats` 为 `docx`、`pdf`、`markdown` 非空子集，默认仅 `pdf`；重复项去重并按 docx → pdf → markdown 顺序处理。练习册每次按所选格式各生成题目卷、答案卷（`docx`/`pdf`/`markdown`）；错题集每个所选格式生成一份 `kind=wrong` 文件，下载文件名格式为 `{题目卷|答案卷|错题集}_{课程名或"多门课程"}_{北京日期}_{导出ID前8位}.{docx|pdf|md}`。
+- 异步：`POST /api/v1/preset-papers/{ID}/export`、`POST /api/v1/workbooks` 与 `POST /api/v1/wrong-questions/export`（请求体 `{"wrong_ids": [...], "formats": [...]}`，`wrong_ids` 去重后 1—200 个，可用 `removed`/`mastered` 状态与已下架题）需登录并携带 16—64 位 `Idempotency-Key`（操作 `workbook.export`，有效期 24 小时），返回 `202 {workbook_id, task_id}`。同键同请求重放原记录，同键不同请求 `409 IDEMPOTENCY_KEY_CONFLICT`，过期同键覆盖；同一用户同时最多一个活动导出任务，冲突 `409 EXPORT_ACTIVE_EXISTS`。导出 Worker 作为 `app.worker` 第三条并发循环运行，领取 `task_type='export'` 待处理任务，心跳、超时扫描仅作用于导出任务；生成任务查询、领取、取消、并发计数与队列位置均排除导出任务。
+- 渲染校验：HTML 中间模板强制 `autoescape=True`；Markdown 由 `render_markdown(view)` 生成（HTML 实体与 Markdown 元字符转义、硬换行、动态长度围栏代码块，UTF-8）；Word 由 `python-docx` 生成，使用微软雅黑、代码填空题干 Consolas 灰底、题目块表格行 `cantSplit`、页脚 PAGE/NUMPAGES 域与 AI 提示；PDF 优先 WeasyPrint，Windows 本地回退无头 Edge/Chrome，可用 `EXPORT_BROWSER_PATH` 指定浏览器路径；每次渲染使用独立临时 profile，浏览器进程提前返回时在剩余超时预算内等待 PDF 落盘且大小稳定，单个浏览器失败自动尝试下一候选，临时目录清理容忍占用错误。产物先在内存中校验（Word/PDF 可打开、Markdown 为有效 UTF-8、标题/题号/AI 提示完整、题目卷无答案关键词、答案卷与错题集逐题含答案/解析/考点或参考要点/参考答案/参考代码、Word 等宽字体与防截断），全部通过后按 `exports/{user_id}/{workbook_id}/{kind}.{format}` 原子写入，单事务写 `workbook_files` 并置任务成功；失败清理已写键、任务置 `failed`、`error_code='EXPORT_FAILED'` 与固定中文提示，不产生可下载文件。
 - 重试恢复：`POST /api/v1/workbooks/{ID}/retry` 仅允许本人失败任务，复用同一导出记录与任务并重置进度；重复或并发重试返回 `409 WORKBOOK_STATE_INVALID`，受用户级咨询锁与活动任务限制保护。心跳超时或 `timeout_at` 过期由导出 Worker 置失败“导出超时，请重试”，重试覆盖同键。
-- 下载：`GET /api/v1/workbooks/{ID}/download?kind=question|answer&format=docx|pdf` 仅登录本人可访问，响应包含中文文件名 `Content-Disposition`（`filename*`）、`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`；任务未完成 `409 EXPORT_NOT_READY`，失败 `409 EXPORT_FAILED`，文件不存在 `404 WORKBOOK_FILE_NOT_FOUND`。
-- 页面：`/workbooks` 展示导出来源、标题、课程、题量、格式、状态、进度、替换提示、失败原因与文件下载，进行中每 1.5 秒轮询并在终态或卸载后停止，失败可重试；预置卷详情、练习结果页提供格式勾选（默认双格式，至少选一种）与“导出练习册”；练习历史仅已提交记录提供“导出”。1366、375、320 三档视口无横向溢出。
+- 下载：`GET /api/v1/workbooks/{ID}/download?kind=question|answer|wrong&format=docx|pdf|markdown` 仅登录本人可访问，响应包含中文文件名 `Content-Disposition`（`filename*`）、`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`（Markdown 为 `text/markdown; charset=utf-8`）；任务未完成 `409 EXPORT_NOT_READY`，失败 `409 EXPORT_FAILED`，文件不存在 `404 WORKBOOK_FILE_NOT_FOUND`。
+- 页面：`/workbooks` 展示导出来源（预置卷/练习/错题）、标题、课程、题量、格式、状态、进度、替换提示、失败原因与文件下载，进行中每 1.5 秒轮询并在终态或卸载后停止，失败可重试；预置卷详情、练习结果页、练习历史页、错题本均提供 Word（.docx）/ PDF / Markdown（.md）格式勾选，**默认仅勾选 PDF**，不读取用户偏好，至少选一种；错题本卡片可逐题勾选、全选本页/取消全选本页、清空选择（跨分页保留，筛选/重置/切换标签页/移除错题/导出成功/404 失效时清空，单次上限 200 题），并显示“导出所选错题（N）”；AI 学习助手「组卷并导出」支持三种格式，未指定时默认 PDF。1366、375、320 三档视口无横向溢出。
 - 接口：
   - `POST /api/v1/preset-papers/{预置卷ID}/export`：预置卷双卷导出别名；
-  - `POST /api/v1/workbooks`：统一创建导出（`source=preset_paper|exercise`、`source_id`、`formats`）；
+  - `POST /api/v1/workbooks`：统一创建练习册导出（`source=preset_paper|exercise`、`source_id`、`formats`）；
+  - `POST /api/v1/wrong-questions/export`：创建错题集导出（`wrong_ids`、`formats`，需 `Idempotency-Key`）；
   - `GET /api/v1/workbooks`、`GET /api/v1/workbooks/{导出ID}`：本人导出记录分页、详情，不返回 `snapshot`；
   - `GET /api/v1/workbooks/{导出ID}/download`：鉴权下载；
   - `POST /api/v1/workbooks/{导出ID}/retry`：失败重试。
 
-本模块不包含 Anki TSV/Markdown、HMAC 免登录短链、导出取消、文件自动过期清理、同参数 10 分钟复用、AI 补齐缺口与手动调整自动组卷。
+本模块不包含 Anki TSV、HMAC 免登录短链、导出取消、文件自动过期清理、同参数 10 分钟复用、AI 补齐缺口与手动调整自动组卷。
 
 ## AI 学习助手与用户自定义模型
 
@@ -414,11 +415,11 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 
 - `GET /api/v1/me/settings`：返回账号、资料、偏好与注销状态；无记录时返回默认值（显示名为登录名 @ 前缀）。
 - `PUT /api/v1/me/profile`：昵称（1–20 字符，空值回落默认显示名）、性别（不透露/男/女/其他）、年龄（10–100，可空）、学号（字母数字下划线连字符，≤32）、联系邮箱（格式校验、统一小写、全站不区分大小写唯一；仅作联系邮箱，不发验证码、不作为登录凭据）。非法 `422 USER_PROFILE_INVALID`（`details.field`），邮箱冲突 `409 EMAIL_ALREADY_IN_USE`。
-- `PUT /api/v1/me/preferences`：10 个字段全量必填——`daily_goal`（5–50，默认 15）、`default_question_count`（5–20，默认 15）、`default_difficulty`（auto/basic/intermediate/advanced，默认 auto）、`default_export_formats`（docx/pdf 非空无重复，默认两种）、`reference_mastery_enabled`（参考评分题是否计入掌握度，默认 true）、`default_question_type_counts`（智能出题默认题型配比，`null` 表示未设置；非空时必须包含七种题型 `single_choice/multiple_choice/judge/fill_blank/code_fill/short_answer/coding` 整数键，单项 0–20、合计 5–20）、`feedback_notice_enabled`（默认 true）、`review_due_notice_enabled`（错题到期提醒，默认 true）、`daily_reminder_enabled`（默认 false）、`daily_reminder_time`（HH:MM，开启提醒时必填）；未知字段、缺失字段或非法值均 `422 USER_PREFERENCES_INVALID`。旧落库偏好缺少新字段时由 `resolve_preferences` 自动合并默认值（其中 `reference_mastery_enabled` 的默认值来自平台配置 `MASTERY_INCLUDE_SHORT_ANSWER`，默认 `true`），无需数据库迁移；复用 `user_settings.preferences` JSONB 保存。
+- `PUT /api/v1/me/preferences`：9 个字段全量必填——`daily_goal`（5–50，默认 15）、`default_question_count`（5–20，默认 15）、`default_difficulty`（auto/basic/intermediate/advanced，默认 auto）、`reference_mastery_enabled`（参考评分题是否计入掌握度，默认 true）、`default_question_type_counts`（智能出题默认题型配比，`null` 表示未设置；非空时必须包含七种题型 `single_choice/multiple_choice/judge/fill_blank/code_fill/short_answer/coding` 整数键，单项 0–20、合计 5–20）、`feedback_notice_enabled`（默认 true）、`review_due_notice_enabled`（错题到期提醒，默认 true）、`daily_reminder_enabled`（默认 false）、`daily_reminder_time`（HH:MM，开启提醒时必填）；未知字段、缺失字段或非法值均 `422 USER_PREFERENCES_INVALID`。`default_export_formats` 已移除，导出入口不再读取偏好；旧落库 JSONB 残留该键时读取路径忽略、下一次保存后清除，无需数据库迁移。旧落库偏好缺少新字段时由 `resolve_preferences` 自动合并默认值（其中 `reference_mastery_enabled` 的默认值来自平台配置 `MASTERY_INCLUDE_SHORT_ANSWER`，默认 `true`）；复用 `user_settings.preferences` JSONB 保存。
 - `POST /api/v1/me/password`：校验当前密码后更新为 12–256 位新密码并撤销全部 refresh session，返回 `204`；当前密码错误 `400 CURRENT_PASSWORD_INVALID`，新旧相同 `422 PASSWORD_UNCHANGED`，长度非法 `422 INVALID_PASSWORD`。
 - `GET /api/v1/me/export`：下载本人学习数据 JSON 附件（`workbook-data-YYYYMMDD.json`）：账号资料与偏好、练习与题项快照、草稿、作答记录与归因、错题与复习计划、掌握度与历史、题目反馈、AI 助手会话/消息/工具调用、题内提示回合、导出记录元数据（不含文件二进制）、模型设置（不含密钥）与预置卷开练记录；不包含密码哈希、API Key、会话令牌或他人数据。
 - `POST /api/v1/me/deletion`（请求体当前密码，管理员 `403 ADMIN_DELETION_FORBIDDEN`）与 `POST /api/v1/me/deletion/cancel`：申请后立即撤销全部会话，30 天保留期内重新登录可撤销；`app.worker` 新增清理循环（默认每 60 秒最多 20 个，行锁跳过并发）在到期后删除个人学习数据、无引用的私有题目与本地导出文件，保留公开题目并把账号墓碑化停用（原登录名不可登录），同时清空相关安全事件中的登录名。
-- 前端：`api/userSettings.ts` 严格响应解析、`stores/userSettings.ts` 状态与在途请求代际保护；偏好接入智能出题默认难度与初始题型数量、自动组卷默认总题量、练习报告与预置卷详情默认导出格式、首页每日目标、每日提醒条（每 30 秒刷新）与反馈通知开关；个人设置页含五个分区、保存状态与错误提示、修改密码后重新登录、注销二次确认与管理员限制说明；1366/375/320 三档视口无横向溢出。
+- 前端：`api/userSettings.ts` 严格响应解析、`stores/userSettings.ts` 状态与在途请求代际保护；偏好接入智能出题默认难度与初始题型数量、自动组卷默认总题量、首页每日目标、每日提醒条（每 30 秒刷新）与反馈通知开关；导出入口的格式选择不再由偏好驱动，每次默认仅勾选 PDF；个人设置页含五个分区、保存状态与错误提示、修改密码后重新登录、注销二次确认与管理员限制说明；1366/375/320 三档视口无横向溢出。
 - 三项扩展偏好（复用 JSONB，无新迁移；审查记录 `docs/reviews/2026-12-28-user-preferences-extensions-review.md`）：
   - 参考评分题计入掌握度（学习偏好分区 `reference_mastery_enabled`，默认开启）：开启时简答题与代码编写题的参考评分按 `MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5）折算写入掌握度，贯穿提交空作答、Worker 异步完成与错题复习同步评分三条路径；关闭时仍写入错题本、复习计划与学情报告，仅不更新掌握度。切换只影响之后的评分，不回溯重算历史掌握度。平台环境变量 `MASTERY_INCLUDE_SHORT_ANSWER`（默认 `true`）仅作为用户未保存该项偏好（或落库数据异常）时的平台默认回退。
   - 智能出题默认题型配比（学习偏好分区 `default_question_type_counts`）：设置页勾选“启用默认题型配比”后可配置七种题型各自初始题量（单项 0–20，合计 5–20），仅预填智能出题表单（`GenerationForm.vue`）的初始题型数量，用户手动修改题量后不再被偏好覆盖；不启用（`null`）时沿用“默认出题题量”全部预填单选题的旧逻辑。自动组卷（`WorkbookView.vue`）的默认总题量仍由 `default_question_count` 决定，不受题型配比影响。
@@ -435,7 +436,7 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 - 错题复习：错题复习提交参考评分题时在事务外同步调用同一评分服务，成功后再在一个短事务内写复习结果、评分记录、错题推进与幂等快照；空作答记未作答（不调用模型）；评分服务不可用时返回 `503 REFERENCE_GRADE_UNAVAILABLE` 且不消费幂等键、不留半状态。结果区展示 AI 参考评分、要点命中与评分理由，掌握度区域无变化时隐藏。
 - 掌握度与学情：是否计入掌握度由用户在个人设置中的 `reference_mastery_enabled` 决定（默认开启，覆盖提交空作答、Worker 异步完成与错题复习同步评分三处）；用户未保存该偏好时回退平台配置 `MASTERY_INCLUDE_SHORT_ANSWER`（默认 `true`）。开启且权重 `MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5，范围 0–1，为 0 时三处均不写掌握度）大于 0 时对 BKT 增量折算并写入参数快照；切换偏好不回溯历史。学情报告统计非参考评分题、`completed` 的参考评分题与空作答记录（不受掌握度开关影响）。
 - 全模块接入：智能出题（七种题型计数，生成提示词 `generation.v4` / 自检 `selfcheck.v3`，固定顺序 `single_choice → multiple_choice → judge → fill_blank → code_fill → short_answer → coding`）、自动组卷/手动增改/一键补题（补题周期七种题型）、预置卷题型专练与候选题池、薄弱点推荐 10 题配比（单选 3、多选 2、判断 1、填空 1、代码填空 1、简答 1、代码编写 1）、错因驱动变式（`variant.v2`，原题与变式保持同题型）及 AI 助手工具参数与检索均支持两种新题型；审核队列、详情、编辑面板支持参考评分题的参考要点与参考答案/参考代码编辑（无选项字段）。
-- 双卷导出：题目卷为主观题保留作答区（简答文本区 / 代码编写题代码区）；答案卷在 DOCX/PDF 中输出“参考要点”逐条列表、“参考答案”文本或“参考代码”等宽代码块，以及解析与考点；导出校验器按题项类型统计答案标记，确保题目卷不泄露答案信息。
+- 双卷与错题集导出：题目卷为主观题保留作答区（简答文本区 / 代码编写题代码区）；答案卷与错题集在 DOCX/PDF/Markdown 中输出“参考要点”逐条列表、“参考答案”文本或“参考代码”等宽代码块（Markdown 为围栏代码块），以及解析与考点；导出校验器按题项类型统计答案标记，确保题目卷不泄露答案信息。
 - 配置项（`.env.example` 已补注释）：`REFERENCE_POINT_HIT_THRESHOLD`、`REFERENCE_GRADE_TIMEOUT_SECONDS`（默认 45 秒）、`MASTERY_INCLUDE_SHORT_ANSWER`（默认 `true`，仅作参考评分题计入掌握度的平台默认回退，用户已保存偏好时以个人设置为准）、`MASTERY_SHORT_ANSWER_WEIGHT`（默认 0.5，权重固定不开放用户单独调节）。
 - 前端：生成表单七种题型与参考评分提示；作答页主观题多行文本/等宽代码输入（代码不执行）与草稿保存；结果页参考评分进度卡、逐题徽标、要点命中/相似度、理由、失败重试与轮询；错题复习主观题作答与结果；审核详情/编辑与题型筛选；组卷与预置卷候选题的“AI 参考评分”提示标签；1366/375/320 三档视口无横向溢出。
 - 范围边界：不执行学生代码、不做沙箱/判题机/测试用例、不做教师评分/人工复核/改分、不做参考评分历史重评（仅失败重试）。
@@ -460,7 +461,7 @@ npm run type-check
 npm run build
 ```
 
-浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 24 项 Chromium E2E（约 2.6 分钟），覆盖登录与角色隔离、生成、作答、组卷、预置卷、导出、错题复习与变式、学情看板、AI 助手、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
+浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 25 项 Chromium E2E（约 2.7 分钟），覆盖登录与角色隔离、生成、作答、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板、AI 助手、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
 
 ```powershell
 Set-Location frontend
@@ -532,6 +533,7 @@ npm run e2e -- --project=chromium
 - `GET /api/v1/admin/questions` 管理员编排候选题查询
 - `POST /api/v1/preset-papers/{预置卷ID}/export` 预置卷双卷导出
 - `POST /api/v1/workbooks` 创建练习册双卷导出任务
+- `POST /api/v1/wrong-questions/export` 创建错题集导出任务
 - `GET /api/v1/workbooks` 分页查询本人导出记录
 - `GET /api/v1/workbooks/{导出ID}` 查看导出记录详情
 - `GET /api/v1/workbooks/{导出ID}/download` 鉴权下载导出文件
