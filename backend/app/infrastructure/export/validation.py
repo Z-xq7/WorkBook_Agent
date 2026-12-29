@@ -18,6 +18,14 @@ class ExportRenderFailed(RuntimeError):
     """渲染产物未通过安全或完整性校验。"""
 
 
+_MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~])")
+
+
+def _markdown_plain_text(text: str) -> str:
+    plain = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    return _MD_ESCAPE.sub(r"\1", plain)
+
+
 def _docx_paragraphs(document: object) -> list[Paragraph]:
     paragraphs: list[Paragraph] = list(document.paragraphs)  # type: ignore[attr-defined]
     tables: list[Table] = list(document.tables)  # type: ignore[attr-defined]
@@ -132,6 +140,16 @@ def _validate_pdf(data: bytes, view: ExportView) -> None:
     _validate_markers(text, view)
 
 
+def _validate_markdown(data: bytes, view: ExportView) -> None:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ExportRenderFailed("Markdown 文件编码无效") from error
+    if not text.strip():
+        raise ExportRenderFailed("导出文件为空")
+    _validate_markers(_markdown_plain_text(text), view)
+
+
 def validate_rendered_export(
     kind: ExportKind,
     fmt: ExportFormat,
@@ -142,10 +160,13 @@ def validate_rendered_export(
         raise ExportRenderFailed("导出视图类型不一致")
     if not data:
         raise ExportRenderFailed("导出文件为空")
-    if fmt is ExportFormat.DOCX and kind in (ExportKind.QUESTION, ExportKind.ANSWER):
+    if fmt is ExportFormat.DOCX:
         _validate_docx(data, view)
         return
-    if fmt is ExportFormat.PDF and kind in (ExportKind.QUESTION, ExportKind.ANSWER):
+    if fmt is ExportFormat.PDF:
         _validate_pdf(data, view)
+        return
+    if fmt is ExportFormat.MARKDOWN:
+        _validate_markdown(data, view)
         return
     raise ExportRenderFailed("不支持的导出格式")

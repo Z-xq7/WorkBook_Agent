@@ -223,11 +223,8 @@ def render_docx(view: ExportView) -> bytes:
 
     subtitle = document.add_paragraph()
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    subtitle_text = (
-        "答案卷（含答案与解析）" if view.meta.is_answer else "题目卷（请在作答区作答）"
-    )
     subtitle_run = subtitle.add_run(
-        f"{subtitle_text} · 共 {view.meta.item_count} 题"
+        f"{view.meta.document_subtitle} · 共 {view.meta.item_count} 题"
     )
     subtitle_run.font.size = Pt(9.5)
     subtitle_run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
@@ -252,7 +249,7 @@ def render_docx(view: ExportView) -> bytes:
     footer_note.alignment = WD_ALIGN_PARAGRAPH.CENTER
     footer_note.paragraph_format.space_before = Pt(12)
     note_run = footer_note.add_run(
-        f"{view.meta.ai_notice} · 题目卷与答案卷题号严格对应"
+        f"{view.meta.ai_notice} · {view.meta.foot_note}"
     )
     note_run.font.size = Pt(8.5)
     note_run.font.color.rgb = _ACCENT_GRAY

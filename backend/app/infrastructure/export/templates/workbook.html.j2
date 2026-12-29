@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>{{ meta.title }} - {{ "答案卷" if meta.is_answer else "题目卷" }}</title>
+<title>{{ meta.title }} - {{ meta.kind_label }}</title>
 <style>
   @page {
     size: A4;
@@ -119,7 +119,7 @@
 <body>
 
 <h1>{{ meta.title }}</h1>
-<div class="sub-title">{{ "答案卷（含答案与解析）" if meta.is_answer else "题目卷（请在作答区作答）" }} · 共 {{ meta.item_count }} 题</div>
+<div class="sub-title">{{ meta.document_subtitle }} · 共 {{ meta.item_count }} 题</div>
 
 <table class="head-table">
   <tr>
@@ -180,7 +180,7 @@
 </div>
 {% endfor %}
 
-<div class="foot-note">{{ meta.ai_notice }} · 题目卷与答案卷题号严格对应</div>
+<div class="foot-note">{{ meta.ai_notice }} · {{ meta.foot_note }}</div>
 
 </body>
 </html>
