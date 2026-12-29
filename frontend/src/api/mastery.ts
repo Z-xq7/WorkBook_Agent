@@ -79,6 +79,8 @@ export interface LearningReportSummary {
   overall_correct_rate: number | null;
   window_answered: number;
   window_correct_rate: number | null;
+  today_answered: number;
+  streak_days: number;
 }
 
 export interface LearningTrendPoint {
@@ -226,11 +228,22 @@ function parseReportSummary(value: unknown): LearningReportSummary {
     overall_correct_rate: nullableReportRate(value.overall_correct_rate),
     window_answered: reportCount(value.window_answered),
     window_correct_rate: nullableReportRate(value.window_correct_rate),
+    today_answered: reportCount(value.today_answered),
+    streak_days: reportCount(value.streak_days),
   };
   if ((summary.total_answered === 0) !== (summary.overall_correct_rate === null)) {
     throw invalidReport();
   }
   if ((summary.window_answered === 0) !== (summary.window_correct_rate === null)) {
+    throw invalidReport();
+  }
+  if (summary.today_answered > summary.total_answered) {
+    throw invalidReport();
+  }
+  if (summary.total_answered === 0 && summary.streak_days !== 0) {
+    throw invalidReport();
+  }
+  if (summary.streak_days > summary.practice_days) {
     throw invalidReport();
   }
   return summary;
@@ -336,6 +349,9 @@ export function parseLearningReport(raw: unknown): LearningReport {
     points.reduce((sum, point) => sum + point.answered, 0) !==
     summary.window_answered
   ) {
+    throw invalidReport();
+  }
+  if (points[points.length - 1]?.answered !== summary.today_answered) {
     throw invalidReport();
   }
   return {

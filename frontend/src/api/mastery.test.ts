@@ -29,6 +29,8 @@ function reportFixture(): Record<string, unknown> {
       overall_correct_rate: 0.75,
       window_answered: 6,
       window_correct_rate: 0.667,
+      today_answered: 0,
+      streak_days: 2,
     },
     trend: {
       points: [
@@ -109,6 +111,8 @@ describe("parseLearningReport", () => {
       subject: { id: "subject-1", name: "Python 程序设计" },
     });
     expect(parsed.summary.window_correct_rate).toBe(0.667);
+    expect(parsed.summary.today_answered).toBe(0);
+    expect(parsed.summary.streak_days).toBe(2);
     expect(parsed.trend.points).toHaveLength(7);
     expect(parsed.trend.points[1]).toEqual({
       date: "2026-12-21",
@@ -136,6 +140,8 @@ describe("parseLearningReport", () => {
       overall_correct_rate: null,
       window_answered: 0,
       window_correct_rate: null,
+      today_answered: 0,
+      streak_days: 0,
     };
     empty.wrong_digestion = {
       active: 0,
@@ -340,6 +346,46 @@ describe("parseLearningReport", () => {
     ).tiers;
     labelTiers[0].label = "";
     expectInvalid(badLabel);
+  });
+
+  it("校验今日已练与连续打卡字段及其一致性", () => {
+    const missingToday = cloneFixture();
+    delete (missingToday.summary as Record<string, unknown>).today_answered;
+    expectInvalid(missingToday);
+
+    const missingStreak = cloneFixture();
+    delete (missingStreak.summary as Record<string, unknown>).streak_days;
+    expectInvalid(missingStreak);
+
+    const negativeStrength = cloneFixture();
+    (negativeStrength.summary as Record<string, unknown>).streak_days = -1;
+    expectInvalid(negativeStrength);
+
+    const todayMismatch = cloneFixture();
+    const mismatchPoints = (
+      todayMismatch.trend as { points: Record<string, unknown>[] }
+    ).points;
+    mismatchPoints[6].answered = 1;
+    mismatchPoints[6].correct = 0;
+    mismatchPoints[6].correct_rate = 0;
+    (todayMismatch.summary as Record<string, unknown>).window_answered = 7;
+    expectInvalid(todayMismatch);
+
+    const todayTooLarge = cloneFixture();
+    (todayTooLarge.summary as Record<string, unknown>).today_answered = 13;
+    expectInvalid(todayTooLarge);
+
+    const streakOverPractice = cloneFixture();
+    (streakOverPractice.summary as Record<string, unknown>).streak_days = 6;
+    expectInvalid(streakOverPractice);
+
+    const streakWithoutAnswers = cloneFixture();
+    const zeroSummary = streakWithoutAnswers.summary as Record<string, unknown>;
+    zeroSummary.total_answered = 0;
+    zeroSummary.overall_correct_rate = null;
+    zeroSummary.today_answered = 0;
+    zeroSummary.streak_days = 1;
+    expectInvalid(streakWithoutAnswers);
   });
 });
 

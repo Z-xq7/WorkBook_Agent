@@ -135,6 +135,8 @@ interface ReportOverrides {
   overallCorrectRate?: number | null;
   windowAnswered?: number;
   windowCorrectRate?: number | null;
+  todayAnswered?: number;
+  streakDays?: number;
   trend?: LearningTrendPoint[];
   wrong?: Partial<LearningReport["wrong_digestion"]>;
   calibration?: LearningReport["difficulty_calibration"];
@@ -164,6 +166,9 @@ function makeReport(overrides: ReportOverrides = {}): LearningReport {
         overrides.windowCorrectRate === undefined
           ? null
           : overrides.windowCorrectRate,
+      today_answered:
+        overrides.todayAnswered ?? points[points.length - 1]?.answered ?? 0,
+      streak_days: overrides.streakDays ?? ((overrides.practiceDays ?? 0) > 0 ? 1 : 0),
     },
     trend: { points },
     wrong_digestion: {
