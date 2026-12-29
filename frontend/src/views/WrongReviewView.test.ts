@@ -37,6 +37,12 @@ import {
   updateWrongCause,
 } from "@/api/wrongReview";
 
+vi.mock("@/api/workbookExports", () => ({
+  createWrongQuestionsExport: vi.fn(),
+}));
+
+import { createWrongQuestionsExport } from "@/api/workbookExports";
+
 const attributionFixture: AttributionResult = {
   version: 1,
   conclusion: "self_weak",
@@ -139,6 +145,7 @@ async function mountView() {
     routes: [
       { path: "/wrong", name: "wrong-review", component: { template: "<div />" } },
       { path: "/generate", name: "generate", component: { template: "<div />" } },
+      { path: "/workbooks", name: "workbooks", component: { template: "<div />" } },
     ],
   });
   await router.push("/wrong");
@@ -693,5 +700,224 @@ describe("错题复习参考评分题", () => {
     expect(card.find(".reference-answer-text").text()).toContain(
       "break 结束整个循环；continue 跳过本次循环剩余语句。",
     );
+  });
+});
+
+function makeWrong(
+  id: string,
+  overrides: Partial<WrongQuestion> = {},
+): WrongQuestion {
+  return {
+    ...wrongItem,
+    id,
+    question_id: `question-${id}`,
+    stem: `错题 ${id}`,
+    ...overrides,
+  };
+}
+
+describe("错题勾选与导出", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(todayReviews).mockResolvedValue({ items: [] });
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [makeWrong("wrong-1"), makeWrong("wrong-2")],
+      total: 2,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(removeWrong).mockResolvedValue({
+      id: "wrong-1",
+      status: "removed",
+    });
+    vi.mocked(createWrongQuestionsExport).mockResolvedValue({
+      workbook_id: "workbook-1",
+      task_id: "task-1",
+    });
+  });
+
+  function exportButton(wrapper: Awaited<ReturnType<typeof mountView>>["wrapper"]) {
+    return wrapper
+      .findAll("button")
+      .find((button) => button.text().startsWith("导出所选错题"))!;
+  }
+
+  it("默认仅勾选 PDF，勾选后导出所选错题并跳转导出记录", async () => {
+    const { wrapper, router } = await mountView();
+    await flushPromises();
+    const docx = wrapper.find('input[name="wrong_export_docx"]');
+    const pdf = wrapper.find('input[name="wrong_export_pdf"]');
+    const markdown = wrapper.find('input[name="wrong_export_markdown"]');
+    expect((docx.element as HTMLInputElement).checked).toBe(false);
+    expect((pdf.element as HTMLInputElement).checked).toBe(true);
+    expect((markdown.element as HTMLInputElement).checked).toBe(false);
+    expect(exportButton(wrapper).attributes("disabled")).toBeDefined();
+    expect(wrapper.text()).toContain("已选 0 题");
+
+    const checkboxes = wrapper.findAll(".wrong-select input");
+    expect(checkboxes).toHaveLength(2);
+    await checkboxes[0]!.setValue(true);
+    expect(wrapper.text()).toContain("已选 1 题");
+    expect(exportButton(wrapper).text()).toBe("导出所选错题（1）");
+    expect(exportButton(wrapper).attributes("disabled")).toBeUndefined();
+
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    expect(createWrongQuestionsExport).toHaveBeenCalledWith(
+      ["wrong-1"],
+      ["pdf"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+    expect(router.currentRoute.value.path).toBe("/workbooks");
+  });
+
+  it("支持选择 Markdown 或 Word，格式全不选时禁用并提示", async () => {
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    await wrapper.find('input[name="wrong_export_pdf"]').setValue(false);
+    expect(wrapper.text()).toContain("请至少选择一种导出格式。");
+    expect(exportButton(wrapper).attributes("disabled")).toBeDefined();
+
+    await wrapper.find('input[name="wrong_export_docx"]').setValue(true);
+    await wrapper.find('input[name="wrong_export_markdown"]').setValue(true);
+    expect(wrapper.text()).not.toContain("请至少选择一种导出格式。");
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    expect(createWrongQuestionsExport).toHaveBeenCalledWith(
+      ["wrong-1"],
+      ["docx", "markdown"],
+      expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/),
+    );
+  });
+
+  it("全选本页与清空选择，应用筛选、切换标签页和移除错题后清空选择", async () => {
+    const { wrapper } = await mountView();
+    await flushPromises();
+    const selectPage = () =>
+      wrapper.findAll("button").find((button) =>
+        ["全选本页", "取消全选本页"].includes(button.text()),
+      )!;
+    await selectPage().trigger("click");
+    expect(wrapper.text()).toContain("已选 2 题");
+    expect(selectPage().text()).toBe("取消全选本页");
+    await selectPage().trigger("click");
+    expect(wrapper.text()).toContain("已选 0 题");
+
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    await wrapper.findAll("button").find((button) => button.text() === "清空选择")!.trigger("click");
+    expect(wrapper.text()).toContain("已选 0 题");
+
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    await wrapper.get("form.wrong-filters").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("已选 0 题");
+
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    await wrapper.get("#today-review-tab").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".wrong-export-panel").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("导出所选错题");
+    await wrapper.get("#wrong-tab").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("已选 0 题");
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    expect(wrapper.text()).toContain("已选 1 题");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "移出错题本")!
+      .trigger("click");
+    await flushPromises();
+    expect(removeWrong).toHaveBeenCalledWith("wrong-1");
+    expect(wrapper.text()).toContain("已选 0 题");
+  });
+
+  it("跨分页保留选择并在当前页全选时去重", async () => {
+    const pageOne = Array.from({ length: 20 }, (_, index) => makeWrong(`wrong-${index + 1}`));
+    const pageTwo = [makeWrong("wrong-21"), makeWrong("wrong-22")];
+    vi.mocked(listWrong)
+      .mockResolvedValueOnce({ items: pageOne, total: 22, page: 1, size: 20 })
+      .mockResolvedValueOnce({ items: pageTwo, total: 22, page: 2, size: 20 });
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    expect(wrapper.text()).toContain("已选 1 题");
+    await wrapper.findAll("button").find((button) => button.text() === "下一页")!.trigger("click");
+    await flushPromises();
+    expect(listWrong).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    expect(wrapper.text()).toContain("已选 1 题");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "全选本页")!
+      .trigger("click");
+    expect(wrapper.text()).toContain("已选 3 题");
+  });
+
+  it("达到 200 题上限后禁用未选错题与全选本页", async () => {
+    const pageOne = Array.from({ length: 200 }, (_, index) => makeWrong(`wrong-${index + 1}`));
+    const pageTwo = [makeWrong("wrong-201")];
+    vi.mocked(listWrong)
+      .mockResolvedValueOnce({ items: pageOne, total: 201, page: 1, size: 20 })
+      .mockResolvedValueOnce({ items: pageTwo, total: 201, page: 2, size: 20 });
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.findAll("button").find((button) => button.text() === "全选本页")!.trigger("click");
+    expect(wrapper.text()).toContain("已选 200 题");
+    expect(wrapper.text()).toContain("一次最多导出 200 道错题。");
+    await wrapper.findAll("button").find((button) => button.text() === "下一页")!.trigger("click");
+    await flushPromises();
+    const pageTwoCheckbox = wrapper.findAll(".wrong-select input")[0]!;
+    expect(pageTwoCheckbox.attributes("disabled")).toBeDefined();
+    const selectAll = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "全选本页" || button.text() === "取消全选本页")!;
+    expect(selectAll.attributes("disabled")).toBeDefined();
+  });
+
+  it("导出失败时保留同一幂等键，选择或格式变化后换新键", async () => {
+    vi.mocked(createWrongQuestionsExport).mockRejectedValue(
+      new ApiError(409, "EXPORT_ACTIVE_EXISTS", "已有进行中的导出任务"),
+    );
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("已有进行中的导出任务");
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    const calls = vi.mocked(createWrongQuestionsExport).mock.calls;
+    expect(calls[1]?.[2]).toBe(calls[0]?.[2]);
+
+    await wrapper.find('input[name="wrong_export_markdown"]').setValue(true);
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    const afterFormat = vi.mocked(createWrongQuestionsExport).mock.calls[2];
+    expect(afterFormat?.[1]).toEqual(["pdf", "markdown"]);
+    expect(afterFormat?.[2]).not.toBe(calls[0]?.[2]);
+
+    await wrapper.findAll(".wrong-select input")[1]!.setValue(true);
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    const afterSelection = vi.mocked(createWrongQuestionsExport).mock.calls[3];
+    expect(afterSelection?.[0]).toEqual(["wrong-1", "wrong-2"]);
+    expect(afterSelection?.[2]).not.toBe(afterFormat?.[2]);
+  });
+
+  it("错题不存在时清空选择并重新加载当前页且保留错误提示", async () => {
+    vi.mocked(createWrongQuestionsExport).mockRejectedValueOnce(
+      new ApiError(404, "WRONG_QUESTION_NOT_FOUND", "错题不存在"),
+    );
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
+    await exportButton(wrapper).trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("错题不存在");
+    expect(wrapper.text()).toContain("已选 0 题");
+    expect(listWrong).toHaveBeenCalledTimes(2);
+    expect(exportButton(wrapper).attributes("disabled")).toBeDefined();
   });
 });

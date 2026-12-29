@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import type { AttributionResult } from "@/api/attribution";
 import type { GenerationTaskCreated } from "@/api/generation";
 import { ApiError } from "@/api/http";
+import {
+  createWrongQuestionsExport,
+  type ExportFormat,
+} from "@/api/workbookExports";
 import {
   diagnoseWrong,
   finishReview,
@@ -67,6 +71,116 @@ const diagnosing = ref<Record<string, boolean>>({});
 const diagnosisErrors = ref<Record<string, string>>({});
 const liveAttributions = ref<Record<string, AttributionResult>>({});
 let loadSequence = 0;
+
+const MAX_EXPORT_SELECTION = 200;
+const selectedWrongIds = ref<string[]>([]);
+const exportFormatDocx = ref(false);
+const exportFormatPdf = ref(true);
+const exportFormatMarkdown = ref(false);
+const exportSubmitting = ref(false);
+const exportError = ref("");
+const exportKey = ref("");
+const exportKeySignature = ref("");
+const selectedCount = computed(() => selectedWrongIds.value.length);
+const exportFormats = computed<ExportFormat[]>(() => {
+  const formats: ExportFormat[] = [];
+  if (exportFormatDocx.value) formats.push("docx");
+  if (exportFormatPdf.value) formats.push("pdf");
+  if (exportFormatMarkdown.value) formats.push("markdown");
+  return formats;
+});
+const allPageSelected = computed(
+  () =>
+    wrong.value.length > 0 &&
+    wrong.value.every((item) => selectedWrongIds.value.includes(item.id)),
+);
+const selectAllBlockedByLimit = computed(() => {
+  if (allPageSelected.value) return false;
+  const unselectedOnPage = wrong.value.filter(
+    (item) => !selectedWrongIds.value.includes(item.id),
+  ).length;
+  return selectedWrongIds.value.length + unselectedOnPage > MAX_EXPORT_SELECTION;
+});
+const canSelectMore = computed(
+  () => selectedWrongIds.value.length < MAX_EXPORT_SELECTION,
+);
+const canExportWrong = computed(
+  () =>
+    selectedWrongIds.value.length > 0 &&
+    exportFormats.value.length > 0 &&
+    !exportSubmitting.value,
+);
+
+watch([exportFormatDocx, exportFormatPdf, exportFormatMarkdown], () => {
+  exportError.value = "";
+});
+
+function isSelected(id: string): boolean {
+  return selectedWrongIds.value.includes(id);
+}
+
+function toggleSelected(id: string): void {
+  if (selectedWrongIds.value.includes(id)) {
+    selectedWrongIds.value = selectedWrongIds.value.filter(
+      (value) => value !== id,
+    );
+    return;
+  }
+  if (selectedWrongIds.value.length >= MAX_EXPORT_SELECTION) return;
+  selectedWrongIds.value = [...selectedWrongIds.value, id];
+}
+
+function clearSelection(): void {
+  selectedWrongIds.value = [];
+}
+
+function toggleSelectPage(): void {
+  if (allPageSelected.value) {
+    const pageIds = new Set(wrong.value.map((item) => item.id));
+    selectedWrongIds.value = selectedWrongIds.value.filter(
+      (id) => !pageIds.has(id),
+    );
+    return;
+  }
+  if (selectAllBlockedByLimit.value) return;
+  const additions = wrong.value
+    .map((item) => item.id)
+    .filter((id) => !selectedWrongIds.value.includes(id));
+  selectedWrongIds.value = [...selectedWrongIds.value, ...additions];
+}
+
+async function exportSelected(): Promise<void> {
+  if (!canExportWrong.value) return;
+  const ids = [...selectedWrongIds.value];
+  const formats = exportFormats.value;
+  const signature = `${[...ids].sort().join(",")}|${formats.join(",")}`;
+  exportSubmitting.value = true;
+  exportError.value = "";
+  if (!exportKey.value || exportKeySignature.value !== signature) {
+    exportKey.value = newIdempotencyKey();
+    exportKeySignature.value = signature;
+  }
+  try {
+    await createWrongQuestionsExport(ids, formats, exportKey.value);
+    clearSelection();
+    exportKey.value = "";
+    exportKeySignature.value = "";
+    await router.push("/workbooks");
+  } catch (reason) {
+    exportError.value = errorMessage(reason, "创建导出任务失败，请稍后重试");
+    if (
+      reason instanceof ApiError &&
+      reason.code === "WRONG_QUESTION_NOT_FOUND"
+    ) {
+      clearSelection();
+      exportKey.value = "";
+      exportKeySignature.value = "";
+      await load();
+    }
+  } finally {
+    exportSubmitting.value = false;
+  }
+}
 
 const totalPages = computed(() => Math.max(1, Math.ceil(wrongTotal.value / pageSize)));
 const hasWrongFilters = computed(() =>
@@ -177,12 +291,16 @@ async function switchTab(next: Tab): Promise<void> {
   tab.value = next;
   notice.value = "";
   error.value = "";
+  clearSelection();
+  exportError.value = "";
   await load();
 }
 
 async function applyFilters(): Promise<void> {
   wrongPage.value = 1;
   notice.value = "";
+  clearSelection();
+  exportError.value = "";
   await load();
 }
 
@@ -196,6 +314,8 @@ async function resetFilters(): Promise<void> {
     search: "",
   };
   wrongPage.value = 1;
+  clearSelection();
+  exportError.value = "";
   await load();
 }
 
@@ -254,6 +374,9 @@ async function removeItem(item: WrongQuestion): Promise<void> {
   notice.value = "";
   try {
     await removeWrong(item.id);
+    selectedWrongIds.value = selectedWrongIds.value.filter(
+      (value) => value !== item.id,
+    );
     notice.value = "已从错题本移除";
     if (wrong.value.length === 1 && wrongPage.value > 1) {
       wrongPage.value -= 1;
@@ -642,6 +765,77 @@ onMounted(() => {
         共找到 <strong>{{ wrongTotal }}</strong> 道错题
       </p>
 
+      <section
+        v-if="wrong.length"
+        class="kb-card wrong-export-panel"
+        aria-labelledby="wrong-export-title"
+      >
+        <header class="wrong-export-panel__head">
+          <div>
+            <p class="section-label">导出错题集</p>
+            <h2 id="wrong-export-title">勾选错题后导出</h2>
+          </div>
+          <div class="wrong-export-panel__selection">
+            <span role="status">已选 <strong>{{ selectedCount }}</strong> 题</span>
+            <button
+              class="secondary-action"
+              type="button"
+              :disabled="wrong.length === 0 || (!allPageSelected && selectAllBlockedByLimit)"
+              @click="toggleSelectPage"
+            >
+              {{ allPageSelected ? "取消全选本页" : "全选本页" }}
+            </button>
+            <button
+              class="secondary-action"
+              type="button"
+              :disabled="selectedCount === 0"
+              @click="clearSelection"
+            >
+              清空选择
+            </button>
+          </div>
+        </header>
+        <p
+          v-if="selectedCount >= MAX_EXPORT_SELECTION"
+          class="field-hint"
+          role="status"
+        >
+          一次最多导出 200 道错题。
+        </p>
+        <fieldset class="export-format-fieldset">
+          <legend>导出格式</legend>
+          <label class="preset-check">
+            <input v-model="exportFormatDocx" type="checkbox" name="wrong_export_docx" />
+            <span>Word（.docx）</span>
+          </label>
+          <label class="preset-check">
+            <input v-model="exportFormatPdf" type="checkbox" name="wrong_export_pdf" />
+            <span>PDF</span>
+          </label>
+          <label class="preset-check">
+            <input v-model="exportFormatMarkdown" type="checkbox" name="wrong_export_markdown" />
+            <span>Markdown（.md）</span>
+          </label>
+        </fieldset>
+        <p v-if="exportFormats.length === 0" class="field-error" role="alert">
+          请至少选择一种导出格式。
+        </p>
+        <p v-else class="field-hint">
+          将按所选错题生成错题集，可在导出记录中下载。
+        </p>
+        <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
+        <div class="wrong-export-panel__actions">
+          <button
+            class="primary-action"
+            type="button"
+            :disabled="!canExportWrong"
+            @click="exportSelected"
+          >
+            {{ exportSubmitting ? "正在创建导出任务…" : `导出所选错题（${selectedCount}）` }}
+          </button>
+        </div>
+      </section>
+
       <div v-if="wrong.length" class="wrong-list">
         <article
           v-for="item in wrong"
@@ -651,6 +845,16 @@ onMounted(() => {
         >
           <header class="wrong-card__head">
             <div class="wrong-card__tags">
+              <label class="wrong-select">
+                <input
+                  type="checkbox"
+                  :checked="isSelected(item.id)"
+                  :disabled="!isSelected(item.id) && !canSelectMore"
+                  :aria-label="`选择错题：${item.stem.slice(0, 30)}`"
+                  @change="toggleSelected(item.id)"
+                />
+                <span>选择</span>
+              </label>
               <span class="tag red">错 {{ item.wrong_count }} 次</span>
               <span class="tag indigo">{{ statusLabels[item.status] }}</span>
               <span v-if="item.is_favorite" class="tag amber">已收藏</span>
