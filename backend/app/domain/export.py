@@ -34,10 +34,22 @@ PAPER_SOURCE_LABELS: dict[str, str] = {
 EXPORT_KIND_LABELS: dict[str, str] = {
     "question": "题目卷",
     "answer": "答案卷",
+    "wrong": "错题集",
+}
+EXPORT_DOCUMENT_SUBTITLES: dict[str, str] = {
+    "question": "题目卷（请在作答区作答）",
+    "answer": "答案卷（含答案与解析）",
+    "wrong": "错题集（含答案与解析）",
+}
+EXPORT_FOOT_NOTES: dict[str, str] = {
+    "question": "题目卷与答案卷题号严格对应",
+    "answer": "题目卷与答案卷题号严格对应",
+    "wrong": "错题集按错题最近答错时间排序",
 }
 EXPORT_FORMAT_LABELS: dict[str, str] = {
     "docx": "Word",
     "pdf": "PDF",
+    "markdown": "Markdown",
 }
 _EXPORT_ITEM_OPTION_KEYS = frozenset(
     {QuestionType.SINGLE_CHOICE.value, QuestionType.MULTIPLE_CHOICE.value}
@@ -53,16 +65,26 @@ _ALLOWED_BLOOMS = frozenset(level.value for level in BloomLevel)
 class ExportKind(StrEnum):
     QUESTION = "question"
     ANSWER = "answer"
+    WRONG = "wrong"
 
 
 class ExportFormat(StrEnum):
     DOCX = "docx"
     PDF = "pdf"
+    MARKDOWN = "markdown"
+
+    @property
+    def extension(self) -> str:
+        return "md" if self is ExportFormat.MARKDOWN else self.value
 
 
 class ExportSource(StrEnum):
     PRESET_PAPER = "preset_paper"
     EXERCISE = "exercise"
+    WRONG_QUESTIONS = "wrong_questions"
+
+
+DEFAULT_EXPORT_FORMATS: tuple[ExportFormat, ...] = (ExportFormat.PDF,)
 
 
 class ExportSnapshotInvalid(ValueError):
@@ -71,7 +93,7 @@ class ExportSnapshotInvalid(ValueError):
 
 def normalize_formats(values: Sequence[str] | None) -> tuple[ExportFormat, ...]:
     if values is None:
-        return (ExportFormat.DOCX, ExportFormat.PDF)
+        return DEFAULT_EXPORT_FORMATS
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         raise ValueError("导出格式格式无效")
     if not values:
@@ -81,7 +103,7 @@ def normalize_formats(values: Sequence[str] | None) -> tuple[ExportFormat, ...]:
         try:
             selected.add(ExportFormat(raw))
         except (TypeError, ValueError):
-            raise ValueError("导出格式仅支持 docx 与 pdf") from None
+            raise ValueError("导出格式仅支持 docx、pdf 与 markdown") from None
     return tuple(fmt for fmt in ExportFormat if fmt in selected)
 
 
@@ -89,7 +111,17 @@ def normalize_source(value: object) -> ExportSource:
     try:
         return ExportSource(str(value))
     except ValueError:
-        raise ValueError("导出来源仅支持 preset_paper 与 exercise") from None
+        raise ValueError("导出来源仅支持 preset_paper、exercise 与 wrong_questions") from None
+
+
+def kinds_for_source(source: str) -> tuple[ExportKind, ...]:
+    if source == ExportSource.WRONG_QUESTIONS.value:
+        return (ExportKind.WRONG,)
+    return (ExportKind.QUESTION, ExportKind.ANSWER)
+
+
+def expected_file_count(source: str, format_count: int) -> int:
+    return len(kinds_for_source(source)) * format_count
 
 
 def sanitize_export_text(value: object, *, field: str = "文本") -> str:
@@ -171,7 +203,7 @@ class ExportSnapshot:
     title: str
     subject_name: str
     source: str
-    source_id: UUID
+    source_id: UUID | None
     replaced_count: int
     difficulty_mix: str
     items: tuple[ExportItemSnapshot, ...]
@@ -181,7 +213,7 @@ class ExportSnapshot:
             "title": self.title,
             "subject_name": self.subject_name,
             "source": self.source,
-            "source_id": str(self.source_id),
+            "source_id": None if self.source_id is None else str(self.source_id),
             "replaced_count": self.replaced_count,
             "difficulty_mix": self.difficulty_mix,
             "items": [item.to_dict() for item in self.items],
@@ -222,10 +254,13 @@ class ExportMetaView:
     ai_notice: str
     export_date: str
     kind: ExportKind
+    kind_label: str
+    document_subtitle: str
+    foot_note: str
 
     @property
     def is_answer(self) -> bool:
-        return self.kind is ExportKind.ANSWER
+        return self.kind is not ExportKind.QUESTION
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,9 +430,20 @@ def parse_export_snapshot(raw: object) -> ExportSnapshot:
         raise ExportSnapshotInvalid("导出快照不能为空")
     try:
         source = ExportSource(str(raw.get("source")))
-        source_id = UUID(str(raw.get("source_id")))
     except ValueError:
         raise ExportSnapshotInvalid("导出快照来源无效") from None
+    raw_source_id = raw.get("source_id")
+    if source is ExportSource.WRONG_QUESTIONS:
+        if raw_source_id is not None:
+            raise ExportSnapshotInvalid("导出快照来源无效")
+        source_id: UUID | None = None
+    else:
+        if raw_source_id is None:
+            raise ExportSnapshotInvalid("导出快照来源无效")
+        try:
+            source_id = UUID(str(raw_source_id))
+        except ValueError:
+            raise ExportSnapshotInvalid("导出快照来源无效") from None
     replaced_count = raw.get("replaced_count", 0)
     if (
         isinstance(replaced_count, bool)
@@ -477,7 +523,7 @@ def build_export_view(
     export_date: str,
 ) -> ExportView:
     ordered = sorted(snapshot.items, key=lambda item: item.seq)
-    answer = kind is ExportKind.ANSWER
+    answer = kind is not ExportKind.QUESTION
     items: list[ExportViewItem] = []
     for index, item in enumerate(ordered, start=1):
         type_enum = QuestionType(item.type)
@@ -532,6 +578,9 @@ def build_export_view(
         ai_notice=AI_NOTICE,
         export_date=export_date,
         kind=kind,
+        kind_label=EXPORT_KIND_LABELS[kind.value],
+        document_subtitle=EXPORT_DOCUMENT_SUBTITLES[kind.value],
+        foot_note=EXPORT_FOOT_NOTES[kind.value],
     )
     return ExportView(meta=meta, items=tuple(items))
 
@@ -575,7 +624,7 @@ def build_export_filename(
         subject_name, max_length=MAX_SUBJECT_FILENAME_LENGTH
     )
     return (
-        f"{kind_label}_{subject}_{export_date}_{workbook_id.hex[:8]}.{fmt.value}"
+        f"{kind_label}_{subject}_{export_date}_{workbook_id.hex[:8]}.{fmt.extension}"
     )
 
 
@@ -586,4 +635,4 @@ def export_storage_key(
     kind: ExportKind,
     fmt: ExportFormat,
 ) -> str:
-    return f"exports/{user_id}/{workbook_id}/{kind.value}.{fmt.value}"
+    return f"exports/{user_id}/{workbook_id}/{kind.value}.{fmt.extension}"

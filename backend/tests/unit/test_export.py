@@ -13,10 +13,12 @@ from app.domain.export import (
     build_export_filename,
     build_export_view,
     build_item_snapshot,
+    expected_file_count,
     export_storage_key,
     format_answer_text,
     format_difficulty_counts,
     format_ratio_mix,
+    kinds_for_source,
     normalize_formats,
     normalize_source,
     parse_export_snapshot,
@@ -77,17 +79,24 @@ def _snapshot(items=None):
 
 
 def test_normalize_formats_and_source() -> None:
-    assert normalize_formats(None) == (ExportFormat.DOCX, ExportFormat.PDF)
+    assert normalize_formats(None) == (ExportFormat.PDF,)
     assert normalize_formats(["pdf", "docx", "pdf"]) == (
         ExportFormat.DOCX,
         ExportFormat.PDF,
     )
+    assert normalize_formats(["markdown"]) == (ExportFormat.MARKDOWN,)
+    assert normalize_formats(["markdown", "docx", "pdf"]) == (
+        ExportFormat.DOCX,
+        ExportFormat.PDF,
+        ExportFormat.MARKDOWN,
+    )
     assert normalize_formats(["pdf"]) == (ExportFormat.PDF,)
     with pytest.raises(ValueError):
         normalize_formats([])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="导出格式仅支持 docx、pdf 与 markdown"):
         normalize_formats(["html"])
     assert normalize_source("exercise") is ExportSource.EXERCISE
+    assert normalize_source("wrong_questions") is ExportSource.WRONG_QUESTIONS
     with pytest.raises(ValueError):
         normalize_source("other")
 
@@ -365,3 +374,112 @@ def test_reference_items_build_export_views() -> None:
     assert all(item.answer_text is None for item in question_view.items)
     assert question_view.items[1].reference_points == ()
     assert question_view.items[1].reference_answer is None
+
+
+def _wrong_snapshot():
+    return parse_export_snapshot(
+        {
+            "title": "错题集",
+            "subject_name": "多门课程",
+            "source": "wrong_questions",
+            "source_id": None,
+            "replaced_count": 0,
+            "difficulty_mix": "基础 1 题 / 提高 0 题 / 综合 0 题",
+            "items": [
+                _item(seq=1, paper_source=None).to_dict(),
+                _reference_item(seq=2, question_type="coding").to_dict(),
+            ],
+        }
+    )
+
+
+def test_wrong_question_snapshot_parse_and_validation() -> None:
+    snapshot = _wrong_snapshot()
+    assert snapshot.source == "wrong_questions"
+    assert snapshot.source_id is None
+    assert snapshot.to_dict()["source_id"] is None
+    assert parse_export_snapshot(snapshot.to_dict()) == snapshot
+
+    legacy = snapshot.to_dict()
+    legacy["source"] = "exercise"
+    with pytest.raises(ExportSnapshotInvalid):
+        parse_export_snapshot(legacy)
+
+    wrong_with_source = snapshot.to_dict()
+    wrong_with_source["source_id"] = str(uuid4())
+    with pytest.raises(ExportSnapshotInvalid):
+        parse_export_snapshot(wrong_with_source)
+
+
+def test_wrong_question_view_uses_answer_semantics_and_meta() -> None:
+    snapshot = _wrong_snapshot()
+    view = build_export_view(snapshot, ExportKind.WRONG, "2026-12-29")
+    assert view.meta.kind is ExportKind.WRONG
+    assert view.meta.kind_label == "错题集"
+    assert view.meta.document_subtitle == "错题集（含答案与解析）"
+    assert view.meta.foot_note == "错题集按错题最近答错时间排序"
+    assert view.meta.is_answer is True
+    objective, coding = view.items
+    assert objective.answer_text == "A"
+    assert objective.analysis == "解析文本"
+    assert objective.kp_codes == ("loops.for", "loops.while")
+    assert coding.is_reference is True
+    assert coding.reference_points == tuple(SHORT_POINTS)
+    assert coding.reference_answer == CODING_ANSWER
+
+    question_view = build_export_view(snapshot, ExportKind.QUESTION, "2026-12-29")
+    assert question_view.meta.kind_label == "题目卷"
+    assert question_view.meta.document_subtitle == "题目卷（请在作答区作答）"
+    assert question_view.meta.foot_note == "题目卷与答案卷题号严格对应"
+    assert all(item.answer_text is None for item in question_view.items)
+
+    answer_view = build_export_view(snapshot, ExportKind.ANSWER, "2026-12-29")
+    assert answer_view.meta.kind_label == "答案卷"
+    assert answer_view.meta.document_subtitle == "答案卷（含答案与解析）"
+    assert answer_view.meta.is_answer is True
+
+
+def test_export_kinds_and_expected_file_count() -> None:
+    assert kinds_for_source("wrong_questions") == (ExportKind.WRONG,)
+    assert kinds_for_source("exercise") == (
+        ExportKind.QUESTION,
+        ExportKind.ANSWER,
+    )
+    assert kinds_for_source("preset_paper") == (
+        ExportKind.QUESTION,
+        ExportKind.ANSWER,
+    )
+    assert expected_file_count("wrong_questions", 3) == 3
+    assert expected_file_count("exercise", 3) == 6
+    assert expected_file_count("preset_paper", 1) == 2
+
+
+def test_markdown_and_wrong_filename_storage_key() -> None:
+    workbook_id = uuid4()
+    user_id = uuid4()
+    filename = build_export_filename(
+        kind=ExportKind.WRONG,
+        subject_name="多门课程",
+        export_date="2026-12-29",
+        workbook_id=workbook_id,
+        fmt=ExportFormat.MARKDOWN,
+    )
+    assert filename == f"错题集_多门课程_2026-12-29_{workbook_id.hex[:8]}.md"
+    assert (
+        export_storage_key(
+            user_id=user_id,
+            workbook_id=workbook_id,
+            kind=ExportKind.WRONG,
+            fmt=ExportFormat.MARKDOWN,
+        )
+        == f"exports/{user_id}/{workbook_id}/wrong.md"
+    )
+    assert (
+        export_storage_key(
+            user_id=user_id,
+            workbook_id=workbook_id,
+            kind=ExportKind.QUESTION,
+            fmt=ExportFormat.MARKDOWN,
+        )
+        == f"exports/{user_id}/{workbook_id}/question.md"
+    )
