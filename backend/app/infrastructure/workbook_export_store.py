@@ -26,6 +26,7 @@ from app.application.export_ports import (
     WorkbookNotFound,
     WorkbookSourceInvalid,
     WorkbookStateInvalid,
+    WrongQuestionNotFound,
 )
 from app.application.generation_ports import (
     GenerationJobLost,
@@ -33,11 +34,13 @@ from app.application.generation_ports import (
 )
 from app.domain.export import (
     ExportFormat,
+    ExportItemSnapshot,
     ExportKind,
     ExportSnapshot,
     ExportSnapshotInvalid,
     ExportSource,
     build_item_snapshot,
+    expected_file_count,
     export_storage_key,
     format_difficulty_counts,
     normalize_formats,
@@ -52,11 +55,13 @@ from app.infrastructure.knowledge_models import SubjectRecord
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
+    QuestionRecord,
 )
 from app.infrastructure.workbook_export_models import (
     WorkbookFileRecord,
     WorkbookRecord,
 )
+from app.infrastructure.wrong_review_models import WrongQuestionRecord
 
 WORKBOOK_EXPORT_OPERATION = "workbook.export"
 IDEMPOTENCY_TTL = timedelta(hours=24)
@@ -91,8 +96,12 @@ def _created_mapping(view: WorkbookExportCreatedView) -> dict[str, object]:
     return {"workbook_id": str(view.workbook_id), "task_id": str(view.task_id)}
 
 
-def _progress_map(raw: Mapping[str, object], formats: Sequence[str]) -> dict[str, int]:
-    fallback_total = 2 * len(formats)
+def _progress_map(
+    raw: Mapping[str, object],
+    source: str,
+    formats: Sequence[str],
+) -> dict[str, int]:
+    fallback_total = expected_file_count(source, len(formats))
     done = raw.get("done", 0)
     total = raw.get("total", fallback_total)
     done_value = done if isinstance(done, int) and not isinstance(done, bool) else 0
@@ -144,7 +153,7 @@ def _map_export_item(
         replaced_count=workbook.replaced_count,
         formats=formats,
         status=task.status,
-        progress=_progress_map(task.progress, formats),
+        progress=_progress_map(task.progress, workbook.source, formats),
         error_code=task.error_code,
         error_message=task.error_message,
         files=file_views,
@@ -266,11 +275,112 @@ class SqlAlchemyWorkbookExportStore:
                 subject.id,
             )
 
+    async def freeze_wrong_questions(
+        self,
+        *,
+        user_id: UUID,
+        wrong_ids: tuple[UUID, ...],
+    ) -> tuple[ExportSnapshot, UUID | None]:
+        unique_ids = list(dict.fromkeys(wrong_ids))
+        if not unique_ids:
+            raise WorkbookSourceInvalid("当前错题内容不支持导出")
+        async with self._session.begin():
+            rows = list(
+                (
+                    await self._session.execute(
+                        select(
+                            WrongQuestionRecord,
+                            ExerciseItemRecord,
+                            QuestionRecord,
+                        )
+                        .join(
+                            ExerciseItemRecord,
+                            ExerciseItemRecord.id
+                            == WrongQuestionRecord.last_exercise_item_id,
+                        )
+                        .join(
+                            QuestionRecord,
+                            QuestionRecord.id == WrongQuestionRecord.question_id,
+                        )
+                        .where(
+                            WrongQuestionRecord.user_id == user_id,
+                            WrongQuestionRecord.id.in_(unique_ids),
+                        )
+                        .order_by(
+                            WrongQuestionRecord.last_wrong_at.desc(),
+                            WrongQuestionRecord.id.desc(),
+                        )
+                    )
+                ).all()
+            )
+            if len(rows) != len(unique_ids):
+                raise WrongQuestionNotFound()
+            items: list[ExportItemSnapshot] = []
+            counts: Counter[str] = Counter()
+            subject_ids: list[UUID] = []
+            for seq, (_wrong, item_row, question) in enumerate(rows, start=1):
+                snapshot = item_row.snapshot
+                try:
+                    item = build_item_snapshot(
+                        seq=seq,
+                        question_id=question.id,
+                        paper_source=None,
+                        question_type=snapshot.get("type"),
+                        stem=snapshot.get("stem"),
+                        options=snapshot.get("options", []),
+                        answer=snapshot.get("answer"),
+                        analysis=snapshot.get("analysis"),
+                        difficulty=snapshot.get("difficulty"),
+                        bloom_level=snapshot.get("bloom_level"),
+                        knowledge_point_codes=snapshot.get(
+                            "knowledge_point_codes", []
+                        ),
+                        primary_knowledge_point_code=snapshot.get(
+                            "primary_knowledge_point_code"
+                        ),
+                    )
+                except ExportSnapshotInvalid:
+                    raise WorkbookSourceInvalid("当前错题内容不支持导出") from None
+                items.append(item)
+                counts[item.difficulty] += 1
+                if question.subject_id not in subject_ids:
+                    subject_ids.append(question.subject_id)
+            if not items:
+                raise WorkbookSourceInvalid("当前错题内容不支持导出")
+            subject_id: UUID | None
+            subject_name: str
+            if len(subject_ids) == 1:
+                subject = await self._session.get(SubjectRecord, subject_ids[0])
+                if subject is None:
+                    raise WorkbookSourceInvalid("当前错题内容不支持导出")
+                subject_id = subject.id
+                subject_name = subject.name
+            else:
+                subject_id = None
+                subject_name = "多门课程"
+            return (
+                ExportSnapshot(
+                    title="错题集",
+                    subject_name=subject_name,
+                    source=ExportSource.WRONG_QUESTIONS.value,
+                    source_id=None,
+                    replaced_count=0,
+                    difficulty_mix=format_difficulty_counts(
+                        {
+                            difficulty.value: counts.get(difficulty.value, 0)
+                            for difficulty in Difficulty
+                        }
+                    ),
+                    items=tuple(items),
+                ),
+                subject_id,
+            )
+
     async def create_export(
         self,
         *,
         user_id: UUID,
-        subject_id: UUID,
+        subject_id: UUID | None,
         snapshot: ExportSnapshot,
         formats: Sequence[ExportFormat],
         idempotency_key: str,
@@ -324,7 +434,12 @@ class SqlAlchemyWorkbookExportStore:
                         "workbook_id": str(workbook_id),
                         "formats": format_values,
                     },
-                    progress={"done": 0, "total": 2 * len(format_values)},
+                    progress={
+                        "done": 0,
+                        "total": expected_file_count(
+                            snapshot.source, len(format_values)
+                        ),
+                    },
                 )
                 self._session.add(task)
                 await self._session.flush()
@@ -499,7 +614,10 @@ class SqlAlchemyWorkbookExportStore:
                 task.result = None
                 task.error_code = None
                 task.error_message = None
-                task.progress = {"done": 0, "total": 2 * len(formats)}
+                task.progress = {
+                    "done": 0,
+                    "total": expected_file_count(workbook.source, len(formats)),
+                }
                 await self._session.flush()
                 return WorkbookExportCreatedView(
                     workbook_id=workbook.id, task_id=task.id

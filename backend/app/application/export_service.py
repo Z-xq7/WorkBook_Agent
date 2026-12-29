@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from app.application.auth_ports import Clock
@@ -87,6 +87,40 @@ class WorkbookExportService:
             now=now,
         )
 
+    async def create_wrong_export(
+        self,
+        *,
+        user_id: UUID,
+        wrong_ids: Sequence[UUID],
+        formats: Sequence[str] | None,
+        idempotency_key: str,
+    ) -> WorkbookExportCreatedView:
+        unique_ids = tuple(dict.fromkeys(wrong_ids))
+        normalized_formats = normalize_formats(formats)
+        request_hash = self._wrong_request_hash(unique_ids, normalized_formats)
+        now = self._clock.now()
+        existing = await self._store.find_idempotency(
+            user_id=user_id,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            now=now,
+        )
+        if existing is not None:
+            return existing
+        snapshot, subject_id = await self._store.freeze_wrong_questions(
+            user_id=user_id,
+            wrong_ids=unique_ids,
+        )
+        return await self._store.create_export(
+            user_id=user_id,
+            subject_id=subject_id,
+            snapshot=snapshot,
+            formats=normalized_formats,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            now=now,
+        )
+
     async def list_exports(
         self,
         *,
@@ -159,10 +193,26 @@ class WorkbookExportService:
             "source_id": str(source_id),
             "formats": sorted(fmt.value for fmt in formats),
         }
-        canonical = json.dumps(
-            payload,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        return _canonical_hash(payload)
+
+    @staticmethod
+    def _wrong_request_hash(
+        wrong_ids: Sequence[UUID],
+        formats: Sequence[ExportFormat],
+    ) -> str:
+        payload = {
+            "source": ExportSource.WRONG_QUESTIONS.value,
+            "wrong_ids": sorted(str(value) for value in wrong_ids),
+            "formats": sorted(fmt.value for fmt in formats),
+        }
+        return _canonical_hash(payload)
+
+
+def _canonical_hash(payload: Mapping[str, object]) -> str:
+    canonical = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

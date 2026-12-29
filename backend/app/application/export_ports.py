@@ -19,6 +19,11 @@ class WorkbookNotFound(Exception):
     message = "导出记录不存在"
 
 
+class WrongQuestionNotFound(Exception):
+    code = "WRONG_QUESTION_NOT_FOUND"
+    message = "错题不存在"
+
+
 class WorkbookFileNotFound(Exception):
     code = "WORKBOOK_FILE_NOT_FOUND"
     message = "导出文件不存在"
@@ -76,7 +81,7 @@ class WorkbookExportItemView:
     id: UUID
     task_id: UUID
     source: str
-    source_id: UUID
+    source_id: UUID | None
     title: str
     subject_name: str
     item_count: int
@@ -162,11 +167,18 @@ class WorkbookExportStorePort(Protocol):
         exercise_id: UUID,
     ) -> tuple[ExportSnapshot, UUID]: ...
 
+    async def freeze_wrong_questions(
+        self,
+        *,
+        user_id: UUID,
+        wrong_ids: tuple[UUID, ...],
+    ) -> tuple[ExportSnapshot, UUID | None]: ...
+
     async def create_export(
         self,
         *,
         user_id: UUID,
-        subject_id: UUID,
+        subject_id: UUID | None,
         snapshot: ExportSnapshot,
         formats: tuple[ExportFormat, ...],
         idempotency_key: str,

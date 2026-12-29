@@ -28,10 +28,12 @@ from app.interfaces.http.workbook_export_schemas import (
     WorkbookExportCreateRequest,
     WorkbookExportItemResponse,
     WorkbookExportPageResponse,
+    WrongExportCreateRequest,
 )
 
 router = APIRouter(prefix="/workbooks", tags=["练习册导出"])
 preset_export_router = APIRouter(prefix="/preset-papers", tags=["练习册导出"])
+wrong_export_router = APIRouter(prefix="/wrong-questions", tags=["练习册导出"])
 _BEIJING_OFFSET_SECONDS = 8 * 3600
 _MEDIA_TYPES: dict[ExportFormat, str] = {
     ExportFormat.DOCX: (
@@ -39,6 +41,7 @@ _MEDIA_TYPES: dict[ExportFormat, str] = {
         "wordprocessingml.document"
     ),
     ExportFormat.PDF: "application/pdf",
+    ExportFormat.MARKDOWN: "text/markdown",
 }
 
 
@@ -60,6 +63,27 @@ async def export_preset_paper(
         source=ExportSource.PRESET_PAPER,
         source_id=paper_id,
         formats=None if payload is None else payload.formats,
+        idempotency_key=key,
+    )
+    return WorkbookExportCreatedResponse.from_view(view)
+
+
+@wrong_export_router.post(
+    "/export",
+    response_model=WorkbookExportCreatedResponse,
+    status_code=202,
+)
+async def create_wrong_questions_export(
+    payload: WrongExportCreateRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[WorkbookExportService, Depends(get_workbook_export_service)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> WorkbookExportCreatedResponse:
+    key = require_idempotency_key(idempotency_key)
+    view = await service.create_wrong_export(
+        user_id=user.id,
+        wrong_ids=payload.wrong_ids,
+        formats=payload.formats,
         idempotency_key=key,
     )
     return WorkbookExportCreatedResponse.from_view(view)

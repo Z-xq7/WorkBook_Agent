@@ -112,6 +112,7 @@ def create_app(
     app.include_router(workbooks.router, prefix="/api/v1")
     app.include_router(workbook_exports.router, prefix="/api/v1")
     app.include_router(workbook_exports.preset_export_router, prefix="/api/v1")
+    app.include_router(workbook_exports.wrong_export_router, prefix="/api/v1")
     app.include_router(preset_papers.router, prefix="/api/v1")
     app.include_router(preset_papers.admin_router, prefix="/api/v1")
     app.include_router(preset_papers.questions_router, prefix="/api/v1")

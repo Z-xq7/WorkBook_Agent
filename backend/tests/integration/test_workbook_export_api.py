@@ -23,6 +23,7 @@ from sqlalchemy import select
 from app.application.export_worker import process_next_export_task
 from app.core.config import Settings
 from app.core.security import PasswordHasher
+from app.infrastructure.attempt_models import AnswerRecord
 from app.infrastructure.db import UserRecord
 from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.export.pdf_renderer import create_pdf_renderer
@@ -48,6 +49,7 @@ from app.infrastructure.workbook_export_models import (
     WorkbookRecord,
 )
 from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
+from app.infrastructure.wrong_review_models import WrongQuestionRecord
 from app.interfaces.http.app import create_app
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -459,12 +461,22 @@ async def test_preset_export_success_download_idempotency_and_isolation(
 ) -> None:
     h = export_api
     paper_id = await _publish_paper(h, list(h.scope.questions[:5]))
-    created = await _create_export(h, preset_paper_id=paper_id)
+    created = await _create_export(
+        h,
+        preset_paper_id=paper_id,
+        formats=["docx", "pdf"],
+        key="export-key-00000001",
+    )
     assert created.status_code == 202, created.text
     body = created.json()
     workbook_id = body["workbook_id"]
 
-    replay = await _create_export(h, preset_paper_id=paper_id)
+    replay = await _create_export(
+        h,
+        preset_paper_id=paper_id,
+        formats=["docx", "pdf"],
+        key="export-key-00000001",
+    )
     assert replay.status_code == 202
     assert replay.json() == body
     conflict = await _create_export(
@@ -1208,3 +1220,477 @@ async def test_exercise_export_renders_reference_questions_in_answer_docx(
         and "return sum(n for n in nums if n % 2 == 0)" in paragraph.text
         for paragraph in answer_paragraphs
     )
+
+
+async def _insert_wrong_question(
+    h: ExportHarness,
+    *,
+    user_id: UUID,
+    question_id: UUID,
+    wrong_at: datetime,
+    status: str = "active",
+    snapshot: dict[str, object] | None = None,
+    subject_id: UUID | None = None,
+) -> UUID:
+    wrong_id = uuid4()
+    exercise_id = uuid4()
+    item_id = uuid4()
+    answer_id = uuid4()
+    payload = snapshot or _exercise_item_payload(
+        seq=1,
+        question_id=question_id,
+        paper_source=None,
+    )
+    async with h.sessions() as session:
+        session.add(
+            ExerciseRecord(
+                id=exercise_id,
+                user_id=user_id,
+                subject_id=subject_id or h.scope.subject,
+                source="preset_paper",
+                params_snapshot={},
+                status="submitted",
+                total_count=1,
+                kp_scope_hash=None,
+                offline_mode=True,
+                started_at=wrong_at,
+                submitted_at=wrong_at,
+            )
+        )
+        await session.flush()
+        session.add(
+            ExerciseItemRecord(
+                id=item_id,
+                exercise_id=exercise_id,
+                question_id=question_id,
+                snapshot=payload,
+                seq=1,
+            )
+        )
+        await session.flush()
+        session.add(
+            AnswerRecord(
+                id=answer_id,
+                user_id=user_id,
+                question_id=question_id,
+                exercise_item_id=item_id,
+                answer={"keys": ["B"]},
+                is_correct=False,
+                score=Decimal("0"),
+                error_cause=None,
+                difficulty="basic",
+                bloom_level="understand",
+                attribution=None,
+                is_review=False,
+                duration_ms=None,
+                created_at=wrong_at,
+            )
+        )
+        await session.flush()
+        session.add(
+            WrongQuestionRecord(
+                id=wrong_id,
+                user_id=user_id,
+                question_id=question_id,
+                last_exercise_item_id=item_id,
+                last_answer_record_id=answer_id,
+                wrong_count=1,
+                error_cause=None,
+                interval_round=1,
+                consecutive_correct=0,
+                status=status,
+                is_favorite=False,
+                last_wrong_at=wrong_at,
+                created_at=wrong_at,
+                updated_at=wrong_at,
+            )
+        )
+        await session.commit()
+    return wrong_id
+
+
+async def _create_wrong_export(
+    h: ExportHarness,
+    *,
+    wrong_ids: list[UUID],
+    formats: list[str] | None = None,
+    key: str = "wrong-export-key-01",
+    auth: dict[str, str] | None = None,
+) -> httpx.Response:
+    headers = dict(auth or h.student_auth)
+    headers["Idempotency-Key"] = key
+    body: dict[str, object] = {
+        "wrong_ids": [str(value) for value in wrong_ids],
+    }
+    if formats is not None:
+        body["formats"] = formats
+    return await h.client.post(
+        "/api/v1/wrong-questions/export",
+        headers=headers,
+        json=body,
+    )
+
+
+@pytest.mark.asyncio
+async def test_wrong_export_create_snapshot_order_list_and_idempotency(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    base = datetime.now(UTC) - timedelta(days=3)
+    w1 = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[0],
+        wrong_at=base,
+        snapshot=_exercise_item_payload(
+            seq=1,
+            question_id=h.scope.questions[0],
+            paper_source=None,
+        ),
+    )
+    await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[1],
+        wrong_at=base + timedelta(hours=1),
+        snapshot=_exercise_item_payload(
+            seq=1,
+            question_id=h.scope.questions[1],
+            paper_source=None,
+        ),
+    )
+    w3 = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[2],
+        wrong_at=base + timedelta(hours=2),
+        snapshot=_exercise_item_payload(
+            seq=1,
+            question_id=h.scope.questions[2],
+            paper_source=None,
+            difficulty="intermediate",
+        ),
+    )
+    created = await _create_wrong_export(
+        h,
+        wrong_ids=[w1, w3],
+        formats=["markdown", "docx"],
+        key="wrong-order-key-01",
+    )
+    assert created.status_code == 202, created.text
+    body = created.json()
+    workbook_id = UUID(body["workbook_id"])
+    async with h.sessions() as session:
+        record = await session.get(WorkbookRecord, workbook_id)
+        assert record is not None
+        assert record.source == "wrong_questions"
+        assert record.source_id is None
+        assert record.subject_id == h.scope.subject
+        assert record.subject_name == "Python 程序设计"
+        assert record.title == "错题集"
+        assert record.formats == ["docx", "markdown"]
+        assert record.item_count == 2
+        assert record.snapshot["source"] == "wrong_questions"
+        assert record.snapshot["source_id"] is None
+        assert record.snapshot["title"] == "错题集"
+        assert record.snapshot["subject_name"] == "Python 程序设计"
+        assert record.snapshot["difficulty_mix"] == "基础 1 题 / 提高 1 题 / 综合 0 题"
+        items = record.snapshot["items"]
+        assert [item["question_id"] for item in items] == [
+            str(h.scope.questions[2]),
+            str(h.scope.questions[0]),
+        ]
+        assert [item["seq"] for item in items] == [1, 2]
+
+    detail_response = await h.client.get(
+        f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+    )
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["source"] == "wrong_questions"
+    assert detail["source_id"] is None
+    assert detail["title"] == "错题集"
+    assert detail["subject_name"] == "Python 程序设计"
+    assert detail["formats"] == ["docx", "markdown"]
+    assert detail["item_count"] == 2
+    assert detail["progress"] == {"done": 0, "total": 2}
+    assert detail["status"] == "pending"
+    assert "snapshot" not in detail
+
+    replay = await _create_wrong_export(
+        h,
+        wrong_ids=[w1, w3],
+        formats=["docx", "markdown"],
+        key="wrong-order-key-01",
+    )
+    assert replay.status_code == 202
+    assert replay.json() == body
+    conflict_formats = await _create_wrong_export(
+        h,
+        wrong_ids=[w1, w3],
+        formats=["docx"],
+        key="wrong-order-key-01",
+    )
+    assert conflict_formats.status_code == 409
+    assert conflict_formats.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+    conflict_ids = await _create_wrong_export(
+        h,
+        wrong_ids=[w1],
+        formats=["docx", "markdown"],
+        key="wrong-order-key-01",
+    )
+    assert conflict_ids.status_code == 409
+    assert conflict_ids.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+    active = await _create_wrong_export(
+        h,
+        wrong_ids=[w1],
+        formats=["pdf"],
+        key="wrong-active-key-02",
+    )
+    assert active.status_code == 409
+    assert active.json()["code"] == "EXPORT_ACTIVE_EXISTS"
+
+    listing = await h.client.get("/api/v1/workbooks", headers=h.student_auth)
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 1
+    listed = listing.json()["items"][0]
+    assert listed["source"] == "wrong_questions"
+    assert listed["source_id"] is None
+    assert "snapshot" not in listed
+    other_listing = await h.client.get("/api/v1/workbooks", headers=h.other_auth)
+    assert other_listing.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_wrong_export_validation_ownership_and_defaults(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    now = datetime.now(UTC)
+    w1 = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[0],
+        wrong_at=now,
+    )
+    other_wrong = await _insert_wrong_question(
+        h,
+        user_id=h.scope.other,
+        question_id=h.scope.questions[1],
+        wrong_at=now,
+    )
+    unauth = await h.client.post(
+        "/api/v1/wrong-questions/export",
+        headers={"Idempotency-Key": "wrong-unauth-key-1"},
+        json={"wrong_ids": [str(w1)]},
+    )
+    assert unauth.status_code == 401
+    missing_key = await h.client.post(
+        "/api/v1/wrong-questions/export",
+        headers=h.student_auth,
+        json={"wrong_ids": [str(w1)]},
+    )
+    assert missing_key.status_code == 400
+    assert missing_key.json()["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+    bad_key = await h.client.post(
+        "/api/v1/wrong-questions/export",
+        headers={**h.student_auth, "Idempotency-Key": "short"},
+        json={"wrong_ids": [str(w1)]},
+    )
+    assert bad_key.status_code == 400
+    assert bad_key.json()["code"] == "IDEMPOTENCY_KEY_INVALID"
+
+    invalid_bodies: list[dict[str, object]] = [
+        {"wrong_ids": []},
+        {"wrong_ids": [str(w1)], "formats": []},
+        {"wrong_ids": [str(w1)], "formats": ["html"]},
+        {"wrong_ids": ["not-a-uuid"]},
+        {"wrong_ids": [str(w1)], "extra": True},
+        {"wrong_ids": [str(uuid4()) for _ in range(201)]},
+    ]
+    for invalid_body in invalid_bodies:
+        response = await h.client.post(
+            "/api/v1/wrong-questions/export",
+            headers={**h.student_auth, "Idempotency-Key": "wrong-invalid-key01"},
+            json=invalid_body,
+        )
+        assert response.status_code == 422, (invalid_body, response.text)
+
+    missing = await _create_wrong_export(
+        h,
+        wrong_ids=[uuid4()],
+        key="wrong-missing-key1",
+    )
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "WRONG_QUESTION_NOT_FOUND"
+    foreign = await _create_wrong_export(
+        h,
+        wrong_ids=[w1, other_wrong],
+        key="wrong-foreign-key1",
+    )
+    assert foreign.status_code == 404
+    assert foreign.json()["code"] == "WRONG_QUESTION_NOT_FOUND"
+    async with h.sessions() as session:
+        assert list(await session.scalars(select(WorkbookRecord))) == []
+
+    deduped = await _create_wrong_export(
+        h,
+        wrong_ids=[w1, w1],
+        key="wrong-dedupe-key01",
+    )
+    assert deduped.status_code == 202, deduped.text
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{deduped.json()['workbook_id']}",
+            headers=h.student_auth,
+        )
+    ).json()
+    assert detail["formats"] == ["pdf"]
+    assert detail["item_count"] == 1
+    assert detail["progress"] == {"done": 0, "total": 1}
+
+
+@pytest.mark.asyncio
+async def test_wrong_export_cross_subject_and_statuses(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    now = datetime.now(UTC)
+    subject_b = uuid4()
+    question_b = uuid4()
+    async with h.sessions() as session:
+        session.add(
+            SubjectRecord(
+                id=subject_b,
+                code="python-export-b",
+                name="数据结构",
+                description=None,
+                sort_order=1,
+                is_active=True,
+            )
+        )
+        await session.flush()
+        session.add(
+            _question_record(
+                question_b,
+                subject_id=subject_b,
+                owner_id=h.scope.admin,
+                index=0,
+                now=now,
+            )
+        )
+        await session.commit()
+    mastered = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[0],
+        wrong_at=now,
+        status="mastered",
+    )
+    removed = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=question_b,
+        wrong_at=now - timedelta(minutes=5),
+        status="removed",
+        subject_id=subject_b,
+    )
+    created = await _create_wrong_export(
+        h,
+        wrong_ids=[removed, mastered],
+        formats=["docx"],
+        key="wrong-cross-key-01",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = UUID(created.json()["workbook_id"])
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert detail["subject_name"] == "多门课程"
+    assert detail["source_id"] is None
+    assert detail["item_count"] == 2
+    async with h.sessions() as session:
+        record = await session.get(WorkbookRecord, workbook_id)
+        assert record is not None
+        assert record.subject_id is None
+        assert record.snapshot["subject_name"] == "多门课程"
+        assert [item["question_id"] for item in record.snapshot["items"]] == [
+            str(h.scope.questions[0]),
+            str(question_b),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_wrong_export_single_subject_flags_unavailable_and_invalid_snapshot(
+    export_api: ExportHarness,
+) -> None:
+    h = export_api
+    now = datetime.now(UTC)
+    async with h.sessions() as session:
+        question = await session.get(QuestionRecord, h.scope.questions[0])
+        assert question is not None
+        question.status = "discarded"
+        question.is_deleted = True
+        await session.commit()
+    wrong_id = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[0],
+        wrong_at=now,
+    )
+    broken = await _insert_wrong_question(
+        h,
+        user_id=h.scope.student,
+        question_id=h.scope.questions[1],
+        wrong_at=now - timedelta(minutes=1),
+        snapshot={"type": "single_choice", "stem": "坏题"},
+    )
+    invalid = await _create_wrong_export(
+        h,
+        wrong_ids=[broken],
+        formats=["docx"],
+        key="wrong-broken-key1",
+    )
+    assert invalid.status_code == 409, invalid.text
+    assert invalid.json()["code"] == "WORKBOOK_SOURCE_INVALID"
+    assert invalid.json()["message"] == "当前错题内容不支持导出"
+    async with h.sessions() as session:
+        assert list(await session.scalars(select(WorkbookRecord))) == []
+
+    created = await _create_wrong_export(
+        h,
+        wrong_ids=[wrong_id],
+        formats=["docx"],
+        key="wrong-meta-key-01",
+    )
+    assert created.status_code == 202, created.text
+    workbook_id = UUID(created.json()["workbook_id"])
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{workbook_id}", headers=h.student_auth
+        )
+    ).json()
+    assert detail["subject_name"] == "Python 程序设计"
+    assert detail["item_count"] == 1
+    async with h.sessions() as session:
+        record = await session.get(WorkbookRecord, workbook_id)
+        assert record is not None
+        assert record.subject_id == h.scope.subject
+
+
+@pytest.mark.asyncio
+async def test_export_defaults_to_pdf_only(export_api: ExportHarness) -> None:
+    h = export_api
+    paper_id = await _publish_paper(h, list(h.scope.questions[:5]))
+    created = await _create_export(h, preset_paper_id=paper_id, key="default-pdf-key-001")
+    assert created.status_code == 202, created.text
+    detail = (
+        await h.client.get(
+            f"/api/v1/workbooks/{created.json()['workbook_id']}",
+            headers=h.student_auth,
+        )
+    ).json()
+    assert detail["formats"] == ["pdf"]
+    assert detail["progress"] == {"done": 0, "total": 2}

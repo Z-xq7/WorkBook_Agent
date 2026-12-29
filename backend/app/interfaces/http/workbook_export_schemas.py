@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.application.export_ports import (
     WorkbookExportCreatedView,
@@ -16,14 +16,14 @@ from app.application.export_ports import (
 )
 from app.interfaces.http.generation_schemas import StrictSchema
 
-ExportFormatLiteral = Literal["docx", "pdf"]
+ExportFormatLiteral = Literal["docx", "pdf", "markdown"]
 
 
 class ExportFormatsRequest(StrictSchema):
     formats: list[ExportFormatLiteral] = Field(
-        default=["docx", "pdf"],
+        default=["pdf"],
         min_length=1,
-        max_length=2,
+        max_length=3,
     )
 
 
@@ -31,10 +31,24 @@ class WorkbookExportCreateRequest(StrictSchema):
     source: Literal["preset_paper", "exercise"]
     source_id: UUID
     formats: list[ExportFormatLiteral] = Field(
-        default=["docx", "pdf"],
+        default=["pdf"],
         min_length=1,
-        max_length=2,
+        max_length=3,
     )
+
+
+class WrongExportCreateRequest(StrictSchema):
+    wrong_ids: list[UUID] = Field(min_length=1, max_length=200)
+    formats: list[ExportFormatLiteral] = Field(
+        default=["pdf"],
+        min_length=1,
+        max_length=3,
+    )
+
+    @field_validator("wrong_ids")
+    @classmethod
+    def unique_wrong_ids(cls, values: list[UUID]) -> list[UUID]:
+        return list(dict.fromkeys(values))
 
 
 class WorkbookExportCreatedResponse(BaseModel):
@@ -66,7 +80,7 @@ class WorkbookExportItemResponse(BaseModel):
     id: UUID
     task_id: UUID
     source: str
-    source_id: UUID
+    source_id: UUID | None
     title: str
     subject_name: str
     item_count: int

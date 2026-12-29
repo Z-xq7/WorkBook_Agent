@@ -21,6 +21,7 @@ from app.application.export_ports import (
     WorkbookNotFound,
     WorkbookSourceInvalid,
     WorkbookStateInvalid,
+    WrongQuestionNotFound,
 )
 from app.application.generation_ports import (
     GenerationActiveScopeExists,
@@ -513,6 +514,12 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: ExportFailed
     ) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(WrongQuestionNotFound)
+    async def handle_wrong_question_not_found(
+        request: Request, error: WrongQuestionNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(GenerationTaskNotFound)
     async def handle_generation_task_not_found(
