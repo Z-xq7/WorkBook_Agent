@@ -38,14 +38,17 @@ const hasActive = computed(() =>
 const sourceLabels: Record<string, string> = {
   preset_paper: "预置卷",
   exercise: "练习",
+  wrong_questions: "错题",
 };
 const formatLabels: Record<string, string> = {
   docx: "Word",
   pdf: "PDF",
+  markdown: "Markdown",
 };
 const kindLabels: Record<string, string> = {
   question: "题目卷",
   answer: "答案卷",
+  wrong: "错题集",
 };
 const statusLabels: Record<string, string> = {
   pending: "排队中",
@@ -174,7 +177,7 @@ onUnmounted(() => {
     <header class="workspace-heading">
       <p class="section-label">练习册导出</p>
       <h1 id="export-records-title">导出记录</h1>
-      <p class="workspace-lead">双卷导出异步生成，完成后在此下载题目卷与答案卷。</p>
+      <p class="workspace-lead">导出异步生成，完成后在此下载题目卷、答案卷或错题集。</p>
     </header>
 
     <p v-if="loading" class="loading-line" role="status">正在加载导出记录…</p>
@@ -195,7 +198,7 @@ onUnmounted(() => {
         v-if="items.length === 0"
         class="kb-card export-empty"
         title="还没有导出记录"
-        description="双卷导出异步生成。可在预置练习册或练习记录中发起导出，完成后会显示在这里。"
+        description="导出异步生成。可从预置练习册、练习记录发起导出，或在错题本勾选错题导出，完成后会显示在这里。"
       >
         <RouterLink class="primary-action" to="/preset-papers">去预置练习册</RouterLink>
         <RouterLink class="secondary-action" to="/history">去练习记录</RouterLink>

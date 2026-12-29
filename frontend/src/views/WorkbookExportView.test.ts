@@ -215,6 +215,62 @@ describe("导出记录页", () => {
     expect(wrapper.text()).toContain("第 2 / 2 页 · 共 25 份");
   });
 
+  it("展示错题集记录与 Markdown 下载按钮", async () => {
+    vi.mocked(exportsApi.listWorkbookExports).mockResolvedValue(
+      makePage([
+        makeItem({
+          id: "workbook-wrong",
+          source: "wrong_questions",
+          source_id: null,
+          title: "错题集",
+          subject_name: "多门课程",
+          item_count: 2,
+          formats: ["pdf", "markdown"],
+          progress: { done: 2, total: 2 },
+          files: [
+            {
+              kind: "wrong",
+              format: "markdown",
+              size_bytes: 320,
+              created_at: "2026-12-29T00:00:00Z",
+            },
+            {
+              kind: "wrong",
+              format: "pdf",
+              size_bytes: 480,
+              created_at: "2026-12-29T00:00:00Z",
+            },
+          ],
+        }),
+      ]),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    const text = wrapper.text();
+    expect(text).toContain("错题 · 多门课程");
+    expect(text).toContain("错题集");
+    expect(text).toContain("PDF + Markdown");
+    const buttons = wrapper.findAll(".export-file-actions button");
+    expect(buttons.map((button) => button.text())).toEqual([
+      "错题集 Markdown",
+      "错题集 PDF",
+    ]);
+    await buttons[0]!.trigger("click");
+    await flushPromises();
+    expect(exportsApi.downloadWorkbookExportFile).toHaveBeenCalledWith(
+      "workbook-wrong",
+      "wrong",
+      "markdown",
+    );
+  });
+
+  it("空态说明提及错题导出并保留原有引导入口", async () => {
+    vi.mocked(exportsApi.listWorkbookExports).mockResolvedValue(makePage([]));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain("错题导出");
+  });
+
   it("下载失败时在页面展示错误", async () => {
     vi.mocked(exportsApi.downloadWorkbookExportFile).mockRejectedValue(
       new ApiError(409, "EXPORT_NOT_READY", "导出任务尚未完成"),

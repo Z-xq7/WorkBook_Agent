@@ -9,6 +9,7 @@ vi.mock("./http", () => ({
 
 import {
   createWorkbookExport,
+  createWrongQuestionsExport,
   downloadWorkbookExportFile,
   exportPresetPaper,
   getWorkbookExport,
@@ -33,6 +34,25 @@ describe("workbookExports api", () => {
         source: "exercise",
         source_id: "exercise-1",
         formats: ["docx", "pdf"],
+      },
+    });
+  });
+
+  it("creates a wrong-questions export with selected ids and formats", async () => {
+    requestMock.mockResolvedValue({ workbook_id: "w2", task_id: "t2" });
+    await expect(
+      createWrongQuestionsExport(
+        ["wrong-1", "wrong-2"],
+        ["pdf", "markdown"],
+        "key-wrong-00000001",
+      ),
+    ).resolves.toEqual({ workbook_id: "w2", task_id: "t2" });
+    expect(requestMock).toHaveBeenCalledWith("/wrong-questions/export", {
+      method: "POST",
+      headers: { "Idempotency-Key": "key-wrong-00000001" },
+      body: {
+        wrong_ids: ["wrong-1", "wrong-2"],
+        formats: ["pdf", "markdown"],
       },
     });
   });

@@ -1,8 +1,8 @@
 import { apiClient, type DownloadResult } from "./http";
 
-export type ExportFormat = "docx" | "pdf";
-export type ExportKind = "question" | "answer";
-export type ExportSource = "preset_paper" | "exercise";
+export type ExportFormat = "docx" | "pdf" | "markdown";
+export type ExportKind = "question" | "answer" | "wrong";
+export type ExportSource = "preset_paper" | "exercise" | "wrong_questions";
 export type ExportStatus =
   | "pending"
   | "running"
@@ -22,7 +22,7 @@ export interface WorkbookExportItem {
   id: string;
   task_id: string;
   source: ExportSource;
-  source_id: string;
+  source_id: string | null;
   title: string;
   subject_name: string;
   item_count: number;
@@ -75,6 +75,18 @@ export async function exportPresetPaper(
       body: { formats },
     },
   );
+}
+
+export async function createWrongQuestionsExport(
+  wrongIds: string[],
+  formats: ExportFormat[],
+  idempotencyKey: string,
+): Promise<WorkbookExportCreated> {
+  return apiClient.request<WorkbookExportCreated>("/wrong-questions/export", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: { wrong_ids: wrongIds, formats },
+  });
 }
 
 export async function listWorkbookExports(
