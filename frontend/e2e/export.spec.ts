@@ -316,11 +316,14 @@ test("preset paper and submitted exercise export both volumes as Word and PDF", 
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 
-  // 预置卷详情：默认双格式导出，成功后进入导出记录页。
+  // 预置卷详情：默认仅勾选 PDF，自选三种格式后导出并进入导出记录页。
   await page.goto(`/preset-papers/${paperId}`);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-  await expect(page.locator('input[name="export_docx"]')).toBeChecked();
+  await expect(page.locator('input[name="export_docx"]')).not.toBeChecked();
   await expect(page.locator('input[name="export_pdf"]')).toBeChecked();
+  await expect(page.locator('input[name="export_markdown"]')).not.toBeChecked();
+  await page.locator('input[name="export_docx"]').check();
+  await page.locator('input[name="export_markdown"]').check();
   await page.getByRole("button", { name: "导出练习册", exact: true }).click();
   await expect(page).toHaveURL(/\/workbooks$/);
   await expect(
@@ -329,16 +332,23 @@ test("preset paper and submitted exercise export both volumes as Word and PDF", 
   await expect(page.locator(".export-card").first()).toContainText("已完成", {
     timeout: 30_000,
   });
-  await expect(page.locator(".export-file-actions button")).toHaveCount(4);
+  await expect(page.locator(".export-file-actions button")).toHaveCount(6);
   await downloadAndVerify(page, "题目卷 Word", /^题目卷_.*\.docx$/);
   await downloadAndVerify(page, "答案卷 Word", /^答案卷_.*\.docx$/);
   await downloadAndVerify(page, "题目卷 PDF", /^题目卷_.*\.pdf$/);
   await downloadAndVerify(page, "答案卷 PDF", /^答案卷_.*\.pdf$/);
+  await downloadAndVerify(page, "题目卷 Markdown", /^题目卷_.*\.md$/);
+  await downloadAndVerify(page, "答案卷 Markdown", /^答案卷_.*\.md$/);
   await expectNoHorizontalOverflow(page, "导出记录页");
 
-  // 练习结果页：选择 Word 后导出，成功后进入导出记录页。
+  // 练习结果页：默认仅 PDF，改为 Word 与 Markdown 后导出。
   await page.goto(`/exercises/${exerciseId}/result`);
   await expect(page.getByRole("heading", { name: "作答结果", exact: true })).toBeVisible();
+  await expect(page.locator('input[name="result_export_pdf"]')).toBeChecked();
+  await expect(page.locator('input[name="result_export_docx"]')).not.toBeChecked();
+  await expect(page.locator('input[name="result_export_markdown"]')).not.toBeChecked();
+  await page.locator('input[name="result_export_docx"]').check();
+  await page.locator('input[name="result_export_markdown"]').check();
   await page.locator('input[name="result_export_pdf"]').uncheck();
   await page.getByRole("button", { name: "导出练习册", exact: true }).click();
   await expect(page).toHaveURL(/\/workbooks$/);
@@ -347,9 +357,11 @@ test("preset paper and submitted exercise export both volumes as Word and PDF", 
   });
   await expect(
     page.locator(".export-card").first().locator(".export-file-actions button"),
-  ).toHaveCount(2);
+  ).toHaveCount(4);
   await downloadAndVerify(page, "题目卷 Word", /^题目卷_.*\.docx$/);
   await downloadAndVerify(page, "答案卷 Word", /^答案卷_.*\.docx$/);
+  await downloadAndVerify(page, "题目卷 Markdown", /^题目卷_.*\.md$/);
+  await downloadAndVerify(page, "答案卷 Markdown", /^答案卷_.*\.md$/);
 
   // 练习历史：仅已提交记录显示导出按钮并可创建导出记录。
   await page.getByRole("link", { name: "练习记录", exact: true }).click();
