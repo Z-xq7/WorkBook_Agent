@@ -295,7 +295,7 @@ class DeterministicLlmProvider:
                 )
                 kp_codes = [
                     code
-                    for code, name in self._kp_catalog(system_text)
+                    for code, name in self._kp_catalog(system_text, subject_code)
                     if name and name in user_text
                 ]
                 if kp_codes:
@@ -314,8 +314,12 @@ class DeterministicLlmProvider:
         return match.group(1) if match is not None else ""
 
     @staticmethod
-    def _kp_catalog(system_text: str) -> list[tuple[str, str]]:
-        return [(code, name) for code, name in _KP_PATTERN.findall(system_text)]
+    def _kp_catalog(system_text: str, subject_code: str) -> list[tuple[str, str]]:
+        marker = f"- 课程代码：{subject_code}；"
+        for line in system_text.splitlines():
+            if line.strip().startswith(marker):
+                return [(code, name) for code, name in _KP_PATTERN.findall(line)]
+        return []
 
     @staticmethod
     def _search_query(text: str) -> str:

@@ -614,6 +614,28 @@ async def test_deterministic_assistant_maps_intents_to_whitelisted_tool_calls() 
 
 
 @pytest.mark.asyncio
+async def test_deterministic_assistant_only_uses_points_of_selected_subject() -> None:
+    provider = DeterministicLlmProvider(_settings())
+    system_prompt = "\n".join(
+        [
+            "可用课程目录：",
+            "- 课程代码：python；课程名称：Python 程序设计；"
+            "考点：loops.kp（助手循环），loops.other（助手分支）",
+            "- 课程代码：other；课程名称：其他课程；考点：loop（循环）",
+        ]
+    )
+    _, calls = await _assistant_turn(
+        provider,
+        system_prompt=system_prompt,
+        user_text="生成 5 道关于助手循环的练习题",
+    )
+    args = json.loads(calls[0].arguments)
+    assert calls[0].name == "generate_exercise"
+    assert args["subject_code"] == "python"
+    assert args["knowledge_point_codes"] == ["loops.kp"]
+
+
+@pytest.mark.asyncio
 async def test_deterministic_assistant_summarizes_tool_results_and_stays_in_scope() -> None:
     provider = DeterministicLlmProvider(_settings())
     summary = await provider.chat(
