@@ -8,7 +8,6 @@ import type { DownloadResult } from "./http";
 export type Gender = "unspecified" | "male" | "female" | "other";
 export type AccountRole = "student" | "admin";
 export type DefaultDifficulty = "auto" | "basic" | "intermediate" | "advanced";
-export type ExportFormat = "docx" | "pdf";
 export type QuestionTypeCounts = Record<QuestionTypeCode, number>;
 
 export const GENDER_VALUES: Gender[] = [
@@ -23,7 +22,6 @@ export const DEFAULT_DIFFICULTY_VALUES: DefaultDifficulty[] = [
   "intermediate",
   "advanced",
 ];
-const EXPORT_FORMAT_VALUES: ExportFormat[] = ["docx", "pdf"];
 
 export interface UserProfile {
   nickname: string | null;
@@ -38,7 +36,6 @@ export interface UserPreferences {
   daily_goal: number;
   default_question_count: number;
   default_difficulty: DefaultDifficulty;
-  default_export_formats: ExportFormat[];
   reference_mastery_enabled: boolean;
   default_question_type_counts: QuestionTypeCounts | null;
   feedback_notice_enabled: boolean;
@@ -201,14 +198,6 @@ function parseTypeCounts(value: unknown): QuestionTypeCounts | null {
 
 function parsePreferences(value: unknown): UserPreferences {
   if (!isRecord(value)) throw invalid();
-  const rawFormats = value.default_export_formats;
-  if (!Array.isArray(rawFormats) || rawFormats.length === 0) throw invalid();
-  const formats: ExportFormat[] = [];
-  for (const item of rawFormats) {
-    const format = enumValue<ExportFormat>(item, EXPORT_FORMAT_VALUES);
-    if (formats.includes(format)) throw invalid();
-    formats.push(format);
-  }
   const reminderTime =
     value.daily_reminder_time === null
       ? null
@@ -232,9 +221,6 @@ function parsePreferences(value: unknown): UserPreferences {
     daily_goal: dailyGoal,
     default_question_count: defaultCount,
     default_difficulty: difficulty,
-    default_export_formats: EXPORT_FORMAT_VALUES.filter((format) =>
-      formats.includes(format),
-    ),
     reference_mastery_enabled: referenceMasteryEnabled,
     default_question_type_counts: typeCounts,
     feedback_notice_enabled: feedbackEnabled,

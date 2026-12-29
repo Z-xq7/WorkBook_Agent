@@ -36,7 +36,6 @@ const view: UserSettingsView = {
     daily_goal: 20,
     default_question_count: 10,
     default_difficulty: "intermediate",
-    default_export_formats: ["docx"],
     reference_mastery_enabled: false,
     default_question_type_counts: {
       single_choice: 6,

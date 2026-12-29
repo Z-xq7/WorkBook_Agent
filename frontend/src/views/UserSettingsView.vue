@@ -10,7 +10,6 @@ import {
 } from "@/api/generation";
 import type {
   DefaultDifficulty,
-  ExportFormat,
   Gender,
   ProfileUpdatePayload,
   QuestionTypeCounts,
@@ -97,7 +96,6 @@ const prefsForm = reactive({
   dailyGoal: "15" as string | number,
   defaultCount: "15" as string | number,
   defaultDifficulty: "auto" as DefaultDifficulty,
-  formats: ["docx", "pdf"] as ExportFormat[],
   referenceMasteryEnabled: true,
   typeCountsEnabled: false,
   typeCounts: typeCountsDefault() as TypeCountInputs,
@@ -158,7 +156,6 @@ function syncPreferences(view: UserSettingsView): void {
   prefsForm.dailyGoal = String(view.preferences.daily_goal);
   prefsForm.defaultCount = String(view.preferences.default_question_count);
   prefsForm.defaultDifficulty = view.preferences.default_difficulty;
-  prefsForm.formats = [...view.preferences.default_export_formats];
   prefsForm.referenceMasteryEnabled = view.preferences.reference_mastery_enabled;
   const counts = view.preferences.default_question_type_counts;
   prefsForm.typeCountsEnabled = counts !== null;
@@ -232,7 +229,6 @@ type LearningPreferencesPart = Pick<
   | "daily_goal"
   | "default_question_count"
   | "default_difficulty"
-  | "default_export_formats"
   | "reference_mastery_enabled"
   | "default_question_type_counts"
 >;
@@ -252,7 +248,6 @@ function buildPreferences(
     daily_goal: learningPart.daily_goal,
     default_question_count: learningPart.default_question_count,
     default_difficulty: learningPart.default_difficulty,
-    default_export_formats: learningPart.default_export_formats,
     reference_mastery_enabled: learningPart.reference_mastery_enabled,
     default_question_type_counts: learningPart.default_question_type_counts,
     feedback_notice_enabled: noticePart.feedback_notice_enabled,
@@ -268,7 +263,6 @@ function savedPreferencesPart(view: UserSettingsView): LearningPreferencesPart {
     daily_goal: preferences.daily_goal,
     default_question_count: preferences.default_question_count,
     default_difficulty: preferences.default_difficulty,
-    default_export_formats: [...preferences.default_export_formats],
     reference_mastery_enabled: preferences.reference_mastery_enabled,
     default_question_type_counts: preferences.default_question_type_counts
       ? { ...preferences.default_question_type_counts }
@@ -454,14 +448,6 @@ async function submitPassword(): Promise<void> {
   }
 }
 
-function toggleFormat(format: ExportFormat): void {
-  if (prefsForm.formats.includes(format)) {
-    prefsForm.formats = prefsForm.formats.filter((item) => item !== format);
-  } else {
-    prefsForm.formats = [...prefsForm.formats, format];
-  }
-}
-
 async function savePreferences(): Promise<void> {
   if (prefsSaving.value || noticeSaving.value) return;
   prefsError.value = "";
@@ -470,12 +456,6 @@ async function savePreferences(): Promise<void> {
   try {
     const saved = store.settings;
     if (!saved) throw new Error("个人设置尚未加载");
-    const formats = (["docx", "pdf"] as ExportFormat[]).filter((format) =>
-      prefsForm.formats.includes(format),
-    );
-    if (formats.length === 0) {
-      throw new Error("至少选择一种默认导出格式");
-    }
     const payload = buildPreferences(
       {
         daily_goal: parseRange(prefsForm.dailyGoal, "每日目标题量", 5, 50),
@@ -486,7 +466,6 @@ async function savePreferences(): Promise<void> {
           20,
         ),
         default_difficulty: prefsForm.defaultDifficulty,
-        default_export_formats: formats,
         reference_mastery_enabled: prefsForm.referenceMasteryEnabled,
         default_question_type_counts: parsedTypeCounts(),
       },
@@ -863,34 +842,6 @@ async function undoDeletion(): Promise<void> {
                 <small>预填智能出题的初始难度。</small>
               </label>
             </div>
-            <fieldset class="settings-fieldset">
-              <legend>默认导出格式</legend>
-              <p class="settings-hint">
-                练习报告与预置卷导出的初始勾选，至少选择一种。
-              </p>
-              <div class="settings-check-row">
-                <label class="settings-check" for="settings-format-docx">
-                  <input
-                    id="settings-format-docx"
-                    type="checkbox"
-                    :checked="prefsForm.formats.includes('docx')"
-                    :disabled="prefsSaving"
-                    @change="toggleFormat('docx')"
-                  />
-                  <span>Word（DOCX）</span>
-                </label>
-                <label class="settings-check" for="settings-format-pdf">
-                  <input
-                    id="settings-format-pdf"
-                    type="checkbox"
-                    :checked="prefsForm.formats.includes('pdf')"
-                    :disabled="prefsSaving"
-                    @change="toggleFormat('pdf')"
-                  />
-                  <span>PDF</span>
-                </label>
-              </div>
-            </fieldset>
             <fieldset class="settings-fieldset">
               <legend>参考评分题掌握度</legend>
               <label class="settings-check settings-check--block" for="settings-reference-mastery">

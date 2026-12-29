@@ -22,7 +22,6 @@ const DEFAULT_PREFERENCES = {
   daily_goal: 15,
   default_question_count: 15,
   default_difficulty: "auto",
-  default_export_formats: ["docx", "pdf"],
   reference_mastery_enabled: true,
   default_question_type_counts: null,
   feedback_notice_enabled: true,
@@ -167,7 +166,6 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await page.locator("#settings-daily-goal").fill("25");
     await page.locator("#settings-default-count").fill("8");
     await page.locator("#settings-default-difficulty").selectOption("basic");
-    await page.locator("#settings-format-pdf").uncheck();
     await page.locator("#settings-type-counts-enabled").check();
     await expect(page.locator("#settings-type-count-single_choice")).toHaveValue("8");
     await page.locator("#settings-type-count-short_answer").fill("2");

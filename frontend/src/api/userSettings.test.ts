@@ -28,7 +28,6 @@ function validSettings(): UserSettingsView {
       daily_goal: 15,
       default_question_count: 15,
       default_difficulty: "auto",
-      default_export_formats: ["docx", "pdf"],
       reference_mastery_enabled: true,
       default_question_type_counts: null,
       feedback_notice_enabled: true,
@@ -71,7 +70,6 @@ describe("user settings api", () => {
       ...view.preferences,
       daily_goal: 30,
       default_difficulty: "advanced" as const,
-      default_export_formats: ["pdf" as const],
       feedback_notice_enabled: false,
       daily_reminder_enabled: true,
       daily_reminder_time: "07:05",
@@ -158,15 +156,6 @@ describe("user settings api", () => {
         (raw.preferences as unknown as Record<string, unknown>).default_difficulty = "master";
       },
       (raw) => {
-        raw.preferences.default_export_formats = [];
-      },
-      (raw) => {
-        raw.preferences.default_export_formats = ["docx", "docx"];
-      },
-      (raw) => {
-        (raw.preferences as unknown as Record<string, unknown>).default_export_formats = ["pdf", "anki"];
-      },
-      (raw) => {
         raw.preferences.daily_reminder_enabled = true;
         raw.preferences.daily_reminder_time = null;
       },
@@ -231,9 +220,19 @@ describe("user settings api", () => {
     }
   });
 
-  it("parses deletion and normalizes export format order", () => {
+  it("ignores legacy default export formats in responses", () => {
     const raw = validSettings();
-    raw.preferences.default_export_formats = ["pdf", "docx"];
+    (raw.preferences as unknown as Record<string, unknown>).default_export_formats = [
+      "docx",
+      "pdf",
+    ];
+    const parsed = parseUserSettings(raw);
+    expect("default_export_formats" in parsed.preferences).toBe(false);
+    expect(parsed.preferences.daily_goal).toBe(15);
+  });
+
+  it("parses deletion and remaining preferences", () => {
+    const raw = validSettings();
     raw.preferences.reference_mastery_enabled = false;
     raw.preferences.review_due_notice_enabled = false;
     raw.preferences.default_question_type_counts = {
@@ -250,7 +249,7 @@ describe("user settings api", () => {
       scheduled_at: "2027-01-25T04:00:00+00:00",
     };
     const parsed = parseUserSettings(raw);
-    expect(parsed.preferences.default_export_formats).toEqual(["docx", "pdf"]);
+    expect("default_export_formats" in parsed.preferences).toBe(false);
     expect(parsed.preferences.reference_mastery_enabled).toBe(false);
     expect(parsed.preferences.review_due_notice_enabled).toBe(false);
     expect(parsed.preferences.default_question_type_counts).toEqual(

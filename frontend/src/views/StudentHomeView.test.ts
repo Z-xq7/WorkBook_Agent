@@ -310,7 +310,6 @@ describe("学生首页用户偏好", () => {
       },
       preferences: {
         ...DEFAULT_PREFERENCES,
-        default_export_formats: [...DEFAULT_PREFERENCES.default_export_formats],
         ...overrides.preferences,
       },
       deletion: null,

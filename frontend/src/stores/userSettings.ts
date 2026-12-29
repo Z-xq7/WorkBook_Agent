@@ -22,7 +22,6 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   daily_goal: 15,
   default_question_count: 15,
   default_difficulty: "auto",
-  default_export_formats: ["docx", "pdf"],
   reference_mastery_enabled: true,
   default_question_type_counts: null,
   feedback_notice_enabled: true,

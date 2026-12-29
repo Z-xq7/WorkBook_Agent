@@ -50,7 +50,6 @@ function makeView(overrides: Partial<UserSettingsData> = {}): UserSettingsData {
       daily_goal: 15,
       default_question_count: 15,
       default_difficulty: "auto",
-      default_export_formats: ["docx", "pdf"],
       reference_mastery_enabled: true,
       default_question_type_counts: null,
       feedback_notice_enabled: true,
@@ -320,6 +319,15 @@ describe("UserSettingsView", () => {
     wrapper.unmount();
   });
 
+  it("页面不再提供默认导出格式设置", async () => {
+    const { wrapper } = await mountSettings();
+    expect(wrapper.text()).not.toContain("默认导出格式");
+    expect(wrapper.find("#settings-format-docx").exists()).toBe(false);
+    expect(wrapper.find("#settings-format-pdf").exists()).toBe(false);
+    expect(wrapper.find("#settings-format-markdown").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("validates and saves learning preferences while preserving saved notification fields", async () => {
     const { wrapper } = await mountSettings({
       initialView: makeView({
@@ -344,13 +352,6 @@ describe("UserSettingsView", () => {
     await wrapper.find("#settings-daily-goal").setValue("30");
     await wrapper.find("#settings-default-count").setValue("10");
     await wrapper.find("#settings-default-difficulty").setValue("intermediate");
-    await wrapper.find("#settings-format-pdf").trigger("change");
-    await wrapper.find("#settings-format-docx").trigger("change");
-    await submit();
-    expect(wrapper.find("#settings-preferences [role='alert']").text()).toBe(
-      "至少选择一种默认导出格式",
-    );
-    await wrapper.find("#settings-format-docx").trigger("change");
     expect(api.updatePreferences).not.toHaveBeenCalled();
 
     const updated = makeView({
@@ -359,7 +360,6 @@ describe("UserSettingsView", () => {
         daily_goal: 30,
         default_question_count: 10,
         default_difficulty: "intermediate",
-        default_export_formats: ["docx"],
         feedback_notice_enabled: false,
         daily_reminder_enabled: true,
         daily_reminder_time: "07:30",
@@ -371,7 +371,6 @@ describe("UserSettingsView", () => {
       daily_goal: 30,
       default_question_count: 10,
       default_difficulty: "intermediate",
-      default_export_formats: ["docx"],
       reference_mastery_enabled: true,
       default_question_type_counts: null,
       feedback_notice_enabled: false,
@@ -429,7 +428,6 @@ describe("UserSettingsView", () => {
       daily_goal: 15,
       default_question_count: 15,
       default_difficulty: "auto",
-      default_export_formats: ["docx", "pdf"],
       reference_mastery_enabled: false,
       default_question_type_counts: counts,
       feedback_notice_enabled: true,
@@ -456,7 +454,6 @@ describe("UserSettingsView", () => {
       daily_goal: 15,
       default_question_count: 15,
       default_difficulty: "auto",
-      default_export_formats: ["docx", "pdf"],
       reference_mastery_enabled: false,
       default_question_type_counts: counts,
       feedback_notice_enabled: true,
@@ -522,7 +519,6 @@ describe("UserSettingsView", () => {
       daily_goal: 15,
       default_question_count: 15,
       default_difficulty: "auto",
-      default_export_formats: ["docx", "pdf"],
       reference_mastery_enabled: false,
       default_question_type_counts: null,
       feedback_notice_enabled: true,
@@ -621,7 +617,6 @@ describe("UserSettingsView", () => {
       daily_goal: 15,
       default_question_count: 15,
       default_difficulty: "auto",
-      default_export_formats: ["docx", "pdf"],
       reference_mastery_enabled: true,
       default_question_type_counts: null,
       feedback_notice_enabled: false,
