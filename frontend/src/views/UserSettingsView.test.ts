@@ -83,6 +83,7 @@ async function mountSettings(options: {
     history: createMemoryHistory(),
     routes: [
       { path: "/settings", name: "settings", component: Empty },
+      { path: "/settings/model", name: "model-settings", component: Empty },
       { path: "/login", name: "login", component: Empty },
       { path: "/", name: "home", component: Empty },
     ],
@@ -118,6 +119,7 @@ describe("UserSettingsView", () => {
       history: createMemoryHistory(),
       routes: [
         { path: "/settings", name: "settings", component: Empty },
+        { path: "/settings/model", name: "model-settings", component: Empty },
         { path: "/login", name: "login", component: Empty },
       ],
     });
@@ -580,6 +582,29 @@ describe("UserSettingsView", () => {
     expect(wrapper.find("#settings-preferences [role='status']").text()).toBe(
       "学习偏好已保存",
     );
+    wrapper.unmount();
+  });
+
+  it("renders model settings entries and passive reminder wording", async () => {
+    const { wrapper } = await mountSettings();
+    const navLink = wrapper.find(".settings-nav__link");
+    expect(navLink.exists()).toBe(true);
+    expect(navLink.text()).toContain("模型设置");
+    expect(navLink.attributes("href")).toBe("/settings/model");
+
+    const preferences = wrapper.find("#settings-preferences");
+    expect(preferences.text()).toContain("模型设置");
+    expect(preferences.text()).toContain("API Key 只写不回显");
+    const entry = preferences
+      .findAll("a")
+      .find((link) => link.text().includes("前往模型设置"));
+    expect(entry).toBeTruthy();
+    expect(entry!.attributes("href")).toBe("/settings/model");
+
+    const notifications = wrapper.find("#settings-notifications");
+    expect(notifications.text()).toContain("打开首页时在页面顶部显示站内提醒");
+    expect(notifications.text()).toContain("不发送浏览器推送、短信或邮件");
+    expect(notifications.text()).toContain("打开首页会在顶部横幅提示");
     wrapper.unmount();
   });
 

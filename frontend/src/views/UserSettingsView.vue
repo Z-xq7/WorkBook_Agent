@@ -601,6 +601,9 @@ async function undoDeletion(): Promise<void> {
         >
           {{ item.label }}
         </button>
+        <RouterLink class="settings-nav__link" to="/settings/model">
+          模型设置 →
+        </RouterLink>
       </nav>
 
       <div class="settings-sections">
@@ -918,6 +921,15 @@ async function undoDeletion(): Promise<void> {
               </button>
             </div>
           </form>
+          <div class="settings-subsection settings-model-entry">
+            <h3>模型设置</h3>
+            <p class="settings-hint">
+              配置题目生成与 AI 助手使用的自定义模型；API Key 只写不回显。
+            </p>
+            <RouterLink class="secondary-action" to="/settings/model">
+              前往模型设置
+            </RouterLink>
+          </div>
         </article>
 
         <article id="settings-notifications" class="settings-card">
@@ -947,7 +959,7 @@ async function undoDeletion(): Promise<void> {
               />
               <span>
                 <strong>今日有错题到期时在首页提醒</strong>
-                <small>开启后，今日有到期待复习的错题时，首页顶部优先展示错题复习提醒；到达每日提醒时间时也优先引导复习错题。</small>
+                <small>开启后，今日有到期待复习的错题时，打开首页会在顶部横幅提示；到达每日提醒时间时也优先提示复习错题。</small>
               </span>
             </label>
             <label class="settings-check settings-check--block" for="settings-reminder-enabled">
@@ -959,7 +971,7 @@ async function undoDeletion(): Promise<void> {
               />
               <span>
                 <strong>开启每日练习提醒</strong>
-                <small>到达设定时间后，首页显示站内练习提醒。</small>
+                <small>到达设定时间后，打开首页时在页面顶部显示站内提醒；不发送浏览器推送、短信或邮件。</small>
               </span>
             </label>
             <label class="settings-field settings-field--narrow" for="settings-reminder-time">

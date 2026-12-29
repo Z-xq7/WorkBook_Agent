@@ -4160,6 +4160,18 @@ body { background:
 .settings-nav__item--active { background: var(--v3-grad);
   color: #fff;
   box-shadow: 0 10px 20px -14px rgba(95, 107, 250, 0.75); }
+.settings-nav__link { display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: #5b63e8;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.16s ease, color 0.16s ease; }
+.settings-nav__link:hover { background: rgba(95, 107, 250, 0.07);
+  color: #3b44c9; }
 .settings-sections { display: flex;
   flex-direction: column;
   gap: 16px;
@@ -4398,6 +4410,9 @@ body { background:
   .settings-nav__item { flex: 0 0 auto;
     height: 34px;
     padding: 0 12px;
+    white-space: nowrap; }
+  .settings-nav__link { flex: 0 0 auto;
+    height: 34px;
     white-space: nowrap; }
 }
 @media (max-width: 760px) {

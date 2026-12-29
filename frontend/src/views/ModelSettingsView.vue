@@ -226,6 +226,7 @@ onMounted(() => {
         </p>
       </div>
       <div class="title-actions">
+        <RouterLink class="secondary-action" to="/settings">← 返回个人设置</RouterLink>
         <RouterLink class="secondary-action" to="/assistant">返回 AI 助手</RouterLink>
         <RouterLink class="primary-link" to="/generate">前往智能出题</RouterLink>
       </div>

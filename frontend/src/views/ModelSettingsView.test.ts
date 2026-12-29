@@ -97,6 +97,9 @@ describe("ModelSettingsView", () => {
     expect(wrapper.findAll(".model-settings-card")).toHaveLength(2);
     expect(wrapper.find("a[data-to='/assistant']").exists()).toBe(true);
     expect(wrapper.find("a[data-to='/generate']").exists()).toBe(true);
+    const back = wrapper.find("a[data-to='/settings']");
+    expect(back.exists()).toBe(true);
+    expect(back.text()).toContain("返回个人设置");
 
     const baseInput = wrapper.find("#model-base-generation");
     expect((baseInput.element as HTMLInputElement).value).toBe("");
