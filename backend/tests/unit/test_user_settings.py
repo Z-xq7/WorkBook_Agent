@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.domain.user_settings import (
-    ExportFormat,
+    PREFERENCE_FIELDS,
     Gender,
     InvalidPreferenceField,
     InvalidProfileField,
@@ -28,7 +28,6 @@ def test_default_preferences_are_stable() -> None:
         "daily_goal": 15,
         "default_question_count": 15,
         "default_difficulty": "auto",
-        "default_export_formats": ["docx", "pdf"],
         "reference_mastery_enabled": True,
         "default_question_type_counts": None,
         "feedback_notice_enabled": True,
@@ -135,7 +134,7 @@ def test_new_password_length_bounds() -> None:
         assert caught.value.code == "INVALID_PASSWORD"
 
 
-def test_preferences_validate_normalizes_formats_and_time() -> None:
+def test_preferences_validate_normalizes_time() -> None:
     type_counts = {
         "single_choice": 6,
         "multiple_choice": 3,
@@ -150,7 +149,6 @@ def test_preferences_validate_normalizes_formats_and_time() -> None:
             "daily_goal": 5,
             "default_question_count": 20,
             "default_difficulty": "advanced",
-            "default_export_formats": ["pdf", "docx"],
             "reference_mastery_enabled": False,
             "default_question_type_counts": type_counts,
             "feedback_notice_enabled": False,
@@ -162,7 +160,6 @@ def test_preferences_validate_normalizes_formats_and_time() -> None:
     assert preferences.daily_goal == 5
     assert preferences.default_question_count == 20
     assert preferences.default_difficulty == "advanced"
-    assert preferences.default_export_formats == (ExportFormat.DOCX, ExportFormat.PDF)
     assert preferences.reference_mastery_enabled is False
     assert preferences.default_question_type_counts == type_counts
     assert preferences.feedback_notice_enabled is False
@@ -181,6 +178,7 @@ def test_preferences_old_payload_resolves_new_fields_to_defaults() -> None:
         "daily_reminder_time": "08:00",
     }
     resolved = resolve_preferences(old_payload)
+    assert "default_export_formats" not in resolved.to_dict()
     assert resolved.reference_mastery_enabled is True
     assert resolved.default_question_type_counts is None
     assert resolved.review_due_notice_enabled is True
@@ -251,10 +249,7 @@ def _preferences_payload(**overrides: object) -> dict[str, object]:
         ({"default_question_count": 4}, "default_question_count"),
         ({"default_question_count": 21}, "default_question_count"),
         ({"default_difficulty": "master"}, "default_difficulty"),
-        ({"default_export_formats": []}, "default_export_formats"),
-        ({"default_export_formats": ["docx", "docx"]}, "default_export_formats"),
-        ({"default_export_formats": ["docx", "anki"]}, "default_export_formats"),
-        ({"default_export_formats": "pdf"}, "default_export_formats"),
+        ({"default_export_formats": ["pdf"]}, "default_export_formats"),
         ({"feedback_notice_enabled": 1}, "feedback_notice_enabled"),
         ({"daily_reminder_enabled": "yes"}, "daily_reminder_enabled"),
         ({"daily_reminder_time": "7:05"}, "daily_reminder_time"),
@@ -318,6 +313,21 @@ def test_preferences_type_counts_reject_invalid_values() -> None:
             )
         assert caught.value.code == "USER_PREFERENCES_INVALID"
         assert caught.value.field == "default_question_type_counts"
+
+
+def test_preferences_fields_exclude_export_formats_and_ignore_legacy_value() -> None:
+    assert len(PREFERENCE_FIELDS) == 9
+    assert "default_export_formats" not in PREFERENCE_FIELDS
+    legacy_payload = {
+        **UserPreferences().to_dict(),
+        "default_export_formats": ["docx", "pdf"],
+    }
+    with pytest.raises(InvalidPreferenceField) as caught:
+        validate_preferences(legacy_payload)
+    assert caught.value.field == "default_export_formats"
+    resolved = resolve_preferences(legacy_payload)
+    assert resolved == UserPreferences()
+    assert "default_export_formats" not in resolved.to_dict()
 
 
 def test_deletion_deadline_is_thirty_days() -> None:

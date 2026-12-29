@@ -210,7 +210,6 @@ def _preferences_payload(**overrides: object) -> dict[str, object]:
         "daily_goal": 15,
         "default_question_count": 15,
         "default_difficulty": "auto",
-        "default_export_formats": ["docx", "pdf"],
         "reference_mastery_enabled": True,
         "default_question_type_counts": None,
         "feedback_notice_enabled": True,
@@ -420,7 +419,6 @@ async def test_preferences_update_normalization_and_validation(
             daily_goal=5,
             default_question_count=20,
             default_difficulty="advanced",
-            default_export_formats=["pdf", "docx"],
             reference_mastery_enabled=False,
             default_question_type_counts=_type_counts(),
             feedback_notice_enabled=False,
@@ -434,7 +432,6 @@ async def test_preferences_update_normalization_and_validation(
         daily_goal=5,
         default_question_count=20,
         default_difficulty="advanced",
-        default_export_formats=["docx", "pdf"],
         reference_mastery_enabled=False,
         default_question_type_counts=_type_counts(),
         feedback_notice_enabled=False,
@@ -449,9 +446,7 @@ async def test_preferences_update_normalization_and_validation(
         ({"default_question_count": 4}, "default_question_count"),
         ({"default_question_count": 21}, "default_question_count"),
         ({"default_difficulty": "master"}, "default_difficulty"),
-        ({"default_export_formats": []}, "default_export_formats"),
-        ({"default_export_formats": ["docx", "docx"]}, "default_export_formats"),
-        ({"default_export_formats": ["docx", "anki"]}, "default_export_formats"),
+        ({"default_export_formats": ["pdf"]}, "default_export_formats"),
         ({"reference_mastery_enabled": 1}, "reference_mastery_enabled"),
         (
             {"default_question_type_counts": _type_counts(single_choice=8, coding=5)},
@@ -495,6 +490,51 @@ async def test_preferences_update_normalization_and_validation(
     assert "preferences_updated" in await _event_types(
         settings_api, settings_api.users["s1"]
     )
+
+
+async def test_legacy_export_format_preference_is_ignored_and_cleared(
+    settings_api: SettingsHarness,
+) -> None:
+    client = settings_api.client
+    saved = await client.put(
+        "/api/v1/me/preferences",
+        headers=settings_api.auth["s1"],
+        json=_preferences_payload(),
+    )
+    assert saved.status_code == 200, saved.text
+    async with settings_api.app.state.session_factory() as session:
+        record = await session.scalar(
+            select(UserSettingsRecord).where(
+                UserSettingsRecord.user_id == settings_api.users["s1"]
+            )
+        )
+        assert record is not None
+        record.preferences = {
+            **record.preferences,
+            "default_export_formats": ["docx", "pdf"],
+        }
+        await session.commit()
+    loaded = await client.get(
+        "/api/v1/me/settings", headers=settings_api.auth["s1"]
+    )
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["preferences"] == _preferences_payload()
+    assert "default_export_formats" not in loaded.json()["preferences"]
+    updated = await client.put(
+        "/api/v1/me/preferences",
+        headers=settings_api.auth["s1"],
+        json=_preferences_payload(daily_goal=30),
+    )
+    assert updated.status_code == 200, updated.text
+    async with settings_api.app.state.session_factory() as session:
+        record = await session.scalar(
+            select(UserSettingsRecord).where(
+                UserSettingsRecord.user_id == settings_api.users["s1"]
+            )
+        )
+        assert record is not None
+        assert "default_export_formats" not in record.preferences
+        assert record.preferences["daily_goal"] == 30
 
 
 async def test_password_change_validates_revokes_all_sessions_and_allows_relogin(

@@ -21,7 +21,6 @@ class PreferencesUpdateRequest(UserSettingsStrict):
     daily_goal: int
     default_question_count: int
     default_difficulty: str
-    default_export_formats: list[str]
     reference_mastery_enabled: bool
     default_question_type_counts: dict[str, int] | None
     feedback_notice_enabled: bool

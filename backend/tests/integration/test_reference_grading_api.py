@@ -1267,7 +1267,6 @@ def _preferences_payload(**overrides: object) -> dict[str, object]:
         "daily_goal": 15,
         "default_question_count": 15,
         "default_difficulty": "auto",
-        "default_export_formats": ["docx", "pdf"],
         "reference_mastery_enabled": True,
         "default_question_type_counts": None,
         "feedback_notice_enabled": True,

@@ -19,11 +19,6 @@ class Gender(StrEnum):
     OTHER = "other"
 
 
-class ExportFormat(StrEnum):
-    DOCX = "docx"
-    PDF = "pdf"
-
-
 DEFAULT_DAILY_GOAL = 15
 DAILY_GOAL_MIN = 5
 DAILY_GOAL_MAX = 50
@@ -98,7 +93,6 @@ class UserPreferences:
     daily_goal: int = DEFAULT_DAILY_GOAL
     default_question_count: int = DEFAULT_QUESTION_COUNT
     default_difficulty: str = "auto"
-    default_export_formats: tuple[ExportFormat, ...] = (ExportFormat.DOCX, ExportFormat.PDF)
     reference_mastery_enabled: bool = True
     default_question_type_counts: dict[str, int] | None = None
     feedback_notice_enabled: bool = True
@@ -111,7 +105,6 @@ class UserPreferences:
             "daily_goal": self.daily_goal,
             "default_question_count": self.default_question_count,
             "default_difficulty": self.default_difficulty,
-            "default_export_formats": [item.value for item in self.default_export_formats],
             "reference_mastery_enabled": self.reference_mastery_enabled,
             "default_question_type_counts": (
                 dict(self.default_question_type_counts)
@@ -243,27 +236,6 @@ def _preference_bool(raw: Mapping[str, object], field: str) -> bool:
     return value
 
 
-def _preference_formats(raw: Mapping[str, object]) -> tuple[ExportFormat, ...]:
-    value = raw.get("default_export_formats")
-    if not isinstance(value, (list, tuple)):
-        raise InvalidPreferenceField("default_export_formats", "必须为导出格式列表")
-    selected: set[ExportFormat] = set()
-    for item in value:
-        if not isinstance(item, str):
-            raise InvalidPreferenceField("default_export_formats", "导出格式取值无效")
-        try:
-            selected.add(ExportFormat(item))
-        except ValueError as error:
-            raise InvalidPreferenceField(
-                "default_export_formats", "导出格式仅支持 Word 与 PDF"
-            ) from error
-    if len(selected) != len(value):
-        raise InvalidPreferenceField("default_export_formats", "导出格式不能重复")
-    if not selected:
-        raise InvalidPreferenceField("default_export_formats", "至少选择一种导出格式")
-    return tuple(item for item in ExportFormat if item in selected)
-
-
 def _preference_type_counts(raw: Mapping[str, object]) -> dict[str, int] | None:
     value = raw.get("default_question_type_counts")
     if value is None:
@@ -318,7 +290,6 @@ def validate_preferences(raw: Mapping[str, object]) -> UserPreferences:
     difficulty = raw.get("default_difficulty")
     if not isinstance(difficulty, str) or difficulty not in DIFFICULTY_VALUES:
         raise InvalidPreferenceField("default_difficulty", "默认难度取值无效")
-    formats = _preference_formats(raw)
     reference_mastery = _preference_bool(raw, "reference_mastery_enabled")
     type_counts = _preference_type_counts(raw)
     feedback_notice = _preference_bool(raw, "feedback_notice_enabled")
@@ -338,7 +309,6 @@ def validate_preferences(raw: Mapping[str, object]) -> UserPreferences:
         daily_goal=daily_goal,
         default_question_count=count,
         default_difficulty=difficulty,
-        default_export_formats=formats,
         reference_mastery_enabled=reference_mastery,
         default_question_type_counts=type_counts,
         feedback_notice_enabled=feedback_notice,
@@ -356,5 +326,8 @@ def resolve_preferences(
     """读取已落库的偏好：缺失项回落默认值后再做严格校验。"""
 
     base = defaults or UserPreferences()
-    merged: dict[str, object] = {**base.to_dict(), **raw}
+    merged: dict[str, object] = dict(base.to_dict())
+    for field in PREFERENCE_FIELDS:
+        if field in raw:
+            merged[field] = raw[field]
     return validate_preferences(merged)
