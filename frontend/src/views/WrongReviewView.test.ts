@@ -139,7 +139,7 @@ function mockWrongPage(total = 1) {
   });
 }
 
-async function mountView() {
+async function mountView(initialPath = "/wrong") {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -148,7 +148,7 @@ async function mountView() {
       { path: "/workbooks", name: "workbooks", component: { template: "<div />" } },
     ],
   });
-  await router.push("/wrong");
+  await router.push(initialPath);
   await router.isReady();
   const wrapper = mount(WrongReviewView, {
     global: { plugins: [router] },
@@ -919,5 +919,45 @@ describe("错题勾选与导出", () => {
     expect(wrapper.text()).toContain("已选 0 题");
     expect(listWrong).toHaveBeenCalledTimes(2);
     expect(exportButton(wrapper).attributes("disabled")).toBeDefined();
+  });
+  it("带 tab=today 查询参数时默认进入今日复习并同步错题本数量", async () => {
+    mockWrongPage(3);
+    vi.mocked(todayReviews).mockResolvedValue({ items: [multipleReview] });
+    const { wrapper } = await mountView("/wrong?tab=today");
+    await flushPromises();
+    expect(wrapper.get("#today-review-tab").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#wrong-tab").attributes("aria-selected")).toBe("false");
+    expect(listWrong).toHaveBeenCalled();
+    expect(wrapper.find(".wrong-review-hero__stats").text()).toContain("3");
+    expect(wrapper.find("#wrong-tab").text()).toContain("3");
+    expect(wrapper.text()).toContain(multipleReview.stem);
+    wrapper.unmount();
+  });
+
+  it("今日复习标签下错题本数量加载失败不阻塞复习且计数显示占位", async () => {
+    vi.mocked(todayReviews).mockResolvedValue({ items: [multipleReview] });
+    vi.mocked(listWrong).mockRejectedValue(new Error("down"));
+    const { wrapper } = await mountView("/wrong?tab=today");
+    await flushPromises();
+    expect(wrapper.get("#today-review-tab").attributes("aria-selected")).toBe("true");
+    const heroStats = wrapper.find(".wrong-review-hero__stats").text();
+    expect(heroStats).toContain("—");
+    expect(heroStats).not.toContain("0");
+    expect(wrapper.find("#wrong-tab").text()).toContain("—");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain(multipleReview.stem);
+    wrapper.unmount();
+  });
+
+  it("路由查询参数切换到 tab=today 时切换到今日复习", async () => {
+    vi.mocked(todayReviews).mockResolvedValue({ items: [multipleReview] });
+    const { wrapper, router } = await mountView("/wrong");
+    await flushPromises();
+    expect(wrapper.get("#wrong-tab").attributes("aria-selected")).toBe("true");
+    await router.push("/wrong?tab=today");
+    await flushPromises();
+    expect(wrapper.get("#today-review-tab").attributes("aria-selected")).toBe("true");
+    expect(wrapper.text()).toContain(multipleReview.stem);
+    wrapper.unmount();
   });
 });

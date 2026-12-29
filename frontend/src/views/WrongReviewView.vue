@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import type { AttributionResult } from "@/api/attribution";
 import type { GenerationTaskCreated } from "@/api/generation";
@@ -42,9 +42,10 @@ interface WrongFilters {
 
 const pageSize = 20;
 const router = useRouter();
-const tab = ref<Tab>("wrong");
+const route = useRoute();
+const tab = ref<Tab>(route.query.tab === "today" ? "today" : "wrong");
 const wrong = ref<WrongQuestion[]>([]);
-const wrongTotal = ref(0);
+const wrongTotal = ref<number | null>(null);
 const wrongPage = ref(1);
 const reviews = ref<ReviewItem[]>([]);
 const todayCount = ref<number | null>(null);
@@ -182,7 +183,9 @@ async function exportSelected(): Promise<void> {
   }
 }
 
-const totalPages = computed(() => Math.max(1, Math.ceil(wrongTotal.value / pageSize)));
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil((wrongTotal.value ?? 0) / pageSize)),
+);
 const hasWrongFilters = computed(() =>
   Boolean(
     filters.value.status !== "active" ||
@@ -271,11 +274,23 @@ async function load(): Promise<void> {
         error.value = "今日复习数量暂不可用，错题本仍可正常浏览";
       }
     } else {
-      const today = await todayReviews();
+      const [todayResult, listResult] = await Promise.allSettled([
+        todayReviews(),
+        listWrong(queryForPage()),
+      ]);
       if (sequence !== loadSequence) return;
-      reviews.value = today.items;
-      todayCount.value = today.items.length;
+      if (todayResult.status === "rejected") {
+        throw todayResult.reason;
+      }
+      reviews.value = todayResult.value.items;
+      todayCount.value = todayResult.value.items.length;
       reviews.value.forEach(prepareReview);
+      if (listResult.status === "fulfilled") {
+        wrong.value = listResult.value.items;
+        wrongTotal.value = listResult.value.total;
+      } else {
+        wrongTotal.value = null;
+      }
     }
   } catch (reason) {
     if (sequence === loadSequence) {
@@ -295,6 +310,16 @@ async function switchTab(next: Tab): Promise<void> {
   exportError.value = "";
   await load();
 }
+
+watch(
+  () => route.query.tab,
+  (value) => {
+    const next: Tab = value === "today" ? "today" : "wrong";
+    if (next !== tab.value) {
+      void switchTab(next);
+    }
+  },
+);
 
 async function applyFilters(): Promise<void> {
   wrongPage.value = 1;
@@ -659,7 +684,7 @@ onMounted(() => {
           <span>今日待复习</span>
         </div>
         <div>
-          <strong>{{ wrongTotal }}</strong>
+          <strong>{{ wrongTotal ?? "—" }}</strong>
           <span>错题本记录</span>
         </div>
       </div>
@@ -678,7 +703,7 @@ onMounted(() => {
         :class="{ active: tab === 'wrong' }"
         @click="switchTab('wrong')"
       >
-        错题本<span>{{ wrongTotal }}</span>
+        错题本<span>{{ wrongTotal ?? "—" }}</span>
       </button>
       <button
         id="today-review-tab"
@@ -762,7 +787,7 @@ onMounted(() => {
       </form>
 
       <p class="wrong-result-count" role="status">
-        共找到 <strong>{{ wrongTotal }}</strong> 道错题
+        共找到 <strong>{{ wrongTotal ?? "—" }}</strong> 道错题
       </p>
 
       <section
@@ -986,8 +1011,8 @@ onMounted(() => {
         </button>
       </EmptyState>
 
-      <div v-if="wrongTotal > pageSize" class="pagination" aria-label="错题分页">
-        <span>第 {{ wrongPage }} / {{ totalPages }} 页 · 共 {{ wrongTotal }} 道</span>
+      <div v-if="(wrongTotal ?? 0) > pageSize" class="pagination" aria-label="错题分页">
+        <span>第 {{ wrongPage }} / {{ totalPages }} 页 · 共 {{ wrongTotal ?? 0 }} 道</span>
         <div class="inline-actions">
           <button
             class="secondary-action"
