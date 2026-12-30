@@ -15,6 +15,7 @@ from app.application.attribution_service import (
     insufficient_attribution,
 )
 from app.application.exercise_ports import (
+    ExerciseCheckResultView,
     ExerciseDetailView,
     ExerciseHistoryItemView,
     ExerciseHistoryPage,
@@ -27,6 +28,9 @@ from app.application.exercise_ports import (
     ExerciseStateInvalid,
     ExerciseSubjectView,
     MasteryChangeView,
+    PracticeCheckCommand,
+    PracticeCheckResultView,
+    PracticeCheckUnsupported,
     ReferenceGradeView,
     ReferencePointResultView,
     SaveDraftCommand,
@@ -123,6 +127,22 @@ class SqlAlchemyExerciseStore:
                 item_count=len(records),
                 user_id=user_id,
             )
+        graded: dict[UUID, AnswerRecord] = {}
+        if exercise.status == "ongoing" and records:
+            candidates = {
+                row.exercise_item_id: row
+                for row in await self._session.scalars(
+                    select(AnswerRecord).where(
+                        AnswerRecord.exercise_item_id.in_([record.id for record in records])
+                    )
+                )
+            }
+            for record in records:
+                if QuestionType(str(record.snapshot["type"])) in REFERENCE_QUESTION_TYPES:
+                    continue
+                row = candidates.get(record.id)
+                if row is not None:
+                    graded[record.id] = row
         return ExerciseDetailView(
             id=exercise.id,
             subject=ExerciseSubjectView(
@@ -136,7 +156,10 @@ class SqlAlchemyExerciseStore:
             started_at=exercise.started_at,
             submitted_at=exercise.submitted_at,
             item_count=len(records),
-            items=tuple(_map_item(record, drafts.get(record.id)) for record in records),
+            items=tuple(
+                _map_item(record, drafts.get(record.id), graded.get(record.id))
+                for record in records
+            ),
             workbook=workbook,
             mode=ExerciseMode(exercise.mode),
         )
@@ -383,6 +406,14 @@ class SqlAlchemyExerciseStore:
             }
             now = datetime.now(UTC)
             correct = 0
+            existing_records = {
+                row.exercise_item_id: row
+                for row in await self._session.scalars(
+                    select(AnswerRecord).where(
+                        AnswerRecord.exercise_item_id.in_([item.id for item in items])
+                    )
+                )
+            }
             reference_preferences = await load_user_preferences(
                 self._session,
                 command.user_id,
@@ -394,6 +425,11 @@ class SqlAlchemyExerciseStore:
             )
             wrong_review_store = WrongReviewStore(self._session)
             for item in items:
+                existing = existing_records.get(item.id)
+                if existing is not None:
+                    # 练习模式下已单题判定的条目直接结算，不重复判分与计分。
+                    correct += int(existing.is_correct)
+                    continue
                 command_item = submitted.get(item.id)
                 draft = drafts.get(item.id)
                 answer = (
@@ -607,6 +643,17 @@ class SqlAlchemyExerciseStore:
                 raise ExerciseStateInvalid("已提交练习不能放弃")
             if await self._active_supplement_task(exercise_id, user_id) is not None:
                 raise ExerciseStateInvalid("补题任务进行中，请先取消补题后再放弃练习")
+            judged = await self._session.scalar(
+                select(AnswerRecord.id)
+                .join(
+                    ExerciseItemRecord,
+                    ExerciseItemRecord.id == AnswerRecord.exercise_item_id,
+                )
+                .where(ExerciseItemRecord.exercise_id == exercise_id)
+                .limit(1)
+            )
+            if judged is not None:
+                raise ExerciseStateInvalid("已有单题判定记录，不能放弃练习")
             if exercise.status != "abandoned":
                 exercise.status = "abandoned"
                 exercise.correct_count = None
@@ -627,6 +674,141 @@ class SqlAlchemyExerciseStore:
             exercise.mode = mode.value
             exercise.updated_at = datetime.now(UTC)
             return ExerciseMode(exercise.mode)
+
+    async def check_item(self, command: PracticeCheckCommand) -> ExerciseCheckResultView:
+        async with self._session.begin():
+            exercise = await self._owned_locked(command.exercise_id, command.user_id)
+            if exercise.status != "ongoing":
+                raise ExerciseStateInvalid("当前练习状态不能进行单题判定")
+            if ExerciseMode(exercise.mode) is not ExerciseMode.PRACTICE:
+                raise ExerciseStateInvalid("考试模式不支持单题判定")
+            if await self._active_supplement_task(exercise.id, command.user_id) is not None:
+                raise ExerciseStateInvalid(
+                    "补题任务进行中，请等待补题完成或取消补题后再提交"
+                )
+            item = await self._session.scalar(
+                select(ExerciseItemRecord).where(
+                    ExerciseItemRecord.id == command.item_id,
+                    ExerciseItemRecord.exercise_id == exercise.id,
+                )
+            )
+            if item is None:
+                raise ExerciseInvalidAnswer("练习条目不属于当前练习")
+            snapshot = item.snapshot
+            question_type = QuestionType(str(snapshot["type"]))
+            if question_type in REFERENCE_QUESTION_TYPES:
+                raise PracticeCheckUnsupported()
+            existing = await self._session.scalar(
+                select(AnswerRecord).where(AnswerRecord.exercise_item_id == item.id)
+            )
+            if existing is not None:
+                return _check_view(item, existing)
+            if command.answer.is_empty():
+                raise ExerciseInvalidAnswer("请先作答再提交本题")
+            now = datetime.now(UTC)
+            record = await self._apply_objective_answer(
+                item=item,
+                question_type=question_type,
+                user_id=command.user_id,
+                answer=command.answer,
+                duration=command.duration_ms,
+                now=now,
+                mastery_store=SqlAlchemyMasteryStore(self._session),
+                attribution_service=AttributionService(
+                    store=SqlAlchemyAttributionStore(self._session)
+                ),
+                wrong_review_store=WrongReviewStore(self._session),
+            )
+            return _check_view(item, record)
+
+    async def _apply_objective_answer(
+        self,
+        *,
+        item: ExerciseItemRecord,
+        question_type: QuestionType,
+        user_id: UUID,
+        answer: SubmittedAnswerView,
+        duration: int | None,
+        now: datetime,
+        mastery_store: SqlAlchemyMasteryStore,
+        attribution_service: AttributionService,
+        wrong_review_store: WrongReviewStore,
+    ) -> AnswerRecord:
+        snapshot = item.snapshot
+        grade = grade_question(
+            question_type,
+            {"options": snapshot.get("options", [])},
+            _snapshot_answer(snapshot),
+            SubmittedAnswer(
+                keys=answer.keys,
+                judge_value=answer.judge_value,
+                blanks=answer.blanks,
+                text=answer.text,
+            ),
+            GradingPolicy(),
+        )
+        item.answer = answer.as_dict()
+        item.duration_ms = duration
+        item.is_correct = grade.is_correct
+        answer_record = AnswerRecord(
+            id=uuid4(),
+            user_id=user_id,
+            question_id=item.question_id,
+            exercise_item_id=item.id,
+            answer=answer.as_dict(),
+            is_correct=grade.is_correct,
+            score=Decimal(str(grade.score)),
+            error_cause=None,
+            difficulty=str(snapshot["difficulty"]),
+            bloom_level=str(snapshot["bloom_level"]),
+            attribution=None,
+            is_review=False,
+            duration_ms=duration,
+            created_at=now,
+        )
+        self._session.add(answer_record)
+        await self._session.flush()
+        if not answer_record.is_correct:
+            await wrong_review_store.record_wrong_answer(
+                answer_record,
+                item,
+                beijing_today(),
+            )
+        point_ids = list(
+            await self._session.scalars(
+                select(QuestionKnowledgePointRecord.knowledge_point_id)
+                .where(QuestionKnowledgePointRecord.question_id == item.question_id)
+                .order_by(QuestionKnowledgePointRecord.knowledge_point_id)
+            )
+        )
+        if not point_ids:
+            raise ExerciseInvalidAnswer("题目缺少关联知识点，无法更新掌握度")
+        for point_id in point_ids:
+            await mastery_store.apply_answer(
+                answer_record,
+                point_id,
+                question_type,
+                Difficulty(str(snapshot["difficulty"])),
+            )
+        primary_point_id = await self._session.scalar(
+            select(QuestionKnowledgePointRecord.knowledge_point_id).where(
+                QuestionKnowledgePointRecord.question_id == item.question_id,
+                QuestionKnowledgePointRecord.is_primary.is_(True),
+            )
+        )
+        if primary_point_id is None:
+            answer_record.attribution = insufficient_attribution(
+                current_kp_id=UUID(int=0),
+                bloom_level=answer_record.bloom_level,
+                computed_at=now,
+            )
+        else:
+            answer_record.attribution = await attribution_service.diagnose(
+                user_id=user_id,
+                current_kp_id=primary_point_id,
+                bloom_level=answer_record.bloom_level,
+            )
+        return answer_record
 
     async def result(self, exercise_id: UUID, user_id: UUID) -> ExerciseResultView:
         exercise = await self._session.scalar(
@@ -816,6 +998,7 @@ class SqlAlchemyExerciseStore:
 def _map_item(
     record: ExerciseItemRecord,
     draft: AnswerDraftRecord | None = None,
+    graded: AnswerRecord | None = None,
 ) -> ExerciseItemView:
     snapshot = record.snapshot
     raw_options = snapshot.get("options")
@@ -843,17 +1026,26 @@ def _map_item(
         disclaimer=(
             disclaimer if isinstance(disclaimer, str) and disclaimer else "AI 生成，仅供练习参考"
         ),
-        draft_answer=_answer_from_dict(draft.answer) if draft is not None else None,
+        draft_answer=(
+            _answer_from_dict(graded.answer)
+            if graded is not None
+            else _answer_from_dict(draft.answer)
+            if draft is not None
+            else None
+        ),
         marked_for_review=draft.marked_for_review if draft is not None else False,
         draft_updated_at=draft.updated_at if draft is not None else None,
-        is_correct=record.is_correct,
+        is_correct=graded.is_correct if graded is not None else record.is_correct,
         duration_ms=(
-            draft.duration_ms
+            graded.duration_ms
+            if graded is not None
+            else draft.duration_ms
             if draft is not None and draft.duration_ms is not None
             else record.duration_ms
         ),
         blank_count=_blank_count(snapshot),
         paper_source=paper_source,
+        check_result=_check_result(record, graded) if graded is not None else None,
     )
 
 
@@ -936,6 +1128,42 @@ def _reference_grade_view(
         reason=None,
         error=None,
         ai_notice=AI_NOTICE,
+    )
+
+
+def _check_result(
+    item: ExerciseItemRecord,
+    record: AnswerRecord,
+) -> PracticeCheckResultView:
+    snapshot = item.snapshot
+    answer = record.answer if isinstance(record.answer, dict) else {}
+    return PracticeCheckResultView(
+        is_correct=record.is_correct,
+        score=float(record.score),
+        submitted_answer=_answer_from_dict(answer),
+        correct_answer=dict(_snapshot_answer(snapshot)),
+        analysis=str(snapshot.get("analysis", "")),
+        error_cause_hint=str(snapshot.get("error_cause_hint", "")),
+        duration_ms=record.duration_ms,
+        attribution=record.attribution if isinstance(record.attribution, dict) else None,
+    )
+
+
+def _check_view(
+    item: ExerciseItemRecord,
+    record: AnswerRecord,
+) -> ExerciseCheckResultView:
+    result = _check_result(item, record)
+    return ExerciseCheckResultView(
+        item_id=item.id,
+        is_correct=result.is_correct,
+        score=result.score,
+        submitted_answer=result.submitted_answer,
+        correct_answer=result.correct_answer,
+        analysis=result.analysis,
+        error_cause_hint=result.error_cause_hint,
+        duration_ms=result.duration_ms,
+        attribution=result.attribution,
     )
 
 

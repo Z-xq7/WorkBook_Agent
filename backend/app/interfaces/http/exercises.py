@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query
 
 from app.application.exercise_ports import (
+    PracticeCheckCommand,
     SaveDraftCommand,
     SubmitAnswerCommand,
     SubmittedAnswerView,
@@ -27,6 +28,8 @@ from app.interfaces.http.exercise_schemas import (
     ExerciseModeRequest,
     ExerciseModeResponse,
     HistoryResponse,
+    PracticeCheckRequest,
+    PracticeCheckResponse,
     ReferenceRetryResponse,
     ResultResponse,
     SubmitRequest,
@@ -110,6 +113,29 @@ async def save_draft(
         )
     )
     return DraftResponse(saved_at=saved_at)
+
+
+@router.post(
+    "/{exercise_id}/items/{item_id}/check",
+    response_model=PracticeCheckResponse,
+)
+async def check_exercise_item(
+    exercise_id: UUID,
+    item_id: UUID,
+    payload: PracticeCheckRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ExerciseQueryService, Depends(get_exercise_query_service)],
+) -> PracticeCheckResponse:
+    value = await service.check_item(
+        PracticeCheckCommand(
+            exercise_id=exercise_id,
+            item_id=item_id,
+            user_id=user.id,
+            answer=_answer(payload.answer),
+            duration_ms=payload.duration_ms,
+        )
+    )
+    return PracticeCheckResponse.from_check_view(value)
 
 
 @router.post("/{exercise_id}/submit", response_model=ResultResponse)

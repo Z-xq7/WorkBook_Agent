@@ -312,3 +312,8 @@ class ExerciseQueryStore(Protocol):
         user_id: UUID,
         mode: ExerciseMode,
     ) -> ExerciseMode: ...
+
+    async def check_item(
+        self,
+        command: PracticeCheckCommand,
+    ) -> ExerciseCheckResultView: ...

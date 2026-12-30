@@ -8,10 +8,12 @@ from datetime import datetime
 from uuid import UUID
 
 from app.application.exercise_ports import (
+    ExerciseCheckResultView,
     ExerciseDetailView,
     ExerciseHistoryPage,
     ExerciseQueryStore,
     ExerciseResultView,
+    PracticeCheckCommand,
     SaveDraftCommand,
     SubmitAnswerCommand,
     SubmitExerciseCommand,
@@ -93,6 +95,12 @@ class ExerciseQueryService:
         mode: ExerciseMode,
     ) -> ExerciseMode:
         return await self._store.set_mode(exercise_id, user_id, mode)
+
+    async def check_item(
+        self,
+        command: PracticeCheckCommand,
+    ) -> ExerciseCheckResultView:
+        return await self._store.check_item(command)
 
     async def result(self, exercise_id: UUID, user_id: UUID) -> ExerciseResultView:
         return await self._store.result(exercise_id, user_id)
