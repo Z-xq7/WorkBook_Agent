@@ -654,7 +654,10 @@ class AssistantService:
             cost_yuan += call_cost
             tool_calls = result.tool_calls
             if not tool_calls:
-                if not drafts:
+                text = result.text.strip()
+                if text:
+                    assistant_content = text[:4000]
+                elif not drafts:
                     drafts.append(
                         _result_draft(
                             tool_name="none",
@@ -667,12 +670,8 @@ class AssistantService:
                     assistant_content = FALLBACK_MESSAGE
                     fallback = True
                 else:
-                    text = result.text.strip()
-                    if text:
-                        assistant_content = text[:4000]
-                    else:
-                        assistant_content = FALLBACK_MESSAGE
-                        fallback = True
+                    assistant_content = FALLBACK_MESSAGE
+                    fallback = True
                 break
             if len(tool_calls) != 1:
                 drafts.append(

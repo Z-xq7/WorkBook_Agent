@@ -1530,3 +1530,50 @@ async def test_preset_papers_and_wrong_search_tools(
     summary = message_text(events)
     assert f"wrong_id={harness.scope.wrong_id}" in summary
     assert "不含标准答案" in summary
+
+
+@pytest.mark.asyncio
+async def test_assistant_replies_with_plain_text_without_tool_card(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _, _, events = await send_message(
+        harness, conversation_id, "你可以帮我做什么"
+    )
+    assert status == 200
+    assert event_of(events, "tool_call") == []
+    assert event_of(events, "confirm_card") == []
+    text = message_text(events)
+    assert "## 我可以帮你" in text
+    assert "**查询学习情况**" in text
+    assert "`pdf`" in text
+    done = one_event(events, "done")
+    assert done["fallback"] is False
+    assert done["degraded"] is False
+    assert done["turn"] == 1
+
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert detail.status_code == 200, detail.text
+    assistant_messages = [
+        message
+        for message in detail.json()["messages"]
+        if message["role"] == "assistant"
+    ]
+    assert len(assistant_messages) == 1
+    assert assistant_messages[0]["tool_calls"] == []
+    assert assistant_messages[0]["content"] == text
+
+    # 工具型问题仍走原来的工具调用链路。
+    status, _, _, events = await send_message(
+        harness, conversation_id, "查一下我的学情"
+    )
+    assert status == 200
+    tool_event = one_event(events, "tool_call")
+    assert tool_event["tool"] == "query_learning_state"
+    assert tool_event["status"] == "succeeded"

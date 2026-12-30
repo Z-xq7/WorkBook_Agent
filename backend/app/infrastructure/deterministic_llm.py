@@ -26,6 +26,23 @@ _KP_PATTERN = re.compile(r"([a-z][a-z0-9._-]*)（([^）]+)）")
 _COUNT_PATTERN = re.compile(r"(\d+)\s*道")
 
 
+_ASSISTANT_CAPABILITY_TEXT = """## 我可以帮你
+
+我可以在**课程学习范围**内直接回答问题，也能帮你查询学习数据、生成练习。
+
+- **查询学习情况**：看薄弱考点、错题、今日复习和近 7 天报告。
+- **讲解题目**：已作答的题给完整解析，未作答的题只给方向提示。
+- **梳理知识点**：按课程考点讲解概念、给学习建议。
+- **制定学习计划**：按薄弱点排 3—7 天的学习安排。
+- **生成练习与组卷**：生成练习题，或导出 `pdf` / `word` / `markdown` 练习册（操作前会先请你确认）。
+
+### 怎么开始
+
+1. 直接输入课程问题，例如「解释一下 for 循环的执行顺序」。
+2. 需要查数据或生成内容时告诉我课程或考点名称。
+3. 涉及生成、组卷等操作时，我会先弹确认卡片再执行。"""
+
+
 class DeterministicLlmProvider:
     def __init__(
         self,
@@ -240,6 +257,19 @@ class DeterministicLlmProvider:
             message.content for message in messages if message.role == "system"
         )
         lower = user_text.lower()
+        if any(
+            keyword in user_text
+            for keyword in (
+                "你能做什么",
+                "你可以帮我做什么",
+                "可以帮我做什么",
+                "能帮我做什么",
+                "你能帮我什么",
+                "有什么功能",
+                "怎么用",
+            )
+        ):
+            return _ASSISTANT_CAPABILITY_TEXT, ()
         call_id = f"fakecall-{digest[:24]}"
 
         def call(name: str, arguments: dict[str, object]) -> tuple[str, tuple[LlmToolCall, ...]]:

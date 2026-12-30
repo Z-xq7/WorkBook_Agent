@@ -408,11 +408,14 @@ def test_system_prompt_and_messages_cover_catalog_and_limits() -> None:
             }
         ],
     )
+    assert "提示词版本：assistant.system.v2" in prompt
     assert "课程代码：python" in prompt
     assert "loops.for（for 循环）" in prompt
     assert "薄弱考点：for 循环（loops.for）" in prompt
     assert f"wrong_id={wrong_id}" in prompt and f"question_id={question_id}" in prompt
     assert "不得绕过确认卡片" in prompt
+    assert "直接用简洁文本回答" in prompt
+    assert "不要输出 HTML 或脚本" in prompt
 
     empty_prompt = build_system_prompt(catalog=[], weak_points=[], recent_wrongs=[])
     assert "暂无可用课程" in empty_prompt
