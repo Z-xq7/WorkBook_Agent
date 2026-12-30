@@ -19,6 +19,7 @@ import {
 } from "@/api/assistant";
 import { ApiError } from "@/api/http";
 import { getModelSettings } from "@/api/modelSettings";
+import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import AssistantToolCard from "@/components/AssistantToolCard.vue";
 
 interface PendingStream {
@@ -684,7 +685,7 @@ onMounted(() => {
               </div>
               <div v-else class="assistant-msg assistant-msg--assistant">
                 <div class="assistant-bubble assistant-bubble--assistant">
-                  {{ message.content }}
+                  <AssistantMarkdown :content="message.content" />
                 </div>
                 <div v-if="message.tool_calls.length" class="assistant-cards">
                   <AssistantToolCard
@@ -713,7 +714,7 @@ onMounted(() => {
                   v-if="pending.assistantContent"
                   class="assistant-bubble assistant-bubble--assistant"
                 >
-                  {{ pending.assistantContent }}
+                  <AssistantMarkdown :content="pending.assistantContent" />
                 </div>
                 <div v-else class="assistant-thinking" role="status">正在思考…</div>
                 <div v-if="pending.cards.length" class="assistant-cards">

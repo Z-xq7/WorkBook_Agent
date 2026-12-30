@@ -569,4 +569,77 @@ describe("AssistantView 能力说明与学习计划入口", () => {
     ).toBe("帮我制定一周学习计划");
     expect(assistantApi.streamAssistantMessage).not.toHaveBeenCalled();
   });
+
+  it("助手消息按 Markdown 渲染，用户消息保持纯文本", async () => {
+    const conversation = makeConversation({ id: "conv-md", title: "你可以帮我做什么" });
+    const initial = makeDetail(conversation, [
+      makeMessage({ id: "u1", seq: 1, role: "user", content: "**这是用户原文**" }),
+      makeMessage({
+        id: "a1",
+        seq: 2,
+        role: "assistant",
+        content:
+          "## 我可以帮你\n\n- **查询学习情况**：看薄弱考点\n- 导出 `pdf` 练习册\n\n```python\nprint(1)\n```",
+      }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(initial);
+    const wrapper = mountView();
+    await flushPromises();
+
+    const userBubble = wrapper.find(".assistant-bubble--user");
+    expect(userBubble.text()).toBe("**这是用户原文**");
+    expect(userBubble.find("strong").exists()).toBe(false);
+
+    const assistantMd = wrapper.find(".assistant-md");
+    expect(assistantMd.exists()).toBe(true);
+    expect(assistantMd.find("h2").text()).toBe("我可以帮你");
+    expect(assistantMd.find("ul li strong").text()).toBe("查询学习情况");
+    expect(assistantMd.find("pre.md-code code").text()).toBe("print(1)");
+    expect(assistantMd.text()).not.toContain("## 我可以帮你");
+    expect(assistantMd.text()).not.toContain("**查询学习情况**");
+  });
+
+  it("流式回答同样按 Markdown 渲染", async () => {
+    const conversation = makeConversation({ id: "conv-stream", title: "新会话" });
+    const initial = makeDetail(conversation, []);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(initial);
+    let releaseStream: (() => void) | undefined;
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      async (_conversationId, _content, options) => {
+        options.onEvent({
+          type: "message_delta",
+          data: {
+            conversation_id: "conv-stream",
+            message_id: "m-live",
+            delta: "## 实时标题\n\n- **实时重点**",
+          },
+        });
+        await new Promise<void>((resolve) => {
+          releaseStream = resolve;
+        });
+      },
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.find("#assistant-input").setValue("你可以帮我做什么");
+    await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find(".assistant-md h2").text()).toBe("实时标题");
+    expect(wrapper.find(".assistant-md li strong").text()).toBe("实时重点");
+    releaseStream?.();
+    await flushPromises();
+  });
 });
