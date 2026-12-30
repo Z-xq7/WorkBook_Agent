@@ -37,6 +37,8 @@ class ReviewFilter:
     question_type: QuestionType | None = None
     model: str | None = None
     task_id: UUID | None = None
+    # 指定题目直达：提供时忽略队列状态与其余筛选，按题目 ID 精确返回。
+    question_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

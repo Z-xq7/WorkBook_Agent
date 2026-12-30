@@ -323,6 +323,9 @@ class SqlAlchemyReviewStore:
         conditions: list[ColumnElement[bool]] = [
             QuestionRecord.is_deleted.is_(False)
         ]
+        if query.filters.question_id is not None:
+            conditions.append(QuestionRecord.id == query.filters.question_id)
+            return conditions
         if query.queue is ReviewQueueKind.PENDING:
             conditions.extend(
                 [

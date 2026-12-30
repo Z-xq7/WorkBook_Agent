@@ -848,3 +848,87 @@ async def test_batch_reports_success_conflict_unavailable_and_audits_only_succes
         audits = list(await session.scalars(select(AuditLogRecord)))
         assert len(audits) == 1
         assert audits[0].target_id == review_seed.high_question_id
+
+
+@pytest.mark.asyncio
+async def test_queue_supports_single_question_direct_lookup_for_any_status(
+    review_seed: StoreSeed,
+) -> None:
+    async with review_seed.sessions() as session:
+        store = SqlAlchemyReviewStore(session)
+        active = await store.list_queue(
+            query(
+                filters=ReviewFilter(
+                    question_id=review_seed.active_question_id
+                )
+            )
+        )
+        suspended = await store.list_queue(
+            query(
+                queue=ReviewQueueKind.REVISION,
+                filters=ReviewFilter(
+                    question_id=review_seed.suspended_question_id,
+                    subject_id=review_seed.subject_id,
+                    model="no-such-model",
+                ),
+            )
+        )
+        pending = await store.list_queue(
+            query(
+                queue=ReviewQueueKind.REVISION,
+                filters=ReviewFilter(question_id=review_seed.high_question_id),
+            )
+        )
+        missing = await store.list_queue(
+            query(filters=ReviewFilter(question_id=uuid4()))
+        )
+
+    assert [item.id for item in active.items] == [
+        review_seed.active_question_id
+    ]
+    assert active.total == 1
+    assert active.counts.pending == 2
+    assert active.counts.revision == 1
+    assert [item.id for item in suspended.items] == [
+        review_seed.suspended_question_id
+    ]
+    assert suspended.total == 1
+    assert [item.id for item in pending.items] == [
+        review_seed.high_question_id
+    ]
+    assert pending.total == 1
+    assert missing.items == ()
+    assert missing.total == 0
+    assert missing.counts.pending == 2
+    assert missing.counts.revision == 1
+
+
+@pytest.mark.asyncio
+async def test_admin_api_direct_question_lookup_validates_id(
+    review_seed: StoreSeed,
+) -> None:
+    async with review_api_client(review_seed) as client:
+        found = await client.get(
+            "/api/v1/admin/review-queue",
+            params={"question_id": str(review_seed.active_question_id)},
+        )
+        missing = await client.get(
+            "/api/v1/admin/review-queue",
+            params={"question_id": str(uuid4())},
+        )
+        malformed = await client.get(
+            "/api/v1/admin/review-queue",
+            params={"question_id": "not-a-uuid"},
+        )
+
+    assert found.status_code == 200, found.text
+    body = found.json()
+    assert body["total"] == 1
+    assert [item["id"] for item in body["items"]] == [
+        str(review_seed.active_question_id)
+    ]
+    assert body["counts"] == {"pending": 2, "revision": 1}
+    assert missing.status_code == 200
+    assert missing.json()["total"] == 0
+    assert missing.json()["items"] == []
+    assert malformed.status_code == 422
