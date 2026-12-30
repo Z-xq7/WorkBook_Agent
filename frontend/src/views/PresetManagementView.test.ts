@@ -10,9 +10,11 @@ import type {
 } from "@/api/presetPapers";
 
 const pushMock = vi.hoisted(() => vi.fn());
+const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }));
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ query: routeState.query }),
 }));
 
 vi.mock("@/api/knowledge", async (importOriginal) => {
@@ -155,6 +157,7 @@ function buttonByText(
 describe("预置练习册管理", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    routeState.query = {};
     vi.mocked(listTree).mockResolvedValue({
       subjects: [
         {
@@ -498,5 +501,36 @@ describe("预置练习册管理", () => {
     expect(listAdminPresetPapers).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 2 }),
     );
+  });
+
+  it("支持从地址栏 status=maintenance 进入并按维护中筛选", async () => {
+    routeState.query = { status: "maintenance" };
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(listAdminPresetPapers).toHaveBeenCalledWith({
+      subject_id: "",
+      kind: "",
+      status: "maintenance",
+      search: "",
+      page: 1,
+      size: 20,
+    });
+    const activeTab = wrapper
+      .findAll(".preset-status-tabs [role='tab']")
+      .find((tab) => tab.attributes("aria-selected") === "true");
+    expect(activeTab?.text()).toContain("待维护");
+    wrapper.unmount();
+  });
+
+  it("地址栏 status 非法时按全部处理", async () => {
+    routeState.query = { status: "unknown" };
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(listAdminPresetPapers).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "" }),
+    );
+    wrapper.unmount();
   });
 });

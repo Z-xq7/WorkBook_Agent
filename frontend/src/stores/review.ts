@@ -45,6 +45,7 @@ export const useReviewStore = defineStore("review", {
     total: 0,
     counts: { pending: 0, revision: 0 },
     selected: [] as { id: string; version: number }[],
+    pinnedQuestionId: null as string | null,
     current: null as ReviewQuestion | null,
     feedbacks: null as AdminQuestionFeedbacks | null,
     feedbacksLoading: false,
@@ -63,6 +64,7 @@ export const useReviewStore = defineStore("review", {
       this.queue = queue;
       this.filters = emptyFilters(queue);
       this.selected = [];
+      this.pinnedQuestionId = null;
       this.current = null;
       this.feedbacks = null;
       this.feedbacksLoading = false;
@@ -86,6 +88,7 @@ export const useReviewStore = defineStore("review", {
         this.total = result.total;
         this.filters.page = result.page;
         this.counts = result.counts;
+        this.pinnedQuestionId = null;
       } catch (error) {
         if (serial === listSerial) {
           this.error = messageFrom(error, "审核队列加载失败，请稍后重试");
@@ -95,6 +98,55 @@ export const useReviewStore = defineStore("review", {
           this.loading = false;
         }
       }
+    },
+    async openQuestion(questionId: string): Promise<void> {
+      const serial = ++listSerial;
+      this.loading = true;
+      this.error = "";
+      this.selected = [];
+      this.current = null;
+      this.feedbacks = null;
+      this.feedbacksError = "";
+      this.pinnedQuestionId = null;
+      try {
+        const result = await reviewApi.listReviewQueue({
+          ...emptyFilters("pending"),
+          question_id: questionId,
+        });
+        if (serial !== listSerial) {
+          return;
+        }
+        this.items = result.items;
+        this.total = result.total;
+        this.filters.page = 1;
+        this.counts = result.counts;
+        const first = result.items[0];
+        if (!first) {
+          this.error = "未找到该题目或题目已删除";
+          return;
+        }
+        this.pinnedQuestionId = questionId;
+        this.queue = first.status === "suspended" ? "revision" : "pending";
+        this.select(first);
+      } catch (error) {
+        if (serial === listSerial) {
+          this.error = messageFrom(
+            error,
+            "指定题目加载失败，请稍后重试",
+          );
+        }
+      } finally {
+        if (serial === listSerial) {
+          this.loading = false;
+        }
+      }
+    },
+    async clearPinned(): Promise<void> {
+      this.pinnedQuestionId = null;
+      this.current = null;
+      this.feedbacks = null;
+      this.feedbacksError = "";
+      await this.load(1);
     },
     select(item: ReviewQuestion): void {
       this.current = item;
@@ -147,6 +199,13 @@ export const useReviewStore = defineStore("review", {
           result.pending_count > 0
             ? "反馈处理结果已保存"
             : "反馈处理结果已保存，该题已无待处理反馈";
+        if (this.pinnedQuestionId) {
+          const pinnedId = this.pinnedQuestionId;
+          const savedNotice = this.notice;
+          await this.openQuestion(pinnedId);
+          this.notice = savedNotice;
+          return;
+        }
         await this.load();
         const updated = this.items.find((item) => item.id === target.id);
         if (updated) {
@@ -160,6 +219,13 @@ export const useReviewStore = defineStore("review", {
       } catch (error) {
         if (error instanceof ApiError && error.code === "REVIEW_CONFLICT") {
           this.notice = "题目已被其他管理员修改，已刷新最新版本";
+          if (this.pinnedQuestionId) {
+            const pinnedId = this.pinnedQuestionId;
+            const savedNotice = this.notice;
+            await this.openQuestion(pinnedId);
+            this.notice = savedNotice;
+            return;
+          }
           await this.load();
           const updated = this.items.find((item) => item.id === target.id);
           this.current = updated ?? null;
@@ -173,6 +239,11 @@ export const useReviewStore = defineStore("review", {
           error.code === "FEEDBACK_ALREADY_RESOLVED"
         ) {
           const detail = error.message;
+          if (this.pinnedQuestionId) {
+            await this.openQuestion(this.pinnedQuestionId);
+            this.error = detail;
+            return;
+          }
           await this.load();
           const updated = this.items.find((item) => item.id === target.id);
           if (updated) {

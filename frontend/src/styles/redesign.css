@@ -5360,3 +5360,75 @@ body { background:
 .stats-top-item__link:hover { text-decoration: underline; }
 @media (max-width: 900px) {
   .stats-trend__charts { grid-template-columns: 1fr; } }
+
+
+/* ---------- 管理首页待办 ---------- */
+.admin-todo { display: grid;
+  gap: 10px; }
+.admin-todo__head { display: flex;
+  align-items: baseline;
+  gap: 10px; }
+.admin-todo__head h2 { margin: 0;
+  font-size: 15px;
+  font-weight: 680;
+  color: var(--v3-ink); }
+.admin-todo__head span { font-size: 12px;
+  color: var(--v3-ink-3); }
+.admin-todo-grid { display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px; }
+.admin-todo-card { display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid #e6e9f6;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.15s; }
+.admin-todo-card:hover { border-color: #b9c1fb;
+  transform: translateY(-1px); }
+.admin-todo-card__head { display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px; }
+.admin-todo-card__label { font-size: 12.5px;
+  font-weight: 600;
+  color: var(--v3-ink-2); }
+.admin-todo-card__clear-tag { padding: 1px 7px;
+  border-radius: 999px;
+  background: #e8f6ef;
+  color: #1c7c54;
+  font-size: 11px;
+  font-weight: 600; }
+.admin-todo-card__value { margin-top: 2px;
+  font-size: 28px;
+  font-weight: 760;
+  line-height: 1.15;
+  color: var(--v3-ink); }
+.admin-todo-card--clear .admin-todo-card__value { color: var(--v3-ink-3); }
+.admin-todo-card__meta { font-size: 11.5px;
+  color: var(--v3-ink-3); }
+.admin-todo-card__cta { margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4f46e5; }
+@media (max-width: 1100px) {
+  .admin-todo-grid { grid-template-columns: 1fr; } }
+
+
+/* ---------- 审核页指定题目定位条 ---------- */
+.review-pinned { display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #d9dffb;
+  background: #f3f5ff;
+  font-size: 12.5px;
+  color: #3f4b8a; }
+.review-pinned .secondary-action { min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px; }

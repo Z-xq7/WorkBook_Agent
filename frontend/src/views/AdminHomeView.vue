@@ -12,14 +12,18 @@ const pendingReviewCount = ref<number | null>(null);
 const revisionCount = ref<number | null>(null);
 const questionTotal = ref<number | null>(null);
 const pendingPublic = ref<number | null>(null);
+const pendingFeedbackCount = ref<number | null>(null);
 const presetTotal = ref<number | null>(null);
+const maintenanceCount = ref<number | null>(null);
 
 async function loadStats(): Promise<void> {
-  const [treeResult, reviewResult, presetResult] = await Promise.allSettled([
-    listTree(true),
-    listReviewQueue({ queue: "pending", page: 1, size: 1, sort: "quality_desc" }),
-    listAdminPresetPapers({ page: 1, size: 1 }),
-  ]);
+  const [treeResult, reviewResult, presetResult, maintenanceResult] =
+    await Promise.allSettled([
+      listTree(true),
+      listReviewQueue({ queue: "pending", page: 1, size: 1, sort: "quality_desc" }),
+      listAdminPresetPapers({ page: 1, size: 1 }),
+      listAdminPresetPapers({ page: 1, size: 1, status: "maintenance" }),
+    ]);
 
   if (treeResult.status === "fulfilled") {
     const activeSubjects = treeResult.value.subjects.filter(
@@ -44,6 +48,7 @@ async function loadStats(): Promise<void> {
     if (activeSubjects.length === 0) {
       questionTotal.value = 0;
       pendingPublic.value = 0;
+      pendingFeedbackCount.value = 0;
     } else {
       const statsResults = await Promise.allSettled(
         activeSubjects.map((subject) => getQuestionStats(subject.id)),
@@ -63,9 +68,18 @@ async function loadStats(): Promise<void> {
               : 0),
           0,
         );
+        pendingFeedbackCount.value = statsResults.reduce(
+          (total, result) =>
+            total +
+            (result.status === "fulfilled"
+              ? result.value.overview.pending_feedback
+              : 0),
+          0,
+        );
       } else {
         questionTotal.value = null;
         pendingPublic.value = null;
+        pendingFeedbackCount.value = null;
       }
     }
   }
@@ -75,6 +89,9 @@ async function loadStats(): Promise<void> {
   }
   if (presetResult.status === "fulfilled") {
     presetTotal.value = presetResult.value.total;
+  }
+  if (maintenanceResult.status === "fulfilled") {
+    maintenanceCount.value = maintenanceResult.value.total;
   }
 }
 
@@ -92,6 +109,56 @@ onMounted(() => {
       </div>
     </header>
 
+    <section class="admin-todo" aria-label="待办事项">
+      <div class="admin-todo__head">
+        <h2>待办事项</h2>
+        <span>按先后顺序处理</span>
+      </div>
+      <div class="admin-todo-grid">
+        <RouterLink
+          class="admin-todo-card"
+          :class="{ 'admin-todo-card--clear': pendingReviewCount === 0 }"
+          to="/admin/review"
+        >
+          <span class="admin-todo-card__head">
+            <span class="admin-todo-card__label">待审核题目</span>
+            <span v-if="pendingReviewCount === 0" class="admin-todo-card__clear-tag">已清空</span>
+          </span>
+          <strong class="admin-todo-card__value">{{ pendingReviewCount === null ? "—" : pendingReviewCount }}</strong>
+          <span class="admin-todo-card__meta">复核池 {{ revisionCount === null ? "—" : revisionCount }} 道</span>
+          <span class="admin-todo-card__cta">去审核 →</span>
+        </RouterLink>
+
+        <RouterLink
+          class="admin-todo-card"
+          :class="{ 'admin-todo-card--clear': pendingFeedbackCount === 0 }"
+          to="/admin/review?queue=revision"
+        >
+          <span class="admin-todo-card__head">
+            <span class="admin-todo-card__label">待处理反馈</span>
+            <span v-if="pendingFeedbackCount === 0" class="admin-todo-card__clear-tag">已清空</span>
+          </span>
+          <strong class="admin-todo-card__value">{{ pendingFeedbackCount === null ? "—" : pendingFeedbackCount }}</strong>
+          <span class="admin-todo-card__meta">有效题目上的待处理反馈</span>
+          <span class="admin-todo-card__cta">去处理 →</span>
+        </RouterLink>
+
+        <RouterLink
+          class="admin-todo-card"
+          :class="{ 'admin-todo-card--clear': maintenanceCount === 0 }"
+          to="/admin/preset-papers?status=maintenance"
+        >
+          <span class="admin-todo-card__head">
+            <span class="admin-todo-card__label">维护中预置卷</span>
+            <span v-if="maintenanceCount === 0" class="admin-todo-card__clear-tag">已清空</span>
+          </span>
+          <strong class="admin-todo-card__value">{{ maintenanceCount === null ? "—" : maintenanceCount }}</strong>
+          <span class="admin-todo-card__meta">已上架后进入维护的预置卷</span>
+          <span class="admin-todo-card__cta">去查看 →</span>
+        </RouterLink>
+      </div>
+    </section>
+
     <section class="admin-stats" aria-label="数据概览">
       <article class="admin-stat-card admin-stat-card--blue">
         <div class="admin-stat-card__top">
@@ -105,17 +172,6 @@ onMounted(() => {
       </article>
 
       <article class="admin-stat-card admin-stat-card--amber">
-        <div class="admin-stat-card__top">
-          <span class="admin-stat-card__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5h7v2.6h-7z" /><path d="M6.5 5.7H4.5v14.3h15V5.7h-2" /><path d="m9 13 2 2 4-4" /></svg>
-          </span>
-          <span class="admin-stat-card__label">待审核题目</span>
-        </div>
-        <strong class="admin-stat-card__value">{{ pendingReviewCount === null ? "—" : pendingReviewCount }}</strong>
-        <p class="admin-stat-card__meta">道待公共化 · 复核池 {{ revisionCount ?? "—" }} 道</p>
-      </article>
-
-      <article class="admin-stat-card admin-stat-card--violet">
         <div class="admin-stat-card__top">
           <span class="admin-stat-card__icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.2A2.2 2.2 0 0 1 7.2 3H19v18H7.2A2.2 2.2 0 0 1 5 18.8z" /><path d="M5 18.8A2.2 2.2 0 0 1 7.2 16.6H19" /><path d="M9 7.2h6" /></svg>

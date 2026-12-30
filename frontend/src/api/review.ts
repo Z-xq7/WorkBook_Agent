@@ -84,6 +84,7 @@ export interface ReviewFilters {
   question_type?: string;
   model?: string;
   task_id?: string;
+  question_id?: string;
   page: number;
   size: number;
   sort: ReviewSort;

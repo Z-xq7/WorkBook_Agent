@@ -9,6 +9,12 @@ import * as reviewApi from "@/api/review";
 import ReviewView from "./ReviewView.vue";
 import { reviewQuestion } from "@/components/review/reviewFixture";
 
+const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }));
+
+vi.mock("vue-router", () => ({
+  useRoute: () => ({ query: routeState.query }),
+}));
+
 vi.mock("@/api/knowledge", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/api/knowledge")>();
   return { ...original, listTree: vi.fn() };
@@ -60,6 +66,7 @@ describe("题目审核页反馈处理联动", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.resetAllMocks();
+    routeState.query = {};
     vi.mocked(knowledgeApi.listTree).mockResolvedValue({
       subjects: [
         {
@@ -243,6 +250,132 @@ describe("题目审核页反馈处理联动", () => {
         },
       }),
     );
+    wrapper.unmount();
+  });
+});
+
+describe("题目审核页深链定位", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    routeState.query = {};
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue({
+      subjects: [],
+      relations: [],
+    } as never);
+    vi.mocked(feedbackApi.listQuestionFeedbacks).mockResolvedValue(feedbacks);
+  });
+
+  it("按 question_id 直达指定题目并显示定位条，可返回队列", async () => {
+    const targetId = "22222222-2222-4222-8222-222222222222";
+    const targetQuestion = { ...activeQuestion, id: targetId };
+    routeState.query = { question_id: targetId };
+    vi.mocked(reviewApi.listReviewQueue).mockImplementation(async (filters) => {
+      if (filters.question_id) {
+        return {
+          items: [targetQuestion],
+          total: 1,
+          page: 1,
+          size: 20,
+          counts: { pending: 2, revision: 1 },
+        };
+      }
+      return {
+        items: [reviewQuestion],
+        total: 1,
+        page: 1,
+        size: 20,
+        counts: { pending: 2, revision: 1 },
+      };
+    });
+    const wrapper = mount(ReviewView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    expect(reviewApi.listReviewQueue).toHaveBeenCalledWith(
+      expect.objectContaining({ question_id: targetId }),
+    );
+    const pinned = wrapper.get(".review-pinned");
+    expect(pinned.text()).toContain("正在查看指定题目");
+    expect(wrapper.get(".review-detail").text()).toContain(targetQuestion.stem);
+    expect(wrapper.find(".review-batch-bar").exists()).toBe(false);
+    expect(
+      wrapper.get(".review-queue-card .workspace-section-heading h2").text(),
+    ).toBe("指定题目");
+
+    await pinned.get("button").trigger("click");
+    await flushPromises();
+    const lastArgs = vi.mocked(reviewApi.listReviewQueue).mock.calls.at(-1)?.[0];
+    expect(lastArgs?.question_id).toBeUndefined();
+    expect(wrapper.find(".review-pinned").exists()).toBe(false);
+    expect(
+      wrapper.get(".review-queue-card .workspace-section-heading h2").text(),
+    ).toBe("待公共化题目");
+    wrapper.unmount();
+  });
+
+  it("未找到指定题目时提示错误且不显示定位条", async () => {
+    routeState.query = { question_id: "11111111-1111-1111-1111-111111111111" };
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+      counts: { pending: 2, revision: 1 },
+    });
+    const wrapper = mount(ReviewView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      "未找到该题目或题目已删除",
+    );
+    expect(wrapper.find(".review-pinned").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("queue=revision 直接进入复核池", async () => {
+    routeState.query = { queue: "revision" };
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue({
+      items: [activeQuestion],
+      total: 1,
+      page: 1,
+      size: 20,
+      counts: { pending: 2, revision: 1 },
+    });
+    const wrapper = mount(ReviewView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    expect(reviewApi.listReviewQueue).toHaveBeenCalledWith(
+      expect.objectContaining({ queue: "revision" }),
+    );
+    const tabs = wrapper.findAll('[role="tab"]');
+    expect(tabs[1]!.attributes("aria-selected")).toBe("true");
+    expect(wrapper.find(".review-pinned").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("非法 question_id 忽略并按普通队列加载", async () => {
+    routeState.query = { question_id: "not-a-uuid" };
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+      counts: { pending: 0, revision: 0 },
+    });
+    const wrapper = mount(ReviewView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    const firstArg = vi.mocked(reviewApi.listReviewQueue).mock.calls[0]?.[0];
+    expect(firstArg?.question_id).toBeUndefined();
+    expect(firstArg?.queue).toBe("pending");
     wrapper.unmount();
   });
 });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 
 import { listTree } from "@/api/knowledge";
 import type { KnowledgePoint, KnowledgeTree } from "@/api/knowledge";
@@ -11,7 +12,11 @@ import ReviewQueueTable from "@/components/review/ReviewQueueTable.vue";
 import { adjacentIndex, shortcutAllowed } from "@/components/review/reviewKeyboard";
 import { useReviewStore } from "@/stores/review";
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const store = useReviewStore();
+const route = useRoute();
 const tree = ref<KnowledgeTree>({ subjects: [], relations: [] });
 const treeError = ref("");
 const editing = ref(false);
@@ -220,7 +225,14 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   void loadTree();
-  void store.initialize();
+  const questionId = route.query.question_id;
+  if (typeof questionId === "string" && UUID_PATTERN.test(questionId)) {
+    void store.openQuestion(questionId);
+  } else if (route.query.queue === "revision") {
+    void store.switchQueue("revision");
+  } else {
+    void store.initialize();
+  }
   window.addEventListener("keydown", onKeydown);
 });
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
@@ -240,6 +252,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <button type="button" role="tab" :aria-selected="store.queue === 'pending'" :class="{ active: store.queue === 'pending' }" @click="changeQueue('pending')">待公共化 <span>{{ store.counts.pending }}</span></button>
       <button type="button" role="tab" :aria-selected="store.queue === 'revision'" :class="{ active: store.queue === 'revision' }" @click="changeQueue('revision')">复核池 <span>{{ store.counts.revision }}</span></button>
     </div>
+    <div v-if="store.pinnedQuestionId" class="review-pinned" role="status">
+      <span>正在查看指定题目：来自题库统计的反馈热点</span>
+      <button class="secondary-action" type="button" @click="store.clearPinned()">返回队列</button>
+    </div>
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
     <p v-if="store.notice" class="review-notice" role="status">{{ store.notice }}</p>
     <section class="kb-card review-filters-card">
@@ -256,10 +272,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <section class="review-layout">
       <div class="kb-card review-queue-card">
         <div class="workspace-section-heading">
-          <div><p class="section-label">{{ store.queue === "pending" ? "首次公共化" : "停用复核" }}</p><h2>{{ store.queue === "pending" ? "待公共化题目" : "复核池" }}</h2></div>
+          <div><p class="section-label">{{ store.pinnedQuestionId ? "指定题目" : store.queue === "pending" ? "首次公共化" : "停用复核" }}</p><h2>{{ store.pinnedQuestionId ? "指定题目" : store.queue === "pending" ? "待公共化题目" : "复核池" }}</h2></div>
           <span class="kb-count">共 {{ store.total }} 题</span>
         </div>
-        <div v-if="store.queue === 'pending'" class="review-batch-bar">
+        <div v-if="store.queue === 'pending' && !store.pinnedQuestionId" class="review-batch-bar">
           <button class="secondary-action" type="button" @click="store.selectPage()">全选当前页</button>
           <button class="quiet-button" type="button" :disabled="store.selected.length === 0" @click="store.clearSelection()">清空选择</button>
           <span>已选 {{ store.selected.length }} 题</span>

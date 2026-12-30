@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 
@@ -32,10 +32,17 @@ const STATUS_OPTIONS: { value: PresetStatus; label: string }[] = [
 ];
 
 const router = useRouter();
+const route = useRoute();
+const routeStatus = typeof route.query.status === "string" ? route.query.status : "";
+const initialStatus: PresetStatus | "" = STATUS_OPTIONS.some(
+  (option) => option.value === routeStatus,
+)
+  ? (routeStatus as PresetStatus)
+  : "";
 const tree = ref<KnowledgeTree>({ subjects: [], relations: [] });
 const subjectId = ref("");
 const kind = ref<PresetKind | "">("");
-const status = ref<PresetStatus | "">("");
+const status = ref<PresetStatus | "">(initialStatus);
 const searchInput = ref("");
 const appliedSearch = ref("");
 const page = ref(1);

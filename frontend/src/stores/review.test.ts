@@ -402,3 +402,148 @@ describe("review store 题目反馈处理", () => {
     expect(store.feedbacksLoading).toBe(false);
   });
 });
+
+describe("review store 单题直达", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(feedbackApi.listQuestionFeedbacks).mockResolvedValue(
+      feedbackPage(),
+    );
+  });
+
+  it("按题目 ID 直达已公共化题目并标记定位", async () => {
+    const active = question("question-active", 3, "active");
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue(
+      page([active], { pending: 4, revision: 2 }),
+    );
+    const store = useReviewStore();
+
+    await store.openQuestion("question-active");
+
+    expect(reviewApi.listReviewQueue).toHaveBeenCalledWith({
+      queue: "pending",
+      subject_id: "",
+      knowledge_point_id: "",
+      question_type: "",
+      model: "",
+      task_id: "",
+      question_id: "question-active",
+      page: 1,
+      size: 20,
+      sort: "quality_desc",
+    });
+    expect(store.items.map((item) => item.id)).toEqual(["question-active"]);
+    expect(store.total).toBe(1);
+    expect(store.counts).toEqual({ pending: 4, revision: 2 });
+    expect(store.pinnedQuestionId).toBe("question-active");
+    expect(store.queue).toBe("pending");
+    expect(store.current?.id).toBe("question-active");
+    expect(feedbackApi.listQuestionFeedbacks).toHaveBeenCalledWith(
+      "question-active",
+    );
+    expect(store.loading).toBe(false);
+  });
+
+  it("停用题直达时切换到复核池视图", async () => {
+    const suspended = question("question-suspended", 2, "suspended");
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue(
+      page([suspended], { pending: 1, revision: 3 }),
+    );
+    const store = useReviewStore();
+
+    await store.openQuestion("question-suspended");
+
+    expect(store.queue).toBe("revision");
+    expect(store.pinnedQuestionId).toBe("question-suspended");
+    expect(store.current?.status).toBe("suspended");
+  });
+
+  it("未命中题目时提示错误且不设置定位", async () => {
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue(
+      page([], { pending: 1, revision: 1 }),
+    );
+    const store = useReviewStore();
+
+    await store.openQuestion("question-missing");
+
+    expect(store.error).toBe("未找到该题目或题目已删除");
+    expect(store.pinnedQuestionId).toBeNull();
+    expect(store.current).toBeNull();
+    expect(store.items).toEqual([]);
+    expect(store.total).toBe(0);
+  });
+
+  it("返回队列后清空定位并加载常规队列", async () => {
+    const active = question("question-active", 3, "active");
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValueOnce(
+      page([active], { pending: 4, revision: 2 }),
+    );
+    const store = useReviewStore();
+    await store.openQuestion("question-active");
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValueOnce(
+      page([question("question-1"), question("question-2")]),
+    );
+
+    await store.clearPinned();
+
+    expect(store.pinnedQuestionId).toBeNull();
+    expect(store.current).toBeNull();
+    expect(store.items.map((item) => item.id)).toEqual([
+      "question-1",
+      "question-2",
+    ]);
+    const lastArgs = vi.mocked(reviewApi.listReviewQueue).mock.calls.at(-1)?.[0];
+    expect(lastArgs?.question_id).toBeUndefined();
+  });
+
+  it("定位状态下处理反馈后刷新同一题目并保留定位", async () => {
+    const active = question("question-active", 3, "active");
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValue(
+      page([active], { pending: 4, revision: 2 }),
+    );
+    vi.mocked(feedbackApi.resolveQuestionFeedback).mockResolvedValue({
+      id: "feedback-1",
+      question_id: "question-active",
+      status: "rejected",
+      status_label: "未采纳",
+      resolution_kind: null,
+      resolution_label: null,
+      resolution_note: null,
+      resolved_at: "2026-12-25T10:00:00Z",
+      question_version: 3,
+      question_status: "active",
+      question_visibility: "public",
+      pending_count: 0,
+    });
+    const store = useReviewStore();
+    await store.openQuestion("question-active");
+
+    await store.resolveFeedback("feedback-1", { action: "reject" });
+
+    expect(store.notice).toContain("反馈处理结果已保存");
+    expect(store.pinnedQuestionId).toBe("question-active");
+    expect(store.current?.id).toBe("question-active");
+    expect(store.error).toBe("");
+    const calls = vi.mocked(reviewApi.listReviewQueue).mock.calls;
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.at(-1)?.[0]).toMatchObject({ question_id: "question-active" });
+  });
+
+  it("常规加载会清除定位标记", async () => {
+    const active = question("question-active", 3, "active");
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValueOnce(
+      page([active], { pending: 4, revision: 2 }),
+    );
+    const store = useReviewStore();
+    await store.openQuestion("question-active");
+    expect(store.pinnedQuestionId).toBe("question-active");
+
+    vi.mocked(reviewApi.listReviewQueue).mockResolvedValueOnce(
+      page([question("question-1")]),
+    );
+    await store.load(1);
+
+    expect(store.pinnedQuestionId).toBeNull();
+  });
+});
