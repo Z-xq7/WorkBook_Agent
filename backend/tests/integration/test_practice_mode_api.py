@@ -129,7 +129,10 @@ def _snapshot(question_type: str, stem: str) -> dict[str, object]:
             {"key": "错误", "text": "判断为错误"},
         ]
     elif question_type == "short_answer":
-        base["answer"] = {"reference_points": ["break 结束循环"], "reference_answer": "break 用于结束整个循环"}
+        base["answer"] = {
+            "reference_points": ["break 结束循环"],
+            "reference_answer": "break 用于结束整个循环",
+        }
     return base
 
 
@@ -462,7 +465,7 @@ async def test_check_validation_and_scope(practice_api: PracticeHarness) -> None
     )
     assert exam.status_code == 409
     assert exam.json()["code"] == "EXERCISE_STATE_INVALID"
-    assert "考试模式不支持单题判定" == exam.json()["message"]
+    assert exam.json()["message"] == "考试模式不支持单题判定"
 
     subjective = await _check(
         harness,
