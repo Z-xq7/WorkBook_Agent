@@ -629,7 +629,9 @@ describe("错题复习参考评分题", () => {
     await wrapper.get("#today-review-tab").trigger("click");
     await flushPromises();
 
-    expect(wrapper.text()).toContain("提交后由 AI 给出参考评分，非教师评分。");
+    expect(wrapper.text()).toContain(
+      "提交后由 AI 参考评分（0—5 分，≥3 分达标），非教师评分；评分按折算权重计入掌握度，可在个人设置关闭。",
+    );
     const shortInput = wrapper.find(
       'textarea.exercise-text-answer[aria-label="简答题作答"]',
     );
@@ -671,6 +673,9 @@ describe("错题复习参考评分题", () => {
     expect(wrapper.text()).toContain("AI 参考评分 4 / 5");
     expect(wrapper.text()).toContain("AI 参考评分 2 / 5");
     expect(wrapper.text()).toContain("要点覆盖较完整。");
+    expect(wrapper.text()).toContain(
+      "评分口径：0—5 分，≥3 分视为达标；要点按语义相似度判定是否命中，仅作改进参考。",
+    );
     expect(wrapper.text()).toContain("未处理空列表。");
     expect(wrapper.text()).toContain("参考答案：");
     expect(wrapper.find(".reference-answer-text").text()).toContain(

@@ -26,6 +26,11 @@ import {
   type WrongStatus,
 } from "@/api/wrongReview";
 import { bloomLabel } from "@/utils/displayLabels";
+import {
+  REFERENCE_GRADE_HINT_CODING,
+  REFERENCE_GRADE_HINT_TEXT,
+  REFERENCE_GRADE_RULE,
+} from "@/utils/referenceGradeCopy";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -1176,8 +1181,8 @@ onMounted(() => {
           <p class="helper-copy">
             {{
               item.type === "coding"
-                ? "代码编写题不执行代码，提交后由 AI 参考评分（非教师评分）。"
-                : "提交后由 AI 给出参考评分，非教师评分。"
+                ? REFERENCE_GRADE_HINT_CODING
+                : REFERENCE_GRADE_HINT_TEXT
             }}
           </p>
         </fieldset>
@@ -1211,6 +1216,7 @@ onMounted(() => {
             class="reference-grade-detail"
           >
             <p class="reference-ai-notice">AI 参考评分，非教师评分；代码编写题不执行代码。</p>
+            <p class="reference-rule">{{ REFERENCE_GRADE_RULE }}</p>
             <p v-if="results[item.plan_id]!.reference_grade?.reason">
               <strong>评分理由：</strong>{{ results[item.plan_id]!.reference_grade?.reason }}
             </p>

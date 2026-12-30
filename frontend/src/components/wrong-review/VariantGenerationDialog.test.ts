@@ -18,6 +18,7 @@ import { createVariants } from "@/api/wrongReview";
 const wrong: WrongQuestion = {
   id: "wrong-1",
   question_id: "question-1",
+  exercise_id: "exercise-1",
   type: "single_choice",
   stem: "break 语句会做什么？",
   options: [

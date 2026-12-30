@@ -19,6 +19,7 @@ import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { formatCorrect, formatSubmitted } from "@/utils/answerFormat";
 import { bloomLabel } from "@/utils/displayLabels";
+import { REFERENCE_GRADE_RULE } from "@/utils/referenceGradeCopy";
 
 const route = useRoute();
 const router = useRouter();
@@ -573,6 +574,7 @@ onBeforeUnmount(() => {
                 class="reference-grade-detail"
               >
                 <p class="reference-ai-notice">AI 参考评分，非教师评分；代码编写题不执行代码。</p>
+                <p class="reference-rule">{{ REFERENCE_GRADE_RULE }}</p>
                 <template v-if="referenceGrade(item)?.status === 'completed'">
                   <p>
                     <strong>参考评分：</strong>

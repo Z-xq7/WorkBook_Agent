@@ -420,3 +420,69 @@ describe("练习结果页导出默认格式不受用户偏好影响", () => {
     wrapper.unmount();
   });
 });
+
+
+describe("练习结果参考评分口径", () => {
+  it("展示 0—5 分、≥3 分达标与要点命中口径说明", async () => {
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 0,
+      total: 1,
+      started_at: "2026-12-15T08:00:00Z",
+      submitted_at: "2026-12-15T08:01:00Z",
+      mastery_changes: [],
+      items: [
+        {
+          item_id: "item-short",
+          question_id: "question-short",
+          seq: 1,
+          type: "short_answer",
+          stem: "说明 break 与 continue 的区别。",
+          options: [],
+          submitted_answer: {
+            keys: [],
+            judge_value: null,
+            blanks: [],
+            text: "break 结束整个循环，continue 跳过本次循环。",
+          },
+          is_correct: false,
+          score: 0.5,
+          correct_answer: {
+            reference_points: ["break 结束整个循环"],
+            reference_answer: "break 结束整个循环。",
+          },
+          analysis: "",
+          error_cause_hint: "",
+          duration_ms: 1000,
+          attribution: null,
+          reference_grade: {
+            status: "completed",
+            score: 4,
+            max_score: 5,
+            pass_score: 3,
+            points: [{ text: "break 结束整个循环", hit: true, similarity: 0.91 }],
+            reason: "要点覆盖较完整。",
+            error: null,
+            ai_notice: "AI 参考评分，非教师评分",
+          },
+        },
+      ],
+    });
+    const wrapper = mount(ExerciseResultView, {
+      global: {
+        stubs: { RouterLink: { template: "<a><slot /></a>" } },
+      },
+    });
+    await flushPromises();
+
+    const detail = wrapper.find(".reference-grade-detail");
+    expect(detail.text()).toContain("AI 参考评分，非教师评分；代码编写题不执行代码。");
+    expect(detail.text()).toContain(
+      "评分口径：0—5 分，≥3 分视为达标；要点按语义相似度判定是否命中，仅作改进参考。",
+    );
+    expect(detail.text()).toContain("参考达标（≥3 分）");
+    expect(detail.text()).toContain("评分理由：要点覆盖较完整。");
+    wrapper.unmount();
+  });
+});
