@@ -731,3 +731,42 @@ async def test_abandon_allowed_without_check_and_mode_switch(practice_api: Pract
         answer={"keys": ["A"]},
     )
     assert check_abandoned.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_wrong_list_exercise_id_and_tutor_mode_after_check(
+    practice_api: PracticeHarness,
+) -> None:
+    harness = practice_api
+    scope = harness.scope
+    checked = await _check(
+        harness,
+        exercise_id=scope.ongoing,
+        item_id=scope.items["choice_wrong"],
+        answer={"keys": ["B"]},
+    )
+    assert checked.status_code == 200
+    assert checked.json()["is_correct"] is False
+
+    wrongs = await harness.client.get("/api/v1/wrong-questions", headers=harness.auth)
+    assert wrongs.status_code == 200
+    items = wrongs.json()["items"]
+    assert len(items) == 1
+    assert items[0]["exercise_id"] == str(scope.ongoing)
+    assert items[0]["question_id"] == str(scope.questions["choice_wrong"])
+
+    explained = await harness.client.get(
+        f"/api/v1/exercises/{scope.ongoing}/tutor",
+        headers=harness.auth,
+        params={"question_id": str(scope.questions["choice_wrong"])},
+    )
+    assert explained.status_code == 200
+    assert explained.json()["mode"] == "explain"
+
+    hinted = await harness.client.get(
+        f"/api/v1/exercises/{scope.ongoing}/tutor",
+        headers=harness.auth,
+        params={"question_id": str(scope.questions["choice_ok"])},
+    )
+    assert hinted.status_code == 200
+    assert hinted.json()["mode"] == "hint"

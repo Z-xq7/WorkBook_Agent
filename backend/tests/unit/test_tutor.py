@@ -62,6 +62,9 @@ def joined(messages: tuple[LlmMessage, ...]) -> str:
 def test_resolve_mode_uses_current_exercise_status() -> None:
     assert resolve_mode("ongoing") == "hint"
     assert resolve_mode("submitted") == "explain"
+    # 进行中的练习里已有作答记录的题进入完整讲解。
+    assert resolve_mode("ongoing", item_answered=True) == "explain"
+    assert resolve_mode("submitted", item_answered=False) == "explain"
     for status in ("preparing", "abandoned"):
         with pytest.raises(TutorNotAvailable) as error:
             resolve_mode(status)

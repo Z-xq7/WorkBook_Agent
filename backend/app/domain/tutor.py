@@ -25,9 +25,7 @@ HINT_EXHAUSTED_MESSAGE = "该题三级提示已全部解锁。"
 ASK_LOCKED_MESSAGE = "请先查看提示或完整讲解后再追问。"
 FOLLOWUP_LIMIT_MESSAGE = "该题追问已达上限。"
 LIMIT_REACHED_MESSAGE = "本次练习的提示与追问次数已用完。"
-MODEL_UNAVAILABLE_MESSAGE = (
-    "自定义模型不可用，请检查模型设置或恢复平台默认模型。"
-)
+MODEL_UNAVAILABLE_MESSAGE = "自定义模型不可用，请检查模型设置或恢复平台默认模型。"
 MODEL_FAILURE_MESSAGE = "模型服务暂时不可用，请稍后重试。"
 
 
@@ -95,13 +93,16 @@ class TutorModelUnavailable(TutorError):
     message = MODEL_UNAVAILABLE_MESSAGE
 
 
-def resolve_mode(exercise_status: str) -> str:
-    """按本次练习状态决定模式：仅进行中给提示，仅已提交可完整讲解。"""
+def resolve_mode(exercise_status: str, *, item_answered: bool = False) -> str:
+    """按本次练习状态与该题是否已有作答记录决定模式。
 
+    已提交练习或该题已有作答记录时进入完整讲解；进行中且未作答只给渐进提示。
+    """
+
+    if item_answered or exercise_status == "submitted":
+        return "explain"
     if exercise_status == "ongoing":
         return "hint"
-    if exercise_status == "submitted":
-        return "explain"
     raise TutorNotAvailable()
 
 

@@ -20,6 +20,7 @@ from app.application.tutor_ports import (
 )
 from app.domain.tutor import TutorBusy, TutorQuestionNotFound, resolve_mode
 from app.infrastructure.assistant_store import AssistantRepository
+from app.infrastructure.attempt_models import AnswerRecord
 from app.infrastructure.knowledge_models import (
     KnowledgePointRecord,
     SubjectRecord,
@@ -65,6 +66,9 @@ class TutorRepository:
             question = await session.get(QuestionRecord, question_id)
             if question is None:
                 raise TutorQuestionNotFound()
+            answered = await session.scalar(
+                select(AnswerRecord.id).where(AnswerRecord.exercise_item_id == item.id).limit(1)
+            )
             subject = await session.get(SubjectRecord, question.subject_id)
             snapshot = item.snapshot if isinstance(item.snapshot, dict) else {}
             detail, version, context_digest = await self._build_detail(
@@ -80,6 +84,7 @@ class TutorRepository:
                 question_version=version,
                 detail=detail,
                 context_digest=context_digest,
+                item_answered=answered is not None,
             )
 
     async def _build_detail(
@@ -91,20 +96,11 @@ class TutorRepository:
         snapshot: dict[str, object],
     ) -> tuple[dict[str, object], int, str]:
         raw_codes = snapshot.get("knowledge_point_codes")
-        codes = (
-            [str(code) for code in raw_codes]
-            if isinstance(raw_codes, list)
-            else []
-        )
+        codes = [str(code) for code in raw_codes] if isinstance(raw_codes, list) else []
         primary_code = str(
-            snapshot.get("primary_knowledge_point_code")
-            or (codes[0] if codes else "")
+            snapshot.get("primary_knowledge_point_code") or (codes[0] if codes else "")
         )
-        lookup_codes = (
-            list(dict.fromkeys([*codes, primary_code]))
-            if primary_code
-            else codes
-        )
+        lookup_codes = list(dict.fromkeys([*codes, primary_code])) if primary_code else codes
         point_rows = {
             row.code: row
             for row in await session.scalars(
@@ -122,11 +118,7 @@ class TutorRepository:
             else []
         )
         raw_answer = snapshot.get("answer")
-        answer = (
-            dict(raw_answer)
-            if isinstance(raw_answer, dict)
-            else dict(question.answer)
-        )
+        answer = dict(raw_answer) if isinstance(raw_answer, dict) else dict(question.answer)
         raw_version = snapshot.get("question_version", snapshot.get("version"))
         version = (
             raw_version
@@ -143,26 +135,17 @@ class TutorRepository:
             "stem": _snapshot_text(snapshot, "stem", question.stem),
             "options": options,
             "answer": answer,
-            "analysis": _snapshot_text(
-                snapshot, "analysis", question.analysis
-            ),
-            "difficulty": _snapshot_text(
-                snapshot, "difficulty", question.difficulty
-            ),
-            "bloom_level": _snapshot_text(
-                snapshot, "bloom_level", question.bloom_level
-            ),
+            "analysis": _snapshot_text(snapshot, "analysis", question.analysis),
+            "difficulty": _snapshot_text(snapshot, "difficulty", question.difficulty),
+            "bloom_level": _snapshot_text(snapshot, "bloom_level", question.bloom_level),
             "knowledge_point_codes": codes,
             "primary_knowledge_point_code": primary_code,
-            "primary_knowledge_point_id": (
-                primary_row.id if primary_row is not None else None
-            ),
+            "primary_knowledge_point_id": (primary_row.id if primary_row is not None else None),
             "primary_knowledge_point_name": (
                 primary_row.name if primary_row is not None else primary_code
             ),
             "knowledge_point_names": {
-                code: (point_rows[code].name if code in point_rows else code)
-                for code in codes
+                code: (point_rows[code].name if code in point_rows else code) for code in codes
             },
         }
         canonical = json.dumps(
@@ -194,9 +177,7 @@ class TutorRepository:
             )
         return tuple(_turn_view(row) for row in rows)
 
-    async def count_exercise_turns(
-        self, *, user_id: UUID, exercise_id: UUID
-    ) -> int:
+    async def count_exercise_turns(self, *, user_id: UUID, exercise_id: UUID) -> int:
         async with self._sessions() as session:
             count = await session.scalar(
                 select(func.count())
@@ -314,9 +295,7 @@ class TutorRepository:
             now=usage.now,
         )
 
-    async def record_embedding_usage(
-        self, usage: TutorEmbeddingUsageRecord
-    ) -> None:
+    async def record_embedding_usage(self, usage: TutorEmbeddingUsageRecord) -> None:
         await self._assistant.record_embedding_usage(
             model=usage.model,
             dimension=usage.dimension,
@@ -329,14 +308,10 @@ class TutorRepository:
         )
 
     async def monthly_official_ai_cost(self, *, month_start: datetime) -> float:
-        return await self._assistant.monthly_official_assistant_cost(
-            month_start=month_start
-        )
+        return await self._assistant.monthly_official_assistant_cost(month_start=month_start)
 
 
-def _snapshot_text(
-    snapshot: dict[str, object], key: str, fallback: str
-) -> str:
+def _snapshot_text(snapshot: dict[str, object], key: str, fallback: str) -> str:
     value = snapshot.get(key)
     if isinstance(value, str):
         return value
@@ -353,9 +328,7 @@ def _turn_view(record: QuestionTutorTurnRecord) -> TutorTurnRow:
         turn=record.turn,
         user_content=record.user_content,
         assistant_content=record.assistant_content,
-        evidence=tuple(
-            dict(item) for item in raw_evidence if isinstance(item, dict)
-        ),
+        evidence=tuple(dict(item) for item in raw_evidence if isinstance(item, dict)),
         model=record.model,
         tokens_in=record.tokens_in,
         tokens_out=record.tokens_out,

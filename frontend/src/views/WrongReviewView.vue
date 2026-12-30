@@ -29,6 +29,7 @@ import { bloomLabel } from "@/utils/displayLabels";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import QuestionTutor from "@/components/QuestionTutor.vue";
 import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
 
 type Tab = "wrong" | "today";
@@ -1001,6 +1002,13 @@ onMounted(() => {
               </div>
             </div>
           </details>
+
+          <QuestionTutor
+            v-if="item.question_available"
+            :key="`tutor-${item.id}`"
+            :exercise-id="item.exercise_id"
+            :question-id="item.question_id"
+          />
         </article>
       </div>
 
@@ -1290,6 +1298,12 @@ onMounted(() => {
               </div>
             </div>
           </section>
+
+          <QuestionTutor
+            :key="`tutor-${item.plan_id}`"
+            :exercise-id="results[item.plan_id]!.exercise_id"
+            :question-id="item.question_id"
+          />
 
           <button
             class="secondary-action"

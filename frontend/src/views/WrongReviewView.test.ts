@@ -43,6 +43,15 @@ vi.mock("@/api/workbookExports", () => ({
 
 import { createWrongQuestionsExport } from "@/api/workbookExports";
 
+vi.mock("@/api/tutor", () => ({
+  getQuestionTutor: vi.fn(),
+  requestQuestionHint: vi.fn(),
+  askQuestionTutor: vi.fn(),
+}));
+
+import { getQuestionTutor } from "@/api/tutor";
+import type { TutorState } from "@/api/tutor";
+
 const attributionFixture: AttributionResult = {
   version: 1,
   conclusion: "self_weak",
@@ -58,6 +67,7 @@ const attributionFixture: AttributionResult = {
 const wrongItem: WrongQuestion = {
   id: "wrong-1",
   question_id: "question-1",
+  exercise_id: "exercise-wrong",
   type: "single_choice",
   stem: "闭包中的自由变量在何时绑定？",
   options: [
@@ -970,6 +980,100 @@ describe("错题勾选与导出", () => {
     await flushPromises();
     expect(wrapper.get("#today-review-tab").attributes("aria-selected")).toBe("true");
     expect(wrapper.text()).toContain(multipleReview.stem);
+    wrapper.unmount();
+  });
+});
+
+
+function tutorHintState(questionId: string): TutorState {
+  return {
+    exercise_id: "exercise-wrong",
+    question_id: questionId,
+    mode: "hint",
+    mode_label: "渐进提示",
+    unlocked_level: 0,
+    max_level: 3,
+    next_hint_level: 1,
+    can_request_hint: true,
+    can_request_explain: false,
+    hints: [],
+    explain: null,
+    followups: [],
+    followup_used: 0,
+    followup_limit: 5,
+    usage: { used: 0, limit: 10, remaining: 10 },
+    can_ask: false,
+    ai_notice: "内容由 AI 生成，仅用于学习参考。",
+  };
+}
+
+describe("错题页题内提示入口", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockWrongPage();
+    vi.mocked(todayReviews).mockResolvedValue({ items: [] });
+    vi.mocked(getQuestionTutor).mockImplementation(async (_exerciseId, questionId) =>
+      tutorHintState(questionId),
+    );
+  });
+
+  it("错题卡片挂载题内提示并携带该错题所属练习", async () => {
+    const { wrapper } = await mountView();
+    await flushPromises();
+    const card = wrapper.find(".wrong-card");
+    const toggle = card.find(".question-tutor__toggle");
+    expect(toggle.exists()).toBe(true);
+    await toggle.trigger("click");
+    await flushPromises();
+
+    expect(getQuestionTutor).toHaveBeenCalledWith("exercise-wrong", "question-1");
+    expect(card.find(".question-tutor__panel").text()).toContain(
+      "未提交练习仅提供渐进提示",
+    );
+    wrapper.unmount();
+  });
+
+  it("题目已下架的错题不挂载题内提示", async () => {
+    mockWrongPage(1);
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [{ ...wrongItem, question_available: false }],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    const { wrapper } = await mountView();
+    await flushPromises();
+    expect(wrapper.find(".question-tutor").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("今日复习提交前不挂载，提交后使用结果练习标识挂载", async () => {
+    vi.mocked(todayReviews).mockResolvedValue({ items: [multipleReview] });
+    vi.mocked(finishReview).mockResolvedValue(reviewResult);
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.get("#today-review-tab").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".question-tutor").exists()).toBe(false);
+
+    const checkboxes = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]');
+    await checkboxes[0]!.setValue(true);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "提交复习")!
+      .trigger("click");
+    await flushPromises();
+
+    const result = wrapper.find(".review-result");
+    expect(result.exists()).toBe(true);
+    const toggle = result.find(".question-tutor__toggle");
+    expect(toggle.exists()).toBe(true);
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(getQuestionTutor).toHaveBeenCalledWith(
+      "exercise-review-1",
+      "question-1",
+    );
     wrapper.unmount();
   });
 });

@@ -96,7 +96,7 @@ class QuestionTutorService:
         context = await self._store.load_context(
             user_id=user_id, exercise_id=exercise_id, question_id=question_id
         )
-        mode = resolve_mode(context.exercise_status)
+        mode = resolve_mode(context.exercise_status, item_answered=context.item_answered)
         turns = await self._store.list_turns(
             user_id=user_id, exercise_id=exercise_id, question_id=question_id
         )
@@ -110,21 +110,11 @@ class QuestionTutorService:
         explain = None if explain_row is None else _explain_view(explain_row)
         followups = tuple(_followup_view(row) for row in ask_rows)
         can_request_hint = (
-            mode == "hint"
-            and unlocked_level < MAX_HINT_LEVEL
-            and usage.remaining > 0
+            mode == "hint" and unlocked_level < MAX_HINT_LEVEL and usage.remaining > 0
         )
-        can_request_explain = (
-            mode == "explain"
-            and explain is None
-            and usage.remaining > 0
-        )
+        can_request_explain = mode == "explain" and explain is None and usage.remaining > 0
         has_base = bool(hints_rows) or explain is not None
-        can_ask = (
-            has_base
-            and followup_usage.used < followup_usage.limit
-            and usage.remaining > 0
-        )
+        can_ask = has_base and followup_usage.used < followup_usage.limit and usage.remaining > 0
         return TutorStateView(
             exercise_id=exercise_id,
             question_id=question_id,
@@ -133,9 +123,7 @@ class QuestionTutorService:
             unlocked_level=unlocked_level,
             max_level=MAX_HINT_LEVEL,
             next_hint_level=(
-                unlocked_level + 1
-                if mode == "hint" and unlocked_level < MAX_HINT_LEVEL
-                else None
+                unlocked_level + 1 if mode == "hint" and unlocked_level < MAX_HINT_LEVEL else None
             ),
             can_request_hint=can_request_hint,
             can_request_explain=can_request_explain,
@@ -195,7 +183,7 @@ class QuestionTutorService:
         context = await self._store.load_context(
             user_id=user_id, exercise_id=exercise_id, question_id=question_id
         )
-        mode = resolve_mode(context.exercise_status)
+        mode = resolve_mode(context.exercise_status, item_answered=context.item_answered)
         turns = await self._store.list_turns(
             user_id=user_id, exercise_id=exercise_id, question_id=question_id
         )
@@ -248,9 +236,7 @@ class QuestionTutorService:
                 tokens_in = 0
                 tokens_out = 0
             else:
-                messages = build_tutor_explain_messages(
-                    detail=context.detail, evidence=evidence
-                )
+                messages = build_tutor_explain_messages(detail=context.detail, evidence=evidence)
                 (
                     content,
                     model_name,
@@ -307,9 +293,7 @@ class QuestionTutorService:
             )
 
         unlocked = frozenset(row.level for row in hints_rows)
-        level, reused = decide_hint_level(
-            requested_level=requested_level, unlocked_levels=unlocked
-        )
+        level, reused = decide_hint_level(requested_level=requested_level, unlocked_levels=unlocked)
         if reused:
             existing = next(row for row in hints_rows if row.level == level)
             return TutorHintResultView(
@@ -329,12 +313,8 @@ class QuestionTutorService:
         if usage.remaining <= 0:
             raise TutorLimitReached(usage.limit)
         ordered_hints = sorted(hints_rows, key=lambda row: row.level)
-        previous_hints = [
-            (row.level, row.assistant_content) for row in ordered_hints
-        ]
-        base_content = "\n".join(
-            f"L{row.level}:{row.assistant_content}" for row in ordered_hints
-        )
+        previous_hints = [(row.level, row.assistant_content) for row in ordered_hints]
+        base_content = "\n".join(f"L{row.level}:{row.assistant_content}" for row in ordered_hints)
         evidence, degraded = await self._retrieve_evidence(context.detail)
         context_hash = tutor_context_hash(
             question_id=question_id,
@@ -467,7 +447,7 @@ class QuestionTutorService:
         context = await self._store.load_context(
             user_id=user_id, exercise_id=exercise_id, question_id=question_id
         )
-        mode = resolve_mode(context.exercise_status)
+        mode = resolve_mode(context.exercise_status, item_answered=context.item_answered)
         turns = await self._store.list_turns(
             user_id=user_id, exercise_id=exercise_id, question_id=question_id
         )
@@ -484,23 +464,15 @@ class QuestionTutorService:
             raise TutorLimitReached(usage.limit)
 
         ordered_hints = sorted(hints_rows, key=lambda row: row.level)
-        hint_level = (
-            max((row.level for row in ordered_hints), default=1)
-            if mode == "hint"
-            else 1
-        )
-        history = [
-            (row.user_content or "", row.assistant_content) for row in ask_rows
-        ]
+        hint_level = max((row.level for row in ordered_hints), default=1) if mode == "hint" else 1
+        history = [(row.user_content or "", row.assistant_content) for row in ask_rows]
         if mode == "explain":
             base_content = explain_row.assistant_content if explain_row else ""
         else:
             base_content = "\n".join(
                 f"L{row.level}:{row.assistant_content}" for row in ordered_hints
             )
-        evidence, degraded = await self._retrieve_evidence(
-            context.detail, focus=content
-        )
+        evidence, degraded = await self._retrieve_evidence(context.detail, focus=content)
         context_hash = tutor_context_hash(
             question_id=question_id,
             question_version=context.question_version,
@@ -533,9 +505,7 @@ class QuestionTutorService:
                 evidence=evidence,
                 mode=mode,
                 hint_level=hint_level,
-                unlocked_hints=[
-                    (row.level, row.assistant_content) for row in ordered_hints
-                ],
+                unlocked_hints=[(row.level, row.assistant_content) for row in ordered_hints],
                 explain_content=(
                     explain_row.assistant_content if explain_row is not None else None
                 ),
@@ -591,9 +561,7 @@ class QuestionTutorService:
             cached=cached_flag,
             evidence=_evidence_views(evidence),
             usage=_usage_view(usage.used + 1, usage.limit),
-            followup=_followup_usage_view(
-                followup_usage.used + 1, followup_usage.limit
-            ),
+            followup=_followup_usage_view(followup_usage.used + 1, followup_usage.limit),
             ai_notice=AI_NOTICE,
         )
 
@@ -681,11 +649,7 @@ class QuestionTutorService:
                 if usage is not None
                 else max(1, sum(len(item.content) for item in messages) // 4)
             )
-            tokens_out = (
-                usage.output_tokens
-                if usage is not None
-                else max(1, len(result.text) // 4)
-            )
+            tokens_out = usage.output_tokens if usage is not None else max(1, len(result.text) // 4)
             cached_input = usage.cached_input_tokens if usage is not None else 0
             content = result.text.strip()
             if not content:
@@ -720,15 +684,11 @@ class QuestionTutorService:
         finally:
             await resolved.close()
 
-    async def _protection_triggered(
-        self, *, resolved: ResolvedLlm, now: datetime
-    ) -> bool:
+    async def _protection_triggered(self, *, resolved: ResolvedLlm, now: datetime) -> bool:
         threshold = self._settings.assistant_monthly_protection_yuan
         if resolved.source is not ModelSource.OFFICIAL or threshold <= 0:
             return False
-        spent = await self._store.monthly_official_ai_cost(
-            month_start=_month_start_beijing(now)
-        )
+        spent = await self._store.monthly_official_ai_cost(month_start=_month_start_beijing(now))
         return spent >= threshold
 
     async def _record_model_usage(
@@ -745,12 +705,9 @@ class QuestionTutorService:
         error_code: str | None,
         now: datetime,
     ) -> float:
-        cost = (
-            (max(0, input_tokens) / 1_000_000)
-            * resolved.input_price_yuan_per_million
-            + (max(0, output_tokens) / 1_000_000)
-            * resolved.output_price_yuan_per_million
-        )
+        cost = (max(0, input_tokens) / 1_000_000) * resolved.input_price_yuan_per_million + (
+            max(0, output_tokens) / 1_000_000
+        ) * resolved.output_price_yuan_per_million
         await self._store.record_model_usage(
             TutorUsageRecord(
                 user_id=user_id,
@@ -777,11 +734,7 @@ class QuestionTutorService:
         if not isinstance(primary_id, UUID):
             return [], True
         codes = detail.get("knowledge_point_codes")
-        code_text = (
-            " ".join(str(code) for code in codes)
-            if isinstance(codes, list)
-            else ""
-        )
+        code_text = " ".join(str(code) for code in codes) if isinstance(codes, list) else ""
         query = (
             f"{detail.get('stem', '')} "
             f"{detail.get('primary_knowledge_point_name', '')} "
@@ -818,9 +771,7 @@ class QuestionTutorService:
             False,
         )
 
-    async def _embed_and_record(
-        self, texts: list[str]
-    ) -> list[tuple[float, ...]] | None:
+    async def _embed_and_record(self, texts: list[str]) -> list[tuple[float, ...]] | None:
         provider = create_embedding_provider(self._settings)
         started = time.perf_counter()
         try:
@@ -863,9 +814,7 @@ class QuestionTutorService:
         try:
             for vector in batch.vectors:
                 vectors.append(
-                    validate_embedding_vector(
-                        list(vector), self._settings.embedding_dimension
-                    )
+                    validate_embedding_vector(list(vector), self._settings.embedding_dimension)
                 )
         except ValueError:
             await self._store.record_embedding_usage(
@@ -911,38 +860,28 @@ class QuestionTutorService:
 
 
 def _lock_key(user_id: UUID, exercise_id: UUID) -> int:
-    digest = hashlib.sha256(
-        f"tutor:{user_id}:{exercise_id}".encode()
-    ).digest()
+    digest = hashlib.sha256(f"tutor:{user_id}:{exercise_id}".encode()).digest()
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
 def _month_start_beijing(now: datetime) -> datetime:
     beijing = now.astimezone(UTC) + timedelta(hours=8)
-    start = beijing.replace(
-        day=1, hour=0, minute=0, second=0, microsecond=0
-    )
+    start = beijing.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return start - timedelta(hours=8)
 
 
 def _usage_view(used: int, limit: int) -> TutorUsageView:
-    return TutorUsageView(
-        used=used, limit=limit, remaining=max(0, limit - used)
-    )
+    return TutorUsageView(used=used, limit=limit, remaining=max(0, limit - used))
 
 
 def _followup_usage_view(used: int, limit: int) -> TutorFollowupUsageView:
-    return TutorFollowupUsageView(
-        used=used, limit=limit, remaining=max(0, limit - used)
-    )
+    return TutorFollowupUsageView(used=used, limit=limit, remaining=max(0, limit - used))
 
 
 def _split_turns(
     turns: Sequence[TutorTurnRow],
 ) -> tuple[list[TutorTurnRow], TutorTurnRow | None, list[TutorTurnRow]]:
-    hints = sorted(
-        (row for row in turns if row.kind == "hint"), key=lambda row: row.level
-    )
+    hints = sorted((row for row in turns if row.kind == "hint"), key=lambda row: row.level)
     explain = next((row for row in turns if row.kind == "explain"), None)
     asks = sorted(
         (row for row in turns if row.kind == "ask"),
@@ -959,11 +898,7 @@ def _evidence_views(
         if not isinstance(item, Mapping):
             continue
         raw_page = item.get("page")
-        page = (
-            raw_page
-            if isinstance(raw_page, int) and not isinstance(raw_page, bool)
-            else None
-        )
+        page = raw_page if isinstance(raw_page, int) and not isinstance(raw_page, bool) else None
         views.append(
             TutorEvidenceView(
                 document_title=str(item.get("document_title", "")),

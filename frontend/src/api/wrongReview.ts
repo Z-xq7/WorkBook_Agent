@@ -42,6 +42,7 @@ export interface WrongQuestionQuery {
 export interface WrongQuestion {
   id: string;
   question_id: string;
+  exercise_id: string;
   type: WrongQuestionType;
   stem: string;
   options: ChoiceOption[];

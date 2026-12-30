@@ -211,16 +211,12 @@ class WrongReviewStore:
             conditions.append(WrongQuestionRecord.is_favorite.is_(favorite))
         if date_from is not None:
             conditions.append(
-                func.date(
-                    func.timezone("Asia/Shanghai", WrongQuestionRecord.last_wrong_at)
-                )
+                func.date(func.timezone("Asia/Shanghai", WrongQuestionRecord.last_wrong_at))
                 >= date_from
             )
         if date_to is not None:
             conditions.append(
-                func.date(
-                    func.timezone("Asia/Shanghai", WrongQuestionRecord.last_wrong_at)
-                )
+                func.date(func.timezone("Asia/Shanghai", WrongQuestionRecord.last_wrong_at))
                 <= date_to
             )
         needle = search.strip() if search else ""
@@ -436,10 +432,7 @@ class WrongReviewStore:
                 )
             )
             if existing is not None:
-                if (
-                    existing.request_hash != request_hash
-                    or existing.resource_id != plan_id
-                ):
+                if existing.request_hash != request_hash or existing.resource_id != plan_id:
                     from app.application.generation_ports import (
                         IdempotencyKeyConflict,
                     )
@@ -464,17 +457,9 @@ class WrongReviewStore:
             )
             if wrong is None or wrong.status != "active":
                 raise ReviewPlanNotAvailable("错题已不在待复习状态")
-            item = await self._session.get(
-                ExerciseItemRecord, wrong.last_exercise_item_id
-            )
-            question = await self._session.get(
-                QuestionRecord, wrong.question_id
-            )
-            if (
-                item is None
-                or question is None
-                or question.status not in {"auto_passed", "active"}
-            ):
+            item = await self._session.get(ExerciseItemRecord, wrong.last_exercise_item_id)
+            question = await self._session.get(QuestionRecord, wrong.question_id)
+            if item is None or question is None or question.status not in {"auto_passed", "active"}:
                 raise ReviewPlanNotAvailable("题目已下架")
             return {"replay": None, "snapshot": dict(item.snapshot)}
 
@@ -517,8 +502,7 @@ class WrongReviewStore:
                     raise IdempotencyKeyConflict
                 return dict(existing.response_snapshot)
             plan_reference = await self._session.scalar(
-                select(ReviewPlanRecord)
-                .where(
+                select(ReviewPlanRecord).where(
                     ReviewPlanRecord.id == plan_id,
                     ReviewPlanRecord.user_id == user_id,
                 )
@@ -690,9 +674,7 @@ class WrongReviewStore:
             mastery_store = SqlAlchemyMasteryStore(self._session)
             changes = []
             effective_weight = (
-                (mastery_weight if mastery_weight is not None else 0.0)
-                if is_reference
-                else 1.0
+                (mastery_weight if mastery_weight is not None else 0.0) if is_reference else 1.0
             )
             if effective_weight > 0:
                 for point_id in point_ids:
@@ -813,6 +795,7 @@ class WrongReviewStore:
         return {
             "id": str(wrong.id),
             "question_id": str(question.id),
+            "exercise_id": str(item.exercise_id),
             "type": snapshot.get("type"),
             "stem": snapshot.get("stem"),
             "options": snapshot.get("options", []),

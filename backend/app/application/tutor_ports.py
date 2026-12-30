@@ -17,6 +17,7 @@ class TutorContext:
     question_version: int
     detail: Mapping[str, object]
     context_digest: str
+    item_answered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
