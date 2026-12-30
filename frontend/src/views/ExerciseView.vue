@@ -4,12 +4,22 @@ import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
+import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
+import {
+  formatCorrect,
+  formatSubmitted,
+  isAnswerFilled,
+} from "@/utils/answerFormat";
 import { exerciseSourceLabel } from "@/utils/displayLabels";
+import {
+  REFERENCE_GRADE_HINT_CODING,
+  REFERENCE_GRADE_HINT_TEXT,
+} from "@/utils/referenceGradeCopy";
 
 const route = useRoute();
 const router = useRouter();
@@ -28,12 +38,47 @@ const showWorkbookGap = computed(
   () =>
     store.detail?.source === "workbook" &&
     store.detail?.status === "ongoing" &&
-    workbookInfo.value !== null,
+    workbookInfo.value !== null &&
+    (shortfall.value > 0 ||
+      activeSupplement.value !== null ||
+      supplementNoticeText.value !== "" ||
+      store.supplementError !== "" ||
+      store.supplementPollFailed),
 );
 const activeSupplement = computed(
   () => workbookInfo.value?.active_supplement ?? null,
 );
 const shortfall = computed(() => workbookInfo.value?.shortfall ?? 0);
+const mode = computed(() => store.detail?.mode ?? "practice");
+const checkedResult = computed(() => current.value?.check_result ?? null);
+const isSubjective = computed(() => {
+  const type = current.value?.type;
+  return type === "short_answer" || type === "coding";
+});
+const checkedCount = computed(
+  () => store.items.filter((item) => Boolean(item.check_result)).length,
+);
+const showCheckButton = computed(
+  () =>
+    mode.value === "practice" &&
+    Boolean(current.value) &&
+    !isSubjective.value &&
+    !checkedResult.value,
+);
+const modeDisabled = computed(
+  () =>
+    store.modeSaving ||
+    store.saving ||
+    store.checking ||
+    store.detail?.status !== "ongoing",
+);
+const checkDisabled = computed(
+  () =>
+    !isAnswerFilled(answer.value) ||
+    store.checking ||
+    store.saving ||
+    Boolean(activeSupplement.value),
+);
 const targetCount = computed(
   () => workbookInfo.value?.target_count ?? store.detail?.total_count ?? 0,
 );
@@ -64,15 +109,7 @@ const markedCount = computed(
 const dialog = ref<"submit" | "abandon" | null>(null);
 const unansweredSeqs = computed(() =>
   store.items
-    .filter((item) => {
-      const value = store.answers[item.id];
-      return !(
-        value?.keys.some((key) => key.trim()) ||
-        value?.judge_value !== null && value?.judge_value !== undefined ||
-        value?.blanks.some((blank) => blank.trim()) ||
-        value?.text?.trim()
-      );
-    })
+    .filter((item) => !isAnswerFilled(store.answers[item.id]))
     .map((item) => item.seq),
 );
 const unansweredSummary = computed(
@@ -94,7 +131,7 @@ const supplementNoticeText = computed(() => {
 });
 
 function toggleOption(key: string): void {
-  if (!current.value) return;
+  if (!current.value || checkedResult.value) return;
   const value = answer.value;
   if (current.value.type === "multiple_choice") {
     const keys = value.keys.includes(key) ? value.keys.filter((item) => item !== key) : [...value.keys, key].sort();
@@ -105,11 +142,12 @@ function toggleOption(key: string): void {
 }
 
 function setJudge(value: boolean): void {
+  if (checkedResult.value) return;
   store.setAnswer({ ...answer.value, judge_value: value });
 }
 
 function setBlank(index: number, value: string): void {
-  if (!current.value) return;
+  if (!current.value || checkedResult.value) return;
   const blanks = Array.from(
     { length: current.value.blank_count ?? 1 },
     (_, position) => answer.value.blanks[position] ?? "",
@@ -119,7 +157,7 @@ function setBlank(index: number, value: string): void {
 }
 
 function setText(value: string): void {
-  if (!current.value) return;
+  if (!current.value || checkedResult.value) return;
   store.setAnswer({ ...answer.value, text: value });
 }
 
@@ -213,6 +251,28 @@ onBeforeUnmount(() => {
           <div class="exercise-progress-strip__bar" aria-hidden="true">
             <i :style="{ width: `${progressPercent}%` }"></i>
           </div>
+        </div>
+        <div
+          class="exercise-mode-switch"
+          role="group"
+          aria-label="作答模式"
+        >
+          <button
+            type="button"
+            :aria-pressed="mode === 'practice'"
+            :disabled="modeDisabled"
+            @click="store.setMode('practice')"
+          >
+            练习模式
+          </button>
+          <button
+            type="button"
+            :aria-pressed="mode === 'exam'"
+            :disabled="modeDisabled"
+            @click="store.setMode('exam')"
+          >
+            考试模式
+          </button>
         </div>
         <div class="exercise-progress-strip__timer">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
@@ -317,11 +377,11 @@ onBeforeUnmount(() => {
             <fieldset v-if="current.type === 'judge'" class="exercise-options">
               <legend class="visually-hidden">请选择判断结果</legend>
               <label class="exercise-option" :class="{ selected: answer.judge_value === true }">
-                <input type="radio" name="judge-answer" :checked="answer.judge_value === true" @change="setJudge(true)" />
+                <input type="radio" name="judge-answer" :checked="answer.judge_value === true" :disabled="Boolean(checkedResult)" @change="setJudge(true)" />
                 <strong>正确</strong>
               </label>
               <label class="exercise-option" :class="{ selected: answer.judge_value === false }">
-                <input type="radio" name="judge-answer" :checked="answer.judge_value === false" @change="setJudge(false)" />
+                <input type="radio" name="judge-answer" :checked="answer.judge_value === false" :disabled="Boolean(checkedResult)" @change="setJudge(false)" />
                 <strong>错误</strong>
               </label>
             </fieldset>
@@ -337,6 +397,7 @@ onBeforeUnmount(() => {
                   :type="current.type === 'multiple_choice' ? 'checkbox' : 'radio'"
                   :name="`answer-${current.id}`"
                   :checked="answer.keys.includes(option.key)"
+                  :disabled="Boolean(checkedResult)"
                   @change="toggleOption(option.key)"
                 />
                 <span><strong>{{ option.key }}</strong> {{ option.text }}</span>
@@ -350,6 +411,7 @@ onBeforeUnmount(() => {
                   v-if="current.type === 'code_fill'"
                   :value="answer.blanks[index - 1] ?? ''"
                   :aria-label="`第 ${index} 空`"
+                  :disabled="Boolean(checkedResult)"
                   class="exercise-code-input"
                   rows="4"
                   spellcheck="false"
@@ -359,6 +421,7 @@ onBeforeUnmount(() => {
                   v-else
                   :value="answer.blanks[index - 1] ?? ''"
                   :aria-label="`第 ${index} 空`"
+                  :disabled="Boolean(checkedResult)"
                   @input="setBlank(index - 1, ($event.target as HTMLInputElement).value)"
                 />
               </label>
@@ -376,6 +439,7 @@ onBeforeUnmount(() => {
                   v-if="current.type === 'coding'"
                   :value="answer.text ?? ''"
                   aria-label="代码编写题作答"
+                  :disabled="Boolean(checkedResult)"
                   class="exercise-code-editor"
                   rows="10"
                   spellcheck="false"
@@ -385,6 +449,7 @@ onBeforeUnmount(() => {
                   v-else
                   :value="answer.text ?? ''"
                   aria-label="简答题作答"
+                  :disabled="Boolean(checkedResult)"
                   class="exercise-text-answer"
                   rows="6"
                   @input="setText(($event.target as HTMLTextAreaElement).value)"
@@ -393,16 +458,66 @@ onBeforeUnmount(() => {
               <p class="helper-copy">
                 {{
                   current.type === "coding"
-                    ? "代码编写题不执行代码，提交后由 AI 参考评分（非教师评分）。"
-                    : "提交后由 AI 给出参考评分，非教师评分。"
+                    ? REFERENCE_GRADE_HINT_CODING
+                    : REFERENCE_GRADE_HINT_TEXT
                 }}
               </p>
             </fieldset>
             <p v-else class="helper-copy">本阶段暂不支持该题型在线评分。</p>
+            <section
+              v-if="checkedResult"
+              class="exercise-check-result"
+              :class="checkedResult.is_correct ? 'exercise-check-result--correct' : 'exercise-check-result--wrong'"
+              role="status"
+            >
+              <header class="exercise-check-result__head">
+                <strong>{{ checkedResult.is_correct ? "回答正确" : "回答错误" }}</strong>
+                <span>{{ store.checking ? "正在判定…" : "" }}</span>
+              </header>
+              <dl class="exercise-check-result__answers">
+                <div>
+                  <dt>你的答案</dt>
+                  <dd>{{ formatSubmitted(checkedResult.submitted_answer) }}</dd>
+                </div>
+                <div>
+                  <dt>正确答案</dt>
+                  <dd>{{ formatCorrect(checkedResult.correct_answer) }}</dd>
+                </div>
+              </dl>
+              <details class="exercise-check-result__analysis" :open="!checkedResult.is_correct">
+                <summary>查看解析</summary>
+                <p class="exercise-check-result__analysis-text">{{ checkedResult.analysis || "暂无解析" }}</p>
+                <p v-if="checkedResult.error_cause_hint" class="helper-copy">
+                  错因提示：{{ checkedResult.error_cause_hint }}
+                </p>
+                <AttributionPanel
+                  v-if="checkedResult.attribution"
+                  :attribution="checkedResult.attribution"
+                />
+              </details>
+            </section>
             <footer class="exercise-controls">
               <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
               <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>
-              <button class="primary-action" type="button" :disabled="store.saving || Boolean(activeSupplement)" @click="submit">{{ store.saving ? "正在提交…" : "提交整卷" }}</button>
+              <button
+                v-if="showCheckButton"
+                class="primary-action"
+                type="button"
+                data-testid="check-current"
+                :disabled="checkDisabled"
+                @click="store.checkCurrent()"
+              >
+                {{ store.checking ? "正在判定…" : "提交本题" }}
+              </button>
+              <button
+                :class="showCheckButton ? 'secondary-action' : 'primary-action'"
+                type="button"
+                data-testid="submit-exercise"
+                :disabled="store.saving || Boolean(activeSupplement)"
+                @click="submit"
+              >
+                {{ store.saving ? "正在提交…" : "提交整卷" }}
+              </button>
             </footer>
             <p v-if="activeSupplement" class="helper-copy workbook-gap-banner__guard">
               补题进行中，完成或取消补题后可提交 / 放弃。
@@ -411,11 +526,14 @@ onBeforeUnmount(() => {
               <button
                 class="quiet-button quiet-button--danger"
                 type="button"
-                :disabled="Boolean(activeSupplement)"
+                :disabled="Boolean(activeSupplement) || checkedCount > 0"
                 @click="abandon"
               >
                 放弃练习
               </button>
+              <span v-if="checkedCount > 0" class="helper-copy">
+                已有单题判定记录，提交整卷后才能结束本次练习。
+              </span>
             </div>
             </div>
 
@@ -458,7 +576,7 @@ onBeforeUnmount(() => {
 
           <template v-if="current && store.detail.status === 'ongoing'">
             <QuestionTutor
-              :key="current.id"
+              :key="`${current.id}-${checkedResult ? 'checked' : 'pending'}`"
               :exercise-id="store.detail.id"
               :question-id="current.question_id"
             />

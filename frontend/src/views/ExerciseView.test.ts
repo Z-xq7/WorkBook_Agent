@@ -24,8 +24,10 @@ vi.mock("@/api/generation", async (importOriginal) => {
 
 vi.mock("@/api/exercises", () => ({
   abandonExercise: vi.fn(),
+  checkExerciseItem: vi.fn(),
   getExerciseResult: vi.fn(),
   saveDraft: vi.fn(),
+  setExerciseMode: vi.fn(),
   submitExercise: vi.fn(),
 }));
 
@@ -321,7 +323,7 @@ describe("作答页题量缺口与一键补题", () => {
     wrapper.unmount();
   });
 
-  it("无缺口时只展示题量已补齐，不显示一键补题按钮", async () => {
+  it("无缺口且无补题活动时完全不渲染缺口横幅", async () => {
     vi.mocked(generationApi.getExercise).mockResolvedValue(
       makeWorkbookDetail(
         { total_count: 2, item_count: 2 },
@@ -330,7 +332,7 @@ describe("作答页题量缺口与一键补题", () => {
     );
     const wrapper = await mountView();
 
-    expect(wrapper.find(".workbook-gap-banner").text()).toContain("题量已补齐");
+    expect(wrapper.find(".workbook-gap-banner").exists()).toBe(false);
     expect(
       wrapper
         .findAll("button")
@@ -581,7 +583,7 @@ describe("练习作答页参考评分题输入", () => {
       const store = useExerciseStore();
       const fieldset = wrapper.find("fieldset.exercise-subjective");
       expect(fieldset.exists()).toBe(true);
-      expect(fieldset.text()).toContain("提交后由 AI 给出参考评分，非教师评分。");
+      expect(fieldset.text()).toContain("提交后由 AI 参考评分（0—5 分，≥3 分达标），非教师评分；评分按折算权重计入掌握度，可在个人设置关闭。");
       const textarea = wrapper.find('textarea.exercise-text-answer[aria-label="简答题作答"]');
       expect(textarea.exists()).toBe(true);
       expect(store.answeredCount).toBe(0);
@@ -630,7 +632,7 @@ describe("练习作答页参考评分题输入", () => {
       await nextButton.trigger("click");
       await flushPromises();
 
-      expect(wrapper.text()).toContain("代码编写题不执行代码，提交后由 AI 参考评分");
+      expect(wrapper.text()).toContain("代码编写题不执行代码；提交后由 AI 参考评分（0—5 分，≥3 分达标）");
       const editor = wrapper.find('textarea.exercise-code-editor[aria-label="代码编写题作答"]');
       expect(editor.exists()).toBe(true);
       expect(editor.attributes("spellcheck")).toBe("false");
@@ -756,6 +758,186 @@ describe("作答页提交与放弃确认弹窗", () => {
     ).click();
     await flushPromises();
     expect(exercisesApi.abandonExercise).toHaveBeenCalledWith("exercise-1");
+    wrapper.unmount();
+  });
+});
+
+const checkResultBase = {
+  is_correct: true,
+  score: 1,
+  submitted_answer: {
+    keys: [],
+    judge_value: null,
+    blanks: ["break", "continue"],
+    text: null,
+  },
+  correct_answer: { blank_answers: [["break"], ["continue"]] },
+  analysis: "break 会立即结束当前循环。",
+  error_cause_hint: "概念理解",
+  duration_ms: 1200,
+  attribution: null,
+};
+
+describe("练习模式单题判定", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      mode: "practice",
+      items: detail.items.map((item) => ({ ...item })),
+    });
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+  });
+
+  it("默认练习模式，未作答禁用提交本题，判定后展示解析并锁定控件", async () => {
+    vi.mocked(exercisesApi.checkExerciseItem).mockResolvedValue({
+      item_id: "item-code",
+      ...checkResultBase,
+    });
+    const wrapper = await mountView();
+
+    const switches = wrapper.findAll(".exercise-mode-switch button");
+    expect(switches).toHaveLength(2);
+    expect(switches[0]!.text()).toBe("练习模式");
+    expect(switches[0]!.attributes("aria-pressed")).toBe("true");
+    expect(switches[1]!.attributes("aria-pressed")).toBe("false");
+
+    const checkButton = wrapper.find('[data-testid="check-current"]');
+    expect(checkButton.exists()).toBe(true);
+    expect(checkButton.text()).toBe("提交本题");
+    expect(checkButton.attributes("disabled")).toBeDefined();
+
+    const inputs = wrapper.findAll("textarea.exercise-code-input");
+    await inputs[0]!.setValue("break");
+    await inputs[1]!.setValue("continue");
+    expect(wrapper.find('[data-testid="check-current"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.find('[data-testid="check-current"]').trigger("click");
+    await flushPromises();
+
+    expect(exercisesApi.checkExerciseItem).toHaveBeenCalledWith(
+      "exercise-1",
+      "item-code",
+      expect.objectContaining({
+        answer: expect.objectContaining({ blanks: ["break", "continue"] }),
+      }),
+    );
+    const result = wrapper.find(".exercise-check-result");
+    expect(result.exists()).toBe(true);
+    expect(result.classes()).toContain("exercise-check-result--correct");
+    expect(result.text()).toContain("回答正确");
+    expect(result.text()).toContain("你的答案");
+    expect(result.text()).toContain("break、continue");
+    expect(result.text()).toContain("正确答案");
+    expect(result.text()).toContain("break；continue");
+    expect(result.text()).toContain("查看解析");
+    expect(result.find("details").attributes("open")).toBeUndefined();
+
+    expect(
+      wrapper.findAll("textarea.exercise-code-input")[0]!.attributes("disabled"),
+    ).toBeDefined();
+    expect(wrapper.find('[data-testid="check-current"]').exists()).toBe(false);
+    const abandon = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "放弃练习")!;
+    expect(abandon.attributes("disabled")).toBeDefined();
+    expect(wrapper.text()).toContain("已有单题判定记录，提交整卷后才能结束本次练习。");
+    wrapper.unmount();
+  });
+
+  it("答错时展示回答错误并默认展开解析与错因提示", async () => {
+    vi.mocked(exercisesApi.checkExerciseItem).mockResolvedValue({
+      item_id: "item-code",
+      ...checkResultBase,
+      is_correct: false,
+      score: 0,
+      submitted_answer: {
+        keys: [],
+        judge_value: null,
+        blanks: ["continue", "break"],
+        text: null,
+      },
+      analysis: "break 会立即结束当前循环。",
+    });
+    const wrapper = await mountView();
+    const inputs = wrapper.findAll("textarea.exercise-code-input");
+    await inputs[0]!.setValue("continue");
+    await inputs[1]!.setValue("break");
+    await wrapper.find('[data-testid="check-current"]').trigger("click");
+    await flushPromises();
+
+    const result = wrapper.find(".exercise-check-result");
+    expect(result.classes()).toContain("exercise-check-result--wrong");
+    expect(result.text()).toContain("回答错误");
+    expect(result.find("details").attributes("open")).toBeDefined();
+    expect(result.text()).toContain("break 会立即结束当前循环。");
+    expect(result.text()).toContain("错因提示：概念理解");
+    wrapper.unmount();
+  });
+
+  it("切换考试模式调用接口并隐藏提交本题", async () => {
+    vi.mocked(exercisesApi.setExerciseMode).mockResolvedValue({
+      exercise_id: "exercise-1",
+      mode: "exam",
+    });
+    const wrapper = await mountView();
+    const store = useExerciseStore();
+    const examButton = wrapper.findAll(".exercise-mode-switch button")[1]!;
+    await examButton.trigger("click");
+    await flushPromises();
+
+    expect(exercisesApi.setExerciseMode).toHaveBeenCalledWith("exercise-1", "exam");
+    expect(store.detail?.mode).toBe("exam");
+    expect(wrapper.find('[data-testid="check-current"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="submit-exercise"]').classes()).toContain(
+      "primary-action",
+    );
+    wrapper.unmount();
+  });
+
+  it("主观题在练习模式下也不显示提交本题", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...subjectiveDetail,
+      mode: "practice",
+    });
+    const wrapper = await mountView();
+    expect(wrapper.find('[data-testid="check-current"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="submit-exercise"]').classes()).toContain(
+      "primary-action",
+    );
+    wrapper.unmount();
+  });
+
+  it("刷新后已判定题恢复判定结果并保持锁定", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      mode: "practice",
+      items: [
+        {
+          ...detail.items[0]!,
+          draft_answer: {
+            keys: [],
+            judge_value: null,
+            blanks: ["break", "continue"],
+            text: null,
+          },
+          is_correct: true,
+          check_result: checkResultBase,
+        },
+        detail.items[1]!,
+      ],
+    });
+    const wrapper = await mountView();
+
+    const result = wrapper.find(".exercise-check-result");
+    expect(result.exists()).toBe(true);
+    expect(result.text()).toContain("回答正确");
+    expect(result.text()).toContain("break、continue");
+    expect(wrapper.find('[data-testid="check-current"]').exists()).toBe(false);
+    expect(
+      wrapper.findAll("textarea.exercise-code-input")[0]!.attributes("disabled"),
+    ).toBeDefined();
     wrapper.unmount();
   });
 });

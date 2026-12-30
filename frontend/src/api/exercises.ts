@@ -1,4 +1,9 @@
-import type { ExerciseDetail, SubmittedAnswer } from "./generation";
+import type {
+  ExerciseDetail,
+  ExerciseMode,
+  PracticeCheckResult,
+  SubmittedAnswer,
+} from "./generation";
 import type { AttributionResult } from "./attribution";
 import { apiClient } from "./http";
 
@@ -115,6 +120,27 @@ export function submitExercise(
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey },
     body: { answers },
+  });
+}
+
+export function setExerciseMode(
+  exerciseId: string,
+  mode: ExerciseMode,
+): Promise<{ exercise_id: string; mode: ExerciseMode }> {
+  return apiClient.request(`/exercises/${exerciseId}/mode`, {
+    method: "PUT",
+    body: { mode },
+  });
+}
+
+export function checkExerciseItem(
+  exerciseId: string,
+  itemId: string,
+  payload: { answer: SubmittedAnswer; duration_ms: number | null },
+): Promise<PracticeCheckResult & { item_id: string }> {
+  return apiClient.request(`/exercises/${exerciseId}/items/${itemId}/check`, {
+    method: "POST",
+    body: payload,
   });
 }
 

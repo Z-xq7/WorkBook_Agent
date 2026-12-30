@@ -5,16 +5,20 @@ import {
   getExercise,
   getGenerationTask,
   type ExerciseDetail,
+  type ExerciseMode,
   type GenerationTask,
   type SubmittedAnswer,
 } from "@/api/generation";
 import {
   abandonExercise,
+  checkExerciseItem,
   getExerciseResult,
   saveDraft,
+  setExerciseMode,
   submitExercise,
   type ExerciseResult,
 } from "@/api/exercises";
+import { isAnswerFilled } from "@/utils/answerFormat";
 import { ApiError } from "@/api/http";
 import { createWorkbookSupplement } from "@/api/workbooks";
 
@@ -78,6 +82,8 @@ export const useExerciseStore = defineStore("exercise", {
     supplementError: "",
     supplementNotice: "",
     supplementPollFailed: false,
+    modeSaving: false,
+    checking: false,
   }),
   getters: {
     items(state) {
@@ -317,6 +323,59 @@ export const useExerciseStore = defineStore("exercise", {
         return null;
       } finally {
         this.saving = false;
+      }
+    },
+    async setMode(mode: ExerciseMode): Promise<void> {
+      const detail = this.detail;
+      if (!detail || this.modeSaving) return;
+      if ((detail.mode ?? "practice") === mode) return;
+      this.modeSaving = true;
+      this.error = "";
+      try {
+        const response = await setExerciseMode(detail.id, mode);
+        if (this.detail && this.detail.id === detail.id) {
+          this.detail.mode = response.mode;
+        }
+      } catch (error) {
+        this.error =
+          error instanceof ApiError ? error.message : "切换作答模式失败，请稍后重试";
+      } finally {
+        this.modeSaving = false;
+      }
+    },
+    async checkCurrent(): Promise<void> {
+      const detail = this.detail;
+      const current = this.currentItem;
+      if (!detail || !current || this.checking) return;
+      if (current.check_result) return;
+      const answer = this.answers[current.id] ?? emptyAnswer();
+      if (!isAnswerFilled(answer)) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      this.accumulateCurrent();
+      const duration = this.elapsedFor(current.id);
+      this.checking = true;
+      this.error = "";
+      try {
+        const response = await checkExerciseItem(detail.id, current.id, {
+          answer,
+          duration_ms: duration,
+        });
+        if (!this.detail || this.detail.id !== detail.id) return;
+        const target = this.items.find((item) => item.id === current.id);
+        if (!target) return;
+        const { item_id: _itemId, ...result } = response;
+        target.check_result = result;
+        target.is_correct = result.is_correct;
+        this.answers[current.id] = result.submitted_answer;
+        delete this.dirtyItems[current.id];
+      } catch (error) {
+        this.error =
+          error instanceof ApiError ? error.message : "单题判定失败，请稍后重试";
+      } finally {
+        this.checking = false;
       }
     },
     async abandon(): Promise<boolean> {

@@ -24,8 +24,10 @@ vi.mock("@/api/generation", async (importOriginal) => {
 
 vi.mock("@/api/exercises", () => ({
   abandonExercise: vi.fn(),
+  checkExerciseItem: vi.fn(),
   getExerciseResult: vi.fn(),
   saveDraft: vi.fn(),
+  setExerciseMode: vi.fn(),
   submitExercise: vi.fn(),
 }));
 
@@ -79,7 +81,7 @@ function makeDetail(
     started_at: "2026-12-24T00:00:00Z",
     submitted_at: null,
     item_count: 2,
-    items: baseItems,
+    items: baseItems.map((item) => ({ ...item })),
     workbook: {
       target_count: 4,
       shortfall: 2,
@@ -459,5 +461,117 @@ describe("练习作答补题状态", () => {
     expect(store.supplementTaskId).toBeNull();
     expect(store.supplementStarting).toBe(false);
     store.stopSupplementPolling();
+  });
+});
+
+
+describe("练习模式与单题判定", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+  });
+
+  it("setMode 更新详情模式且同值不重复请求", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(makeDetail());
+    vi.mocked(exercisesApi.setExerciseMode).mockResolvedValue({
+      exercise_id: "exercise-1",
+      mode: "exam",
+    });
+    const store = useExerciseStore();
+    await store.load("exercise-1");
+    expect(store.detail?.mode).toBeUndefined();
+
+    await store.setMode("exam");
+    expect(exercisesApi.setExerciseMode).toHaveBeenCalledWith("exercise-1", "exam");
+    expect(store.detail?.mode).toBe("exam");
+
+    await store.setMode("exam");
+    expect(exercisesApi.setExerciseMode).toHaveBeenCalledTimes(1);
+    await store.setMode("practice");
+    expect(exercisesApi.setExerciseMode).toHaveBeenLastCalledWith(
+      "exercise-1",
+      "practice",
+    );
+  });
+
+  it("setMode 失败写入错误并恢复可操作状态", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(makeDetail());
+    vi.mocked(exercisesApi.setExerciseMode).mockRejectedValue(
+      new ApiError(409, "EXERCISE_STATE_INVALID", "当前练习状态不能切换作答模式"),
+    );
+    const store = useExerciseStore();
+    await store.load("exercise-1");
+    await store.setMode("exam");
+    expect(store.error).toBe("当前练习状态不能切换作答模式");
+    expect(store.modeSaving).toBe(false);
+    expect(store.detail?.mode).toBeUndefined();
+  });
+
+  it("checkCurrent 提交当前题答案并写入判定结果", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(makeDetail());
+    vi.mocked(exercisesApi.checkExerciseItem).mockResolvedValue({
+      item_id: "item-code",
+      is_correct: true,
+      score: 1,
+      submitted_answer: {
+        keys: [],
+        judge_value: null,
+        blanks: ["break", "continue"],
+        text: null,
+      },
+      correct_answer: { blank_answers: [["break"], ["continue"]] },
+      analysis: "break 结束循环。",
+      error_cause_hint: "概念理解",
+      duration_ms: 123,
+      attribution: null,
+    });
+    const store = useExerciseStore();
+    await store.load("exercise-1");
+    store.answers["item-code"] = {
+      keys: [],
+      judge_value: null,
+      blanks: ["break", ""],
+      text: null,
+    };
+    await store.checkCurrent();
+
+    expect(exercisesApi.checkExerciseItem).toHaveBeenCalledWith(
+      "exercise-1",
+      "item-code",
+      expect.objectContaining({
+        answer: expect.objectContaining({ blanks: ["break", ""] }),
+        duration_ms: expect.any(Number),
+      }),
+    );
+    const item = store.items[0]!;
+    expect(item.check_result?.is_correct).toBe(true);
+    expect(item.check_result?.analysis).toBe("break 结束循环。");
+    expect(item.is_correct).toBe(true);
+    expect(store.answers["item-code"]?.blanks).toEqual(["break", "continue"]);
+    expect(store.checking).toBe(false);
+    expect(store.error).toBe("");
+  });
+
+  it("未作答不发起判定，接口失败写入错误", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue(makeDetail());
+    const store = useExerciseStore();
+    await store.load("exercise-1");
+    await store.checkCurrent();
+    expect(exercisesApi.checkExerciseItem).not.toHaveBeenCalled();
+
+    store.answers["item-code"] = {
+      keys: [],
+      judge_value: null,
+      blanks: ["break"],
+      text: null,
+    };
+    vi.mocked(exercisesApi.checkExerciseItem).mockRejectedValue(
+      new ApiError(409, "EXERCISE_STATE_INVALID", "考试模式不支持单题判定"),
+    );
+    await store.checkCurrent();
+    expect(store.error).toBe("考试模式不支持单题判定");
+    expect(store.items[0]!.check_result).toBeUndefined();
+    expect(store.checking).toBe(false);
   });
 });

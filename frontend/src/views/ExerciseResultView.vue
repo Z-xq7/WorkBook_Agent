@@ -17,6 +17,7 @@ import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
+import { formatCorrect, formatSubmitted } from "@/utils/answerFormat";
 import { bloomLabel } from "@/utils/displayLabels";
 
 const route = useRoute();
@@ -224,25 +225,6 @@ async function exportBook(): Promise<void> {
     exporting.value = false;
   }
 }
-function formatSubmitted(answer: ExerciseResult["items"][number]["submitted_answer"]): string {
-  if (answer.keys.length) return answer.keys.join("、");
-  if (answer.blanks.some((value) => value.trim())) return answer.blanks.join("、");
-  if (answer.judge_value !== null) return answer.judge_value ? "正确" : "错误";
-  if (answer.text?.trim()) return answer.text;
-  return "未作答";
-}
-
-function formatCorrect(answer: Record<string, unknown>): string {
-  if (Array.isArray(answer.correct_keys)) return answer.correct_keys.join("、");
-  if (typeof answer.judge_value === "boolean") return answer.judge_value ? "正确" : "错误";
-  if (Array.isArray(answer.blank_answers)) {
-    return answer.blank_answers
-      .map((group) => (Array.isArray(group) ? group.join(" / ") : String(group)))
-      .join("；");
-  }
-  return "—";
-}
-
 const wrongCount = computed(() => {
   if (!result.value) return 0;
   return result.value.items.filter(isWrongItem).length;

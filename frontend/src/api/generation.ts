@@ -134,6 +134,19 @@ export interface ExerciseOption {
   text: string;
 }
 
+export type ExerciseMode = "practice" | "exam";
+
+export interface PracticeCheckResult {
+  is_correct: boolean;
+  score: number;
+  submitted_answer: SubmittedAnswer;
+  correct_answer: Record<string, unknown>;
+  analysis: string;
+  error_cause_hint: string;
+  duration_ms: number | null;
+  attribution: import("./attribution").AttributionResult | null;
+}
+
 export interface ExerciseItem {
   id: string;
   seq: number;
@@ -153,6 +166,7 @@ export interface ExerciseItem {
   is_correct?: boolean | null;
   duration_ms?: number | null;
   blank_count?: number;
+  check_result?: PracticeCheckResult | null;
 }
 
 export interface SubmittedAnswer {
@@ -190,6 +204,7 @@ export interface ExerciseDetail {
   item_count?: number;
   items: ExerciseItem[];
   workbook?: WorkbookInfo | null;
+  mode?: ExerciseMode;
 }
 
 export function createGenerationTask(
