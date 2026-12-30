@@ -93,35 +93,25 @@ class QuestionRecord(Base):
     type: Mapped[str] = mapped_column(String(24), nullable=False)
     stem: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_stem_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    options: Mapped[list[dict[str, object]]] = mapped_column(
-        JSONB, nullable=False, default=list
-    )
+    options: Mapped[list[dict[str, object]]] = mapped_column(JSONB, nullable=False, default=list)
     answer: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     analysis: Mapped[str] = mapped_column(Text, nullable=False)
-    error_cause_hint: Mapped[str] = mapped_column(
-        String(64), nullable=False, default=""
-    )
+    error_cause_hint: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     difficulty: Mapped[str] = mapped_column(String(16), nullable=False)
     bloom_level: Mapped[str] = mapped_column(String(16), nullable=False)
     self_assessed_difficulty: Mapped[str] = mapped_column(String(16), nullable=False)
-    payload: Mapped[dict[str, object]] = mapped_column(
-        JSONB, nullable=False, default=dict
-    )
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", name="fk_questions_owner"),
         nullable=False,
     )
-    visibility: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="private"
-    )
+    visibility: Mapped[str] = mapped_column(String(16), nullable=False, default="private")
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="ai")
     source_model: Mapped[str | None] = mapped_column(String(128))
     quality_score: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
     quality_detail: Mapped[dict[str, object] | None] = mapped_column(JSONB)
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="generating"
-    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="generating")
     previous_status: Mapped[str | None] = mapped_column(String(20))
     previous_visibility: Mapped[str | None] = mapped_column(String(16))
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -164,12 +154,8 @@ class QuestionKnowledgePointRecord(Base):
         ),
     )
 
-    question_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
-    )
-    knowledge_point_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
-    )
+    question_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    knowledge_point_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     subject_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -185,6 +171,10 @@ class ExerciseRecord(Base):
         CheckConstraint(
             "status IN ('preparing','ongoing','submitted','abandoned')",
             name="ck_exercises_status",
+        ),
+        CheckConstraint(
+            "mode IN ('practice','exam')",
+            name="ck_exercises_mode",
         ),
         CheckConstraint("total_count >= 0", name="ck_exercises_total_count"),
         CheckConstraint(
@@ -216,9 +206,7 @@ class ExerciseRecord(Base):
     )
     source: Mapped[str] = mapped_column(String(20), nullable=False)
     params_snapshot: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="ongoing"
-    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ongoing")
     total_count: Mapped[int] = mapped_column(Integer, nullable=False)
     kp_scope_hash: Mapped[str | None] = mapped_column(String(64))
     correct_count: Mapped[int | None] = mapped_column(Integer)
@@ -226,6 +214,9 @@ class ExerciseRecord(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="practice", server_default="practice"
+    )
     offline_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -243,12 +234,8 @@ class ExerciseItemRecord(Base):
             "duration_ms IS NULL OR duration_ms >= 0",
             name="ck_exercise_items_duration",
         ),
-        UniqueConstraint(
-            "exercise_id", "seq", name="uq_exercise_items_exercise_seq"
-        ),
-        UniqueConstraint(
-            "exercise_id", "question_id", name="uq_exercise_items_exercise_question"
-        ),
+        UniqueConstraint("exercise_id", "seq", name="uq_exercise_items_exercise_seq"),
+        UniqueConstraint("exercise_id", "question_id", name="uq_exercise_items_exercise_question"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)

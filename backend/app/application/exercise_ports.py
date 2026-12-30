@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.exercise_mode import ExerciseMode
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import ChoiceOption, QuestionType
 
@@ -27,6 +28,16 @@ class ExerciseNotSubmitted(Exception):
 
 class ExerciseInvalidAnswer(Exception):
     code = "EXERCISE_INVALID_ANSWER"
+
+
+class PracticeCheckUnsupported(Exception):
+    code = "EXERCISE_CHECK_UNSUPPORTED"
+    message = "主观题不支持单题判定，请整卷提交后查看 AI 参考评分"
+
+    def __init__(self, message: str | None = None) -> None:
+        text = message or self.message
+        super().__init__(text)
+        self.message = text
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +72,18 @@ class ExerciseSubjectView:
 
 
 @dataclass(frozen=True, slots=True)
+class PracticeCheckResultView:
+    is_correct: bool
+    score: float
+    submitted_answer: SubmittedAnswerView
+    correct_answer: dict[str, object]
+    analysis: str
+    error_cause_hint: str
+    duration_ms: int | None
+    attribution: dict[str, object] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ExerciseItemView:
     id: UUID
     seq: int
@@ -80,6 +103,7 @@ class ExerciseItemView:
     duration_ms: int | None = None
     blank_count: int = 1
     paper_source: str | None = None
+    check_result: PracticeCheckResultView | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +137,7 @@ class ExerciseDetailView:
     item_count: int
     items: tuple[ExerciseItemView, ...]
     workbook: WorkbookInfoView | None = None
+    mode: ExerciseMode = ExerciseMode.PRACTICE
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +164,28 @@ class SubmitExerciseCommand:
     idempotency_key: str
     request_hash: str
     answers: tuple[SubmitAnswerCommand, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeCheckCommand:
+    exercise_id: UUID
+    item_id: UUID
+    user_id: UUID
+    answer: SubmittedAnswerView
+    duration_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ExerciseCheckResultView:
+    item_id: UUID
+    is_correct: bool
+    score: float
+    submitted_answer: SubmittedAnswerView
+    correct_answer: dict[str, object]
+    analysis: str
+    error_cause_hint: str
+    duration_ms: int | None
+    attribution: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,3 +305,10 @@ class ExerciseQueryStore(Protocol):
         exercise_id: UUID,
         user_id: UUID,
     ) -> tuple[int, int, int]: ...
+
+    async def set_mode(
+        self,
+        exercise_id: UUID,
+        user_id: UUID,
+        mode: ExerciseMode,
+    ) -> ExerciseMode: ...

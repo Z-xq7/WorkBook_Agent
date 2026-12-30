@@ -16,6 +16,7 @@ from app.application.exercise_ports import (
     SubmitAnswerCommand,
     SubmitExerciseCommand,
 )
+from app.domain.exercise_mode import ExerciseMode
 
 
 class ExerciseQueryService:
@@ -84,6 +85,14 @@ class ExerciseQueryService:
 
     async def abandon(self, exercise_id: UUID, user_id: UUID) -> ExerciseDetailView:
         return await self._store.abandon(exercise_id, user_id)
+
+    async def set_mode(
+        self,
+        exercise_id: UUID,
+        user_id: UUID,
+        mode: ExerciseMode,
+    ) -> ExerciseMode:
+        return await self._store.set_mode(exercise_id, user_id, mode)
 
     async def result(self, exercise_id: UUID, user_id: UUID) -> ExerciseResultView:
         return await self._store.result(exercise_id, user_id)

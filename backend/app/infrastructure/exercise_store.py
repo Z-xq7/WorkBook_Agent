@@ -36,6 +36,7 @@ from app.application.exercise_ports import (
     WorkbookSupplementView,
 )
 from app.core.beijing_time import beijing_today
+from app.domain.exercise_mode import ExerciseMode
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.preset import attempt_correct_rate
@@ -137,6 +138,7 @@ class SqlAlchemyExerciseStore:
             item_count=len(records),
             items=tuple(_map_item(record, drafts.get(record.id)) for record in records),
             workbook=workbook,
+            mode=ExerciseMode(exercise.mode),
         )
 
     async def _workbook_info(
@@ -146,11 +148,7 @@ class SqlAlchemyExerciseStore:
         item_count: int,
         user_id: UUID,
     ) -> WorkbookInfoView:
-        snapshot = (
-            exercise.params_snapshot
-            if isinstance(exercise.params_snapshot, dict)
-            else {}
-        )
+        snapshot = exercise.params_snapshot if isinstance(exercise.params_snapshot, dict) else {}
         target_count = _workbook_target_count(snapshot, fallback=item_count)
         shortfall = max(0, target_count - item_count)
         active_task = await self._active_supplement_task(exercise.id, user_id)
@@ -189,8 +187,7 @@ class SqlAlchemyExerciseStore:
                 GenerationTaskRecord.user_id == user_id,
                 GenerationTaskRecord.task_type == "generate",
                 GenerationTaskRecord.status.in_(("pending", "running")),
-                GenerationTaskRecord.params["supplement_exercise_id"].astext
-                == str(exercise_id),
+                GenerationTaskRecord.params["supplement_exercise_id"].astext == str(exercise_id),
             )
             .order_by(GenerationTaskRecord.created_at.desc())
             .limit(1)
@@ -277,20 +274,26 @@ class SqlAlchemyExerciseStore:
             ).all():
                 items_by_exercise[exercise_id].append(item_id)
         all_item_ids = [item for values in items_by_exercise.values() for item in values]
-        recorded = set(
-            await self._session.scalars(
-                select(AnswerRecord.exercise_item_id).where(
-                    AnswerRecord.exercise_item_id.in_(all_item_ids)
+        recorded = (
+            set(
+                await self._session.scalars(
+                    select(AnswerRecord.exercise_item_id).where(
+                        AnswerRecord.exercise_item_id.in_(all_item_ids)
+                    )
                 )
             )
-        ) if all_item_ids else set()
-        drafts = list(
-            await self._session.scalars(
-                select(AnswerDraftRecord).where(
-                    AnswerDraftRecord.exercise_id.in_(exercise_ids)
+            if all_item_ids
+            else set()
+        )
+        drafts = (
+            list(
+                await self._session.scalars(
+                    select(AnswerDraftRecord).where(AnswerDraftRecord.exercise_id.in_(exercise_ids))
                 )
             )
-        ) if exercise_ids else []
+            if exercise_ids
+            else []
+        )
         draft_counts: dict[UUID, int] = {key: 0 for key in exercise_ids}
         for draft in drafts:
             if not _answer_from_dict(draft.answer).is_empty():
@@ -323,9 +326,9 @@ class SqlAlchemyExerciseStore:
         async with self._session.begin():
             exercise = await self._owned_locked(command.exercise_id, command.user_id)
             lock_key = int.from_bytes(
-                hashlib.sha256(
-                    f"{command.user_id}:{command.idempotency_key}".encode()
-                ).digest()[:8],
+                hashlib.sha256(f"{command.user_id}:{command.idempotency_key}".encode()).digest()[
+                    :8
+                ],
                 "big",
                 signed=True,
             )
@@ -354,15 +357,8 @@ class SqlAlchemyExerciseStore:
                 return await self._result_in_tx(exercise)
             if exercise.status != "ongoing":
                 raise ExerciseStateInvalid("当前练习状态不能提交")
-            if (
-                await self._active_supplement_task(
-                    exercise.id, command.user_id
-                )
-                is not None
-            ):
-                raise ExerciseStateInvalid(
-                    "补题任务进行中，请等待补题完成或取消补题后再提交"
-                )
+            if await self._active_supplement_task(exercise.id, command.user_id) is not None:
+                raise ExerciseStateInvalid("补题任务进行中，请等待补题完成或取消补题后再提交")
             items = list(
                 await self._session.scalars(
                     select(ExerciseItemRecord)
@@ -410,7 +406,9 @@ class SqlAlchemyExerciseStore:
                 duration = (
                     command_item.duration_ms
                     if command_item is not None
-                    else draft.duration_ms if draft is not None else None
+                    else draft.duration_ms
+                    if draft is not None
+                    else None
                 )
                 snapshot = item.snapshot
                 question_type = QuestionType(str(snapshot["type"]))
@@ -458,22 +456,13 @@ class SqlAlchemyExerciseStore:
                     )
                     point_ids = list(
                         await self._session.scalars(
-                            select(
-                                QuestionKnowledgePointRecord.knowledge_point_id
-                            )
-                            .where(
-                                QuestionKnowledgePointRecord.question_id
-                                == item.question_id
-                            )
-                            .order_by(
-                                QuestionKnowledgePointRecord.knowledge_point_id
-                            )
+                            select(QuestionKnowledgePointRecord.knowledge_point_id)
+                            .where(QuestionKnowledgePointRecord.question_id == item.question_id)
+                            .order_by(QuestionKnowledgePointRecord.knowledge_point_id)
                         )
                     )
                     if not point_ids:
-                        raise ExerciseInvalidAnswer(
-                            "题目缺少关联知识点，无法更新掌握度"
-                        )
+                        raise ExerciseInvalidAnswer("题目缺少关联知识点，无法更新掌握度")
                     if (
                         reference_preferences.reference_mastery_enabled
                         and self._mastery_short_answer_weight > 0
@@ -487,11 +476,8 @@ class SqlAlchemyExerciseStore:
                                 weight=self._mastery_short_answer_weight,
                             )
                     primary_point_id = await self._session.scalar(
-                        select(
-                            QuestionKnowledgePointRecord.knowledge_point_id
-                        ).where(
-                            QuestionKnowledgePointRecord.question_id
-                            == item.question_id,
+                        select(QuestionKnowledgePointRecord.knowledge_point_id).where(
+                            QuestionKnowledgePointRecord.question_id == item.question_id,
                             QuestionKnowledgePointRecord.is_primary.is_(True),
                         )
                     )
@@ -502,12 +488,10 @@ class SqlAlchemyExerciseStore:
                             computed_at=now,
                         )
                     else:
-                        answer_record.attribution = (
-                            await attribution_service.diagnose(
-                                user_id=command.user_id,
-                                current_kp_id=primary_point_id,
-                                bloom_level=answer_record.bloom_level,
-                            )
+                        answer_record.attribution = await attribution_service.diagnose(
+                            user_id=command.user_id,
+                            current_kp_id=primary_point_id,
+                            bloom_level=answer_record.bloom_level,
                         )
                     continue
                 grade = grade_question(
@@ -551,17 +535,12 @@ class SqlAlchemyExerciseStore:
                 point_ids = list(
                     await self._session.scalars(
                         select(QuestionKnowledgePointRecord.knowledge_point_id)
-                        .where(
-                            QuestionKnowledgePointRecord.question_id
-                            == item.question_id
-                        )
+                        .where(QuestionKnowledgePointRecord.question_id == item.question_id)
                         .order_by(QuestionKnowledgePointRecord.knowledge_point_id)
                     )
                 )
                 if not point_ids:
-                    raise ExerciseInvalidAnswer(
-                        "题目缺少关联知识点，无法更新掌握度"
-                    )
+                    raise ExerciseInvalidAnswer("题目缺少关联知识点，无法更新掌握度")
                 for point_id in point_ids:
                     await mastery_store.apply_answer(
                         answer_record,
@@ -626,19 +605,28 @@ class SqlAlchemyExerciseStore:
             exercise = await self._owned_locked(exercise_id, user_id)
             if exercise.status == "submitted":
                 raise ExerciseStateInvalid("已提交练习不能放弃")
-            if (
-                await self._active_supplement_task(exercise_id, user_id)
-                is not None
-            ):
-                raise ExerciseStateInvalid(
-                    "补题任务进行中，请先取消补题后再放弃练习"
-                )
+            if await self._active_supplement_task(exercise_id, user_id) is not None:
+                raise ExerciseStateInvalid("补题任务进行中，请先取消补题后再放弃练习")
             if exercise.status != "abandoned":
                 exercise.status = "abandoned"
                 exercise.correct_count = None
                 exercise.submitted_at = None
                 exercise.updated_at = datetime.now(UTC)
         return await self.get_for_user(exercise_id, user_id)
+
+    async def set_mode(
+        self,
+        exercise_id: UUID,
+        user_id: UUID,
+        mode: ExerciseMode,
+    ) -> ExerciseMode:
+        async with self._session.begin():
+            exercise = await self._owned_locked(exercise_id, user_id)
+            if exercise.status != "ongoing":
+                raise ExerciseStateInvalid("当前练习状态不能切换作答模式")
+            exercise.mode = mode.value
+            exercise.updated_at = datetime.now(UTC)
+            return ExerciseMode(exercise.mode)
 
     async def result(self, exercise_id: UUID, user_id: UUID) -> ExerciseResultView:
         exercise = await self._session.scalar(
@@ -688,9 +676,7 @@ class SqlAlchemyExerciseStore:
         grades = {
             row.answer_record_id: row
             for row in await self._session.scalars(
-                select(ReferenceGradeRecord).where(
-                    ReferenceGradeRecord.exercise_id == exercise.id
-                )
+                select(ReferenceGradeRecord).where(ReferenceGradeRecord.exercise_id == exercise.id)
             )
         }
         result_items: list[ExerciseResultItemView] = []
@@ -731,9 +717,7 @@ class SqlAlchemyExerciseStore:
         reference_pending = sum(
             1 for grade in grades.values() if grade.status in {"pending", "running"}
         )
-        reference_failed = sum(
-            1 for grade in grades.values() if grade.status == "failed"
-        )
+        reference_failed = sum(1 for grade in grades.values() if grade.status == "failed")
         return ExerciseResultView(
             exercise_id=exercise.id,
             subject=ExerciseSubjectView(subject.id, subject.code, subject.name),
@@ -805,12 +789,9 @@ class SqlAlchemyExerciseStore:
                     select(MasteryHistoryRecord, KnowledgePointRecord)
                     .join(
                         KnowledgePointRecord,
-                        KnowledgePointRecord.id
-                        == MasteryHistoryRecord.knowledge_point_id,
+                        KnowledgePointRecord.id == MasteryHistoryRecord.knowledge_point_id,
                     )
-                    .where(
-                        MasteryHistoryRecord.answer_record_id.in_(record_ids)
-                    )
+                    .where(MasteryHistoryRecord.answer_record_id.in_(record_ids))
                     .order_by(
                         MasteryHistoryRecord.created_at,
                         MasteryHistoryRecord.id,
@@ -841,16 +822,12 @@ def _map_item(
     if not isinstance(raw_options, list):
         raise ValueError("练习题目选项数据无效")
     raw_codes = snapshot.get("knowledge_point_codes")
-    if not isinstance(raw_codes, list) or not all(
-        isinstance(code, str) for code in raw_codes
-    ):
+    if not isinstance(raw_codes, list) or not all(isinstance(code, str) for code in raw_codes):
         raise ValueError("练习题目考点数据无效")
     disclaimer = snapshot.get("disclaimer")
     raw_paper_source = snapshot.get("paper_source")
     paper_source = (
-        raw_paper_source
-        if isinstance(raw_paper_source, str) and raw_paper_source
-        else None
+        raw_paper_source if isinstance(raw_paper_source, str) and raw_paper_source else None
     )
     return ExerciseItemView(
         id=record.id,
@@ -858,19 +835,13 @@ def _map_item(
         question_id=record.question_id,
         type=QuestionType(str(snapshot["type"])),
         stem=str(snapshot["stem"]),
-        options=tuple(
-            ChoiceOption.model_validate(option) for option in raw_options
-        ),
+        options=tuple(ChoiceOption.model_validate(option) for option in raw_options),
         difficulty=Difficulty(str(snapshot["difficulty"])),
         bloom_level=BloomLevel(str(snapshot["bloom_level"])),
         knowledge_point_codes=tuple(raw_codes),
-        primary_knowledge_point_code=str(
-            snapshot["primary_knowledge_point_code"]
-        ),
+        primary_knowledge_point_code=str(snapshot["primary_knowledge_point_code"]),
         disclaimer=(
-            disclaimer
-            if isinstance(disclaimer, str) and disclaimer
-            else "AI 生成，仅供练习参考"
+            disclaimer if isinstance(disclaimer, str) and disclaimer else "AI 生成，仅供练习参考"
         ),
         draft_answer=_answer_from_dict(draft.answer) if draft is not None else None,
         marked_for_review=draft.marked_for_review if draft is not None else False,

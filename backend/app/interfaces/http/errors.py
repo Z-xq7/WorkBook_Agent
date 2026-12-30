@@ -12,6 +12,7 @@ from app.application.exercise_ports import (
     ExerciseNotFound,
     ExerciseNotSubmitted,
     ExerciseStateInvalid,
+    PracticeCheckUnsupported,
 )
 from app.application.export_ports import (
     ExportActiveExists,
@@ -236,9 +237,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(DocumentTooLarge)
-    async def handle_document_too_large(
-        request: Request, error: DocumentTooLarge
-    ) -> JSONResponse:
+    async def handle_document_too_large(request: Request, error: DocumentTooLarge) -> JSONResponse:
         return error_response(request, 413, error.code, error.message)
 
     @app.exception_handler(DocumentTypeUnsupported)
@@ -264,9 +263,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(DocumentDuplicate)
-    async def handle_document_duplicate(
-        request: Request, error: DocumentDuplicate
-    ) -> JSONResponse:
+    async def handle_document_duplicate(request: Request, error: DocumentDuplicate) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(DocumentJobActive)
@@ -287,9 +284,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(DocumentNotFound)
-    async def handle_document_not_found(
-        request: Request, error: DocumentNotFound
-    ) -> JSONResponse:
+    async def handle_document_not_found(request: Request, error: DocumentNotFound) -> JSONResponse:
         return error_response(request, 404, error.code, str(error) or "资料不存在")
 
     @app.exception_handler(EmbeddingModelMismatch)
@@ -393,9 +388,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(SubjectNotFound)
-    async def handle_subject_not_found(
-        request: Request, error: SubjectNotFound
-    ) -> JSONResponse:
+    async def handle_subject_not_found(request: Request, error: SubjectNotFound) -> JSONResponse:
         return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(PaperScopeInvalid)
@@ -474,9 +467,7 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(WorkbookNotFound)
-    async def handle_workbook_not_found(
-        request: Request, error: WorkbookNotFound
-    ) -> JSONResponse:
+    async def handle_workbook_not_found(request: Request, error: WorkbookNotFound) -> JSONResponse:
         return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(WorkbookFileNotFound)
@@ -504,15 +495,11 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(ExportNotReady)
-    async def handle_export_not_ready(
-        request: Request, error: ExportNotReady
-    ) -> JSONResponse:
+    async def handle_export_not_ready(request: Request, error: ExportNotReady) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(ExportFailed)
-    async def handle_export_failed(
-        request: Request, error: ExportFailed
-    ) -> JSONResponse:
+    async def handle_export_failed(request: Request, error: ExportFailed) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(WrongQuestionNotFound)
@@ -539,51 +526,43 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(ExerciseNotFound)
-    async def handle_exercise_not_found(
-        request: Request, _error: ExerciseNotFound
-    ) -> JSONResponse:
+    async def handle_exercise_not_found(request: Request, _error: ExerciseNotFound) -> JSONResponse:
         return error_response(request, 404, "EXERCISE_NOT_FOUND", "练习不存在")
 
     @app.exception_handler(ExerciseStateInvalid)
-    async def handle_exercise_state(
-        request: Request, error: ExerciseStateInvalid
-    ) -> JSONResponse:
+    async def handle_exercise_state(request: Request, error: ExerciseStateInvalid) -> JSONResponse:
         return error_response(request, 409, "EXERCISE_STATE_INVALID", str(error))
 
     @app.exception_handler(ExerciseNotSubmitted)
     async def handle_exercise_not_submitted(
         request: Request, _error: ExerciseNotSubmitted
     ) -> JSONResponse:
-        return error_response(
-            request, 409, "EXERCISE_NOT_SUBMITTED", "练习尚未提交"
-        )
+        return error_response(request, 409, "EXERCISE_NOT_SUBMITTED", "练习尚未提交")
+
+    @app.exception_handler(PracticeCheckUnsupported)
+    async def handle_practice_check_unsupported(
+        request: Request, error: PracticeCheckUnsupported
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
 
     @app.exception_handler(ExerciseInvalidAnswer)
-    async def handle_invalid_answer(
-        request: Request, error: ExerciseInvalidAnswer
-    ) -> JSONResponse:
+    async def handle_invalid_answer(request: Request, error: ExerciseInvalidAnswer) -> JSONResponse:
         return error_response(request, 422, "EXERCISE_INVALID_ANSWER", str(error))
 
     @app.exception_handler(ReferenceGradeUnavailable)
     async def handle_reference_grade_unavailable(
         request: Request, error: ReferenceGradeUnavailable
     ) -> JSONResponse:
-        return error_response(
-            request, 503, error.code, error.message
-        )
+        return error_response(request, 503, error.code, error.message)
 
     @app.exception_handler(UnsupportedGradingType)
     async def handle_unsupported_grading(
         request: Request, error: UnsupportedGradingType
     ) -> JSONResponse:
-        return error_response(
-            request, 422, "UNSUPPORTED_GRADING_TYPE", str(error)
-        )
+        return error_response(request, 422, "UNSUPPORTED_GRADING_TYPE", str(error))
 
     @app.exception_handler(QuestionNotFound)
-    async def handle_question_not_found(
-        request: Request, _error: QuestionNotFound
-    ) -> JSONResponse:
+    async def handle_question_not_found(request: Request, _error: QuestionNotFound) -> JSONResponse:
         return error_response(request, 404, "QUESTION_NOT_FOUND", "题目不存在")
 
     @app.exception_handler(FeedbackQuestionNotFound)
@@ -593,9 +572,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(FeedbackNotFound)
-    async def handle_feedback_not_found(
-        request: Request, error: FeedbackNotFound
-    ) -> JSONResponse:
+    async def handle_feedback_not_found(request: Request, error: FeedbackNotFound) -> JSONResponse:
         return error_response(request, 404, error.code, error.message)
 
     @app.exception_handler(FeedbackNotAvailable)
@@ -623,15 +600,11 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 422, error.code, error.message)
 
     @app.exception_handler(FeedbackError)
-    async def handle_feedback_error(
-        request: Request, error: FeedbackError
-    ) -> JSONResponse:
+    async def handle_feedback_error(request: Request, error: FeedbackError) -> JSONResponse:
         return error_response(request, 400, error.code, error.message)
 
     @app.exception_handler(ReviewConflict)
-    async def handle_review_conflict(
-        request: Request, error: ReviewConflict
-    ) -> JSONResponse:
+    async def handle_review_conflict(request: Request, error: ReviewConflict) -> JSONResponse:
         return error_response(
             request,
             409,
@@ -709,9 +682,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(PresetPaperInUse)
-    async def handle_preset_paper_in_use(
-        request: Request, error: PresetPaperInUse
-    ) -> JSONResponse:
+    async def handle_preset_paper_in_use(request: Request, error: PresetPaperInUse) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(PresetPaperScopeInvalid)
@@ -797,7 +768,6 @@ def install_error_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
-
     @app.exception_handler(TutorQuestionNotFound)
     async def handle_tutor_question_not_found(
         request: Request, error: TutorQuestionNotFound
@@ -810,15 +780,11 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(TutorHintLevelExhausted)
     @app.exception_handler(TutorAskLocked)
     @app.exception_handler(TutorFollowupLimitReached)
-    async def handle_tutor_conflict(
-        request: Request, error: TutorError
-    ) -> JSONResponse:
+    async def handle_tutor_conflict(request: Request, error: TutorError) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(TutorLimitReached)
-    async def handle_tutor_limit(
-        request: Request, error: TutorLimitReached
-    ) -> JSONResponse:
+    async def handle_tutor_limit(request: Request, error: TutorLimitReached) -> JSONResponse:
         return error_response(request, 429, error.code, error.message)
 
     @app.exception_handler(TutorProtectionLimit)
@@ -864,20 +830,14 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 429, error.code, str(error))
 
     @app.exception_handler(InvalidProfileField)
-    async def handle_invalid_profile(
-        request: Request, error: InvalidProfileField
-    ) -> JSONResponse:
-        return error_response(
-            request, 422, error.code, error.message, {"field": error.field}
-        )
+    async def handle_invalid_profile(request: Request, error: InvalidProfileField) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message, {"field": error.field})
 
     @app.exception_handler(InvalidPreferenceField)
     async def handle_invalid_preference(
         request: Request, error: InvalidPreferenceField
     ) -> JSONResponse:
-        return error_response(
-            request, 422, error.code, error.message, {"field": error.field}
-        )
+        return error_response(request, 422, error.code, error.message, {"field": error.field})
 
     @app.exception_handler(InvalidUserPassword)
     async def handle_invalid_user_password(
@@ -886,9 +846,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 422, error.code, error.message)
 
     @app.exception_handler(EmailAlreadyInUse)
-    async def handle_email_in_use(
-        request: Request, error: EmailAlreadyInUse
-    ) -> JSONResponse:
+    async def handle_email_in_use(request: Request, error: EmailAlreadyInUse) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 
     @app.exception_handler(CurrentPasswordInvalid)
@@ -898,9 +856,7 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(request, 400, error.code, error.message)
 
     @app.exception_handler(PasswordUnchanged)
-    async def handle_password_unchanged(
-        request: Request, error: PasswordUnchanged
-    ) -> JSONResponse:
+    async def handle_password_unchanged(request: Request, error: PasswordUnchanged) -> JSONResponse:
         return error_response(request, 422, error.code, error.message)
 
     @app.exception_handler(AdminDeletionForbidden)

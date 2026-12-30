@@ -8,15 +8,18 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.application.exercise_ports import (
+    ExerciseCheckResultView,
     ExerciseDetailView,
     ExerciseHistoryPage,
     ExerciseResultView,
+    PracticeCheckResultView,
     ReferenceGradeView,
     ReferencePointResultView,
     SubmittedAnswerView,
     WorkbookInfoView,
     WorkbookSupplementView,
 )
+from app.domain.exercise_mode import ExerciseMode
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.questions import QuestionType
 
@@ -30,6 +33,48 @@ class ExerciseSubjectResponse(BaseModel):
 class ExerciseOptionResponse(BaseModel):
     key: str
     text: str
+
+
+class PracticeCheckResultResponse(BaseModel):
+    is_correct: bool
+    score: float
+    submitted_answer: SubmittedAnswerModel
+    correct_answer: dict[str, object]
+    analysis: str
+    error_cause_hint: str
+    duration_ms: int | None
+    attribution: dict[str, object] | None = None
+
+    @classmethod
+    def from_view(cls, value: PracticeCheckResultView) -> PracticeCheckResultResponse:
+        return cls(
+            is_correct=value.is_correct,
+            score=value.score,
+            submitted_answer=SubmittedAnswerModel.from_view(value.submitted_answer),
+            correct_answer=value.correct_answer,
+            analysis=value.analysis,
+            error_cause_hint=value.error_cause_hint,
+            duration_ms=value.duration_ms,
+            attribution=value.attribution,
+        )
+
+
+class PracticeCheckResponse(PracticeCheckResultResponse):
+    item_id: UUID
+
+    @classmethod
+    def from_check_view(cls, value: ExerciseCheckResultView) -> PracticeCheckResponse:
+        return cls(
+            item_id=value.item_id,
+            is_correct=value.is_correct,
+            score=value.score,
+            submitted_answer=SubmittedAnswerModel.from_view(value.submitted_answer),
+            correct_answer=value.correct_answer,
+            analysis=value.analysis,
+            error_cause_hint=value.error_cause_hint,
+            duration_ms=value.duration_ms,
+            attribution=value.attribution,
+        )
 
 
 class ExerciseItemResponse(BaseModel):
@@ -51,6 +96,7 @@ class ExerciseItemResponse(BaseModel):
     duration_ms: int | None = None
     blank_count: int = 1
     paper_source: str | None = None
+    check_result: PracticeCheckResultResponse | None = None
 
 
 class WorkbookSupplementResponse(BaseModel):
@@ -63,9 +109,7 @@ class WorkbookSupplementResponse(BaseModel):
     error_message: str | None
 
     @classmethod
-    def from_view(
-        cls, value: WorkbookSupplementView
-    ) -> WorkbookSupplementResponse:
+    def from_view(cls, value: WorkbookSupplementView) -> WorkbookSupplementResponse:
         return cls(
             task_id=value.task_id,
             status=value.status,
@@ -112,6 +156,7 @@ class ExerciseDetailResponse(BaseModel):
     item_count: int
     items: list[ExerciseItemResponse]
     workbook: WorkbookInfoResponse | None = None
+    mode: ExerciseMode = ExerciseMode.PRACTICE
 
     @classmethod
     def from_view(cls, value: ExerciseDetailView) -> ExerciseDetailResponse:
@@ -155,14 +200,18 @@ class ExerciseDetailResponse(BaseModel):
                     duration_ms=item.duration_ms,
                     blank_count=item.blank_count,
                     paper_source=item.paper_source,
+                    check_result=(
+                        PracticeCheckResultResponse.from_view(item.check_result)
+                        if item.check_result is not None
+                        else None
+                    ),
                 )
                 for item in value.items
             ],
             workbook=(
-                None
-                if value.workbook is None
-                else WorkbookInfoResponse.from_view(value.workbook)
+                None if value.workbook is None else WorkbookInfoResponse.from_view(value.workbook)
             ),
+            mode=value.mode,
         )
 
 
@@ -209,6 +258,22 @@ class DraftRequest(BaseModel):
 class SubmitAnswerRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item_id: UUID
+    answer: SubmittedAnswerModel
+    duration_ms: int | None = Field(default=None, ge=0)
+
+
+class ExerciseModeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: ExerciseMode
+
+
+class ExerciseModeResponse(BaseModel):
+    exercise_id: UUID
+    mode: ExerciseMode
+
+
+class PracticeCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     answer: SubmittedAnswerModel
     duration_ms: int | None = Field(default=None, ge=0)
 
@@ -294,10 +359,7 @@ class ReferenceGradeResponse(BaseModel):
             score=value.score,
             max_score=value.max_score,
             pass_score=value.pass_score,
-            points=[
-                ReferencePointResultResponse.from_view(point)
-                for point in value.points
-            ],
+            points=[ReferencePointResultResponse.from_view(point) for point in value.points],
             reason=value.reason,
             error=value.error,
             ai_notice=value.ai_notice,
