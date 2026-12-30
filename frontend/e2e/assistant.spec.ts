@@ -514,3 +514,33 @@ test("AI 学习助手生成一周学习计划卡片", async ({ page }) => {
   await expect(planCard).toContainText("第 7 天");
   await expect(planCard).toContainText("本周复盘");
 });
+
+test("AI 学习助手直接文本回复并渲染 Markdown", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const studentLogin = `e2e-md-${suffix}@example.com`;
+  const studentPassword = "E2E markdown password 2026";
+  createStudentAccount(studentLogin, studentPassword);
+
+  await page.goto("/login");
+  await page.locator("#login").fill(studentLogin);
+  await page.locator("#password").fill(studentPassword);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/assistant");
+
+  await page.locator("#assistant-input").fill("你可以帮我做什么");
+  await page.locator(".assistant-send").click();
+
+  const bubble = page.locator(".assistant-bubble--assistant").last();
+  const markdown = bubble.locator(".assistant-md");
+  await expect(markdown.locator("h2")).toHaveText("我可以帮你", {
+    timeout: 15000,
+  });
+  await expect(markdown.locator("h3")).toHaveText("怎么开始");
+  await expect(markdown.locator("ul li strong").first()).toHaveText("查询学习情况");
+  await expect(markdown.locator("ol li")).toHaveCount(3);
+  await expect(markdown.locator("code").first()).toHaveText("pdf");
+  await expect(markdown).not.toContainText("## 我可以帮你");
+  await expect(page.locator(".assistant-cards")).toHaveCount(0);
+  await expect(page.locator(".assistant-card--refused")).toHaveCount(0);
+});

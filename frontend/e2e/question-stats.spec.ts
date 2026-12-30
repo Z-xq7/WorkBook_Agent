@@ -180,6 +180,30 @@ test("administrator views course question statistics and refreshes after feedbac
   await expect(kpiValues.nth(2)).toHaveText("1");
   await expect(kpiValues.nth(3)).toHaveText("1");
 
+  const trendPanel = page.locator(".stats-trend");
+  await expect(
+    trendPanel.getByRole("heading", { name: "近 7 天趋势" }),
+  ).toBeVisible();
+  await expect(page.locator('[data-testid="stats-trend-summary"]')).toContainText(
+    "本窗口新增 5 题",
+  );
+  await expect(page.locator(".stats-trend-chart")).toHaveCount(2);
+  await expect(page.locator(".stats-gate")).toContainText("生成拦截分布");
+  await page
+    .locator(".stats-window-switch button")
+    .filter({ hasText: "近 30 天" })
+    .click();
+  await expect(
+    trendPanel.getByRole("heading", { name: "近 30 天趋势" }),
+  ).toBeVisible();
+  await page
+    .locator(".stats-window-switch button")
+    .filter({ hasText: "近 7 天" })
+    .click();
+  await expect(
+    trendPanel.getByRole("heading", { name: "近 7 天趋势" }),
+  ).toBeVisible();
+
   const difficultyPanel = page.locator(
     'section[aria-labelledby="stats-difficulty-title"]',
   );
@@ -238,4 +262,21 @@ test("administrator views course question statistics and refreshes after feedbac
     await expect(kpiValues).toHaveCount(4);
   }
   await page.setViewportSize({ width: 1366, height: 900 });
+
+  await page.locator(".stats-top-item__link").first().click();
+  await expect(page).toHaveURL(/\/admin\/review\?question_id=/);
+  await expect(page.locator(".review-pinned")).toContainText(
+    "正在查看指定题目",
+  );
+  await expect(
+    page.locator(".review-queue-card .workspace-section-heading h2"),
+  ).toHaveText("指定题目");
+  await page
+    .locator(".review-pinned")
+    .getByRole("button", { name: "返回队列" })
+    .click();
+  await expect(page.locator(".review-pinned")).toHaveCount(0);
+  await expect(
+    page.locator(".review-queue-card .workspace-section-heading h2"),
+  ).toHaveText("待公共化题目");
 });
