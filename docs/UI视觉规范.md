@@ -145,7 +145,9 @@
 - 头部：`h1`“AI 学习助手” + 一行说明；右上模型来源胶囊（绿点 + 模型名 + “切换模型”链接）。
 - 主体两栏：左侧 256px 历史会话栏（“历史会话”标题 + 渐变“新建会话”按钮 + 会话列表 / 空态提示）；右侧聊天区（会话标题、消息流、欢迎建议 2×2 网格、底部贴底输入区、字数计数与“发送”按钮）。
 - 左会话栏与右聊天区等高；欢迎区保留“新建会话”DOM 供测试与空态提示，视觉上不重复出现主按钮；移动端侧栏折叠并提供切换按钮。
-- 确认卡、工具结果卡、学情摘要卡沿用既有组件结构与真实数据。
+- 确认卡、工具结果卡、学情摘要卡沿用既有组件结构与真实数据；头部说明如实描述能力：“可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。”；欢迎快捷提问含“查一下我的学情 / 帮我找一下循环的题 / 制定一周学习计划 / 生成 8 道关于 for 循环的练习题 / 帮我组卷导出练习册，6 道，只要 Word”。
+- 学情摘要卡在 `sections` 含 `report` 时显示“近 7 天”区块（今日已练 N 题 · 连续打卡 N 天 / 近 7 天正确率 · 累计正确率 / 查看学情报告）。
+- 新增只读结果卡：`learning_plan`（`.assistant-card--plan`：头部“学习计划”+ 范围与天数，`.assistant-plan-day` 按天展示天标签、日期、路径标签、掌握度、重点与任务清单，底部“去薄弱点推荐”链接）、`preset_paper_list`（`.assistant-card--preset`：标题、课程、题量、难度、完成进度，每项“去练习”链接 `/preset-papers/{id}`）、`wrong_list`（`.assistant-card--wrong`：题干摘要 + 题型/错因/错次标签，底部“去错题本”链接与“仅展示错题摘要与错因，不展示标准答案。”脚注）。`explanation` 卡片兼容 `mode_label="考点讲解"` 与 `mastery` 数值（显示“当前掌握度 xx%”）。
 
 ### 自动组卷
 
@@ -162,10 +164,15 @@
 
 ### 作答页
 
-- 顶部进度条 `.exercise-progress-strip`：左侧“课程 · 真实来源类型”（智能生成练习 / 错题变式 / 错题复习 / 预置练习册 / 薄弱点专项 / 自动组卷）、中间“第 N 题 / 共 M 题”+ 渐变进度条、右侧累计计时器（mm:ss，按草稿已记录的各题用时与当前题用时汇总，刷新后保持，非进行中状态不启动，每秒更新，卸载清理）。
-- 桌面两栏：左侧题目卡（题号、题型/考点、`QuestionStem` 题干、选项 2×2 网格 + 圆形字母徽章、填空/代码作答区、上一题/下一题/交卷/放弃练习）；右侧答题卡（题号格与图例、已答/疑难计数）+ “本题提示”（`QuestionTutor`，保留“题内提示与追问”文案）+ “题目反馈”。
+- 顶部进度条 `.exercise-progress-strip`：左侧“课程 · 真实来源类型”（智能生成练习 / 错题变式 / 错题复习 / 预置练习册 / 薄弱点专项 / 自动组卷）、中间“第 N 题 / 共 M 题”+ 渐变进度条、作答模式分段开关 `.exercise-mode-switch`（`role="group"`、`aria-label="作答模式"`，两按钮“练习模式 / 考试模式”以 `aria-pressed` 表示当前模式，保存中、提交中、判定中或非进行中时禁用；不附加解释文案）、右侧累计计时器（mm:ss，按草稿已记录的各题用时与当前题用时汇总，刷新后保持，非进行中状态不启动，每秒更新，卸载清理）。
+- 桌面两栏：左侧题目卡（题号、题型/考点、`QuestionStem` 题干、选项 2×2 网格 + 圆形字母徽章、填空/代码作答区、上一题/下一题/交卷/放弃练习）；右侧答题卡（题号格与图例、已答/疑难计数）+ “本题提示”（`QuestionTutor`，保留“题内提示与追问”文案，key 随判定状态切换以重新加载为完整讲解）+ “题目反馈”。
+- 练习模式下客观题未判定时底部显示主按钮“提交本题”（未作答、判定中、保存中或补题进行中禁用，进行中显示“正在判定…”，`data-testid="check-current"`），“提交整卷”降为次要按钮（`data-testid="submit-exercise"`）；考试模式、主观题或已判定题仍以“提交整卷”为主按钮。判定后就地展示 `.exercise-check-result`（`role="status"`，正确绿边框 / 错误红边框、“回答正确 / 回答错误”、你的答案与正确答案两列、可折叠“查看解析”默认答错展开，含解析、错因提示与 `AttributionPanel`），该题选项与输入控件锁定、不再显示“提交本题”。
+- 已判定题刷新后由后端返回 `check_result` 与记录答案恢复锁定态；已有单题判定记录时“放弃练习”禁用并显示“已有单题判定记录，提交整卷后才能结束本次练习。”。
+- 提交整卷存在未答题时打开站内确认弹窗 `ConfirmDialog`（标题“仍有题目未作答”、正文“第 N、M 题尚未作答，提交后未作答题目按答错计分。”、按钮“继续作答 / 仍要提交”）；全部作答直接提交；“放弃练习”打开危险确认弹窗（“放弃本次练习？”“继续练习 / 放弃练习”）。
 - 窄屏单列时题目卡在前，答题卡/提示/反馈在后；代码题干沿用深色代码块样式；补题横幅 `.workbook-gap-banner` 保留全部状态与按钮。
-- 简答题/代码编写题作答区为 `.exercise-subjective` 字段集：简答题多行文本 `.exercise-text-answer`、代码编写题等宽深色多行编辑区 `.exercise-code-editor`（`aria-label="简答题作答"` / `"代码编写题作答"`，`spellcheck="false"`）；下方固定提示“提交后由 AI 给出参考评分，非教师评分。”或“代码编写题不执行代码，提交后由 AI 参考评分（非教师评分）。”；答题卡已答判定包含去空白后非空的 `text`。
+- 简答题/代码编写题作答区为 `.exercise-subjective` 字段集：简答题多行文本 `.exercise-text-answer`、代码编写题等宽深色多行编辑区 `.exercise-code-editor`（`aria-label="简答题作答"` / `"代码编写题作答"`，`spellcheck="false"`）；下方固定提示“提交后由 AI 参考评分（0—5 分，≥3 分达标），非教师评分；评分按折算权重计入掌握度，可在个人设置关闭。”或“代码编写题不执行代码；提交后由 AI 参考评分（0—5 分，≥3 分达标），非教师评分；评分按折算权重计入掌握度，可在个人设置关闭。”；答题卡已答判定包含去空白后非空的 `text`。
+- 作答页缺口横幅 `.workbook-gap-banner` 仅在存在缺口（`shortfall > 0`）、有活动补题、有补题完成/取消提示、补题错误或进度轮询失败时渲染；正常补齐且无提示的卷完全不显示。
+- 结果页与错题复习结果的 `.reference-grade-detail` 在 AI 标注后固定展示“评分口径：0—5 分，≥3 分视为达标；要点按语义相似度判定是否命中，仅作改进参考。”
 
 ### 练习报告
 
@@ -184,6 +191,7 @@
 
 - 头部：`h1`“错题复习” + 副标题“按复习计划回看错题，把每一道错题真正弄懂。”
 - 顶部横向概览条：左侧说明 + 今日待复习与错题本记录两指标 + 右侧“开始今日复习（N 题）→”主按钮；下方保留“错题本 / 今日复习”Tab、筛选区（搜索、错题状态、错因、收藏、日期区间、筛选/重置）、错题卡片与全部既有操作（收藏、移除、变式、归因等）。
+- 错题卡片在 `details`（选项、最近作答与解析）之后挂载 `QuestionTutor`（`question_available` 为真时，`exercise_id` 为错题所属练习；沿用该练习的提示与追问额度）；今日复习卡片在提交后的结果块内、“完成并收起”之前挂载 `QuestionTutor`（使用本次复习结果返回的 `exercise_id`），提交前不挂载。移除错题改用站内危险确认弹窗（“移出错题本？”“取消 / 移出错题本”）。
 - 错题复习中的简答题/代码编写题复用 `.exercise-subjective.wrong-review-subjective` 作答区，提交按钮评分中显示“AI 参考评分中…”；结果区显示“AI 参考评分 X / 5”、AI 标注、评分理由、要点命中列表与参考答案/参考代码（`pre.result-code-block` / `.reference-answer-text`），`mastery_changes` 为空时隐藏掌握度区域；错题卡 `details` 内对参考评分题显示“参考要点：…；参考答案：…”。
 - 空态使用 `icon="check"` 的 `EmptyState`，不展示无效工具按钮。
 
@@ -205,6 +213,12 @@
 
 - 桌面 3 列卡片（≤1100px 2 列、≤760px 单列）：顶部“优先巩固 / 再进一步 / 稳中求进”渐变胶囊与“推荐路径”标签、右上两位序号（保留读屏 `#1` 语义）；标题、课程 · 章节 · 目标层次；大号“当前掌握度 %”；2×2 紧凑指标（目标层次、层次掌握度、汇总掌握度、近期表现）；理由引用条；三条学习路径（补前驱 / 攻当前 / 巩固）纵向紧凑排列，保留路径 aria-label、推荐/可用/不适用状态与“生成 10 道专项练习（路径名）”按钮，不适用路径置灰并说明。
 - 卡片列表下方保留“推荐依据”说明条；无推荐时使用 `EmptyState`；不虚构接口外数据。
+
+### 确认弹窗
+
+- 全站学生端确认统一使用 `ConfirmDialog.vue`：`Teleport` 到 body，遮罩 `.confirm-dialog__backdrop` + 面板 `.confirm-dialog`（`role="alertdialog"`、`aria-modal="true"`、`aria-labelledby` 指向标题），白底、14px 圆角、细边框与轻阴影，不做多层边框嵌套。
+- 打开时聚焦“取消”按钮（更安全），`Escape` 或点击遮罩触发取消，`Tab` 在取消/确认之间循环，关闭后焦点归还触发元素；`busy` 时两按钮禁用并忽略取消操作；危险操作确认按钮为红色实心 `.confirm-dialog__confirm--danger`，普通确认沿用主渐变 `.primary-action`。
+- 学生端接入位置：作答页提交未答与放弃练习、错题本移出、生成进度取消生成；管理端页面暂不替换。
 
 ### 模型设置
 
@@ -276,5 +290,5 @@
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线：Vitest 74 个文件 / 522 项、Playwright Chromium E2E 26 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线：Vitest 76 个文件 / 553 项、Playwright Chromium E2E 28 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。
