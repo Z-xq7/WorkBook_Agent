@@ -156,6 +156,16 @@ async function mountView(initialPath = "/wrong") {
   return { wrapper, router };
 }
 
+async function confirmDialog(): Promise<void> {
+  await flushPromises();
+  const button = document.body.querySelector<HTMLButtonElement>(
+    ".confirm-dialog__confirm",
+  );
+  if (!button) throw new Error("确认弹窗未打开");
+  button.click();
+  await flushPromises();
+}
+
 describe("错题复习页面", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -345,7 +355,6 @@ describe("错题复习页面", () => {
     vi.mocked(removeWrong).mockRejectedValue(
       new ApiError(503, "REQUEST_FAILED", "移除失败"),
     );
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const { wrapper } = await mountView();
     await flushPromises();
 
@@ -364,6 +373,10 @@ describe("错题复习页面", () => {
       .find((button) => button.text() === "移出错题本")!
       .trigger("click");
     await flushPromises();
+    expect(document.body.querySelector(".confirm-dialog")?.textContent).toContain(
+      "移出后该题不再进入复习计划",
+    );
+    await confirmDialog();
     expect(wrapper.get('[role="alert"]').text()).toContain("移除失败");
   });
 
@@ -822,14 +835,13 @@ describe("错题勾选与导出", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("已选 0 题");
 
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     await wrapper.findAll(".wrong-select input")[0]!.setValue(true);
     expect(wrapper.text()).toContain("已选 1 题");
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "移出错题本")!
       .trigger("click");
-    await flushPromises();
+    await confirmDialog();
     expect(removeWrong).toHaveBeenCalledWith("wrong-1");
     expect(wrapper.text()).toContain("已选 0 题");
   });

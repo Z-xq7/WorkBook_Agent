@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
@@ -60,6 +61,23 @@ const elapsedLabel = computed(() => {
 const markedCount = computed(
   () => store.items.filter((item) => store.marks[item.id]).length,
 );
+const dialog = ref<"submit" | "abandon" | null>(null);
+const unansweredSeqs = computed(() =>
+  store.items
+    .filter((item) => {
+      const value = store.answers[item.id];
+      return !(
+        value?.keys.some((key) => key.trim()) ||
+        value?.judge_value !== null && value?.judge_value !== undefined ||
+        value?.blanks.some((blank) => blank.trim()) ||
+        value?.text?.trim()
+      );
+    })
+    .map((item) => item.seq),
+);
+const unansweredSummary = computed(
+  () => `第 ${unansweredSeqs.value.join("、")} 题尚未作答，提交后未作答题目按答错计分。`,
+);
 const supplementNoticeText = computed(() => {
   if (store.supplementNotice) return store.supplementNotice;
   const last = workbookInfo.value?.last_supplement;
@@ -105,18 +123,42 @@ function setText(value: string): void {
   store.setAnswer({ ...answer.value, text: value });
 }
 
-async function submit(): Promise<void> {
+function submit(): void {
   if (activeSupplement.value) return;
-  const unanswered = store.items.length - store.answeredCount;
-  if (unanswered > 0 && !window.confirm(`还有 ${unanswered} 题未作答，仍要提交吗？`)) return;
+  if (unansweredSeqs.value.length > 0) {
+    dialog.value = "submit";
+    return;
+  }
+  void confirmSubmit();
+}
+
+async function confirmSubmit(): Promise<void> {
   const result = await store.submit();
+  dialog.value = null;
   if (result) await router.replace(`/exercises/${result.exercise_id}/result`);
 }
 
-async function abandon(): Promise<void> {
+function abandon(): void {
   if (activeSupplement.value) return;
-  if (!window.confirm("确定放弃本次练习吗？放弃后不计分。")) return;
-  if (await store.abandon()) await router.replace("/history");
+  dialog.value = "abandon";
+}
+
+async function confirmAbandon(): Promise<void> {
+  const abandoned = await store.abandon();
+  dialog.value = null;
+  if (abandoned) await router.replace("/history");
+}
+
+function cancelDialog(): void {
+  dialog.value = null;
+}
+
+function confirmDialog(): void {
+  if (dialog.value === "submit") {
+    void confirmSubmit();
+  } else if (dialog.value === "abandon") {
+    void confirmAbandon();
+  }
 }
 
 function syncElapsed(): void {
@@ -430,5 +472,18 @@ onBeforeUnmount(() => {
           </section>
       </div>
     </template>
+    <ConfirmDialog
+      :open="dialog !== null"
+      :title="dialog === 'submit' ? '仍有题目未作答' : '放弃本次练习？'"
+      :confirm-text="dialog === 'submit' ? '仍要提交' : '放弃练习'"
+      :cancel-text="dialog === 'submit' ? '继续作答' : '继续练习'"
+      :danger="dialog === 'abandon'"
+      :busy="dialog === 'submit' && store.saving"
+      @confirm="confirmDialog"
+      @cancel="cancelDialog"
+    >
+      <p v-if="dialog === 'submit'">{{ unansweredSummary }}</p>
+      <p v-else>放弃后本次练习不计分，且无法恢复。</p>
+    </ConfirmDialog>
   </section>
 </template>

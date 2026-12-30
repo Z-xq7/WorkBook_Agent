@@ -644,3 +644,118 @@ describe("练习作答页参考评分题输入", () => {
     }
   });
 });
+
+describe("作答页提交与放弃确认弹窗", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(generationApi.getExercise).mockResolvedValue(detail);
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+  });
+
+  it("提交整卷有未答题时弹窗列出题号，取消不提交，确认后才提交", async () => {
+    vi.mocked(exercisesApi.submitExercise).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python 程序设计" },
+      correct_count: 0,
+      total: 2,
+      started_at: "2026-12-23T00:00:00Z",
+      submitted_at: "2026-12-23T00:10:00Z",
+      items: [],
+    });
+    const wrapper = await mountView();
+    const submitButton = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "提交整卷")!;
+    await submitButton.trigger("click");
+    await flushPromises();
+
+    const dialog = document.body.querySelector(".confirm-dialog")!;
+    expect(dialog.textContent).toContain("仍有题目未作答");
+    expect(dialog.textContent).toContain(
+      "第 1、2 题尚未作答，提交后未作答题目按答错计分。",
+    );
+    const buttons = Array.from(dialog.querySelectorAll("button"));
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      "继续作答",
+      "仍要提交",
+    ]);
+    buttons[0]!.click();
+    await flushPromises();
+    expect(exercisesApi.submitExercise).not.toHaveBeenCalled();
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
+
+    await submitButton.trigger("click");
+    await flushPromises();
+    (
+      document.body.querySelectorAll(
+        ".confirm-dialog button",
+      )[1] as HTMLButtonElement
+    ).click();
+    await flushPromises();
+    expect(exercisesApi.submitExercise).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it("全部作答后直接提交不弹确认", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      items: detail.items.map((item) => ({
+        ...item,
+        draft_answer: { keys: ["A"], judge_value: null, blanks: ["x"], text: null },
+      })),
+    });
+    vi.mocked(exercisesApi.submitExercise).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python 程序设计" },
+      correct_count: 2,
+      total: 2,
+      started_at: "2026-12-23T00:00:00Z",
+      submitted_at: "2026-12-23T00:10:00Z",
+      items: [],
+    });
+    const wrapper = await mountView();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "提交整卷")!
+      .trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
+    expect(exercisesApi.submitExercise).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it("放弃练习弹出危险确认弹窗，取消不调用接口", async () => {
+    vi.mocked(exercisesApi.abandonExercise).mockResolvedValue(detail);
+    const wrapper = await mountView();
+    const abandonButton = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "放弃练习")!;
+    await abandonButton.trigger("click");
+    await flushPromises();
+
+    const dialog = document.body.querySelector(".confirm-dialog")!;
+    expect(dialog.textContent).toContain("放弃本次练习？");
+    expect(dialog.textContent).toContain("放弃后本次练习不计分，且无法恢复。");
+    const buttons = Array.from(dialog.querySelectorAll("button"));
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      "继续练习",
+      "放弃练习",
+    ]);
+    expect(buttons[1]!.className).toContain("confirm-dialog__confirm--danger");
+    buttons[0]!.click();
+    await flushPromises();
+    expect(exercisesApi.abandonExercise).not.toHaveBeenCalled();
+
+    await abandonButton.trigger("click");
+    await flushPromises();
+    (
+      document.body.querySelectorAll(
+        ".confirm-dialog button",
+      )[1] as HTMLButtonElement
+    ).click();
+    await flushPromises();
+    expect(exercisesApi.abandonExercise).toHaveBeenCalledWith("exercise-1");
+    wrapper.unmount();
+  });
+});

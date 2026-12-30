@@ -5019,3 +5019,49 @@ body { background:
 .student-home .home-mastery-row,
 .student-home .home-mastery-row__head { min-width: 0; }
 .student-home .home-weak__list li { min-width: 0; }
+
+/* ---------- 全站确认弹窗 ---------- */
+.confirm-dialog__backdrop { position: fixed;
+  z-index: 90;
+  inset: 0;
+  display: grid;
+  padding: 20px;
+  place-items: center;
+  background: rgba(23, 26, 52, 0.36);
+  backdrop-filter: blur(6px); }
+.confirm-dialog { width: min(420px, 100%);
+  max-height: calc(100vh - 40px);
+  padding: 20px 22px 18px;
+  overflow-y: auto;
+  border: 1px solid #e4e8f7;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 18px 40px -24px rgba(28, 34, 74, 0.35); }
+.confirm-dialog__title { margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: var(--v3-ink); }
+.confirm-dialog__body { font-size: 13px;
+  line-height: 1.65;
+  color: var(--v3-ink-2);
+  overflow-wrap: anywhere; }
+.confirm-dialog__body p { margin: 0; }
+.confirm-dialog__actions { display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px; }
+.confirm-dialog__confirm { min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer; }
+.confirm-dialog__confirm--danger { background: #d64545;
+  color: #fff; }
+.confirm-dialog__confirm--danger:hover:not(:disabled) { background: #bf3838; }
+.confirm-dialog__confirm:disabled,
+.confirm-dialog__actions .secondary-action:disabled { opacity: 0.6;
+  cursor: not-allowed; }

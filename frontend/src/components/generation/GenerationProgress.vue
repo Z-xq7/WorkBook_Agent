@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import type {
   GenerationTask,
   GenerationTaskStatus,
 } from "@/api/generation";
 import type { GenerationStreamMode } from "@/api/generationStream";
+
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 
 const props = defineProps<{
   task: GenerationTask | null;
@@ -81,15 +83,18 @@ const summary = computed(() => {
   return props.task.error_message ?? props.error;
 });
 
+const cancelDialogOpen = ref(false);
+
 function requestCancel(): void {
-  if (
-    !props.task ||
-    !isActive.value ||
-    props.cancelling ||
-    !window.confirm("确定取消本次生成任务吗？")
-  ) {
+  if (!props.task || !isActive.value || props.cancelling) {
     return;
   }
+  cancelDialogOpen.value = true;
+}
+
+function confirmCancel(): void {
+  cancelDialogOpen.value = false;
+  if (props.cancelling) return;
   emit("cancel");
 }
 </script>
@@ -185,4 +190,16 @@ function requestCancel(): void {
       </button>
     </template>
   </section>
+  <ConfirmDialog
+    :open="cancelDialogOpen"
+    title="取消本次生成？"
+    confirm-text="取消任务"
+    cancel-text="继续等待"
+    danger
+    :busy="cancelling"
+    @confirm="confirmCancel"
+    @cancel="cancelDialogOpen = false"
+  >
+    <p>取消后本次生成将停止，已生成的题目会保留。</p>
+  </ConfirmDialog>
 </template>

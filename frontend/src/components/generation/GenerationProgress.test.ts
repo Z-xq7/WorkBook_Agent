@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 
 import type { GenerationTask } from "@/api/generation";
@@ -64,7 +64,6 @@ describe("generation progress", () => {
   });
 
   it("cancel requires confirmation and is disabled while cancelling", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     const wrapper = mount(GenerationProgress, {
       props: {
         task: task(),
@@ -73,18 +72,25 @@ describe("generation progress", () => {
         error: "",
         readyCount: 1,
       },
+      attachTo: document.body,
     });
 
     await wrapper.find('[data-testid="cancel-generation"]').trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector(".confirm-dialog");
+    expect(dialog?.textContent).toContain("取消本次生成？");
+    expect(dialog?.textContent).toContain("已生成的题目会保留");
     expect(wrapper.emitted("cancel")).toBeUndefined();
 
-    confirm.mockReturnValueOnce(true);
-    await wrapper.find('[data-testid="cancel-generation"]').trigger("click");
+    (document.body.querySelector(".confirm-dialog__confirm") as HTMLButtonElement).click();
+    await flushPromises();
     expect(wrapper.emitted("cancel")).toHaveLength(1);
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
 
     await wrapper.setProps({ cancelling: true });
     expect(
       wrapper.find('[data-testid="cancel-generation"]').attributes("disabled"),
     ).toBeDefined();
+    wrapper.unmount();
   });
 });

@@ -27,6 +27,7 @@ import {
 } from "@/api/wrongReview";
 import { bloomLabel } from "@/utils/displayLabels";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
 
@@ -391,9 +392,17 @@ async function changeCause(item: WrongQuestion, event: Event): Promise<void> {
   }
 }
 
-async function removeItem(item: WrongQuestion): Promise<void> {
+const pendingRemove = ref<WrongQuestion | null>(null);
+
+function removeItem(item: WrongQuestion): void {
   if (busy.value[item.id]) return;
-  if (!window.confirm("确定从错题本移除吗？此操作不影响掌握度。")) return;
+  pendingRemove.value = item;
+}
+
+async function confirmRemove(): Promise<void> {
+  const item = pendingRemove.value;
+  pendingRemove.value = null;
+  if (!item || busy.value[item.id]) return;
   busy.value[item.id] = true;
   error.value = "";
   notice.value = "";
@@ -1329,4 +1338,16 @@ onMounted(() => {
       @created="variantCreated"
     />
   </section>
+  <ConfirmDialog
+    :open="pendingRemove !== null"
+    title="移出错题本？"
+    confirm-text="移出错题本"
+    cancel-text="取消"
+    danger
+    :busy="Boolean(pendingRemove && busy[pendingRemove.id])"
+    @confirm="confirmRemove"
+    @cancel="pendingRemove = null"
+  >
+    <p>移出后该题不再进入复习计划，此操作不影响掌握度。</p>
+  </ConfirmDialog>
 </template>
