@@ -147,6 +147,7 @@
 - 左会话栏与右聊天区等高；欢迎区保留“新建会话”DOM 供测试与空态提示，视觉上不重复出现主按钮；移动端侧栏折叠并提供切换按钮。
 - 确认卡、工具结果卡、学情摘要卡沿用既有组件结构与真实数据；头部说明如实描述能力：“可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。”；欢迎快捷提问含“查一下我的学情 / 帮我找一下循环的题 / 制定一周学习计划 / 生成 8 道关于 for 循环的练习题 / 帮我组卷导出练习册，6 道，只要 Word”。
 - 学情摘要卡在 `sections` 含 `report` 时显示“近 7 天”区块（今日已练 N 题 · 连续打卡 N 天 / 近 7 天正确率 · 累计正确率 / 查看学情报告）。
+- 助手气泡（历史消息与流式回显）使用 `AssistantMarkdown` 渲染安全 Markdown（`.assistant-md`：标题、列表、粗斜体、行内代码、代码块、引用、表格与链接，表格可横向滚动、代码块可横向滚动，不保留原始 HTML）；用户气泡保持纯文本与换行。
 - 新增只读结果卡：`learning_plan`（`.assistant-card--plan`：头部“学习计划”+ 范围与天数，`.assistant-plan-day` 按天展示天标签、日期、路径标签、掌握度、重点与任务清单，底部“去薄弱点推荐”链接）、`preset_paper_list`（`.assistant-card--preset`：标题、课程、题量、难度、完成进度，每项“去练习”链接 `/preset-papers/{id}`）、`wrong_list`（`.assistant-card--wrong`：题干摘要 + 题型/错因/错次标签，底部“去错题本”链接与“仅展示错题摘要与错因，不展示标准答案。”脚注）。`explanation` 卡片兼容 `mode_label="考点讲解"` 与 `mastery` 数值（显示“当前掌握度 xx%”）。
 
 ### 自动组卷
@@ -228,8 +229,9 @@
 
 ### 管理首页
 
-- 头部：`h1`“管理首页” + 一行说明；顶部四张真实统计卡：知识体系（仅统计启用课程下的启用章节与启用考点）、待审核题目（全库待审核队列与复核池计数）、题库总量与待公共化（按全部启用课程逐一查询题库统计后汇总，任一课程查询失败则显示“—”而不展示部分数字）、预置练习卷（全部预置卷数量）；无接口支持的指标不展示。
-- 下方模块卡网格：审核队列（带“进入审核队列 →”）、知识体系、课程知识库、预置卷管理、题库统计等入口，文案与路由保持既有测试一致。
+- 头部：`h1`“管理首页” + 一行说明；顶部先渲染 `.admin-todo`“待办事项”（副文“按先后顺序处理”），三张整卡可点的 `.admin-todo-card`（白底细边框、12px 圆角、hover 边框主色，无渐变与多余阴影）：待审核题目（数字 + 复核池数，`/admin/review`，CTA“去审核 →”）、待处理反馈（数字 + “有效题目上的待处理反馈”，`/admin/review?queue=revision`，CTA“去处理 →”）、维护中预置卷（数字 + “已上架后进入维护的预置卷”，`/admin/preset-papers?status=maintenance`，CTA“去查看 →”）；数量为 0 时卡片加 `.admin-todo-card--clear` 并显示“已清空”小标签，加载失败显示“—”（各卡互不影响）。
+- 下方 `.admin-stats` 概览卡为 3 张：知识体系（仅统计启用课程下的启用章节与启用考点）、题库总量与待公共化（按全部启用课程逐一查询题库统计后汇总，任一课程查询失败则显示“—”而不展示部分数字）、预置练习卷（全部预置卷数量）；无接口支持的指标不展示。
+- 模块卡网格保持不变：审核队列（带“进入审核队列 →”）、知识体系、课程知识库、预置卷管理、题库统计等入口，文案与路由保持既有测试一致。
 
 ### 知识体系
 
@@ -251,15 +253,20 @@
 - 表格保留 `.review-table tbody tr` 与全部 `[data-action]` 操作；模型列隐藏视觉列但保留数据/测试语义；题目单元格首行以 `.review-inline-tags` 随行展示题型（单选/多选/判断/填空/代码填空/简答/代码编写）与难度（基础/提高/进阶）标签，再显示题干与待处理反馈标签；保留批量条与键盘快捷键。
 - 题型筛选补齐七种；详情抽屉对简答题/代码编写题显示“参考要点”只读列表与“参考答案”/“参考代码”（`pre.result-code-block`），不显示“正确答案”；编辑弹窗对参考评分题隐藏选项与正确答案下拉，改为“参考要点（每行一条，3–5 条）”与“参考答案/参考代码”文本域（代码编写题用 `.review-code-textarea`）。
 - 概念稿的四颗队列 Tab 与分页受后端队列结构限制未新增，保持现有“待公共化 / 复核池”队列语义。
+- 支持地址栏深链：`/admin/review?question_id={题目ID}` 单题直达（不限队列，含已公共化题目；顶部显示 `.review-pinned` 定位条，按钮“返回队列”清除定位并回到当前队列；定位时列表标题为“指定题目”并隐藏批量条；未命中提示“未找到该题目或题目已删除”）；`/admin/review?queue=revision` 直接进入复核池。
 
 ### 题库统计
 
-- 沿用概览 KPI 卡片、分布条与“各考点题目数”面板（搜索、“只看有题考点”开关、分页 `.stats-kp-pagination`）；视觉经全局样式统一，不虚构额外指标。
+- 工具栏：课程下拉 + `.stats-window-switch`“近 7 天 / 近 30 天”切换（`role="group"`、`aria-pressed`，加载中禁用）+“刷新统计”。
+- 概览 KPI 四卡、分布条与“各考点题目数”面板（搜索、“只看有题考点”开关、排序下拉“目录顺序 / 题数从少到多 / 题数从多到少”、分页 `.stats-kp-pagination`；排序切换回到第一页）；视觉经全局样式统一，不虚构额外指标。
+- `.stats-trend` 趋势面板（KPI 之后）：标题“近 N 天趋势”+ 口径说明（按北京时间自然日；新增题目含全部来源；审核处理含通过、驳回与停用）；结论行 `[data-testid="stats-trend-summary"]`“本窗口新增 X 题、审核处理 Y 题；当前待公共化 Z 题”；两张原生 SVG 分组柱图（题目与审核：新增题目 / 审核通过 / 审核驳回；题目反馈：新增反馈 / 已处理反馈），柱高按各自最大值归一、`<title>` 给出日期与数值、7 天全标日期而 30 天每 10 天标一次，带图例与空态“窗口内暂无新增题目或审核记录”；面板下部“生成拦截分布”（按拦截关卡横向条形，仅显示 count>0，空态“窗口内暂无被拦截题目”）。
+- 反馈 Top 10 每题带 `.stats-top-item__link`“查看审核详情 →”链接到 `/admin/review?question_id={题目ID}`。
+- 不做统计导出。
 
 ### 预置卷管理
 
 - 头部：`h1`“预置卷管理”，副标题“预置练习册管理：编排四类预置卷，校验通过后上架；已上架卷不可直接编辑。”右侧“新建预置卷”主按钮。
-- 工具条：状态 Tab（全部 / 草稿 / 已上架 / 待维护 / 已下架）+ 可见的“全部课程”“全部卷种”下拉与搜索框 + “搜索”；隐藏的 `#preset-admin-status` 仅作测试/语义兼容。
+- 工具条：状态 Tab（全部 / 草稿 / 已上架 / 待维护 / 已下架；支持 `/admin/preset-papers?status=maintenance` 等地址栏初始筛选，非法值按全部处理）+ 可见的“全部课程”“全部卷种”下拉与搜索框 + “搜索”；隐藏的 `#preset-admin-status` 仅作测试/语义兼容。
 - 列表：白色圆角容器内表头行（预置卷 / 元信息 / 操作）+ 分隔线式行卡片（无单行阴影）；行内左侧卷种图标、类型与课程小字、标题与状态胶囊；中间元信息三列两行（题量·版本 / 预计时长·排序 / 难度配比·最近校验）；右侧操作（复制改卷 / 校验 / 下架或上架等全部既有按钮）。≤900px 折叠元信息并隐藏表头，保留既有路由与全部操作语义。
 - 保留分页组件与全部筛选、复制、校验、上下架逻辑。
 
@@ -290,5 +297,5 @@
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线：Vitest 76 个文件 / 553 项、Playwright Chromium E2E 28 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线：Vitest 78 个文件 / 594 项、Playwright Chromium E2E 30 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

@@ -366,7 +366,7 @@ onMounted(() => {
           </option>
         </select>
       </label>
-      <div class="stats-window-switch" role="group" aria-label="趋势窗口">
+      <div class="stats-window-switch" role="group" aria-label="统计窗口">
         <button
           type="button"
           :class="{ active: days === 7 }"

@@ -352,6 +352,8 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用分别落库 `assistant_conversations`、`assistant_messages`、`tool_calls`，讲解缓存落库 `ai_response_cache`（迁移 `0014_assistant`）。助手只允许 10 个白名单工具：只读的 `search_questions`、`explain_question`、`query_learning_state`（`sections` 可选 `mastery/wrong/today/statistics/report`，新增近 7 天学习报告段）、`plan_learning`（薄弱点推荐 + 今日到期复习 + 掌握度 + 每日目标生成 3—7 天学习计划，纯函数不调模型）、`explain_knowledge_point`（按课程与考点结合知识库证据做知识点梳理，记录 explain 用量）、`list_preset_papers`（已上架预置练习册与练习进度）、`search_wrong_questions`（按课程、考点、错因、状态或关键词筛选本人错题摘要，不含标准答案），以及必须经过确认卡片的 `generate_exercise`、`build_workbook`、`generate_variants`。工具描述与参数使用严格 Schema（`extra=forbid`），参数校验失败最多回灌重试一次。助手页文案如实对应工具能力（“可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷”），快捷提问含“制定一周学习计划”。
 
+- 直接文本回复：模型在课程学习范围内可直接用文本回答（功能介绍、概念解释、学习建议等），不调用工具时不创建拒答卡；模型不可用、文本为空、未知工具、参数非法或绕过确认仍走确定性兜底与替代入口。
+- Markdown 渲染：助手历史消息与流式回显由前端安全 Markdown 渲染（标题、列表、粗斜体、行内代码、代码块、引用、表格、白名单协议链接；不保留原始 HTML 与脚本），用户消息保持纯文本。
 - 发送消息：`POST /api/v1/assistant/conversations/{ID}/messages` 返回 `text/event-stream`，事件顺序为 `tool_call`/`confirm_card` → `message_delta` → `done`；先落库后推送。完成事件携带 `turn`、`max_turns`、`status`、`model_source`、`model`、`degraded`、`fallback`，不向学生展示成本金额。
 - 确认与幂等：写工具在发送阶段只创建 `awaiting_confirm` 工具调用与确认卡；`POST /api/v1/assistant/tool-calls/{ID}/confirm` 携带 `{"confirm": true|false}`，确认后才调用既有生成、组卷与变式服务，幂等键由工具调用 ID 派生（`assistant-g-*` / `assistant-w-*` / `assistant-e-*` / `assistant-v-*`）；重复确认返回当前结果，取消后反向确认返回 409。会话级与工具调用级使用 `pg_try_advisory_lock` 防并发。
 - 答案伦理：`explain_question` 对未作答题目只进入 `hint` 模式，提示词、缓存卡片与回灌摘要均不包含答案与解析；已作答题目进入 `explain` 模式。检索题目卡片仅返回题干预览、题型、难度与考点，不返回答案。提示词版本、模式、focus、证据摘要与降级标记参与缓存键 `context_hash`。
@@ -404,12 +406,14 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 
 管理端 `/admin/question-stats`（顶栏“题库统计”与管理首页“查看题库统计”入口）提供按课程查看的只读质量统计（FR-14-04），不调用模型、不写审计、不新增数据库迁移，每次请求实时聚合。
 
-- 接口：`GET /api/v1/admin/question-stats?subject_id={课程ID}`，仅管理员可访问（未登录 401、学生 403、缺少或非法课程 ID 422、课程不存在 404 `SUBJECT_NOT_FOUND`）；停用课程仍可查看。
+- 接口：`GET /api/v1/admin/question-stats?subject_id={课程ID}&days=7|30`（`days` 默认 7，非法值 422），仅管理员可访问（未登录 401、学生 403、缺少或非法课程 ID 422、课程不存在 404 `SUBJECT_NOT_FOUND`）；停用课程仍可查看。
+- 趋势与生成拦截：`trend` 按北京时间自然日返回定长 `points`（循环补零）——新增题目（未删除题目 `created_at`）、审核通过 / 审核驳回（`audit_logs` 审核动作 join 题目限定课程）、新增反馈、已处理反馈（`created_at` / `resolved_at`，仅未删除题目）；`generation_gates` 统计窗口内 `task_steps.status='rejected'`（`task_group='generation'` 且任务 `params.subject_id` 为本课程）按拦截关卡 `schema/dedup/selfcheck/scorecard/llm/timeout` 分组，固定关卡含 0 返回、未知关卡追加在后。
+- 审核单题直达：`GET /api/v1/admin/review-queue?question_id={题目ID}` 直接返回指定题目（不限队列状态，含已公共化题目；`counts` 仍为全量；未命中空列表）。
 - 统计口径：有效题库 = 未删除且状态为 `auto_passed` / `active` / `suspended` 的题目；概览返回有效题目总数、待公共化（`auto_passed + private`）、复核池积压（`suspended` 或非 `discarded` 且存在待处理反馈，与审核复核池同口径）、本课程有效题目上的待处理反馈数；状态分布统计全部未删除题目的五态数量（含 `generating` 与 `discarded`）；难度分布（基础/提高/进阶）与来源分布（AI 生成/人工录入/导入）按有效题库统计，缺失补 0。
 - 考点题目数：返回课程全部考点（含停用考点与 0 题考点），按章节与考点排序字段升序；题目数按 `question_kp` 全部关联计算，同一题关联多个考点时在各考点各计 1 次，因此考点题目数之和可能大于有效题库总数。
 - 反馈集中题目 Top 10：有效题库中累计反馈数不区分状态降序取前 10 题（同数按最近反馈时间降序、题目 ID 升序），返回反馈总数、待处理数、主要反馈类型（并列按固定类型顺序）、最近反馈时间与 80 字题干预览。
-- 前端：课程下拉默认选中第一门启用课程；概览卡片、难度/来源/状态分布百分比条、考点题目数列、反馈 Top 10 列表；支持刷新、切换课程过期响应隔离、错误重试与无课程/空数据状态；1366/375/320 三档视口无横向溢出，不展示金额类文案。
-- 不包含：时间维度趋势、统计报表导出、按章节/题型/难度二次钻取、统计缓存与汇总表、统计页到题目详情的深链接。
+- 前端：课程下拉默认选中第一门启用课程；概览卡片、难度/来源/状态分布百分比条、“近 7 / 30 天趋势”面板（结论行 + 题目与审核、题目反馈两张原生 SVG 柱图 + 生成拦截分布条形）、考点题目数列（支持按题数升序/降序排序）、反馈 Top 10（“查看审核详情 →”跳转 `/admin/review?question_id=…`）；支持刷新、切换课程与窗口过期响应隔离、错误重试与无课程/空数据状态；1366/375/320 三档视口无横向溢出，不展示金额类文案。管理首页顶部三张可点击待办卡（待审核题目、待处理反馈、维护中预置卷），审核页支持 `question_id` 单题定位条与 `queue=revision`，预置卷管理支持 `status=` 初始筛选。
+- 不包含：统计报表导出、按章节/题型/难度二次钻取、统计缓存与汇总表、教师/班级角色。
 
 ## 用户设置与个人数据
 
@@ -463,7 +467,7 @@ npm run type-check
 npm run build
 ```
 
-浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 28 项 Chromium E2E（约 3 分钟），覆盖登录与角色隔离、生成、作答、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链）、AI 助手（含一周学习计划卡片）、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
+浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 30 项 Chromium E2E（约 3 分钟），覆盖登录与角色隔离、生成、作答、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情）、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
 
 ```powershell
 Set-Location frontend

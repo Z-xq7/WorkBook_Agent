@@ -1,4 +1,15 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    )
+    .toBe(true);
+}
 
 test("管理首页三张待办卡与深链筛选", async ({ page }) => {
   await page.goto("/login");
@@ -25,6 +36,13 @@ test("管理首页三张待办卡与深链筛选", async ({ page }) => {
     /\/admin\/preset-papers\?status=maintenance$/,
   );
   await expect(page.locator(".admin-stat-card")).toHaveCount(3);
+
+  for (const width of [1366, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+    await expect(page.locator(".admin-todo-card")).toHaveCount(3);
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
 
   await cards.nth(1).click();
   await expect(page).toHaveURL(/\/admin\/review\?queue=revision$/);
