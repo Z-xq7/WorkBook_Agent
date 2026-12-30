@@ -484,3 +484,33 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     page.getByText("助手模型：平台默认模型 deepseek-flash"),
   ).toBeVisible();
 });
+
+
+test("AI 学习助手生成一周学习计划卡片", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const studentLogin = `e2e-plan-${suffix}@example.com`;
+  const studentPassword = "E2E plan password 2026";
+  createStudentAccount(studentLogin, studentPassword);
+
+  await page.goto("/login");
+  await page.locator("#login").fill(studentLogin);
+  await page.locator("#password").fill(studentPassword);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/assistant");
+  await expect(
+    page.getByText("可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。"),
+  ).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "制定一周学习计划", exact: true })
+    .click();
+  await expect(page.locator("#assistant-input")).toHaveValue("帮我制定一周学习计划");
+  await page.locator(".assistant-send").click();
+  const planCard = page.locator(".assistant-card--plan");
+  await expect(planCard).toBeVisible({ timeout: 15000 });
+  await expect(planCard).toContainText("学习计划");
+  await expect(planCard).toContainText("今天");
+  await expect(planCard).toContainText("第 7 天");
+  await expect(planCard).toContainText("本周复盘");
+});

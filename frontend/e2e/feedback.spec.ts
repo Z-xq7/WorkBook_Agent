@@ -137,8 +137,11 @@ test("student submits feedback, admin resolves it and student reads the result",
   ).toContainText("待处理");
 
   // 提交整卷，在结果页第一题提交第二条反馈
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "提交整卷" }).click();
+  const unfinishedDialog = page.getByRole("alertdialog", { name: "仍有题目未作答" });
+  if (await unfinishedDialog.isVisible()) {
+    await unfinishedDialog.getByRole("button", { name: "仍要提交" }).click();
+  }
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
   const firstResult = page.locator(".result-item").first();
   await expect(firstResult).toBeVisible();

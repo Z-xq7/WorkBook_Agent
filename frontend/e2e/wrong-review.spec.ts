@@ -218,8 +218,11 @@ test("学生筛选错题、修改错因、收藏并在两轮复习后掌握和�
   await page.getByRole("button", { name: "筛选错题" }).click();
   const masteredCard = page.locator(".wrong-card").filter({ hasText: stem }).first();
   await expect(masteredCard).toContainText("已掌握");
-  page.once("dialog", (dialog) => dialog.accept());
   await masteredCard.getByRole("button", { name: "移出错题本" }).click();
+  await page
+    .getByRole("alertdialog", { name: "移出错题本？" })
+    .getByRole("button", { name: "移出错题本" })
+    .click();
   await expect(page.getByText("已从错题本移除")).toBeVisible();
 
   await page.reload();

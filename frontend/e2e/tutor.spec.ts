@@ -144,8 +144,11 @@ test("student uses progressive hints before submit and full explanation with fol
   }
   await page.setViewportSize({ width: 1366, height: 900 });
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "提交整卷" }).click();
+  const unfinishedDialog = page.getByRole("alertdialog", { name: "仍有题目未作答" });
+  if (await unfinishedDialog.isVisible()) {
+    await unfinishedDialog.getByRole("button", { name: "仍要提交" }).click();
+  }
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
   const firstResult = page.locator(".result-item").first();
   await expect(firstResult).toBeVisible();

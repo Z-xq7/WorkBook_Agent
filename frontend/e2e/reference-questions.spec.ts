@@ -169,7 +169,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
   );
   await expect(page.getByLabel("简答题作答")).toBeVisible();
   await expect(page.locator(".exercise-subjective")).toContainText(
-    "提交后由 AI 给出参考评分，非教师评分。",
+    "提交后由 AI 参考评分（0—5 分，≥3 分达标），非教师评分；评分按折算权重计入掌握度，可在个人设置关闭。",
   );
   await expectNoHorizontalOverflow(page, [375, 320]);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -183,7 +183,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
   );
   await expect(page.getByLabel("代码编写题作答")).toBeVisible();
   await expect(page.locator(".exercise-subjective")).toContainText(
-    "代码编写题不执行代码，提交后由 AI 参考评分",
+    "代码编写题不执行代码；提交后由 AI 参考评分（0—5 分，≥3 分达标）",
   );
   await expectNoHorizontalOverflow(page, [375, 320]);
   await page.setViewportSize({ width: 1280, height: 720 });

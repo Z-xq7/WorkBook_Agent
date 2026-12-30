@@ -239,8 +239,36 @@ async def test_review_attempt_migration_preserves_data_and_round_trips(
                     "created_by": user.id,
                 },
             )
-            session.add(exercise)
-            await session.flush()
+            # 0008 的 exercises 表没有 mode 列，用显式列清单的原生 INSERT 避开 ORM 新列。
+            await session.execute(
+                text(
+                    "INSERT INTO exercises ("
+                    "id, user_id, subject_id, source, params_snapshot, status, "
+                    "total_count, kp_scope_hash, correct_count, started_at, "
+                    "submitted_at, offline_mode, created_at, updated_at"
+                    ") VALUES ("
+                    ":id, :user_id, :subject_id, :source, "
+                    "CAST(:params AS jsonb), :status, :total_count, NULL, "
+                    ":correct_count, :started_at, :submitted_at, :offline_mode, "
+                    ":created_at, :updated_at"
+                    ")"
+                ),
+                {
+                    "id": exercise.id,
+                    "user_id": exercise.user_id,
+                    "subject_id": exercise.subject_id,
+                    "source": exercise.source,
+                    "params": "{}",
+                    "status": exercise.status,
+                    "total_count": exercise.total_count,
+                    "correct_count": exercise.correct_count,
+                    "started_at": exercise.started_at,
+                    "submitted_at": exercise.submitted_at,
+                    "offline_mode": exercise.offline_mode,
+                    "created_at": exercise.created_at,
+                    "updated_at": exercise.updated_at,
+                },
+            )
             session.add(item)
             await session.flush()
             session.add(answer)

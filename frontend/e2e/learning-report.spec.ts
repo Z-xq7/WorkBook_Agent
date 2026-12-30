@@ -98,8 +98,11 @@ test("student sees learning report metrics, trend and entries after answering", 
   await page.goto(`/exercises/${exerciseId}`);
   await expect(page.getByRole("heading", { name: "第 1 题", exact: true })).toBeVisible();
   await page.locator(".exercise-option").first().click();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "提交整卷" }).click();
+  const unfinishedDialog = page.getByRole("alertdialog", { name: "仍有题目未作答" });
+  if (await unfinishedDialog.isVisible()) {
+    await unfinishedDialog.getByRole("button", { name: "仍要提交" }).click();
+  }
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
 
   await page.goto("/mastery");

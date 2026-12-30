@@ -66,8 +66,12 @@ test("student answers, autosaves, refreshes, submits and reviews an exercise", a
   await page.reload();
   await expect(page.locator(".exercise-option").first()).toHaveClass(/selected/);
   await expect(page.getByRole("button", { name: "取消标记" })).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "提交整卷" }).click();
+  const confirmDialog = page.getByRole("alertdialog", { name: "仍有题目未作答" });
+  await expect(confirmDialog).toContainText(
+    "第 2、3、4、5 题尚未作答，提交后未作答题目按答错计分。",
+  );
+  await confirmDialog.getByRole("button", { name: "仍要提交" }).click();
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
   await expect(page.locator(".result-summary")).toContainText("1 / 5");
   await expect(page.locator(".mastery-changes")).toContainText("本次掌握度变化");

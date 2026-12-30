@@ -239,8 +239,11 @@ test("student can cancel a pending generation without leaving a partial exercise
   await page.getByRole("button", { name: "生成练习" }).click();
   await expect(page).toHaveURL(/task=task-pending-e2e/);
   await expect(page.getByRole("heading", { name: "等待 Worker 领取" })).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByTestId("cancel-generation").click();
+  await page
+    .getByRole("alertdialog", { name: "取消本次生成？" })
+    .getByRole("button", { name: "取消任务" })
+    .click();
 
   await expect(page.getByRole("heading", { name: "任务已取消" })).toBeVisible();
   await expect(page.locator(".ready-question")).toHaveCount(0);
