@@ -13,6 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.application.preset_paper_ports import PresetShelfFilters
 from app.domain.assistant import (
     AssistantConversationEnded,
     AssistantConversationNotFound,
@@ -20,6 +21,7 @@ from app.domain.assistant import (
     ToolCallDraft,
 )
 from app.domain.questions import QuestionType
+from app.domain.recommendation import RECOMMENDATION_PATH_LABELS, recommend
 from app.infrastructure.assistant_models import (
     AiResponseCacheRecord,
     AssistantConversationRecord,
@@ -34,13 +36,17 @@ from app.infrastructure.knowledge_models import (
     KnowledgePointRecord,
     SubjectRecord,
 )
+from app.infrastructure.learning_report_store import SqlAlchemyLearningReportStore
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
+from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
     QuestionKnowledgePointRecord,
     QuestionRecord,
 )
+from app.infrastructure.recommendation_store import load_recommendation_points
+from app.infrastructure.user_settings_store import load_user_preferences
 from app.infrastructure.wrong_review_models import WrongQuestionRecord
 from app.infrastructure.wrong_review_store import WrongReviewStore
 
@@ -770,6 +776,182 @@ class AssistantRepository:
             "active_wrong_count": active_wrong,
             "recent_30d_answer_count": recent_answers,
         }
+
+    async def recommendations(
+        self, user_id: UUID, subject_id: UUID | None, now: datetime
+    ) -> list[dict[str, object]]:
+        async with self._sessions() as session:
+            points = await load_recommendation_points(
+                session, user_id=user_id, subject_id=subject_id, now=now
+            )
+        items = recommend(points, now=now, subject_id=subject_id)
+        return [
+            {
+                "kp_code": item.kp_code,
+                "kp_name": item.kp_name,
+                "subject_name": item.subject_name,
+                "chapter_name": item.chapter_name,
+                "mastery": float(item.mastery),
+                "overall": float(item.overall),
+                "recommended_path": item.recommended_path.value,
+                "path_label": RECOMMENDATION_PATH_LABELS.get(
+                    item.recommended_path, item.recommended_path.value
+                ),
+                "reason": item.reason,
+            }
+            for item in items
+        ]
+
+    async def daily_goal(self, user_id: UUID) -> int:
+        async with self._sessions() as session:
+            preferences = await load_user_preferences(session, user_id)
+        return int(preferences.daily_goal)
+
+    async def learning_report(
+        self,
+        user_id: UUID,
+        today: date,
+        *,
+        days: int = 7,
+        subject_id: UUID | None = None,
+    ) -> dict[str, object]:
+        async with self._sessions() as session:
+            view = await SqlAlchemyLearningReportStore(session).report(
+                user_id, subject_id, days, today
+            )
+        summary = view.summary
+        digestion = view.wrong_digestion
+        return {
+            "days": days,
+            "today_answered": summary.today_answered,
+            "streak_days": summary.streak_days,
+            "practice_days": summary.practice_days,
+            "total_answered": summary.total_answered,
+            "overall_correct_rate": summary.overall_correct_rate,
+            "window_answered": summary.window_answered,
+            "window_correct_rate": summary.window_correct_rate,
+            "wrong_digestion": {
+                "active": digestion.active,
+                "mastered": digestion.mastered,
+                "removed": digestion.removed,
+                "total": digestion.total,
+                "rate": digestion.rate,
+            },
+        }
+
+    async def list_published_presets(
+        self,
+        user_id: UUID,
+        subject_id: UUID | None,
+        limit: int,
+        now: datetime,
+    ) -> list[dict[str, object]]:
+        async with self._sessions() as session:
+            page = await SqlAlchemyPresetPaperStore(session).list_shelf(
+                user_id=user_id,
+                filters=PresetShelfFilters(subject_id=subject_id),
+                page=1,
+                size=limit,
+                now=now,
+            )
+        items: list[dict[str, object]] = []
+        for item in page.items:
+            items.append(
+                {
+                    "preset_paper_id": str(item.id),
+                    "title": item.title,
+                    "subject_name": item.subject.name,
+                    "target_count": item.target_count,
+                    "difficulty_label": _difficulty_label(item.dominant_difficulty.value),
+                    "attempt_count": item.attempt_count,
+                    "completed": item.completed,
+                    "latest_correct_rate": (
+                        round(item.latest_score.correct_rate, 3)
+                        if item.latest_score is not None
+                        else None
+                    ),
+                }
+            )
+        return items
+
+    async def search_wrong_questions(
+        self,
+        user_id: UUID,
+        *,
+        subject_id: UUID | None,
+        knowledge_point_code: str | None,
+        error_cause: str | None,
+        status: str,
+        query: str | None,
+        limit: int,
+    ) -> list[dict[str, object]]:
+        conditions = [
+            WrongQuestionRecord.user_id == user_id,
+            WrongQuestionRecord.status == status,
+        ]
+        if subject_id is not None:
+            conditions.append(QuestionRecord.subject_id == subject_id)
+        if error_cause is not None:
+            conditions.append(WrongQuestionRecord.error_cause == error_cause)
+        if knowledge_point_code:
+            point_conditions = [KnowledgePointRecord.code == knowledge_point_code]
+            if subject_id is not None:
+                point_conditions.append(KnowledgePointRecord.subject_id == subject_id)
+            conditions.append(
+                QuestionRecord.id.in_(
+                    select(QuestionKnowledgePointRecord.question_id)
+                    .join(
+                        KnowledgePointRecord,
+                        KnowledgePointRecord.id
+                        == QuestionKnowledgePointRecord.knowledge_point_id,
+                    )
+                    .where(*point_conditions)
+                )
+            )
+        needle = (query or "").strip()
+        if needle:
+            conditions.append(
+                ExerciseItemRecord.snapshot["stem"].astext.ilike(f"%{needle}%")
+            )
+        async with self._sessions() as session:
+            rows = (
+                await session.execute(
+                    select(WrongQuestionRecord, QuestionRecord, ExerciseItemRecord)
+                    .join(
+                        ExerciseItemRecord,
+                        ExerciseItemRecord.id
+                        == WrongQuestionRecord.last_exercise_item_id,
+                    )
+                    .join(
+                        QuestionRecord,
+                        QuestionRecord.id == WrongQuestionRecord.question_id,
+                    )
+                    .where(*conditions)
+                    .order_by(
+                        WrongQuestionRecord.last_wrong_at.desc(),
+                        WrongQuestionRecord.id.desc(),
+                    )
+                    .limit(limit)
+                )
+            ).all()
+        items: list[dict[str, object]] = []
+        for wrong, question, item in rows:
+            snapshot = item.snapshot
+            question_type = str(snapshot.get("type") or question.type)
+            items.append(
+                {
+                    "wrong_id": str(wrong.id),
+                    "question_id": str(question.id),
+                    "stem_preview": _preview(str(snapshot.get("stem") or question.stem)),
+                    "type_label": _TYPE_LABELS.get(question_type, question_type),
+                    "error_cause_label": _WRONG_TYPE_LABELS.get(
+                        wrong.error_cause or "", "未标注"
+                    ),
+                    "wrong_count": wrong.wrong_count,
+                    "last_wrong_at": wrong.last_wrong_at.isoformat(),
+                }
+            )
+        return items
 
     # ------------------------------------------------------------------
     # 题目检索与讲解数据

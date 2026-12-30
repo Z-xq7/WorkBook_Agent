@@ -24,12 +24,16 @@ from app.domain.assistant import (
     TOOL_DEFINITIONS,
     BuildWorkbookArgs,
     EventName,
+    ExplainKnowledgePointArgs,
     ExplainQuestionArgs,
     GenerateExerciseArgs,
     GenerateVariantsArgs,
+    ListPresetPapersArgs,
+    PlanLearningArgs,
     QueryLearningStateArgs,
     RefusalReason,
     SearchQuestionsArgs,
+    SearchWrongQuestionsArgs,
     ToolArgsInvalid,
     ToolCallDraft,
     ToolDefinition,
@@ -54,20 +58,22 @@ def _settings() -> Settings:
     return Settings.load().model_copy(update={"app_env": "test"})
 
 
-def test_six_whitelisted_tools_with_consistent_schemas_and_definitions() -> None:
+def test_ten_whitelisted_tools_with_consistent_schemas_and_definitions() -> None:
     assert [name.value for name in ToolName] == [
         "search_questions",
         "explain_question",
         "query_learning_state",
+        "plan_learning",
+        "explain_knowledge_point",
+        "list_preset_papers",
+        "search_wrong_questions",
         "generate_exercise",
         "build_workbook",
         "generate_variants",
     ]
     definitions = tool_definitions()
-    assert len(definitions) == 6
-    read_only = [
-        name for name, definition in TOOL_DEFINITIONS.items() if definition.read_only
-    ]
+    assert len(definitions) == 10
+    read_only = [name for name, definition in TOOL_DEFINITIONS.items() if definition.read_only]
     write_tools = [
         name for name, definition in TOOL_DEFINITIONS.items() if not definition.read_only
     ]
@@ -75,6 +81,10 @@ def test_six_whitelisted_tools_with_consistent_schemas_and_definitions() -> None
         ToolName.SEARCH_QUESTIONS,
         ToolName.EXPLAIN_QUESTION,
         ToolName.QUERY_LEARNING_STATE,
+        ToolName.PLAN_LEARNING,
+        ToolName.EXPLAIN_KNOWLEDGE_POINT,
+        ToolName.LIST_PRESET_PAPERS,
+        ToolName.SEARCH_WRONG_QUESTIONS,
     ]
     assert write_tools == [
         ToolName.GENERATE_EXERCISE,
@@ -97,8 +107,7 @@ def test_six_whitelisted_tools_with_consistent_schemas_and_definitions() -> None
 
 def test_build_workbook_formats_allow_markdown_and_default_definition() -> None:
     definitions = {
-        definition["function"]["name"]: definition["function"]
-        for definition in tool_definitions()
+        definition["function"]["name"]: definition["function"] for definition in tool_definitions()
     }
     parameters = definitions["build_workbook"]["parameters"]
     formats_schema = parameters["properties"]["formats"]
@@ -280,10 +289,13 @@ def test_reference_question_types_are_supported_by_assistant_tools() -> None:
         {"query": "循环", "question_type": "coding"},
     )
     assert search.question_type is QuestionType.CODING
-    assert validate_tool_args(
-        SearchQuestionsArgs,
-        {"query": "循环", "question_type": "short_answer"},
-    ).question_type is QuestionType.SHORT_ANSWER
+    assert (
+        validate_tool_args(
+            SearchQuestionsArgs,
+            {"query": "循环", "question_type": "short_answer"},
+        ).question_type
+        is QuestionType.SHORT_ANSWER
+    )
     with pytest.raises(ToolArgsInvalid):
         validate_tool_args(
             GenerateExerciseArgs,
@@ -308,9 +320,7 @@ def test_argument_models_validate_directly() -> None:
     variant = GenerateVariantsArgs(wrong_id=uuid4())
     assert variant.error_cause is None and variant.count is None
     with pytest.raises(ValueError):
-        GenerateExerciseArgs.model_validate(
-            {"subject_code": "python", "total_count": "10"}
-        )
+        GenerateExerciseArgs.model_validate({"subject_code": "python", "total_count": "10"})
 
 
 @pytest.mark.parametrize(
@@ -421,10 +431,7 @@ def test_system_prompt_and_messages_cover_catalog_and_limits() -> None:
     )
     assert messages[0] == LlmMessage("system", "SYS")
     assert len(messages) == 11
-    assert all(
-        message.role != "system" or index == 0
-        for index, message in enumerate(messages)
-    )
+    assert all(message.role != "system" or index == 0 for index, message in enumerate(messages))
     assert messages[-1].content == "最新问题"
     assert len(messages[-2].content) == 2000
 
@@ -454,9 +461,7 @@ def test_explain_prompt_hides_answer_until_answered() -> None:
         }
     ]
 
-    hint = build_explain_messages(
-        detail=detail, evidence=evidence, mode="hint", focus="边界"
-    )
+    hint = build_explain_messages(detail=detail, evidence=evidence, mode="hint", focus="边界")
     hint_text = "\n".join(message.content for message in hint)
     assert "【题干】" in hint_text
     assert "【学习关注点】边界" in hint_text
@@ -468,9 +473,7 @@ def test_explain_prompt_hides_answer_until_answered() -> None:
     assert "禁止给出最终结果" in hint[0].content
     assert "《课程讲义》" in hint_text and "第 12 页" in hint_text
 
-    explain = build_explain_messages(
-        detail=detail, evidence=[], mode="explain", focus=None
-    )
+    explain = build_explain_messages(detail=detail, evidence=[], mode="explain", focus=None)
     explain_text = "\n".join(message.content for message in explain)
     assert "【参考答案】" in explain_text
     assert "correct_keys" in explain_text
@@ -611,6 +614,52 @@ async def test_deterministic_assistant_maps_intents_to_whitelisted_tool_calls() 
     args = json.loads(calls[0].arguments)
     assert calls[0].name == "generate_variants"
     assert args == {"wrong_id": "11111111-1111-4111-8111-111111111111"}
+
+    _, calls = await _assistant_turn(
+        provider, system_prompt=system_prompt, user_text="帮我制定一周学习计划"
+    )
+    assert calls[0].name == "plan_learning"
+    assert json.loads(calls[0].arguments) == {"subject_code": "python"}
+
+    _, calls = await _assistant_turn(
+        provider, system_prompt=system_prompt, user_text="帮我制定三天学习计划"
+    )
+    assert calls[0].name == "plan_learning"
+    assert json.loads(calls[0].arguments) == {"subject_code": "python", "days": 3}
+
+    _, calls = await _assistant_turn(
+        provider,
+        system_prompt=system_prompt,
+        user_text="讲解一下 for 循环这个知识点",
+    )
+    assert calls[0].name == "explain_knowledge_point"
+    assert json.loads(calls[0].arguments) == {
+        "subject_code": "python",
+        "knowledge_point_code": "loops.for",
+    }
+
+    _, calls = await _assistant_turn(
+        provider, system_prompt=system_prompt, user_text="有哪些预置练习册"
+    )
+    assert calls[0].name == "list_preset_papers"
+    assert json.loads(calls[0].arguments) == {"subject_code": "python"}
+
+    _, calls = await _assistant_turn(
+        provider, system_prompt=system_prompt, user_text="帮我找关于循环的错题"
+    )
+    assert calls[0].name == "search_wrong_questions"
+    assert json.loads(calls[0].arguments) == {"subject_code": "python"}
+
+    _, calls = await _assistant_turn(
+        provider,
+        system_prompt=system_prompt,
+        user_text="筛选一下概念类的错题",
+    )
+    assert calls[0].name == "search_wrong_questions"
+    assert json.loads(calls[0].arguments) == {
+        "subject_code": "python",
+        "error_cause": "concept",
+    }
 
 
 @pytest.mark.asyncio
@@ -788,6 +837,75 @@ def test_exercise_question_counts_omit_zero_counts_for_small_totals() -> None:
         "coding": 1,
     }
     assert exercise_question_counts([QuestionType.CODING], 5) == {"coding": 5}
-    assert exercise_question_counts(
-        [QuestionType.SHORT_ANSWER, QuestionType.CODING], 5
-    ) == {"short_answer": 3, "coding": 2}
+    assert exercise_question_counts([QuestionType.SHORT_ANSWER, QuestionType.CODING], 5) == {
+        "short_answer": 3,
+        "coding": 2,
+    }
+
+
+def test_new_tool_arguments_validation_and_schema_constraints() -> None:
+    assert validate_tool_args(PlanLearningArgs, {}).model_dump() == {
+        "subject_code": None,
+        "days": 7,
+    }
+    assert validate_tool_args(PlanLearningArgs, {"days": 3}).days == 3
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(PlanLearningArgs, {"days": 2})
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(PlanLearningArgs, {"extra": 1})
+
+    explain = validate_tool_args(
+        ExplainKnowledgePointArgs,
+        {
+            "subject_code": "python",
+            "knowledge_point_code": "loops.for",
+            "focus": "  循环边界  ",
+        },
+    )
+    assert explain.focus == "循环边界"
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(ExplainKnowledgePointArgs, {"subject_code": "python"})
+
+    preset = validate_tool_args(ListPresetPapersArgs, {})
+    assert preset.model_dump() == {"subject_code": None, "limit": 5}
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(ListPresetPapersArgs, {"limit": 11})
+
+    wrong = validate_tool_args(
+        SearchWrongQuestionsArgs,
+        {"error_cause": "concept", "status": "mastered", "limit": 3},
+    )
+    assert wrong.status == "mastered"
+    assert wrong.error_cause == VariantCause.CONCEPT
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(SearchWrongQuestionsArgs, {"status": "deleted"})
+
+    sections = validate_tool_args(
+        QueryLearningStateArgs,
+        {"sections": ["mastery", "report"]},
+    )
+    assert sections.sections == ["mastery", "report"]
+    with pytest.raises(ToolArgsInvalid):
+        validate_tool_args(
+            QueryLearningStateArgs,
+            {"sections": ["report", "report"]},
+        )
+
+    assert tool_schema_properties(ToolName.PLAN_LEARNING) == {"subject_code", "days"}
+    assert tool_schema_properties(ToolName.EXPLAIN_KNOWLEDGE_POINT) == {
+        "subject_code",
+        "knowledge_point_code",
+        "focus",
+    }
+    assert tool_schema_properties(ToolName.LIST_PRESET_PAPERS) == {
+        "subject_code",
+        "limit",
+    }
+    assert tool_schema_properties(ToolName.SEARCH_WRONG_QUESTIONS) == {
+        "subject_code",
+        "knowledge_point_code",
+        "error_cause",
+        "status",
+        "query",
+        "limit",
+    }

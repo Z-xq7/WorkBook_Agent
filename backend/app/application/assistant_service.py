@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.application.assistant_prompts import (
     build_assistant_messages,
     build_explain_messages,
+    build_knowledge_point_messages,
     build_system_prompt,
     explain_context_hash,
     preview_text,
@@ -61,7 +62,9 @@ from app.core.config import Settings
 from app.domain.assistant import (
     FALLBACK_MESSAGE,
     INVALID_ARGS_MESSAGE,
+    KNOWLEDGE_POINT_NOT_FOUND_MESSAGE,
     MODEL_UNAVAILABLE_MESSAGE,
+    PRESET_PAPER_EMPTY_MESSAGE,
     PROTECTION_MESSAGE,
     QUESTION_NOT_FOUND_MESSAGE,
     SCOPE_INVALID_MESSAGE,
@@ -77,12 +80,16 @@ from app.domain.assistant import (
     AssistantToolPrepareError,
     BuildWorkbookArgs,
     EventName,
+    ExplainKnowledgePointArgs,
     ExplainQuestionArgs,
     GenerateExerciseArgs,
     GenerateVariantsArgs,
+    ListPresetPapersArgs,
+    PlanLearningArgs,
     QueryLearningStateArgs,
     RefusalReason,
     SearchQuestionsArgs,
+    SearchWrongQuestionsArgs,
     ToolArgsInvalid,
     ToolCallDraft,
     ToolName,
@@ -97,6 +104,12 @@ from app.domain.assistant import (
 from app.domain.export import ExportSource, normalize_formats
 from app.domain.knowledge import BloomLevel, Difficulty
 from app.domain.knowledge_base import validate_embedding_vector
+from app.domain.learning_plan import (
+    build_learning_plan,
+    build_plan_points,
+    learning_plan_summary,
+    plan_day_payload,
+)
 from app.domain.model_settings import (
     CustomModelUnavailable,
     ModelScope,
@@ -938,6 +951,14 @@ class AssistantService:
             output = await self._explain_question(user_id, args, resolved, now)
         elif tool_name is ToolName.QUERY_LEARNING_STATE:
             output = await self._query_learning_state(user_id, args, now)
+        elif tool_name is ToolName.PLAN_LEARNING:
+            output = await self._plan_learning(user_id, args, now)
+        elif tool_name is ToolName.EXPLAIN_KNOWLEDGE_POINT:
+            output = await self._explain_knowledge_point(user_id, args, resolved, now)
+        elif tool_name is ToolName.LIST_PRESET_PAPERS:
+            output = await self._list_preset_papers(user_id, args, now)
+        elif tool_name is ToolName.SEARCH_WRONG_QUESTIONS:
+            output = await self._search_wrong_questions(user_id, args)
         else:
             raise ToolExecutionFailure(UNKNOWN_TOOL_MESSAGE)
         latency_ms = max(0, round((time.perf_counter() - started) * 1000))
@@ -1275,7 +1296,7 @@ class AssistantService:
         sections = (
             list(parsed.sections)
             if parsed.sections
-            else ["mastery", "wrong", "today", "statistics"]
+            else ["mastery", "wrong", "today", "statistics", "report"]
         )
         card: dict[str, object] = {
             "type": "learning_state",
@@ -1366,7 +1387,339 @@ class AssistantService:
                 f"正确率 {stats['correct_rate']}，"
                 f"活跃错题 {stats['active_wrong_count']} 道"
             )
+        if "report" in sections:
+            report = await self._repo.learning_report(
+                user_id, _beijing_today(now), days=7
+            )
+            card["report"] = report
+            summary_lines.append(
+                f"近 7 天：今日已练 {report['today_answered']} 题，"
+                f"连续打卡 {report['streak_days']} 天，"
+                f"累计作答 {report['total_answered']} 题，"
+                f"正确率 {report['overall_correct_rate']}"
+            )
         return ToolOutput(card=card, summary="\n".join(summary_lines)[:500])
+
+    async def _plan_learning(
+        self, user_id: UUID, args: dict[str, object], now: datetime
+    ) -> ToolOutput:
+        parsed = validate_tool_args(PlanLearningArgs, args)
+        subject_id: UUID | None = None
+        scope = "全部课程"
+        if parsed.subject_code is not None:
+            subject = await self._repo.subject_by_code(parsed.subject_code)
+            if subject is None:
+                raise ToolExecutionFailure(SUBJECT_NOT_FOUND_MESSAGE)
+            subject_id = cast(UUID, subject["id"])
+            scope = str(subject.get("name") or parsed.subject_code)
+        recommendations = await self._repo.recommendations(user_id, subject_id, now)
+        weak_points = await self._weak_points_for_plan(user_id, subject_id)
+        points = build_plan_points(recommendations, weak_points)
+        due = await self._repo.today_review(user_id, _beijing_today(now))
+        daily_goal = await self._repo.daily_goal(user_id)
+        plan = build_learning_plan(
+            today=_beijing_today(now),
+            days=parsed.days,
+            points=points,
+            due_review_count=int(str(due.get("due_count", 0))),
+            daily_goal=daily_goal,
+        )
+        card: dict[str, object] = {
+            "type": "learning_plan",
+            "scope": scope,
+            "days": [plan_day_payload(day) for day in plan],
+            "basis": {
+                "due_review_count": int(str(due.get("due_count", 0))),
+                "weak_point_count": len(points),
+                "daily_goal": daily_goal,
+            },
+            "generated_at": now.isoformat(),
+        }
+        return ToolOutput(
+            card=card,
+            summary=learning_plan_summary(scope, plan)[:500],
+        )
+
+    async def _weak_points_for_plan(
+        self, user_id: UUID, subject_id: UUID | None
+    ) -> list[dict[str, object]]:
+        overview = await self._repo.mastery_overview(user_id)
+        subjects = overview.get("subjects")
+        if not isinstance(subjects, list):
+            return []
+        result: list[dict[str, object]] = []
+        for subject in subjects:
+            if not isinstance(subject, dict):
+                continue
+            if subject_id is not None and str(subject.get("id")) != str(subject_id):
+                continue
+            raw_points = subject.get("knowledge_points")
+            if not isinstance(raw_points, list):
+                continue
+            for point in raw_points:
+                if not isinstance(point, dict):
+                    continue
+                if int(str(point.get("answered_count", 0))) <= 0:
+                    continue
+                result.append(
+                    {
+                        "code": str(point.get("code", "")),
+                        "name": str(point.get("name", "")),
+                        "overall": float(str(point.get("overall", 0.0))),
+                    }
+                )
+        return result
+
+    async def _point_overall(
+        self, user_id: UUID, subject_id: UUID, kp_code: str
+    ) -> float | None:
+        overview = await self._repo.mastery_overview(user_id)
+        subjects = overview.get("subjects")
+        if not isinstance(subjects, list):
+            return None
+        for subject in subjects:
+            if not isinstance(subject, dict):
+                continue
+            if str(subject.get("id")) != str(subject_id):
+                continue
+            raw_points = subject.get("knowledge_points")
+            if not isinstance(raw_points, list):
+                continue
+            for point in raw_points:
+                if not isinstance(point, dict):
+                    continue
+                if str(point.get("code")) != kp_code:
+                    continue
+                if int(str(point.get("answered_count", 0))) <= 0:
+                    return None
+                return round(float(str(point.get("overall", 0.0))), 3)
+        return None
+
+    async def _explain_knowledge_point(
+        self,
+        user_id: UUID,
+        args: dict[str, object],
+        resolved: ResolvedLlm,
+        now: datetime,
+    ) -> ToolOutput:
+        parsed = validate_tool_args(ExplainKnowledgePointArgs, args)
+        started = time.perf_counter()
+        subject = await self._repo.subject_by_code(parsed.subject_code)
+        if subject is None:
+            raise ToolExecutionFailure(SUBJECT_NOT_FOUND_MESSAGE)
+        subject_id = cast(UUID, subject["id"])
+        subject_name = str(subject.get("name") or parsed.subject_code)
+        point_rows = await self._repo.resolve_point_records(
+            subject_id, [parsed.knowledge_point_code]
+        )
+        point = point_rows.get(parsed.knowledge_point_code)
+        if point is None:
+            raise ToolExecutionFailure(KNOWLEDGE_POINT_NOT_FOUND_MESSAGE)
+        point_id = cast(UUID, point["id"])
+        point_name = str(point.get("name") or parsed.knowledge_point_code)
+        query = f"{subject_name} {point_name} {parsed.focus or ''}"[:1200]
+        vectors = await self._embed_and_record(texts=[query], now=now)
+        evidence: list[dict[str, object]] = []
+        if vectors is not None:
+            try:
+                async with self._sessions() as session:
+                    hits = await SqlAlchemyDocumentStore(session).retrieve_chunks(
+                        subject_id=subject_id,
+                        chapter_id=None,
+                        knowledge_point_ids=(point_id,),
+                        query_vector=vectors[0],
+                        embedding_model=self._settings.embedding_model,
+                        embedding_dimension=self._settings.embedding_dimension,
+                        top_k=3,
+                        min_similarity=0.0,
+                    )
+                evidence = [
+                    {
+                        "chunk_id": str(hit.chunk_id),
+                        "document_title": hit.document_title,
+                        "page": hit.page,
+                        "page_end": hit.page_end,
+                        "snippet": hit.snippet,
+                    }
+                    for hit in hits
+                ]
+            except Exception:
+                evidence = []
+        overall = await self._point_overall(
+            user_id, subject_id, parsed.knowledge_point_code
+        )
+        messages = build_knowledge_point_messages(
+            subject_name=subject_name,
+            point_name=point_name,
+            focus=parsed.focus,
+            evidence=evidence,
+            mastery=overall,
+        )
+        tokens_in = 0
+        tokens_out = 0
+        cost = 0.0
+        call_started = time.perf_counter()
+        try:
+            result = await resolved.provider.chat(
+                feature="explain",
+                messages=messages,
+                temperature=0.2,
+                response_format=None,
+                timeout_seconds=resolved.timeout_seconds,
+            )
+        except LlmServiceError as error:
+            latency_ms = max(0, round((time.perf_counter() - call_started) * 1000))
+            await self._record_llm_usage(
+                user_id=user_id,
+                resolved=resolved,
+                input_tokens=error.input_tokens,
+                output_tokens=error.output_tokens,
+                cached_input_tokens=error.cached_input_tokens,
+                estimated=True,
+                latency_ms=latency_ms,
+                status="failed",
+                error_code=error.code,
+                now=now,
+            )
+            if resolved.source is ModelSource.CUSTOM:
+                raise ToolExecutionFailure(MODEL_UNAVAILABLE_MESSAGE) from None
+            raise ToolExecutionFailure("模型服务暂时不可用，请稍后重试。") from None
+        latency_ms = max(0, round((time.perf_counter() - call_started) * 1000))
+        usage = result.usage
+        tokens_in = (
+            usage.input_tokens
+            if usage is not None
+            else max(1, sum(len(item.content) for item in messages) // 4)
+        )
+        tokens_out = (
+            usage.output_tokens
+            if usage is not None
+            else max(1, len(result.text) // 4)
+        )
+        cost = await self._record_llm_usage(
+            user_id=user_id,
+            resolved=resolved,
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
+            cached_input_tokens=(
+                usage.cached_input_tokens if usage is not None else 0
+            ),
+            estimated=usage is None,
+            latency_ms=latency_ms,
+            status="success",
+            error_code=None,
+            now=now,
+        )
+        content = result.text.strip()
+        if not content:
+            raise ToolExecutionFailure("讲解生成失败，请稍后重试。")
+        card: dict[str, object] = {
+            "type": "explanation",
+            "mode": "explain",
+            "mode_label": "考点讲解",
+            "stem_preview": f"{subject_name} · {point_name}",
+            "notice": "知识点梳理，仅供学习参考",
+            "ai_notice": "内容由 AI 生成，仅用于学习参考。",
+            "evidence": [
+                {
+                    "document_title": str(item.get("document_title", "")),
+                    "page": item.get("page"),
+                    "snippet": preview_text(str(item.get("snippet", "")), 200),
+                }
+                for item in evidence[:3]
+            ],
+            "mastery": overall,
+        }
+        return ToolOutput(
+            card=card,
+            summary=content[:500],
+            cost_yuan=cost,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+        )
+
+    async def _list_preset_papers(
+        self, user_id: UUID, args: dict[str, object], now: datetime
+    ) -> ToolOutput:
+        parsed = validate_tool_args(ListPresetPapersArgs, args)
+        subject_id: UUID | None = None
+        if parsed.subject_code is not None:
+            subject = await self._repo.subject_by_code(parsed.subject_code)
+            if subject is None:
+                raise ToolExecutionFailure(SUBJECT_NOT_FOUND_MESSAGE)
+            subject_id = cast(UUID, subject["id"])
+        items = await self._repo.list_published_presets(
+            user_id, subject_id, parsed.limit, now
+        )
+        card: dict[str, object] = {
+            "type": "preset_paper_list",
+            "items": items,
+            "total": len(items),
+            "empty_message": "" if items else PRESET_PAPER_EMPTY_MESSAGE,
+        }
+        if not items:
+            summary = f"预置练习册：{PRESET_PAPER_EMPTY_MESSAGE}"
+        else:
+            lines = [f"预置练习册（共 {len(items)} 套）："]
+            for index, item in enumerate(items, start=1):
+                rate = item.get("latest_correct_rate")
+                progress = (
+                    f"已完成，最近正确率 {round(float(str(rate)) * 100)}%"
+                    if item.get("completed") and rate is not None
+                    else ("已完成" if item.get("completed") else "未完成")
+                )
+                lines.append(
+                    f"{index}. {item.get('title', '')}（{item.get('subject_name', '')}，"
+                    f"{item.get('target_count', 0)} 题，{item.get('difficulty_label', '')}，"
+                    f"{progress}，练习 {item.get('attempt_count', 0)} 次）"
+                )
+            summary = "\n".join(lines)
+        return ToolOutput(card=card, summary=summary[:500])
+
+    async def _search_wrong_questions(
+        self, user_id: UUID, args: dict[str, object]
+    ) -> ToolOutput:
+        parsed = validate_tool_args(SearchWrongQuestionsArgs, args)
+        subject_id: UUID | None = None
+        if parsed.subject_code is not None:
+            subject = await self._repo.subject_by_code(parsed.subject_code)
+            if subject is None:
+                raise ToolExecutionFailure(SUBJECT_NOT_FOUND_MESSAGE)
+            subject_id = cast(UUID, subject["id"])
+        items = await self._repo.search_wrong_questions(
+            user_id,
+            subject_id=subject_id,
+            knowledge_point_code=parsed.knowledge_point_code,
+            error_cause=(
+                parsed.error_cause.value if parsed.error_cause is not None else None
+            ),
+            status=parsed.status,
+            query=parsed.query,
+            limit=parsed.limit,
+        )
+        empty_message = (
+            "没有符合条件的错题，可以放宽课程、考点或错因条件。" if not items else ""
+        )
+        card: dict[str, object] = {
+            "type": "wrong_list",
+            "items": items,
+            "total": len(items),
+            "empty_message": empty_message,
+        }
+        if not items:
+            summary = f"错题查询结果：{empty_message}"
+        else:
+            lines = [f"错题查询结果（共 {len(items)} 条，不含标准答案）："]
+            for index, item in enumerate(items, start=1):
+                lines.append(
+                    f"{index}. wrong_id={item['wrong_id']}；"
+                    f"question_id={item['question_id']}；{item['type_label']}；"
+                    f"错因={item['error_cause_label']}；错 {item['wrong_count']} 次；"
+                    f"题干={item['stem_preview']}"
+                )
+            summary = "\n".join(lines)
+        return ToolOutput(card=card, summary=summary[:500])
 
     # ------------------------------------------------------------------
     # 写操作工具：准备、确认与执行

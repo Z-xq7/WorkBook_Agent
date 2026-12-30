@@ -590,7 +590,15 @@ async def test_conversation_lifecycle_learning_state_and_isolation(
     card = tool_event["card"]
     assert isinstance(card, dict)
     assert card["type"] == "learning_state"
-    assert card["sections"] == ["mastery", "wrong", "today", "statistics"]
+    assert card["sections"] == ["mastery", "wrong", "today", "statistics", "report"]
+    report = card["report"]
+    assert isinstance(report, dict)
+    assert report["days"] == 7
+    assert report["total_answered"] == 1
+    assert report["today_answered"] == 1
+    assert report["streak_days"] == 1
+    assert report["wrong_digestion"]["total"] == 1
+    assert "近 7 天" in message_text(events)
     assert isinstance(card["wrong"], list) and len(card["wrong"]) == 1
     assert card["wrong"][0]["question_id"] == str(harness.scope.questions[0])
     assert card["today"]["due_count"] == 0
@@ -1430,3 +1438,95 @@ async def test_build_workbook_confirm_supports_markdown(
     assert task.params["formats"] == ["markdown"]
     assert workbook is not None
     assert workbook.formats == ["markdown"]
+
+
+@pytest.mark.asyncio
+async def test_plan_learning_and_knowledge_point_tools(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _headers, _body, events = await send_message(
+        harness, conversation_id, "帮我制定一周学习计划"
+    )
+    assert status == 200
+    plan_event = one_event(events, "tool_call")
+    assert plan_event["tool"] == "plan_learning"
+    assert plan_event["status"] == "succeeded"
+    card = plan_event["card"]
+    assert isinstance(card, dict)
+    assert card["type"] == "learning_plan"
+    assert card["scope"] == "Python 程序设计"
+    days = card["days"]
+    assert isinstance(days, list) and len(days) == 7
+    assert days[0]["label"] == "今天"
+    assert days[0]["tasks"]
+    assert days[-1]["focus"] == "本周复盘"
+    assert card["basis"]["weak_point_count"] >= 0
+    assert card["basis"]["daily_goal"] > 0
+    assert "学习计划" in message_text(events)
+
+    status, _headers, _body, events = await send_message(
+        harness, conversation_id, "讲解一下 for 循环这个知识点"
+    )
+    assert status == 200
+    explain_event = one_event(events, "tool_call")
+    assert explain_event["tool"] == "explain_knowledge_point"
+    assert explain_event["status"] == "succeeded"
+    explain_card = explain_event["card"]
+    assert isinstance(explain_card, dict)
+    assert explain_card["type"] == "explanation"
+    assert explain_card["mode"] == "explain"
+    assert explain_card["mode_label"] == "考点讲解"
+    assert explain_card["stem_preview"] == "Python 程序设计 · for 循环"
+    assert explain_card["notice"] == "知识点梳理，仅供学习参考"
+    assert "mastery" in explain_card
+    assert "evidence" in explain_card
+    assert message_text(events).strip() != ""
+
+
+@pytest.mark.asyncio
+async def test_preset_papers_and_wrong_search_tools(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+
+    status, _headers, _body, events = await send_message(
+        harness, conversation_id, "有哪些预置练习册"
+    )
+    assert status == 200
+    preset_event = one_event(events, "tool_call")
+    assert preset_event["tool"] == "list_preset_papers"
+    assert preset_event["status"] == "succeeded"
+    preset_card = preset_event["card"]
+    assert isinstance(preset_card, dict)
+    assert preset_card["type"] == "preset_paper_list"
+    assert preset_card["items"] == []
+    assert preset_card["empty_message"] == "当前没有可用的预置练习册。"
+
+    status, _headers, _body, events = await send_message(
+        harness, conversation_id, "帮我找关于循环的错题"
+    )
+    assert status == 200
+    wrong_event = one_event(events, "tool_call")
+    assert wrong_event["tool"] == "search_wrong_questions"
+    assert wrong_event["status"] == "succeeded"
+    wrong_card = wrong_event["card"]
+    assert isinstance(wrong_card, dict)
+    assert wrong_card["type"] == "wrong_list"
+    assert wrong_card["total"] == 1
+    item = wrong_card["items"][0]
+    assert item["wrong_id"] == str(harness.scope.wrong_id)
+    assert item["question_id"] == str(harness.scope.questions[0])
+    assert item["type_label"] == "单选题"
+    assert item["error_cause_label"] == "概念理解"
+    assert item["wrong_count"] == 1
+    assert "correct_answer" not in item
+    assert "analysis" not in item
+    summary = message_text(events)
+    assert f"wrong_id={harness.scope.wrong_id}" in summary
+    assert "不含标准答案" in summary

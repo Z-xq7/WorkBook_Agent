@@ -34,15 +34,15 @@ _OBJECTIVE_TYPE_VALUES = [value.value for value in _OBJECTIVE_TYPES]
 FALLBACK_MESSAGE = (
     "我暂时无法完成这个请求。你可以前往“智能出题”“薄弱点推荐”“错题复习”或“预置练习册”继续学习。"
 )
-PROTECTION_MESSAGE = (
-    "平台默认模型本月调用已达保护上限，请配置自定义模型继续使用或下月再试。"
-)
+PROTECTION_MESSAGE = "平台默认模型本月调用已达保护上限，请配置自定义模型继续使用或下月再试。"
 MODEL_UNAVAILABLE_MESSAGE = "自定义模型不可用，请检查模型设置或恢复平台默认模型。"
 QUESTION_NOT_FOUND_MESSAGE = "题目不存在或当前不可访问。"
 WRONG_NOT_FOUND_MESSAGE = "错题不存在或当前不可访问。"
 SUBJECT_NOT_FOUND_MESSAGE = "课程不存在或已停用。"
 SCOPE_INVALID_MESSAGE = "课程范围不存在、已停用或不属于该课程。"
 INVALID_ARGS_MESSAGE = "工具参数校验失败，请调整后重试。"
+KNOWLEDGE_POINT_NOT_FOUND_MESSAGE = "考点不存在或已停用。"
+PRESET_PAPER_EMPTY_MESSAGE = "当前没有可用的预置练习册。"
 UNKNOWN_TOOL_MESSAGE = "该操作不在可用工具范围内，无法执行。"
 DEFAULT_MAX_TURNS = 5
 
@@ -92,6 +92,10 @@ class ToolName(StrEnum):
     SEARCH_QUESTIONS = "search_questions"
     EXPLAIN_QUESTION = "explain_question"
     QUERY_LEARNING_STATE = "query_learning_state"
+    PLAN_LEARNING = "plan_learning"
+    EXPLAIN_KNOWLEDGE_POINT = "explain_knowledge_point"
+    LIST_PRESET_PAPERS = "list_preset_papers"
+    SEARCH_WRONG_QUESTIONS = "search_wrong_questions"
     GENERATE_EXERCISE = "generate_exercise"
     BUILD_WORKBOOK = "build_workbook"
     GENERATE_VARIANTS = "generate_variants"
@@ -161,8 +165,8 @@ class ExplainQuestionArgs(AssistantStrict):
 
 
 class QueryLearningStateArgs(AssistantStrict):
-    sections: list[Literal["mastery", "wrong", "today", "statistics"]] = Field(
-        default_factory=list, max_length=4
+    sections: list[Literal["mastery", "wrong", "today", "statistics", "report"]] = Field(
+        default_factory=list, max_length=5
     )
 
     @field_validator("sections")
@@ -171,6 +175,39 @@ class QueryLearningStateArgs(AssistantStrict):
         if len(set(values)) != len(values):
             raise ValueError("section 不能重复")
         return values
+
+
+class PlanLearningArgs(AssistantStrict):
+    subject_code: Annotated[StrictStr, Field(pattern=_CODE_PATTERN)] | None = None
+    days: StrictInt = Field(default=7, ge=3, le=7)
+
+
+class ExplainKnowledgePointArgs(AssistantStrict):
+    subject_code: StrictStr = Field(pattern=_CODE_PATTERN)
+    knowledge_point_code: StrictStr = Field(pattern=_CODE_PATTERN)
+    focus: StrictStr | None = Field(default=None, max_length=200)
+
+    @field_validator("focus")
+    @classmethod
+    def clean_focus(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = value.strip()
+        return clean or None
+
+
+class ListPresetPapersArgs(AssistantStrict):
+    subject_code: Annotated[StrictStr, Field(pattern=_CODE_PATTERN)] | None = None
+    limit: StrictInt = Field(default=5, ge=1, le=10)
+
+
+class SearchWrongQuestionsArgs(AssistantStrict):
+    subject_code: Annotated[StrictStr, Field(pattern=_CODE_PATTERN)] | None = None
+    knowledge_point_code: Annotated[StrictStr, Field(pattern=_CODE_PATTERN)] | None = None
+    error_cause: VariantCause | None = None
+    status: Literal["active", "mastered", "removed"] = "active"
+    query: StrictStr | None = Field(default=None, max_length=100)
+    limit: StrictInt = Field(default=5, ge=1, le=10)
 
 
 class GenerateExerciseArgs(AssistantStrict):
@@ -217,9 +254,7 @@ class BuildWorkbookArgs(AssistantStrict):
     knowledge_point_codes: list[Annotated[StrictStr, Field(pattern=_CODE_PATTERN)]] = Field(
         default_factory=list, max_length=20
     )
-    formats: list[Literal["docx", "pdf", "markdown"]] = Field(
-        default_factory=list, max_length=3
-    )
+    formats: list[Literal["docx", "pdf", "markdown"]] = Field(default_factory=list, max_length=3)
 
     @field_validator("chapter_codes", "knowledge_point_codes")
     @classmethod
@@ -278,11 +313,44 @@ TOOL_DEFINITIONS: dict[ToolName, ToolDefinition] = {
         requires_confirm=False,
         usage_level="none",
     ),
+    ToolName.PLAN_LEARNING: ToolDefinition(
+        name=ToolName.PLAN_LEARNING,
+        description=(
+            "结合薄弱点推荐、今日到期复习与每日目标，生成 3—7 天学习计划卡片；只读，不调用模型。"
+        ),
+        args_model=PlanLearningArgs,
+        read_only=True,
+        requires_confirm=False,
+        usage_level="none",
+    ),
+    ToolName.EXPLAIN_KNOWLEDGE_POINT: ToolDefinition(
+        name=ToolName.EXPLAIN_KNOWLEDGE_POINT,
+        description="按课程与考点做知识点梳理与讲解，结合知识库资料与当前掌握度；只读。",
+        args_model=ExplainKnowledgePointArgs,
+        read_only=True,
+        requires_confirm=False,
+        usage_level="medium",
+    ),
+    ToolName.LIST_PRESET_PAPERS: ToolDefinition(
+        name=ToolName.LIST_PRESET_PAPERS,
+        description="查询当前已上架的预置练习册（题量、难度、练习进度）；只读。",
+        args_model=ListPresetPapersArgs,
+        read_only=True,
+        requires_confirm=False,
+        usage_level="none",
+    ),
+    ToolName.SEARCH_WRONG_QUESTIONS: ToolDefinition(
+        name=ToolName.SEARCH_WRONG_QUESTIONS,
+        description="按课程、考点、错因、状态或题干关键词筛选本人错题摘要，不含标准答案；只读。",
+        args_model=SearchWrongQuestionsArgs,
+        read_only=True,
+        requires_confirm=False,
+        usage_level="none",
+    ),
     ToolName.GENERATE_EXERCISE: ToolDefinition(
         name=ToolName.GENERATE_EXERCISE,
         description=(
-            "按课程与考点生成 5—20 道练习题（支持七种题型）。"
-            "需要学生确认后创建异步生成任务。"
+            "按课程与考点生成 5—20 道练习题（支持七种题型）。需要学生确认后创建异步生成任务。"
         ),
         args_model=GenerateExerciseArgs,
         read_only=False,
@@ -335,10 +403,57 @@ _TOOL_SCHEMAS: dict[ToolName, dict[str, object]] = {
                 "type": "array",
                 "items": {
                     "type": "string",
-                    "enum": ["mastery", "wrong", "today", "statistics"],
+                    "enum": ["mastery", "wrong", "today", "statistics", "report"],
                 },
-                "maxItems": 4,
+                "maxItems": 5,
             }
+        },
+        "required": [],
+        "additionalProperties": False,
+    },
+    ToolName.PLAN_LEARNING: {
+        "type": "object",
+        "properties": {
+            "subject_code": {"type": "string", "pattern": _CODE_PATTERN},
+            "days": {"type": "integer", "minimum": 3, "maximum": 7},
+        },
+        "required": [],
+        "additionalProperties": False,
+    },
+    ToolName.EXPLAIN_KNOWLEDGE_POINT: {
+        "type": "object",
+        "properties": {
+            "subject_code": {"type": "string", "pattern": _CODE_PATTERN},
+            "knowledge_point_code": {"type": "string", "pattern": _CODE_PATTERN},
+            "focus": {"type": "string", "minLength": 1, "maxLength": 200},
+        },
+        "required": ["subject_code", "knowledge_point_code"],
+        "additionalProperties": False,
+    },
+    ToolName.LIST_PRESET_PAPERS: {
+        "type": "object",
+        "properties": {
+            "subject_code": {"type": "string", "pattern": _CODE_PATTERN},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+        },
+        "required": [],
+        "additionalProperties": False,
+    },
+    ToolName.SEARCH_WRONG_QUESTIONS: {
+        "type": "object",
+        "properties": {
+            "subject_code": {"type": "string", "pattern": _CODE_PATTERN},
+            "knowledge_point_code": {"type": "string", "pattern": _CODE_PATTERN},
+            "error_cause": {
+                "type": "string",
+                "enum": ["concept", "review", "calculation", "method"],
+            },
+            "status": {
+                "type": "string",
+                "enum": ["active", "mastered", "removed"],
+            },
+            "query": {"type": "string", "minLength": 1, "maxLength": 100},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 10},
         },
         "required": [],
         "additionalProperties": False,
@@ -454,14 +569,10 @@ def _validation_message(error: ValidationError) -> str:
         field = ".".join(str(part) for part in location) or "参数"
         if field not in fields:
             fields.append(field)
-    return (
-        f"参数校验失败：{'、'.join(fields[:5])}" if fields else INVALID_ARGS_MESSAGE
-    )
+    return f"参数校验失败：{'、'.join(fields[:5])}" if fields else INVALID_ARGS_MESSAGE
 
 
-def validate_tool_args(
-    model: type[_ParsedArgs], args: Mapping[str, object]
-) -> _ParsedArgs:
+def validate_tool_args(model: type[_ParsedArgs], args: Mapping[str, object]) -> _ParsedArgs:
     """把已落库/流转的 JSON 参数重新解析为严格模型（UUID、枚举按 JSON 规则）。"""
 
     try:

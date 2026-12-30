@@ -301,6 +301,63 @@ class DeterministicLlmProvider:
                 if kp_codes:
                     arguments["knowledge_point_codes"] = kp_codes[:5]
                 return call("generate_exercise", arguments)
+        if any(
+            keyword in user_text
+            for keyword in ("学习计划", "一周计划", "周计划", "复习计划")
+        ):
+            plan_args: dict[str, object] = {}
+            subject_code = self._subject_code(system_text)
+            if subject_code:
+                plan_args["subject_code"] = subject_code
+            if re.search(r"(三天|3\s*天)", user_text):
+                plan_args["days"] = 3
+            elif re.search(r"(五天|5\s*天)", user_text):
+                plan_args["days"] = 5
+            return call("plan_learning", plan_args)
+        if any(keyword in user_text for keyword in ("知识点", "考点")) and any(
+            keyword in user_text for keyword in ("讲解", "梳理", "总结", "讲讲", "讲一下")
+        ):
+            subject_code = self._subject_code(system_text)
+            if subject_code:
+                kp_codes = [
+                    code
+                    for code, name in self._kp_catalog(system_text, subject_code)
+                    if name and name in user_text
+                ]
+                if kp_codes:
+                    return call(
+                        "explain_knowledge_point",
+                        {
+                            "subject_code": subject_code,
+                            "knowledge_point_code": kp_codes[0],
+                        },
+                    )
+        if any(
+            keyword in user_text for keyword in ("预置卷", "预置练习册", "预置练习")
+        ):
+            preset_args: dict[str, object] = {}
+            subject_code = self._subject_code(system_text)
+            if subject_code:
+                preset_args["subject_code"] = subject_code
+            return call("list_preset_papers", preset_args)
+        if "错题" in user_text and any(
+            keyword in user_text
+            for keyword in ("找", "搜", "筛选", "列表", "有哪些", "关于")
+        ):
+            wrong_args: dict[str, object] = {}
+            subject_code = self._subject_code(system_text)
+            if subject_code:
+                wrong_args["subject_code"] = subject_code
+            for cause, keywords in (
+                ("concept", ("概念",)),
+                ("review", ("复习",)),
+                ("calculation", ("计算",)),
+                ("method", ("方法",)),
+            ):
+                if any(keyword in user_text for keyword in keywords):
+                    wrong_args["error_cause"] = cause
+                    break
+            return call("search_wrong_questions", wrong_args)
         if any(keyword in user_text for keyword in ("学情", "错题", "今日", "掌握度", "统计")):
             return call("query_learning_state", {})
         if any(keyword in user_text for keyword in ("找", "搜索", "搜题", "推荐几道")):
