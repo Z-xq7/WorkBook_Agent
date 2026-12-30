@@ -92,3 +92,35 @@ def test_question_type_label_covers_all_types() -> None:
     assert question_type_label(QuestionType.SHORT_ANSWER.value) == "简答题"
     assert question_type_label(QuestionType.CODE_FILL.value) == "代码填空题"
     assert question_type_label("unknown") == "unknown"
+
+
+def test_trend_constants_and_gate_labels() -> None:
+    from app.domain.question_stats import (
+        DEFAULT_TREND_WINDOW_DAYS,
+        GENERATE_GATE_LABELS,
+        GENERATE_GATE_ORDER,
+        REVIEW_PASS_ACTIONS,
+        REVIEW_REJECT_ACTIONS,
+        TREND_WINDOW_DAYS,
+        generate_gate_label,
+    )
+    from app.domain.review import ReviewAction
+
+    assert TREND_WINDOW_DAYS == (7, 30)
+    assert DEFAULT_TREND_WINDOW_DAYS == 7
+    assert GENERATE_GATE_ORDER == (
+        "schema",
+        "dedup",
+        "selfcheck",
+        "scorecard",
+        "llm",
+        "timeout",
+    )
+    assert set(GENERATE_GATE_LABELS) == set(GENERATE_GATE_ORDER)
+    assert generate_gate_label("schema") == "格式校验"
+    assert generate_gate_label("custom_gate") == "custom_gate"
+    assert generate_gate_label("  ") == "其他"
+
+    audited = set(REVIEW_PASS_ACTIONS) | set(REVIEW_REJECT_ACTIONS)
+    assert audited == {f"question.{action.value}" for action in ReviewAction}
+    assert not set(REVIEW_PASS_ACTIONS) & set(REVIEW_REJECT_ACTIONS)

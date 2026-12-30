@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel
 
 from app.application.question_stats_ports import (
     FeedbackHotQuestionView,
+    GenerationGateCountView,
     KnowledgePointCountView,
     QuestionDifficultyCountView,
     QuestionSourceCountView,
     QuestionStatsOverview,
     QuestionStatsSubjectView,
+    QuestionStatsTrend,
+    QuestionStatsTrendPoint,
     QuestionStatsView,
     QuestionStatusCountView,
 )
@@ -160,6 +163,55 @@ class FeedbackHotQuestionResponse(BaseModel):
         )
 
 
+class QuestionStatsTrendPointResponse(BaseModel):
+    date: date
+    new_questions: int
+    review_passed: int
+    review_rejected: int
+    new_feedback: int
+    resolved_feedback: int
+
+    @classmethod
+    def from_view(
+        cls, value: QuestionStatsTrendPoint
+    ) -> QuestionStatsTrendPointResponse:
+        return cls(
+            date=value.date,
+            new_questions=value.new_questions,
+            review_passed=value.review_passed,
+            review_rejected=value.review_rejected,
+            new_feedback=value.new_feedback,
+            resolved_feedback=value.resolved_feedback,
+        )
+
+
+class QuestionStatsTrendResponse(BaseModel):
+    days: int
+    points: list[QuestionStatsTrendPointResponse]
+
+    @classmethod
+    def from_view(cls, value: QuestionStatsTrend) -> QuestionStatsTrendResponse:
+        return cls(
+            days=value.days,
+            points=[
+                QuestionStatsTrendPointResponse.from_view(point)
+                for point in value.points
+            ],
+        )
+
+
+class GenerationGateCountResponse(BaseModel):
+    gate: str
+    label: str
+    count: int
+
+    @classmethod
+    def from_view(
+        cls, value: GenerationGateCountView
+    ) -> GenerationGateCountResponse:
+        return cls(gate=value.gate, label=value.label, count=value.count)
+
+
 class QuestionStatsResponse(BaseModel):
     subject: QuestionStatsSubjectResponse
     overview: QuestionStatsOverviewResponse
@@ -168,6 +220,8 @@ class QuestionStatsResponse(BaseModel):
     source_distribution: list[QuestionSourceCountResponse]
     knowledge_points: list[KnowledgePointCountResponse]
     feedback_top: list[FeedbackHotQuestionResponse]
+    trend: QuestionStatsTrendResponse
+    generation_gates: list[GenerationGateCountResponse]
 
     @classmethod
     def from_view(cls, value: QuestionStatsView) -> QuestionStatsResponse:
@@ -193,5 +247,10 @@ class QuestionStatsResponse(BaseModel):
             feedback_top=[
                 FeedbackHotQuestionResponse.from_view(item)
                 for item in value.feedback_top
+            ],
+            trend=QuestionStatsTrendResponse.from_view(value.trend),
+            generation_gates=[
+                GenerationGateCountResponse.from_view(item)
+                for item in value.generation_gates
             ],
         )

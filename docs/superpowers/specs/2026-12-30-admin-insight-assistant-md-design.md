@@ -153,7 +153,7 @@ class GenerationGateCountView:
 ### 3.4 HTTP 接口与 Schema
 
 - `backend/app/interfaces/http/question_stats.py`：
-  - `days: Literal[7, 30] = Query(default=7, description="趋势窗口天数")`（Pydantic/FastAPI 对非法值返回 422）。
+  - `days: Annotated[int, Query(...)] = 7`，接口内校验 `days in TREND_WINDOW_DAYS`，非法值抛 `ApiError(422, "VALIDATION_ERROR", "请求参数无效")`（与 `/mastery/report` 同写法；FastAPI 对 `Literal[7,30]` 查询参数不做字符串到整数的转换，实测直接 422）。
   - 调用 `service.get_stats(subject_id, days=days)`。
 - `backend/app/interfaces/http/question_stats_schemas.py`：新增 `QuestionStatsTrendPointResponse`、`QuestionStatsTrendResponse`、`GenerationGateCountResponse`，每个带 `from_view`；`QuestionStatsResponse` 增加对应字段与映射。
 - 响应 JSON 增量（旧字段不变）：

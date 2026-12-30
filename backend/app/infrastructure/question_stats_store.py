@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -11,28 +12,37 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.question_stats_ports import (
     FeedbackHotQuestionView,
+    GenerationGateCountView,
     KnowledgePointCountView,
     QuestionDifficultyCountView,
     QuestionSourceCountView,
     QuestionStatsOverview,
     QuestionStatsSubjectNotFound,
     QuestionStatsSubjectView,
+    QuestionStatsTrend,
+    QuestionStatsTrendPoint,
     QuestionStatsView,
     QuestionStatusCountView,
 )
+from app.core.beijing_time import BEIJING, beijing_today
 from app.domain.question_feedback import (
     FeedbackStatus,
     feedback_type_label,
 )
 from app.domain.question_stats import (
+    DEFAULT_TREND_WINDOW_DAYS,
     DIFFICULTY_LABELS,
     DIFFICULTY_ORDER,
     FEEDBACK_TOP_LIMIT,
+    GENERATE_GATE_ORDER,
     POOL_STATUSES,
     QUESTION_STATUS_LABELS,
+    REVIEW_PASS_ACTIONS,
+    REVIEW_REJECT_ACTIONS,
     SOURCE_LABELS,
     SOURCE_ORDER,
     STATUS_ORDER,
+    generate_gate_label,
     pick_top_feedback_type,
     preview_stem,
     question_type_label,
@@ -42,7 +52,12 @@ from app.domain.questions import (
     QuestionType,
     QuestionVisibility,
 )
+from app.infrastructure.generation_models import (
+    GenerationTaskRecord,
+    TaskStepRecord,
+)
 from app.infrastructure.knowledge_models import (
+    AuditLogRecord,
     ChapterRecord,
     KnowledgePointRecord,
     SubjectRecord,
@@ -54,11 +69,30 @@ from app.infrastructure.question_models import (
 )
 
 
+def _as_date(value: object) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value))
+
+
+def _as_int(value: object) -> int:
+    if isinstance(value, int):
+        return value
+    return int(str(value))
+
+
 class SqlAlchemyQuestionStatsStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def stats_for_subject(self, subject_id: UUID) -> QuestionStatsView:
+    async def stats_for_subject(
+        self,
+        subject_id: UUID,
+        *,
+        days: int = DEFAULT_TREND_WINDOW_DAYS,
+    ) -> QuestionStatsView:
         subject = await self._session.scalar(
             select(SubjectRecord).where(SubjectRecord.id == subject_id)
         )
@@ -85,6 +119,8 @@ class SqlAlchemyQuestionStatsStore:
             subject.id, pool_statuses
         )
         feedback_top = await self._feedback_top(subject.id, pool_statuses)
+        trend = await self._trend(subject.id, days)
+        generation_gates = await self._generation_gates(subject.id, days)
 
         return QuestionStatsView(
             subject=QuestionStatsSubjectView(
@@ -120,6 +156,174 @@ class SqlAlchemyQuestionStatsStore:
             ),
             knowledge_points=knowledge_points,
             feedback_top=feedback_top,
+            trend=trend,
+            generation_gates=generation_gates,
+        )
+
+    def _window(self, days: int) -> tuple[date, date, datetime]:
+        today = beijing_today()
+        start_date = today - timedelta(days=days - 1)
+        start_at = datetime.combine(start_date, time.min, tzinfo=BEIJING)
+        return start_date, today, start_at
+
+    async def _trend(self, subject_id: UUID, days: int) -> QuestionStatsTrend:
+        start_date, today, start_at = self._window(days)
+        new_questions = await self._daily_count_questions(
+            func.date(func.timezone("Asia/Shanghai", QuestionRecord.created_at)),
+            [QuestionRecord.created_at >= start_at],
+            subject_id=subject_id,
+        )
+        review_passed, review_rejected = await self._daily_review_actions(
+            subject_id=subject_id, start_at=start_at
+        )
+        new_feedback = await self._daily_count(
+            func.date(func.timezone("Asia/Shanghai", QuestionFeedbackRecord.created_at)),
+            [QuestionFeedbackRecord.created_at >= start_at],
+            subject_id=subject_id,
+        )
+        resolved_feedback = await self._daily_count(
+            func.date(func.timezone("Asia/Shanghai", QuestionFeedbackRecord.resolved_at)),
+            [
+                QuestionFeedbackRecord.resolved_at.is_not(None),
+                QuestionFeedbackRecord.resolved_at >= start_at,
+            ],
+            subject_id=subject_id,
+        )
+        points: list[QuestionStatsTrendPoint] = []
+        for offset in range(days):
+            current = start_date + timedelta(days=offset)
+            points.append(
+                QuestionStatsTrendPoint(
+                    date=current,
+                    new_questions=new_questions.get(current, 0),
+                    review_passed=review_passed.get(current, 0),
+                    review_rejected=review_rejected.get(current, 0),
+                    new_feedback=new_feedback.get(current, 0),
+                    resolved_feedback=resolved_feedback.get(current, 0),
+                )
+            )
+        return QuestionStatsTrend(days=days, points=tuple(points))
+
+    async def _daily_count(
+        self,
+        day_expr: Any,
+        conditions: list[Any],
+        *,
+        subject_id: UUID,
+    ) -> dict[date, int]:
+        rows = (
+            await self._session.execute(
+                select(day_expr, func.count())
+                .select_from(QuestionFeedbackRecord)
+                .join(
+                    QuestionRecord,
+                    QuestionRecord.id == QuestionFeedbackRecord.question_id,
+                )
+                .where(
+                    QuestionRecord.subject_id == subject_id,
+                    QuestionRecord.is_deleted.is_(False),
+                    *conditions,
+                )
+                .group_by(day_expr)
+            )
+        ).all()
+        return {_as_date(day): _as_int(count) for day, count in rows}
+
+    async def _daily_count_questions(
+        self,
+        day_expr: Any,
+        conditions: list[Any],
+        *,
+        subject_id: UUID,
+    ) -> dict[date, int]:
+        rows = (
+            await self._session.execute(
+                select(day_expr, func.count())
+                .select_from(QuestionRecord)
+                .where(
+                    QuestionRecord.subject_id == subject_id,
+                    QuestionRecord.is_deleted.is_(False),
+                    *conditions,
+                )
+                .group_by(day_expr)
+            )
+        ).all()
+        return {_as_date(day): _as_int(count) for day, count in rows}
+
+    async def _daily_review_actions(
+        self, *, subject_id: UUID, start_at: datetime
+    ) -> tuple[dict[date, int], dict[date, int]]:
+        day_expr = func.date(
+            func.timezone("Asia/Shanghai", AuditLogRecord.created_at)
+        )
+        bucket = case(
+            (AuditLogRecord.action.in_(REVIEW_PASS_ACTIONS), "passed"),
+            else_="rejected",
+        )
+        rows = (
+            await self._session.execute(
+                select(day_expr, bucket, func.count())
+                .select_from(AuditLogRecord)
+                .join(
+                    QuestionRecord,
+                    QuestionRecord.id == AuditLogRecord.target_id,
+                )
+                .where(
+                    AuditLogRecord.target_type == "question",
+                    AuditLogRecord.action.in_(
+                        REVIEW_PASS_ACTIONS + REVIEW_REJECT_ACTIONS
+                    ),
+                    AuditLogRecord.created_at >= start_at,
+                    QuestionRecord.subject_id == subject_id,
+                )
+                .group_by(day_expr, bucket)
+            )
+        ).all()
+        passed: dict[date, int] = {}
+        rejected: dict[date, int] = {}
+        for day, kind, count in rows:
+            target = passed if kind == "passed" else rejected
+            target[_as_date(day)] = _as_int(count)
+        return passed, rejected
+
+    async def _generation_gates(
+        self, subject_id: UUID, days: int
+    ) -> tuple[GenerationGateCountView, ...]:
+        _, _, start_at = self._window(days)
+        rows = (
+            await self._session.execute(
+                select(TaskStepRecord.gate, func.count())
+                .select_from(TaskStepRecord)
+                .join(
+                    GenerationTaskRecord,
+                    GenerationTaskRecord.id == TaskStepRecord.task_id,
+                )
+                .where(
+                    TaskStepRecord.status == "rejected",
+                    TaskStepRecord.updated_at >= start_at,
+                    GenerationTaskRecord.task_group == "generation",
+                    GenerationTaskRecord.params.op("->>")("subject_id")
+                    == str(subject_id),
+                )
+                .group_by(TaskStepRecord.gate)
+            )
+        ).all()
+        counts: dict[str, int] = {}
+        for gate, count in rows:
+            key = str(gate or "").strip()
+            counts[key] = counts.get(key, 0) + _as_int(count)
+        ordered: list[str] = list(GENERATE_GATE_ORDER)
+        ordered.extend(
+            sorted(gate for gate in counts if gate not in GENERATE_GATE_ORDER)
+        )
+        return tuple(
+            GenerationGateCountView(
+                gate=gate,
+                label=generate_gate_label(gate),
+                count=counts.get(gate, 0),
+            )
+            for gate in ordered
+            if gate in GENERATE_GATE_ORDER or counts.get(gate, 0) > 0
         )
 
     async def _scalar_count(self, statement: Any) -> int:

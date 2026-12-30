@@ -11,6 +11,40 @@ from app.domain.questions import QuestionSource, QuestionStatus, QuestionType
 FEEDBACK_TOP_LIMIT = 10
 STEM_PREVIEW_LENGTH = 80
 
+TREND_WINDOW_DAYS: tuple[int, ...] = (7, 30)
+DEFAULT_TREND_WINDOW_DAYS = 7
+
+# 审核动作审计记录里的 action 值（与 review_store 写入的 question.{action} 一致）。
+REVIEW_PASS_ACTIONS: tuple[str, ...] = (
+    "question.publish",
+    "question.edit_publish",
+    "question.restore",
+    "question.edit_restore",
+)
+REVIEW_REJECT_ACTIONS: tuple[str, ...] = (
+    "question.reject",
+    "question.discard",
+    "question.suspend",
+)
+
+GENERATE_GATE_ORDER: tuple[str, ...] = (
+    "schema",
+    "dedup",
+    "selfcheck",
+    "scorecard",
+    "llm",
+    "timeout",
+)
+GENERATE_GATE_LABELS: dict[str, str] = {
+    "schema": "格式校验",
+    "dedup": "查重",
+    "selfcheck": "答案自检",
+    "scorecard": "评分卡",
+    "llm": "模型调用",
+    "timeout": "生成超时",
+}
+GENERATE_GATE_UNKNOWN_LABEL = "其他"
+
 # 只有有效题库中的题目参与难度、来源、考点与反馈 Top 统计。
 POOL_STATUSES: tuple[QuestionStatus, ...] = (
     QuestionStatus.AUTO_PASSED,
@@ -75,6 +109,15 @@ _FEEDBACK_TYPE_ORDER: dict[str, int] = {
 
 def question_type_label(value: str) -> str:
     return QUESTION_TYPE_LABELS.get(value, value)
+
+
+def generate_gate_label(gate: str) -> str:
+    """生成拦截关卡的中文标签；未知关卡保留原值，空值归为其他。"""
+
+    cleaned = gate.strip()
+    if not cleaned:
+        return GENERATE_GATE_UNKNOWN_LABEL
+    return GENERATE_GATE_LABELS.get(cleaned, cleaned)
 
 
 def preview_stem(stem: str) -> str:

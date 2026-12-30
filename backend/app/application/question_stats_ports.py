@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
 from app.domain.knowledge import Difficulty
+from app.domain.question_stats import DEFAULT_TREND_WINDOW_DAYS
 from app.domain.questions import (
     QuestionSource,
     QuestionStatus,
@@ -89,6 +90,29 @@ class FeedbackHotQuestionView:
 
 
 @dataclass(frozen=True, slots=True)
+class QuestionStatsTrendPoint:
+    date: date
+    new_questions: int
+    review_passed: int
+    review_rejected: int
+    new_feedback: int
+    resolved_feedback: int
+
+
+@dataclass(frozen=True, slots=True)
+class QuestionStatsTrend:
+    days: int
+    points: tuple[QuestionStatsTrendPoint, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationGateCountView:
+    gate: str
+    label: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
 class QuestionStatsView:
     subject: QuestionStatsSubjectView
     overview: QuestionStatsOverview
@@ -97,7 +121,14 @@ class QuestionStatsView:
     source_distribution: tuple[QuestionSourceCountView, ...]
     knowledge_points: tuple[KnowledgePointCountView, ...]
     feedback_top: tuple[FeedbackHotQuestionView, ...]
+    trend: QuestionStatsTrend
+    generation_gates: tuple[GenerationGateCountView, ...]
 
 
 class QuestionStatsStore(Protocol):
-    async def stats_for_subject(self, subject_id: UUID) -> QuestionStatsView: ...
+    async def stats_for_subject(
+        self,
+        subject_id: UUID,
+        *,
+        days: int = DEFAULT_TREND_WINDOW_DAYS,
+    ) -> QuestionStatsView: ...

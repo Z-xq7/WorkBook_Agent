@@ -8,7 +8,8 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import time as dt_time
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -19,7 +20,12 @@ import pytest
 from app.core.config import Settings
 from app.core.security import PasswordHasher
 from app.infrastructure.db import UserRecord
+from app.infrastructure.generation_models import (
+    GenerationTaskRecord,
+    TaskStepRecord,
+)
 from app.infrastructure.knowledge_models import (
+    AuditLogRecord,
     ChapterRecord,
     KnowledgePointRecord,
     SubjectRecord,
@@ -64,6 +70,10 @@ class StatsScope:
     questions: dict[str, UUID]
     sort_questions: dict[int, UUID]
     exercise: UUID
+    trend_subject: UUID
+    trend_other_subject: UUID
+    trend_questions: dict[str, UUID]
+    trend_today: date
 
 
 @dataclass(frozen=True)
@@ -699,6 +709,297 @@ async def stats_api(
                     duration_ms=None,
                 )
             )
+
+        # ---- 趋势与生成拦截测试数据：独立课程，时间相对北京时间今天 ----
+        beijing = timezone(timedelta(hours=8))
+        trend_today = datetime.now(beijing).date()
+
+        def bj_days_ago(days_ago: int, hour: int, minute: int = 0) -> datetime:
+            return datetime.combine(
+                trend_today - timedelta(days=days_ago),
+                dt_time(hour, minute),
+                tzinfo=beijing,
+            )
+
+        trend_subject = UUID(int=4001)
+        trend_other_subject = UUID(int=4002)
+        session.add_all(
+            [
+                SubjectRecord(
+                    id=trend_subject,
+                    code="stats-trend",
+                    name="趋势测试课程",
+                    description=None,
+                    sort_order=3,
+                    is_active=True,
+                ),
+                SubjectRecord(
+                    id=trend_other_subject,
+                    code="stats-trend-other",
+                    name="趋势对照课程",
+                    description=None,
+                    sort_order=4,
+                    is_active=True,
+                ),
+            ]
+        )
+        await session.flush()
+
+        trend_questions = {
+            "midnight": uuid4(),
+            "today": uuid4(),
+            "yesterday": uuid4(),
+            "old": uuid4(),
+            "deleted": uuid4(),
+        }
+        trend_other_question = uuid4()
+        trend_times = {
+            "midnight": bj_days_ago(0, 0, 30),
+            "today": bj_days_ago(0, 9),
+            "yesterday": bj_days_ago(1, 23, 30),
+            "old": bj_days_ago(8, 12),
+            "deleted": bj_days_ago(0, 8),
+        }
+        for key, question_id in trend_questions.items():
+            fields = _question_fields(f"趋势题 {key}")
+            fields["is_deleted"] = key == "deleted"
+            session.add(
+                QuestionRecord(
+                    id=question_id,
+                    subject_id=trend_subject,
+                    status="auto_passed",
+                    visibility="private",
+                    previous_status=None,
+                    previous_visibility=None,
+                    owner_id=users["admin"],
+                    created_by=users["admin"],
+                    created_at=trend_times[key],
+                    updated_at=trend_times[key],
+                    **fields,
+                )
+            )
+        session.add(
+            QuestionRecord(
+                id=trend_other_question,
+                subject_id=trend_other_subject,
+                status="active",
+                visibility="public",
+                previous_status=None,
+                previous_visibility=None,
+                owner_id=users["admin"],
+                created_by=users["admin"],
+                created_at=bj_days_ago(0, 10),
+                updated_at=bj_days_ago(0, 10),
+                **_question_fields("对照课程趋势题"),
+            )
+        )
+        await session.flush()
+
+        audit_rows = [
+            (trend_questions["today"], "question.publish", bj_days_ago(0, 11)),
+            (trend_questions["today"], "question.reject", bj_days_ago(0, 12)),
+            (
+                trend_questions["midnight"],
+                "question.suspend",
+                bj_days_ago(0, 13),
+            ),
+            (
+                trend_questions["yesterday"],
+                "question.edit_publish",
+                bj_days_ago(1, 15),
+            ),
+            (
+                trend_questions["yesterday"],
+                "question.restore",
+                bj_days_ago(1, 16),
+            ),
+            (
+                trend_questions["yesterday"],
+                "question.discard",
+                bj_days_ago(1, 17),
+            ),
+            (trend_questions["old"], "question.publish", bj_days_ago(8, 14)),
+            (
+                trend_other_question,
+                "question.publish",
+                bj_days_ago(0, 11),
+            ),
+        ]
+        for target_id, action, created_at in audit_rows:
+            session.add(
+                AuditLogRecord(
+                    id=uuid4(),
+                    actor_id=users["admin"],
+                    action=action,
+                    target_type="question",
+                    target_id=target_id,
+                    before=None,
+                    after={"status": "active"},
+                    created_at=created_at,
+                )
+            )
+
+        def add_trend_feedback(
+            question_id: UUID,
+            user_key: str,
+            feedback_type: str,
+            status: str,
+            created_at: datetime,
+            resolved_at: datetime | None,
+        ) -> None:
+            session.add(
+                QuestionFeedbackRecord(
+                    id=uuid4(),
+                    question_id=question_id,
+                    user_id=users[user_key],
+                    exercise_id=None,
+                    feedback_type=feedback_type,
+                    description=None,
+                    status=status,
+                    resolution_kind="question_edit"
+                    if status == "adopted"
+                    else None,
+                    resolution_note=None,
+                    resolved_by=users["admin"]
+                    if status != "pending"
+                    else None,
+                    resolved_at=resolved_at,
+                    read_at=None,
+                    created_at=created_at,
+                )
+            )
+
+        add_trend_feedback(
+            trend_questions["today"],
+            "s1",
+            "wrong_answer",
+            "pending",
+            bj_days_ago(0, 9, 30),
+            None,
+        )
+        add_trend_feedback(
+            trend_questions["today"],
+            "s2",
+            "ambiguous_stem",
+            "adopted",
+            bj_days_ago(1, 20),
+            bj_days_ago(0, 14),
+        )
+        add_trend_feedback(
+            trend_questions["yesterday"],
+            "s1",
+            "wrong_answer",
+            "rejected",
+            bj_days_ago(1, 9),
+            bj_days_ago(1, 10),
+        )
+        add_trend_feedback(
+            trend_questions["old"],
+            "s1",
+            "wrong_answer",
+            "adopted",
+            bj_days_ago(8, 9),
+            bj_days_ago(8, 10),
+        )
+        add_trend_feedback(
+            trend_questions["deleted"],
+            "s1",
+            "wrong_answer",
+            "pending",
+            bj_days_ago(0, 8),
+            None,
+        )
+        add_trend_feedback(
+            trend_other_question,
+            "s1",
+            "wrong_answer",
+            "pending",
+            bj_days_ago(0, 10),
+            None,
+        )
+
+        def add_task(
+            *,
+            subject_id: UUID | None,
+            task_group: str = "generation",
+            task_type: str = "generate",
+        ) -> UUID:
+            task_id = uuid4()
+            session.add(
+                GenerationTaskRecord(
+                    id=task_id,
+                    user_id=users["admin"],
+                    task_type=task_type,
+                    task_group=task_group,
+                    status="failed"
+                    if task_group == "export"
+                    else "succeeded",
+                    params={"subject_id": str(subject_id)}
+                    if subject_id is not None
+                    else {},
+                    progress={},
+                    result=None,
+                    error_code=None,
+                    error_message=None,
+                    idempotency_key=None,
+                    model=None,
+                    tokens_in=0,
+                    tokens_out=0,
+                    cached_tokens_in=0,
+                    cost_yuan=Decimal("0"),
+                    attempts=1,
+                    worker_id=None,
+                    heartbeat_at=None,
+                    timeout_at=None,
+                    created_at=bj_days_ago(0, 9),
+                    started_at=None,
+                    finished_at=None,
+                )
+            )
+            return task_id
+
+        def add_step(
+            task_id: UUID,
+            index: int,
+            gate: str | None,
+            status: str,
+            updated_at: datetime,
+        ) -> None:
+            session.add(
+                TaskStepRecord(
+                    id=uuid4(),
+                    task_id=task_id,
+                    question_index=index,
+                    stage="validating",
+                    status=status,
+                    gate=gate,
+                    attempt=1,
+                    detail={},
+                    created_at=updated_at,
+                    updated_at=updated_at,
+                )
+            )
+
+        task_a = add_task(subject_id=trend_subject)
+        add_step(task_a, 1, "schema", "rejected", bj_days_ago(0, 10))
+        add_step(task_a, 2, "schema", "rejected", bj_days_ago(0, 10))
+        add_step(task_a, 3, "dedup", "rejected", bj_days_ago(0, 10))
+        add_step(task_a, 4, "schema", "passed", bj_days_ago(0, 10))
+        task_b = add_task(subject_id=trend_subject)
+        add_step(task_b, 1, "scorecard", "rejected", bj_days_ago(6, 10))
+        task_c = add_task(subject_id=trend_subject)
+        add_step(task_c, 1, "schema", "rejected", bj_days_ago(8, 10))
+        task_d = add_task(subject_id=trend_subject)
+        add_step(task_d, 1, "custom_gate", "rejected", bj_days_ago(0, 11))
+        task_e = add_task(subject_id=trend_other_subject)
+        add_step(task_e, 1, "schema", "rejected", bj_days_ago(0, 11))
+        task_f = add_task(
+            subject_id=trend_subject,
+            task_group="export",
+            task_type="export",
+        )
+        add_step(task_f, 1, "llm", "rejected", bj_days_ago(0, 11))
+
         await session.commit()
 
     scope = StatsScope(
@@ -712,6 +1013,10 @@ async def stats_api(
         questions=questions,
         sort_questions=sort_questions,
         exercise=exercise,
+        trend_subject=trend_subject,
+        trend_other_subject=trend_other_subject,
+        trend_questions=trend_questions,
+        trend_today=trend_today,
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
@@ -1106,3 +1411,171 @@ async def test_stats_reacts_to_feedback_and_review_changes(
     assert changed["status"] == "active"
     assert changed["status_label"] == "公共可用"
     assert changed["visibility"] == "public"
+
+
+async def _stats_with_days(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    subject_id: UUID,
+    days: int,
+) -> httpx.Response:
+    return await client.get(
+        "/api/v1/admin/question-stats",
+        headers=auth,
+        params={"subject_id": str(subject_id), "days": days},
+    )
+
+
+@pytest.mark.asyncio
+async def test_stats_trend_uses_beijing_days_and_window(
+    stats_api: StatsHarness,
+) -> None:
+    harness = stats_api
+    scope = harness.scope
+    today = scope.trend_today
+
+    default_response = await _stats(
+        harness.client, harness.admin_auth, scope.trend_subject
+    )
+    assert default_response.status_code == 200, default_response.text
+    default_trend = default_response.json()["trend"]
+    assert default_trend["days"] == 7
+    assert len(default_trend["points"]) == 7
+
+    response = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.trend_subject, 7
+    )
+    assert response.status_code == 200, response.text
+    trend = response.json()["trend"]
+    assert trend["days"] == 7
+    assert [point["date"] for point in trend["points"]] == [
+        (today - timedelta(days=offset)).isoformat()
+        for offset in range(6, -1, -1)
+    ]
+    by_date = {point["date"]: point for point in trend["points"]}
+    today_key = today.isoformat()
+    yesterday_key = (today - timedelta(days=1)).isoformat()
+    # 北京今天 00:30 对应 UTC 昨日 16:30，必须计入北京今天。
+    assert by_date[today_key] == {
+        "date": today_key,
+        "new_questions": 2,
+        "review_passed": 1,
+        "review_rejected": 2,
+        "new_feedback": 1,
+        "resolved_feedback": 1,
+    }
+    assert by_date[yesterday_key] == {
+        "date": yesterday_key,
+        "new_questions": 1,
+        "review_passed": 2,
+        "review_rejected": 1,
+        "new_feedback": 2,
+        "resolved_feedback": 1,
+    }
+    empty_keys = {
+        "new_questions",
+        "review_passed",
+        "review_rejected",
+        "new_feedback",
+        "resolved_feedback",
+    }
+    for point in trend["points"]:
+        if point["date"] in {today_key, yesterday_key}:
+            continue
+        assert all(point[key] == 0 for key in empty_keys)
+
+    response30 = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.trend_subject, 30
+    )
+    assert response30.status_code == 200, response30.text
+    trend30 = response30.json()["trend"]
+    assert trend30["days"] == 30
+    assert len(trend30["points"]) == 30
+    assert trend30["points"][0]["date"] == (
+        today - timedelta(days=29)
+    ).isoformat()
+    old_key = (today - timedelta(days=8)).isoformat()
+    old_point = next(
+        point for point in trend30["points"] if point["date"] == old_key
+    )
+    assert old_point["new_questions"] == 1
+    assert old_point["review_passed"] == 1
+    assert old_point["review_rejected"] == 0
+    assert old_point["new_feedback"] == 1
+    assert old_point["resolved_feedback"] == 1
+    assert sum(point["new_questions"] for point in trend30["points"]) == 4
+    assert sum(point["new_feedback"] for point in trend30["points"]) == 4
+    assert sum(point["resolved_feedback"] for point in trend30["points"]) == 3
+    assert sum(point["review_passed"] for point in trend30["points"]) == 4
+    assert sum(point["review_rejected"] for point in trend30["points"]) == 3
+
+    invalid = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.trend_subject, 14
+    )
+    assert invalid.status_code == 422
+
+    empty = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.empty_subject, 30
+    )
+    assert empty.status_code == 200, empty.text
+    empty_trend = empty.json()["trend"]
+    assert empty_trend["days"] == 30
+    assert len(empty_trend["points"]) == 30
+    assert all(
+        all(point[key] == 0 for key in empty_keys)
+        for point in empty_trend["points"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_stats_generation_gates_by_window_and_subject(
+    stats_api: StatsHarness,
+) -> None:
+    harness = stats_api
+    scope = harness.scope
+
+    response7 = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.trend_subject, 7
+    )
+    assert response7.status_code == 200, response7.text
+    assert response7.json()["generation_gates"] == [
+        {"gate": "schema", "label": "格式校验", "count": 2},
+        {"gate": "dedup", "label": "查重", "count": 1},
+        {"gate": "selfcheck", "label": "答案自检", "count": 0},
+        {"gate": "scorecard", "label": "评分卡", "count": 1},
+        {"gate": "llm", "label": "模型调用", "count": 0},
+        {"gate": "timeout", "label": "生成超时", "count": 0},
+        {"gate": "custom_gate", "label": "custom_gate", "count": 1},
+    ]
+
+    response30 = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.trend_subject, 30
+    )
+    assert response30.status_code == 200, response30.text
+    gates30 = {
+        item["gate"]: item["count"]
+        for item in response30.json()["generation_gates"]
+    }
+    assert gates30["schema"] == 3
+    assert gates30["dedup"] == 1
+    assert gates30["scorecard"] == 1
+    assert gates30["custom_gate"] == 1
+    assert gates30["selfcheck"] == 0
+    assert gates30["llm"] == 0
+
+    other = await _stats_with_days(
+        harness.client, harness.admin_auth, scope.trend_other_subject, 7
+    )
+    assert other.status_code == 200, other.text
+    gates_other = {
+        item["gate"]: item["count"]
+        for item in other.json()["generation_gates"]
+    }
+    assert gates_other == {
+        "schema": 1,
+        "dedup": 0,
+        "selfcheck": 0,
+        "scorecard": 0,
+        "llm": 0,
+        "timeout": 0,
+    }
