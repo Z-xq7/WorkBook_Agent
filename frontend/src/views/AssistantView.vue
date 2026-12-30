@@ -35,6 +35,7 @@ interface QuickPrompt {
 
 const quickPrompts: QuickPrompt[] = [
   { label: "查一下我的学情", text: "查一下我的学情" },
+  { label: "制定一周学习计划", text: "帮我制定一周学习计划" },
   { label: "帮我找一下循环的题", text: "帮我找一下循环的题" },
   { label: "生成 8 道关于 for 循环的练习题", text: "生成 8 道关于 for 循环的练习题" },
   { label: "帮我组卷导出练习册，6 道，只要 Word", text: "帮我组卷导出练习册，6 道，只要 Word" },
@@ -518,7 +519,7 @@ onMounted(() => {
       <div>
         <h1 id="assistant-title">AI 学习助手</h1>
         <p class="workspace-lead">
-          有不懂的随时问，我会结合你的学习进度来解答。
+          可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。
         </p>
       </div>
       <div class="assistant-model-line">

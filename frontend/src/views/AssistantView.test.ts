@@ -538,3 +538,35 @@ describe("AssistantView", () => {
     );
   });
 });
+
+describe("AssistantView 能力说明与学习计划入口", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(
+      okModelSettings(),
+    );
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+    });
+  });
+
+  it("副标题如实描述能力并可从快捷提问填入学习计划", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain(
+      "可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。",
+    );
+    const suggestion = wrapper
+      .findAll(".assistant-suggestion")
+      .find((button) => button.text() === "制定一周学习计划");
+    expect(suggestion).toBeDefined();
+    await suggestion!.trigger("click");
+    expect(
+      (wrapper.find("#assistant-input").element as HTMLTextAreaElement).value,
+    ).toBe("帮我制定一周学习计划");
+    expect(assistantApi.streamAssistantMessage).not.toHaveBeenCalled();
+  });
+});

@@ -138,10 +138,20 @@ export interface AssistantCardData {
   // learning_state
   sections?: string[];
   generated_at?: string;
-  mastery?: AssistantMasteryItem[];
+  mastery?: AssistantMasteryItem[] | number | null;
   wrong?: AssistantWrongItem[];
   today?: AssistantTodayReview;
   statistics?: AssistantStatistics;
+  report?: AssistantLearningReport;
+  // learning_plan
+  scope?: string;
+  days?: AssistantPlanDay[];
+  basis?: AssistantPlanBasis;
+  // explanation 考点讲解
+  // preset_paper_list
+  preset_papers?: AssistantPresetPaper[];
+  // wrong_list
+  wrong_items?: AssistantWrongSearchItem[];
   // confirm
   title?: string;
   detail?: string[];
@@ -163,6 +173,62 @@ export interface AssistantCardData {
   error_cause?: string | null;
   error_cause_label?: string;
   count?: number;
+}
+
+export interface AssistantLearningReport {
+  days: number;
+  today_answered: number;
+  streak_days: number;
+  practice_days: number;
+  total_answered: number;
+  overall_correct_rate: number | null;
+  window_answered: number;
+  window_correct_rate: number | null;
+  wrong_digestion: {
+    active: number;
+    mastered: number;
+    removed: number;
+    total: number;
+    rate: number | null;
+  };
+}
+
+export interface AssistantPlanDay {
+  day: number;
+  date: string;
+  label: string;
+  focus: string;
+  tasks: string[];
+  kp_code: string | null;
+  mastery: number | null;
+  path_label: string | null;
+}
+
+export interface AssistantPlanBasis {
+  due_review_count: number;
+  weak_point_count: number;
+  daily_goal: number;
+}
+
+export interface AssistantPresetPaper {
+  preset_paper_id: string;
+  title: string;
+  subject_name: string;
+  target_count: number;
+  difficulty_label: string;
+  attempt_count: number;
+  completed: boolean;
+  latest_correct_rate: number | null;
+}
+
+export interface AssistantWrongSearchItem {
+  wrong_id: string;
+  question_id: string;
+  stem_preview: string;
+  type_label: string;
+  error_cause_label: string;
+  wrong_count: number;
+  last_wrong_at: string;
 }
 
 export interface AssistantToolCallRecord {

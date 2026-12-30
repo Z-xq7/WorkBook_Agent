@@ -5131,3 +5131,56 @@ body { background:
 @media (max-width: 680px) {
   .exercise-workspace .exercise-check-result__answers { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- AI 助手：学习计划、预置卷与错题筛选卡片 ---------- */
+.assistant-plan-days { display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none; }
+.assistant-plan-day { display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f7f8fd; }
+.assistant-plan-day__head { display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px; }
+.assistant-plan-day__head strong { font-size: 13px;
+  color: var(--v3-ink); }
+.assistant-plan-day__head span { font-size: 11.5px;
+  color: var(--v3-ink-3); }
+.assistant-plan-day__mastery { color: #5b63e8 !important;
+  font-weight: 600; }
+.assistant-plan-day__focus { margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--v3-ink); }
+.assistant-plan-day ul { display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--v3-ink-2); }
+.assistant-preset-list,
+.assistant-wrong-list { display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none; }
+.assistant-preset-item { display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f7f8fd; }
+.assistant-preset-item > div { min-width: 0;
+  flex: 1 1 220px; }
+.assistant-wrong-item { display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f7f8fd; }

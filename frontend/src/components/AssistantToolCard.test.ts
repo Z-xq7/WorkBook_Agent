@@ -359,3 +359,165 @@ describe("AssistantToolCard", () => {
     expect(wrapper.text()).not.toContain("payload");
   });
 });
+
+describe("AssistantToolCard 学习计划与新增只读卡片", () => {
+  it("考点讲解卡片展示掌握度与知识点梳理说明", () => {
+    const wrapper = mountCard(
+      record({
+        type: "explanation",
+        mode: "explain",
+        mode_label: "考点讲解",
+        stem_preview: "Python 程序设计 · for 循环",
+        notice: "知识点梳理，仅供学习参考",
+        ai_notice: "内容由 AI 生成，仅用于学习参考。",
+        mastery: 0.42,
+        evidence: [],
+      }),
+    );
+    const text = wrapper.text();
+    expect(text).toContain("考点讲解");
+    expect(text).toContain("Python 程序设计 · for 循环");
+    expect(text).toContain("当前掌握度 42%");
+    expect(text).toContain("知识点梳理，仅供学习参考");
+  });
+
+  it("学习计划卡片按天展示任务与依据", () => {
+    const wrapper = mountCard(
+      record({
+        type: "learning_plan",
+        scope: "Python 程序设计",
+        days: [
+          {
+            day: 1,
+            date: "2026-12-30",
+            label: "今天",
+            focus: "今日到期复习",
+            tasks: ["完成今日到期错题复习 3 题", "复习后攻克「for 循环」专项 10 题"],
+            kp_code: "loops.for",
+            mastery: 0.3,
+            path_label: "攻当前",
+          },
+          {
+            day: 2,
+            date: "2026-12-31",
+            label: "第 2 天",
+            focus: "本周复盘",
+            tasks: ["查看学情报告，对比本周掌握度变化"],
+            kp_code: null,
+            mastery: null,
+            path_label: null,
+          },
+        ],
+        basis: { due_review_count: 3, weak_point_count: 2, daily_goal: 15 },
+      }),
+    );
+    const text = wrapper.text();
+    expect(text).toContain("学习计划");
+    expect(text).toContain("Python 程序设计 · 2 天");
+    expect(text).toContain("今天");
+    expect(text).toContain("2026-12-30");
+    expect(text).toContain("攻当前");
+    expect(text).toContain("掌握度 30%");
+    expect(text).toContain("完成今日到期错题复习 3 题");
+    expect(text).toContain("第 2 天");
+    expect(text).toContain("本周复盘");
+    expect(wrapper.find('a[data-to="/recommendations"]').exists()).toBe(true);
+  });
+
+  it("预置练习册卡片展示进度并可前往练习", () => {
+    const wrapper = mountCard(
+      record({
+        type: "preset_paper_list",
+        total: 1,
+        preset_papers: [
+          {
+            preset_paper_id: "paper-1",
+            title: "循环结构专项卷",
+            subject_name: "Python 程序设计",
+            target_count: 12,
+            difficulty_label: "基础",
+            attempt_count: 2,
+            completed: true,
+            latest_correct_rate: 0.833,
+          },
+        ],
+      }),
+    );
+    const text = wrapper.text();
+    expect(text).toContain("预置练习册");
+    expect(text).toContain("循环结构专项卷");
+    expect(text).toContain("12 题");
+    expect(text).toContain("已完成 · 正确率 83.3%");
+    const link = wrapper.find('a[data-to="/preset-papers/paper-1"]');
+    expect(link.exists()).toBe(true);
+    expect(link.text()).toContain("去练习");
+  });
+
+  it("预置练习册为空时展示空态文案", () => {
+    const wrapper = mountCard(
+      record({
+        type: "preset_paper_list",
+        total: 0,
+        preset_papers: [],
+        empty_message: "当前没有可用的预置练习册。",
+      }),
+    );
+    expect(wrapper.text()).toContain("当前没有可用的预置练习册。");
+  });
+
+  it("错题筛选卡片展示摘要而不含答案字段", () => {
+    const wrapper = mountCard(
+      record({
+        type: "wrong_list",
+        total: 1,
+        wrong_items: [
+          {
+            wrong_id: "wrong-1",
+            question_id: "q-1",
+            stem_preview: "关于循环的错题",
+            type_label: "单选题",
+            error_cause_label: "概念理解",
+            wrong_count: 2,
+            last_wrong_at: "2026-12-30T08:00:00+00:00",
+          },
+        ],
+      }),
+    );
+    const text = wrapper.text();
+    expect(text).toContain("错题筛选");
+    expect(text).toContain("关于循环的错题");
+    expect(text).toContain("单选题");
+    expect(text).toContain("概念理解");
+    expect(text).toContain("错 2 次");
+    expect(text).toContain("仅展示错题摘要与错因，不展示标准答案。");
+    expect(wrapper.find('a[data-to="/wrong"]').exists()).toBe(true);
+  });
+
+  it("学情卡片展示近 7 天报告区块", () => {
+    const wrapper = mountCard(
+      record({
+        type: "learning_state",
+        sections: ["report"],
+        report: {
+          days: 7,
+          today_answered: 4,
+          streak_days: 3,
+          practice_days: 8,
+          total_answered: 20,
+          overall_correct_rate: 0.76,
+          window_answered: 12,
+          window_correct_rate: 0.75,
+          wrong_digestion: { active: 2, mastered: 1, removed: 0, total: 3, rate: 0.333 },
+        },
+      }),
+    );
+    const text = wrapper.text();
+    expect(text).toContain("近 7 天");
+    expect(text).toContain("今日已练 4 题");
+    expect(text).toContain("连续打卡");
+    expect(text).toContain("3 天");
+    expect(text).toContain("近 7 天正确率 75%");
+    expect(text).toContain("累计正确率 76%");
+    expect(wrapper.find('a[data-to="/mastery"]').exists()).toBe(true);
+  });
+});

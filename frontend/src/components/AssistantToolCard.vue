@@ -25,6 +25,18 @@ const isConfirm = computed(
 );
 const resultStatus = computed(() => card.value.status || props.record.status);
 
+const masteryItems = computed(() =>
+  Array.isArray(card.value.mastery) ? card.value.mastery : [],
+);
+const explanationMastery = computed(() =>
+  typeof card.value.mastery === "number" ? card.value.mastery : null,
+);
+
+function formatRate(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  return `${Math.round(value * 1000) / 10}%`;
+}
+
 const resultTitle = computed(() => {
   if (resultStatus.value === "rejected") return "已取消";
   if (resultStatus.value === "refused") return "已拒绝";
@@ -125,6 +137,9 @@ function askExplain(questionId: string): void {
       <span v-if="card.difficulty_label" class="tag">{{ card.difficulty_label }}</span>
     </header>
     <p class="assistant-explanation-stem">{{ card.stem_preview }}</p>
+    <p v-if="explanationMastery !== null" class="assistant-card__meta">
+      当前掌握度 {{ Math.round(explanationMastery * 100) }}%
+    </p>
     <p v-if="card.notice" class="assistant-card__notice">{{ card.notice }}</p>
     <details v-if="card.evidence?.length" class="assistant-evidence">
       <summary>参考资料（{{ card.evidence.length }}）</summary>
@@ -151,9 +166,9 @@ function askExplain(questionId: string): void {
     <div class="assistant-learning-grid">
       <section v-if="card.sections?.includes('mastery')" class="assistant-learning-block">
         <h4>薄弱考点</h4>
-        <p v-if="!card.mastery?.length" class="field-hint">暂无已作答记录</p>
+        <p v-if="!masteryItems.length" class="field-hint">暂无已作答记录</p>
         <ul v-else>
-          <li v-for="item in (card.mastery ?? []).slice(0, 5)" :key="item.code">
+          <li v-for="item in masteryItems.slice(0, 5)" :key="item.code">
             {{ item.name }}（{{ item.code }}）· 掌握度 {{ item.overall }}
           </li>
         </ul>
@@ -182,6 +197,18 @@ function askExplain(questionId: string): void {
         </template>
         <RouterLink class="assistant-inline-link" to="/wrong">去错题复习</RouterLink>
       </section>
+      <section v-if="card.sections?.includes('report')" class="assistant-learning-block">
+        <h4>近 7 天</h4>
+        <p>
+          今日已练 {{ card.report?.today_answered ?? 0 }} 题 · 连续打卡
+          {{ card.report?.streak_days ?? 0 }} 天
+        </p>
+        <p>
+          近 7 天正确率 {{ formatRate(card.report?.window_correct_rate) }} · 累计正确率
+          {{ formatRate(card.report?.overall_correct_rate) }}
+        </p>
+        <RouterLink class="assistant-inline-link" to="/mastery">查看学情报告</RouterLink>
+      </section>
       <section
         v-if="card.sections?.includes('statistics')"
         class="assistant-learning-block"
@@ -200,6 +227,120 @@ function askExplain(questionId: string): void {
         查看薄弱点推荐
       </RouterLink>
     </div>
+  </div>
+
+  <div
+    v-else-if="card.type === 'learning_plan'"
+    class="assistant-card assistant-card--plan"
+  >
+    <header class="assistant-card__head">
+      <span class="tag indigo">学习计划</span>
+      <span class="assistant-card__count">
+        {{ card.scope }} · {{ card.days?.length ?? 0 }} 天
+      </span>
+    </header>
+    <ol class="assistant-plan-days">
+      <li
+        v-for="day in card.days ?? []"
+        :key="day.day"
+        class="assistant-plan-day"
+      >
+        <div class="assistant-plan-day__head">
+          <strong>{{ day.label }}</strong>
+          <span>{{ day.date }}</span>
+          <span v-if="day.path_label" class="tag">{{ day.path_label }}</span>
+          <span
+            v-if="day.mastery !== null && day.mastery !== undefined"
+            class="assistant-plan-day__mastery"
+          >
+            掌握度 {{ Math.round(day.mastery * 100) }}%
+          </span>
+        </div>
+        <p class="assistant-plan-day__focus">{{ day.focus }}</p>
+        <ul>
+          <li v-for="(task, index) in day.tasks" :key="index">{{ task }}</li>
+        </ul>
+      </li>
+    </ol>
+    <div class="assistant-learning-links">
+      <RouterLink class="assistant-inline-link" to="/recommendations">
+        去薄弱点推荐
+      </RouterLink>
+    </div>
+  </div>
+
+  <div
+    v-else-if="card.type === 'preset_paper_list'"
+    class="assistant-card assistant-card--preset"
+  >
+    <header class="assistant-card__head">
+      <span class="tag indigo">预置练习册</span>
+      <span class="assistant-card__count">
+        共 {{ card.total ?? card.preset_papers?.length ?? 0 }} 套
+      </span>
+    </header>
+    <p v-if="!card.preset_papers?.length" class="assistant-card__empty">
+      {{ card.empty_message || "当前没有可用的预置练习册。" }}
+    </p>
+    <ul v-else class="assistant-preset-list">
+      <li
+        v-for="item in card.preset_papers ?? []"
+        :key="item.preset_paper_id"
+        class="assistant-preset-item"
+      >
+        <div>
+          <p class="assistant-question-stem">{{ item.title }}</p>
+          <p class="assistant-question-meta">
+            <span class="tag">{{ item.subject_name }}</span>
+            <span class="tag">{{ item.target_count }} 题</span>
+            <span class="tag">{{ item.difficulty_label }}</span>
+            <span v-if="item.completed">
+              已完成 · 正确率 {{ formatRate(item.latest_correct_rate) }}
+            </span>
+            <span v-else>未完成 · 练习 {{ item.attempt_count }} 次</span>
+          </p>
+        </div>
+        <RouterLink
+          class="secondary-action"
+          :to="`/preset-papers/${item.preset_paper_id}`"
+        >
+          去练习
+        </RouterLink>
+      </li>
+    </ul>
+  </div>
+
+  <div
+    v-else-if="card.type === 'wrong_list'"
+    class="assistant-card assistant-card--wrong"
+  >
+    <header class="assistant-card__head">
+      <span class="tag indigo">错题筛选</span>
+      <span class="assistant-card__count">
+        共 {{ card.total ?? card.wrong_items?.length ?? 0 }} 条
+      </span>
+    </header>
+    <p v-if="!card.wrong_items?.length" class="assistant-card__empty">
+      {{ card.empty_message || "没有符合条件的错题。" }}
+    </p>
+    <ul v-else class="assistant-wrong-list">
+      <li
+        v-for="item in card.wrong_items ?? []"
+        :key="item.wrong_id"
+        class="assistant-wrong-item"
+      >
+        <p class="assistant-question-stem">{{ item.stem_preview }}</p>
+        <p class="assistant-question-meta">
+          <span class="tag">{{ item.type_label }}</span>
+          <span class="tag">{{ item.error_cause_label }}</span>
+          <span>错 {{ item.wrong_count }} 次</span>
+        </p>
+      </li>
+    </ul>
+    <div class="assistant-learning-links">
+      <RouterLink class="assistant-inline-link" to="/wrong">去错题本</RouterLink>
+    </div>
+    <p class="assistant-card__foot">仅展示错题摘要与错因，不展示标准答案。</p>
   </div>
 
   <div

@@ -1655,6 +1655,7 @@ class AssistantService:
         card: dict[str, object] = {
             "type": "preset_paper_list",
             "items": items,
+            "preset_papers": items,
             "total": len(items),
             "empty_message": "" if items else PRESET_PAPER_EMPTY_MESSAGE,
         }
@@ -1704,6 +1705,7 @@ class AssistantService:
         card: dict[str, object] = {
             "type": "wrong_list",
             "items": items,
+            "wrong_items": items,
             "total": len(items),
             "empty_message": empty_message,
         }
