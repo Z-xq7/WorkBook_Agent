@@ -11,6 +11,17 @@ vi.mock("./http", async (importOriginal) => {
   };
 });
 
+function trendPoints() {
+  return Array.from({ length: 7 }, (_, index) => ({
+    date: `2026-02-${String(index + 4).padStart(2, "0")}`,
+    new_questions: index === 6 ? 3 : 0,
+    review_passed: index === 6 ? 2 : 0,
+    review_rejected: index === 5 ? 1 : 0,
+    new_feedback: index === 6 ? 1 : 0,
+    resolved_feedback: 0,
+  }));
+}
+
 function statsFixture(): Record<string, unknown> {
   return {
     subject: {
@@ -92,6 +103,11 @@ function statsFixture(): Record<string, unknown> {
         latest_feedback_at: "2026-02-09T09:00:00Z",
       },
     ],
+    trend: { days: 7, points: trendPoints() },
+    generation_gates: [
+      { gate: "schema", label: "格式校验", count: 2 },
+      { gate: "dedup", label: "查重", count: 0 },
+    ],
   };
 }
 
@@ -115,22 +131,52 @@ describe("questionStats api", () => {
     expect(parsed.feedback_top[0].pending_feedback_count).toBe(1);
     expect(parsed.feedback_top[1].top_feedback_type).toBeNull();
     expect(parsed.feedback_top[1].top_feedback_type_label).toBeNull();
+    expect(parsed.trend.days).toBe(7);
+    expect(parsed.trend.points).toHaveLength(7);
+    expect(parsed.trend.points[6]?.new_questions).toBe(3);
+    expect(parsed.generation_gates[0]).toEqual({
+      gate: "schema",
+      label: "格式校验",
+      count: 2,
+    });
   });
 
   it("按课程 ID 请求统计接口并解析响应", async () => {
     vi.mocked(apiClient.request).mockResolvedValue(statsFixture());
     const result = await getQuestionStats("subject-1");
     expect(apiClient.request).toHaveBeenCalledWith(
-      "/admin/question-stats?subject_id=subject-1",
+      "/admin/question-stats?subject_id=subject-1&days=7",
     );
     expect(result.overview.revision_backlog).toBe(3);
+  });
+
+  it("按指定窗口请求 30 天趋势", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue({
+      ...statsFixture(),
+      trend: {
+        days: 30,
+        points: Array.from({ length: 30 }, (_, index) => ({
+          date: `2026-01-${String(index + 1).padStart(2, "0")}`,
+          new_questions: 0,
+          review_passed: 0,
+          review_rejected: 0,
+          new_feedback: 0,
+          resolved_feedback: 0,
+        })),
+      },
+    });
+    const result = await getQuestionStats("subject-1", 30);
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/admin/question-stats?subject_id=subject-1&days=30",
+    );
+    expect(result.trend.days).toBe(30);
   });
 
   it("对课程 ID 做 URL 编码", async () => {
     vi.mocked(apiClient.request).mockResolvedValue(statsFixture());
     await getQuestionStats("subject 1/特殊");
     expect(apiClient.request).toHaveBeenCalledWith(
-      "/admin/question-stats?subject_id=subject%201%2F%E7%89%B9%E6%AE%8A",
+      "/admin/question-stats?subject_id=subject%201%2F%E7%89%B9%E6%AE%8A&days=7",
     );
   });
 
@@ -240,6 +286,61 @@ describe("questionStats api", () => {
             latest_feedback_at: null,
           },
         ],
+      },
+    ],
+    ["缺少趋势", { ...statsFixture(), trend: undefined }],
+    [
+      "趋势天数非法",
+      {
+        ...statsFixture(),
+        trend: { days: 14, points: trendPoints() },
+      },
+    ],
+    [
+      "趋势点数与天数不一致",
+      {
+        ...statsFixture(),
+        trend: { days: 7, points: trendPoints().slice(0, 6) },
+      },
+    ],
+    [
+      "趋势日期格式非法",
+      {
+        ...statsFixture(),
+        trend: {
+          days: 7,
+          points: [
+            { ...trendPoints()[0], date: "2026/02/04" },
+            ...trendPoints().slice(1),
+          ],
+        },
+      },
+    ],
+    [
+      "趋势计数为负",
+      {
+        ...statsFixture(),
+        trend: {
+          days: 7,
+          points: [
+            { ...trendPoints()[0], review_passed: -1 },
+            ...trendPoints().slice(1),
+          ],
+        },
+      },
+    ],
+    [
+      "生成拦截计数非法",
+      {
+        ...statsFixture(),
+        generation_gates: [{ gate: "schema", label: "格式校验", count: 1.5 }],
+      },
+    ],
+    [
+      "生成拦截缺少标签",
+      {
+        ...statsFixture(),
+        generation_gates: [{ gate: "schema", count: 1 }],
       },
     ],
   ])("非法响应（%s）抛出 STATS_RESPONSE_INVALID", (_label, payload) => {

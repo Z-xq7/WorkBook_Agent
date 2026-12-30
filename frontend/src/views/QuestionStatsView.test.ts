@@ -36,6 +36,17 @@ function tree(subjects: Subject[]): KnowledgeTree {
   return { subjects, relations: [] };
 }
 
+function trendPoints() {
+  return Array.from({ length: 7 }, (_, index) => ({
+    date: `2026-02-${String(index + 4).padStart(2, "0")}`,
+    new_questions: index === 6 ? 3 : index === 5 ? 1 : 0,
+    review_passed: index === 6 ? 2 : 0,
+    review_rejected: index === 5 ? 1 : 0,
+    new_feedback: index === 6 ? 1 : 0,
+    resolved_feedback: index === 6 ? 2 : 0,
+  }));
+}
+
 function stats(
   subjectId: string,
   overrides: Partial<QuestionStats> = {},
@@ -120,6 +131,15 @@ function stats(
         latest_feedback_at: "not-a-date",
       },
     ],
+    trend: { days: 7, points: trendPoints() },
+    generation_gates: [
+      { gate: "schema", label: "格式校验", count: 2 },
+      { gate: "dedup", label: "查重", count: 1 },
+      { gate: "selfcheck", label: "答案自检", count: 0 },
+      { gate: "scorecard", label: "评分卡", count: 0 },
+      { gate: "llm", label: "模型调用", count: 0 },
+      { gate: "timeout", label: "生成超时", count: 0 },
+    ],
     ...overrides,
   };
 }
@@ -151,6 +171,25 @@ function emptyStats(subjectId: string): QuestionStats {
     ],
     knowledge_points: [],
     feedback_top: [],
+    trend: {
+      days: 7,
+      points: Array.from({ length: 7 }, (_, index) => ({
+        date: `2026-02-${String(index + 4).padStart(2, "0")}`,
+        new_questions: 0,
+        review_passed: 0,
+        review_rejected: 0,
+        new_feedback: 0,
+        resolved_feedback: 0,
+      })),
+    },
+    generation_gates: [
+      { gate: "schema", label: "格式校验", count: 0 },
+      { gate: "dedup", label: "查重", count: 0 },
+      { gate: "selfcheck", label: "答案自检", count: 0 },
+      { gate: "scorecard", label: "评分卡", count: 0 },
+      { gate: "llm", label: "模型调用", count: 0 },
+      { gate: "timeout", label: "生成超时", count: 0 },
+    ],
   });
 }
 
@@ -160,7 +199,8 @@ function mountView() {
       stubs: {
         RouterLink: {
           props: ["to"],
-          template: "<a :data-to='to'><slot /></a>",
+          template:
+            "<a :data-to=\"typeof to === 'string' ? to : to.path + (to.query && to.query.question_id ? '?question_id=' + to.query.question_id : '')\"><slot /></a>",
         },
       },
     },
@@ -186,7 +226,7 @@ describe("题库统计页", () => {
     await flushPromises();
 
     expect(knowledgeApi.listTree).toHaveBeenCalledWith(true);
-    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-active");
+    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-active", 7);
     const select = wrapper.get<HTMLSelectElement>('select[aria-label="统计课程"]');
     expect(select.element.value).toBe("subject-active");
 
@@ -269,14 +309,14 @@ describe("题库统计页", () => {
     });
     const wrapper = mountView();
     await flushPromises();
-    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-a");
+    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-a", 7);
     expect(wrapper.text()).toContain("正在加载题库统计…");
 
     await wrapper
       .get('select[aria-label="统计课程"]')
       .setValue("subject-b");
     await flushPromises();
-    expect(statsApi.getQuestionStats).toHaveBeenLastCalledWith("subject-b");
+    expect(statsApi.getQuestionStats).toHaveBeenLastCalledWith("subject-b", 7);
     expect(wrapper.findAll(".stats-kpi")[0]!.text()).toContain("8");
     expect(wrapper.find(".stats-kpi-grid").text()).toContain("4");
 
@@ -360,7 +400,7 @@ describe("题库统计页", () => {
     await alert.get("button").trigger("click");
     await flushPromises();
     expect(statsApi.getQuestionStats).toHaveBeenCalledTimes(3);
-    expect(statsApi.getQuestionStats).toHaveBeenLastCalledWith("subject-b");
+    expect(statsApi.getQuestionStats).toHaveBeenLastCalledWith("subject-b", 7);
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.findAll(".stats-kpi__value")[0]!.text()).toBe("7");
     wrapper.unmount();
@@ -382,7 +422,7 @@ describe("题库统计页", () => {
     await alert.get("button").trigger("click");
     await flushPromises();
     expect(knowledgeApi.listTree).toHaveBeenCalledTimes(2);
-    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-a");
+    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-a", 7);
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.get<HTMLSelectElement>("select").element.value).toBe(
       "subject-a",
@@ -415,7 +455,7 @@ describe("题库统计页", () => {
     );
     const wrapper = mountView();
     await flushPromises();
-    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-1");
+    expect(statsApi.getQuestionStats).toHaveBeenCalledWith("subject-1", 7);
     expect(wrapper.get<HTMLSelectElement>("select").element.value).toBe(
       "subject-1",
     );
@@ -428,6 +468,8 @@ describe("题库统计页", () => {
     expect(statusPanel.text()).toContain("暂无题目");
     expect(text).toContain("该课程暂无考点");
     expect(text).toContain("暂无题目反馈");
+    expect(text).toContain("窗口内暂无新增题目或审核记录");
+    expect(text).toContain("窗口内暂无被拦截题目");
     expect(text).not.toContain("同一题可关联多个考点");
     expect(wrapper.findAll(".stats-kpi__value").map((item) => item.text())).toEqual(
       ["0", "0", "0", "0"],
@@ -531,6 +573,132 @@ describe("题库统计页", () => {
     expect(statusPanel.text()).toMatch(/1 题 · 33%/);
     expect(statusPanel.text()).not.toContain("暂无题目");
     expect(wrapper.findAll(".stats-kpi__value")[0]!.text()).toBe("0");
+    wrapper.unmount();
+  });
+
+  it("展示近 7 天趋势结论、图表与生成拦截分布", async () => {
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue(
+      tree([subject("subject-a", "课程甲")]),
+    );
+    vi.mocked(statsApi.getQuestionStats).mockResolvedValue(stats("subject-a"));
+    const wrapper = mountView();
+    await flushPromises();
+
+    const summary = wrapper.get('[data-testid="stats-trend-summary"]');
+    expect(summary.text()).toContain("本窗口新增 4 题、审核处理 3 题；当前待公共化 3 题");
+    expect(wrapper.get("#stats-trend-title").text()).toBe("近 7 天趋势");
+    const charts = wrapper.findAll(".stats-trend-chart");
+    expect(charts).toHaveLength(2);
+    const reviewBars = charts[0]!.findAll("rect.trend-bar");
+    expect(reviewBars).toHaveLength(21);
+    const lastNewBar = charts[0]!.findAll("rect.trend-new")[6]!;
+    expect(lastNewBar.find("title").text()).toBe("2026-02-10 新增题目 3");
+    expect(charts[0]!.text()).toContain("新增题目");
+    expect(charts[0]!.text()).toContain("审核通过");
+    expect(charts[0]!.text()).toContain("审核驳回");
+    expect(charts[1]!.findAll("rect.trend-bar")).toHaveLength(14);
+
+    const gateRows = wrapper.findAll(".stats-gate .stats-bar-row");
+    expect(gateRows).toHaveLength(2);
+    expect(gateRows[0]!.text()).toMatch(/格式校验\s*2 题 · 67%/);
+    expect(gateRows[1]!.text()).toMatch(/查重\s*1 题 · 33%/);
+    expect(wrapper.find(".stats-gate").text()).not.toContain("答案自检");
+    wrapper.unmount();
+  });
+
+  it("切换 30 天窗口会按 days=30 重新请求并更新标题与结论", async () => {
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue(
+      tree([subject("subject-a", "课程甲")]),
+    );
+    const thirtyPoints = Array.from({ length: 30 }, (_, index) => ({
+      date: `2026-01-${String(index + 1).padStart(2, "0")}`,
+      new_questions: index === 29 ? 5 : 0,
+      review_passed: index === 29 ? 1 : 0,
+      review_rejected: 0,
+      new_feedback: index === 29 ? 1 : 0,
+      resolved_feedback: 0,
+    }));
+    vi.mocked(statsApi.getQuestionStats)
+      .mockResolvedValueOnce(stats("subject-a"))
+      .mockResolvedValueOnce(
+        stats("subject-a", {
+          trend: { days: 30, points: thirtyPoints },
+        }),
+      );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.get("#stats-trend-title").text()).toBe("近 7 天趋势");
+
+    const buttons = wrapper.findAll(".stats-window-switch button");
+    expect(buttons.map((item) => item.text())).toEqual(["近 7 天", "近 30 天"]);
+    expect(buttons[0]!.attributes("aria-pressed")).toBe("true");
+    await buttons[1]!.trigger("click");
+    await flushPromises();
+
+    expect(statsApi.getQuestionStats).toHaveBeenLastCalledWith("subject-a", 30);
+    expect(wrapper.get("#stats-trend-title").text()).toBe("近 30 天趋势");
+    expect(wrapper.get('[data-testid="stats-trend-summary"]').text()).toContain(
+      "本窗口新增 5 题、审核处理 1 题；当前待公共化 3 题",
+    );
+    expect(wrapper.findAll(".stats-window-switch button")[1]!.attributes("aria-pressed")).toBe(
+      "true",
+    );
+    expect(wrapper.findAll(".stats-trend-chart")[0]!.findAll("rect.trend-bar")).toHaveLength(90);
+    wrapper.unmount();
+  });
+
+  it("反馈 Top 题目提供审核详情链接", async () => {
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue(
+      tree([subject("subject-a", "课程甲")]),
+    );
+    vi.mocked(statsApi.getQuestionStats).mockResolvedValue(stats("subject-a"));
+    const wrapper = mountView();
+    await flushPromises();
+
+    const links = wrapper.findAll(".stats-top-item__link");
+    expect(links).toHaveLength(2);
+    expect(links[0]!.text()).toBe("查看审核详情 →");
+    expect(links[0]!.attributes("aria-label")).toContain("以下关于循环的说法正确的是……");
+    expect(links[0]!.attributes("data-to")).toBe(
+      "/admin/review?question_id=question-1",
+    );
+    wrapper.unmount();
+  });
+
+  it("考点支持按题数排序并在切换时回到第一页", async () => {
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue(
+      tree([subject("subject-a", "课程甲")]),
+    );
+    const points = Array.from({ length: 13 }, (_, index) => ({
+      id: `kp-${index}`,
+      code: `kp.${index}`,
+      name: `考点 ${index}`,
+      chapter_id: "chapter-1",
+      chapter_name: "章节",
+      is_active: true,
+      count: index === 0 ? 8 : index === 12 ? 0 : index,
+    }));
+    vi.mocked(statsApi.getQuestionStats).mockResolvedValue(
+      stats("subject-a", { knowledge_points: points }),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.findAll(".stats-kp-row")[0]!.text()).toContain("考点 0");
+    await wrapper.findAll(".stats-kp-pagination button")[1]!.trigger("click");
+    expect(wrapper.get(".stats-kp-pagination").text()).toContain("第 2 / 2 页");
+
+    const sort = wrapper.get<HTMLSelectElement>('select[aria-label="考点排序"]');
+    await sort.setValue("count_asc");
+    await flushPromises();
+    expect(wrapper.get(".stats-kp-pagination").text()).toContain("第 1 / 2 页");
+    expect(wrapper.findAll(".stats-kp-row")[0]!.text()).toContain("考点 12");
+    expect(wrapper.findAll(".stats-kp-row")[1]!.text()).toContain("考点 1");
+
+    await sort.setValue("count_desc");
+    await flushPromises();
+    expect(wrapper.findAll(".stats-kp-row")[0]!.text()).toContain("考点 11");
+    expect(wrapper.findAll(".stats-kp-row")[1]!.text()).toContain("考点 10");
     wrapper.unmount();
   });
 });

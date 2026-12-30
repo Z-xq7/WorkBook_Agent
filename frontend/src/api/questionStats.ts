@@ -81,6 +81,28 @@ export interface FeedbackHotQuestion {
   latest_feedback_at: string;
 }
 
+export type StatsTrendDays = 7 | 30;
+
+export interface StatsTrendPoint {
+  date: string;
+  new_questions: number;
+  review_passed: number;
+  review_rejected: number;
+  new_feedback: number;
+  resolved_feedback: number;
+}
+
+export interface StatsTrend {
+  days: StatsTrendDays;
+  points: StatsTrendPoint[];
+}
+
+export interface StatsGenerationGate {
+  gate: string;
+  label: string;
+  count: number;
+}
+
 export interface QuestionStats {
   subject: StatsSubject;
   overview: StatsOverview;
@@ -89,6 +111,8 @@ export interface QuestionStats {
   source_distribution: StatsSourceItem[];
   knowledge_points: StatsKnowledgePoint[];
   feedback_top: FeedbackHotQuestion[];
+  trend: StatsTrend;
+  generation_gates: StatsGenerationGate[];
 }
 
 function invalid(): ApiError {
@@ -240,6 +264,40 @@ function parseHotQuestion(value: unknown): FeedbackHotQuestion {
   };
 }
 
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseTrendPoint(value: unknown): StatsTrendPoint {
+  if (!isRecord(value)) throw invalid();
+  const day = str(value, "date");
+  if (!DATE_PATTERN.test(day)) throw invalid();
+  return {
+    date: day,
+    new_questions: count(value, "new_questions"),
+    review_passed: count(value, "review_passed"),
+    review_rejected: count(value, "review_rejected"),
+    new_feedback: count(value, "new_feedback"),
+    resolved_feedback: count(value, "resolved_feedback"),
+  };
+}
+
+function parseTrend(value: unknown): StatsTrend {
+  if (!isRecord(value)) throw invalid();
+  const rawDays = value.days;
+  if (rawDays !== 7 && rawDays !== 30) throw invalid();
+  const points = list(value, "points").map(parseTrendPoint);
+  if (points.length !== rawDays) throw invalid();
+  return { days: rawDays, points };
+}
+
+function parseGenerationGate(value: unknown): StatsGenerationGate {
+  if (!isRecord(value)) throw invalid();
+  return {
+    gate: str(value, "gate"),
+    label: str(value, "label"),
+    count: count(value, "count"),
+  };
+}
+
 export function parseQuestionStats(raw: unknown): QuestionStats {
   if (!isRecord(raw)) throw invalid();
   return {
@@ -258,14 +316,19 @@ export function parseQuestionStats(raw: unknown): QuestionStats {
       parseKnowledgePoint,
     ),
     feedback_top: list(raw, "feedback_top").map(parseHotQuestion),
+    trend: parseTrend(raw.trend),
+    generation_gates: list(raw, "generation_gates").map(
+      parseGenerationGate,
+    ),
   };
 }
 
 export async function getQuestionStats(
   subjectId: string,
+  days: StatsTrendDays = 7,
 ): Promise<QuestionStats> {
   const raw = await apiClient.request<unknown>(
-    `/admin/question-stats?subject_id=${encodeURIComponent(subjectId)}`,
+    `/admin/question-stats?subject_id=${encodeURIComponent(subjectId)}&days=${days}`,
   );
   return parseQuestionStats(raw);
 }
