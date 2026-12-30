@@ -553,12 +553,13 @@ describe("AssistantView 能力说明与学习计划入口", () => {
     });
   });
 
-  it("副标题如实描述能力并可从快捷提问填入学习计划", async () => {
+  it("快捷提问覆盖学习计划能力并可填入输入框", async () => {
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.text()).toContain(
-      "可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。",
-    );
+    const labels = wrapper.findAll(".assistant-suggestion").map((item) => item.text());
+    expect(labels).toContain("查一下我的学情");
+    expect(labels).toContain("制定一周学习计划");
+    expect(labels).toContain("帮我组卷导出练习册，6 道，只要 Word");
     const suggestion = wrapper
       .findAll(".assistant-suggestion")
       .find((button) => button.text() === "制定一周学习计划");

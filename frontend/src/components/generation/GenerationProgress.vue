@@ -69,16 +69,16 @@ const heading = computed(() => {
 });
 const summary = computed(() => {
   if (!props.task) {
-    return "设置左侧范围后即可创建生成任务。";
+    return "";
   }
   if (props.task.status === "pending") {
-    return "任务已进入队列，Worker 空闲后会立即处理。";
+    return "";
   }
   if (props.task.status === "partially_succeeded") {
-    return "部分题目未通过校验，已通过的题目仍可正常查看。";
+    return "";
   }
   if (props.task.status === "succeeded") {
-    return "全部题目都通过了自动校验。";
+    return "";
   }
   return props.task.error_message ?? props.error;
 });
@@ -111,7 +111,9 @@ function confirmCancel(): void {
       </span>
     </header>
 
-    <p v-if="!task" class="generation-progress-empty">{{ summary }}</p>
+    <template v-if="!task">
+      <p v-if="summary" class="generation-progress-empty">{{ summary }}</p>
+    </template>
     <template v-else>
       <div class="generation-progress-count" aria-live="polite">
         <strong>{{ task.succeeded }} / {{ task.target }}</strong>
@@ -147,7 +149,6 @@ function confirmCancel(): void {
       <div v-if="hasFirstQuestion" class="generation-ready-callout">
         <div>
           <strong>首题已就绪</strong>
-          <span>无需等待整批完成，可以先查看通过校验的题目。</span>
         </div>
         <a class="secondary-action" href="#ready-questions">查看已就绪题目</a>
       </div>
@@ -171,7 +172,7 @@ function confirmCancel(): void {
         {{ error }}
       </p>
       <p
-        v-if="isTerminal && task.status !== 'succeeded'"
+        v-if="isTerminal && task.status !== 'succeeded' && summary"
         class="generation-terminal-note"
         :class="{ 'generation-terminal-note--error': task.status === 'failed' }"
       >

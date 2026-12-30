@@ -291,7 +291,7 @@ const trendIsEmpty = computed(
 
 function trendBarPx(point: LearningTrendPoint): number {
   const max = trendMaxAnswered.value;
-  if (max <= 0 || point.answered <= 0) return TREND_MIN_PX;
+  if (max <= 0 || point.answered <= 0) return 0;
   return Math.max(
     TREND_MIN_PX,
     Math.round((point.answered / max) * TREND_MAX_PX),
@@ -597,6 +597,7 @@ onBeforeUnmount(() => {
           近 7 天还没有作答记录
         </p>
         <div
+          v-if="!trendIsEmpty"
           class="home-week-trend"
           role="img"
           :aria-label="trendAriaLabel"
@@ -629,9 +630,8 @@ onBeforeUnmount(() => {
           <header class="home-card__head">
             <div>
               <h2 id="home-mastery-title">掌握度概览</h2>
-              <p>
-                按章节汇总
-                <template v-if="masteryAverage !== null">· 平均掌握度 {{ masteryAverage }}% · 已掌握 {{ masteredCount }} 个考点</template>
+              <p v-if="masteryAverage !== null">
+                平均掌握度 {{ masteryAverage }}% · 已掌握 {{ masteredCount }} 个考点
               </p>
             </div>
             <RouterLink class="home-card__more" to="/mastery">详情 ›</RouterLink>
@@ -672,7 +672,6 @@ onBeforeUnmount(() => {
           <header class="home-card__head">
             <div>
               <h2 id="home-weak-title">薄弱点推荐</h2>
-              <p>优先补强的 3 个考点</p>
             </div>
             <RouterLink class="home-card__more" to="/recommendations">查看薄弱点推荐 ›</RouterLink>
           </header>
@@ -695,6 +694,9 @@ onBeforeUnmount(() => {
               <span class="home-weak__body">
                 <strong>{{ item.kp_name }}</strong>
                 <small>{{ item.subject_name }} · {{ item.chapter_name }} · {{ bloomLabel(item.bloom_level) }}层</small>
+                <span class="home-weak__meter" aria-hidden="true">
+                  <i :style="{ width: `${Math.round(item.mastery * 100)}%` }"></i>
+                </span>
               </span>
               <span class="home-weak__pct">{{ percent(item.mastery) }}</span>
               <span class="tag indigo">{{ PATH_LABELS[item.recommended_path] }}</span>
@@ -708,7 +710,6 @@ onBeforeUnmount(() => {
           <header class="home-card__head">
             <div>
               <h2 id="home-recent-title">最近练习</h2>
-              <p>继续未完成的练习，或回看最近的学习结果</p>
             </div>
             <RouterLink class="home-card__more" to="/history">全部记录 ›</RouterLink>
           </header>
@@ -755,11 +756,5 @@ onBeforeUnmount(() => {
       </aside>
     </div>
 
-    <nav class="home-secondary-links" aria-label="更多入口">
-      <RouterLink to="/workbook/new">自动组卷</RouterLink>
-      <RouterLink to="/preset-papers">预置练习册</RouterLink>
-      <RouterLink to="/assistant">AI 助手</RouterLink>
-      <RouterLink to="/workbooks">导出记录</RouterLink>
-    </nav>
   </section>
 </template>

@@ -59,22 +59,21 @@ onBeforeUnmount(() => store.stop());
     <div class="workspace-title-row">
       <div>
         <p class="section-label">智能出题</p>
-        <h1 id="generation-title">生成个性化练习</h1>
-        <p class="workspace-lead">
-          选择课程与考点，系统会逐题生成、校验并即时展示通过质量闸门的题目。
-        </p>
+        <h1 id="generation-title">智能出题</h1>
       </div>
-      <button
-        v-if="store.task"
-        class="secondary-action"
-        type="button"
-        @click="clearCurrent"
-      >
-        返回出题条件
-      </button>
+      <div class="title-actions generation-title-actions">
+        <ModelSourceNotice scope="generation" />
+        <button
+          v-if="store.task"
+          class="secondary-action"
+          type="button"
+          @click="clearCurrent"
+        >
+          返回出题条件
+        </button>
+      </div>
     </div>
 
-    <ModelSourceNotice scope="generation" />
     <div v-if="store.streamMode !== 'idle'" class="generation-live-line" role="status">
       <span aria-hidden="true"></span>
       {{ store.streamMode === "polling" ? "正在定时同步生成进度" : "正在接收实时生成进度" }}
@@ -110,7 +109,7 @@ onBeforeUnmount(() => store.stop());
           :ready-count="store.exercise?.items.length ?? 0"
           @cancel="store.cancelCurrent"
         />
-        <ReadyQuestionList :exercise="store.exercise" />
+        <ReadyQuestionList v-if="store.task" :exercise="store.exercise" />
       </div>
     </div>
   </section>

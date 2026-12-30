@@ -110,9 +110,6 @@ onMounted(() => {
       <div>
         <p class="section-label">题目反馈</p>
         <h1 id="feedback-title">我的反馈</h1>
-        <p class="workspace-lead">
-          查看你提交过的题目反馈、管理员处理结果与说明。
-        </p>
       </div>
       <span v-if="unreadCount > 0" class="tag red">
         {{ unreadCount }} 条未读结果
@@ -137,6 +134,7 @@ onMounted(() => {
 
     <div class="feedback-toolbar">
       <button
+        v-if="unreadCount > 0"
         class="secondary-action"
         type="button"
         :disabled="loading || markingAll || unreadCount === 0"
@@ -145,12 +143,25 @@ onMounted(() => {
         {{ markingAll ? "正在标记…" : "全部标为已读" }}
       </button>
       <button
-        class="quiet-button"
+        class="feedback-refresh"
         type="button"
+        aria-label="刷新"
+        title="刷新"
         :disabled="loading"
         @click="load(page)"
       >
-        {{ loading ? "正在刷新…" : "刷新" }}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M19 8a7.5 7.5 0 1 0 .3 7" />
+          <path d="M19 4v4h-4" />
+        </svg>
       </button>
     </div>
 

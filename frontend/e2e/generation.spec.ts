@@ -78,7 +78,7 @@ test("student creates, watches and reopens a generated exercise", async ({
 
   await loginStudent(page);
   await page.goto("/generate");
-  await expect(page.getByRole("heading", { name: "生成个性化练习" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "智能出题" })).toBeVisible();
   await page.getByLabel("课程").selectOption(subjectId);
   await page
     .locator(".generation-point-option")

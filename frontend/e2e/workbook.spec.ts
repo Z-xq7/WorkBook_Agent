@@ -333,8 +333,11 @@ test("student previews and confirms an auto-assembled workbook exercise", async 
   await expect(preview.locator(".workbook-summary")).toContainText(
     "本次为题库组卷（离线模式）",
   );
-  await expect(preview.locator(".workbook-summary")).toContainText(
-    "题库可用 10 题（共享 10、我的私有 0），已排除近 30 天已答 0 题",
+  await expect(preview.locator(".workbook-pool-metrics")).toContainText(/可用\s*10\s*题/);
+  await expect(preview.locator(".workbook-pool-metrics")).toContainText(/共享\s*10\s*题/);
+  await expect(preview.locator(".workbook-pool-metrics")).toContainText(/我的\s*0\s*题/);
+  await expect(preview.locator(".workbook-pool-metrics")).toContainText(
+    /近 30 天已答\s*0\s*题/,
   );
   await expect(preview).toContainText("难度梯度");
   await expect(preview).toContainText("实际 6 题 / 目标 6 题");
@@ -521,9 +524,7 @@ test("student manually adjusts a workbook preview and supplements the gap", asyn
   await expect(preview).toBeVisible();
   await expect(preview).toContainText("可组 3/5 题");
   await expect(preview).toContainText("缺口 2 题");
-  await expect(preview).toContainText(
-    "创建练习后可在作答页一键补题补齐题量缺口。",
-  );
+  await expect(preview.locator(".workbook-gap-hint")).toHaveCount(0);
   const items = preview.locator('[aria-label="组卷题目预览"] .workbook-item');
   await expect(items).toHaveCount(3);
   const beforeStems = await items.locator("h3").allTextContents();

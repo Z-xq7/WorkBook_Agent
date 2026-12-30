@@ -67,7 +67,16 @@ const router = useRouter();
 
 const loading = ref(true);
 const loadError = ref("");
-const activeSection = ref<SectionKey>("profile");
+const initialSection = (() => {
+  const requested =
+    typeof window === "undefined"
+      ? ""
+      : new URLSearchParams(window.location.search).get("section") ?? "";
+  return SECTION_LIST.some((item) => item.key === requested)
+    ? (requested as SectionKey)
+    : "profile";
+})();
+const activeSection = ref<SectionKey>(initialSection);
 
 const profileForm = reactive({
   nickname: "",
@@ -366,9 +375,10 @@ onMounted(() => {
 
 function selectSection(key: SectionKey): void {
   activeSection.value = key;
-  const target = document.getElementById(`settings-${key}`);
-  if (target && typeof target.scrollIntoView === "function") {
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (typeof window !== "undefined") {
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", key);
+    window.history.replaceState(window.history.state, "", url);
   }
 }
 
@@ -574,9 +584,6 @@ async function undoDeletion(): Promise<void> {
       <div>
         <p class="section-label">个人设置</p>
         <h1 id="settings-title">个人设置</h1>
-        <p class="workspace-lead">
-          维护个人资料与账号安全，设置学习偏好与提醒，管理个人数据导出和账号注销。
-        </p>
       </div>
     </div>
 
@@ -589,14 +596,16 @@ async function undoDeletion(): Promise<void> {
     </div>
 
     <div v-else-if="store.settings" class="settings-layout">
-      <nav class="settings-nav" aria-label="设置分区">
+      <nav class="settings-nav" aria-label="设置分区" role="tablist">
         <button
           v-for="item in SECTION_LIST"
           :key="item.key"
           class="settings-nav__item"
           :class="{ 'settings-nav__item--active': activeSection === item.key }"
           type="button"
-          :aria-current="activeSection === item.key ? 'true' : undefined"
+          role="tab"
+          :aria-selected="activeSection === item.key"
+          :aria-controls="`settings-${item.key}`"
           @click="selectSection(item.key)"
         >
           {{ item.label }}
@@ -607,10 +616,14 @@ async function undoDeletion(): Promise<void> {
       </nav>
 
       <div class="settings-sections">
-        <article id="settings-profile" class="settings-card">
+        <article
+          v-show="activeSection === 'profile'"
+          id="settings-profile"
+          class="settings-card"
+          role="tabpanel"
+        >
           <header class="settings-card__header">
             <h2>个人资料</h2>
-            <p>修改昵称、性别、年龄与学号，账号菜单与首页问候会使用显示名。</p>
           </header>
           <div class="settings-profile-preview">
             <span class="avatar settings-avatar" aria-hidden="true">{{ avatarText }}</span>
@@ -633,11 +646,27 @@ async function undoDeletion(): Promise<void> {
                   :disabled="profileSaving"
                 />
               </label>
-              <label class="settings-field" for="settings-gender">
+              <div class="settings-field">
                 <span>性别</span>
+                <div class="settings-segmented" role="group" aria-label="性别">
+                  <button
+                    v-for="option in GENDER_OPTIONS"
+                    :key="option.value"
+                    type="button"
+                    :class="{ active: profileForm.gender === option.value }"
+                    :aria-pressed="profileForm.gender === option.value"
+                    :disabled="profileSaving"
+                    @click="profileForm.gender = option.value"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
                 <select
                   id="settings-gender"
                   v-model="profileForm.gender"
+                  class="visually-hidden settings-hidden-select"
+                  tabindex="-1"
+                  aria-hidden="true"
                   :disabled="profileSaving"
                 >
                   <option
@@ -648,7 +677,7 @@ async function undoDeletion(): Promise<void> {
                     {{ option.label }}
                   </option>
                 </select>
-              </label>
+              </div>
               <label class="settings-field" for="settings-age">
                 <span>年龄</span>
                 <input
@@ -686,10 +715,14 @@ async function undoDeletion(): Promise<void> {
           </form>
         </article>
 
-        <article id="settings-security" class="settings-card">
+        <article
+          v-show="activeSection === 'security'"
+          id="settings-security"
+          class="settings-card"
+          role="tabpanel"
+        >
           <header class="settings-card__header">
             <h2>账号与安全</h2>
-            <p>查看登录账号，绑定联系邮箱并定期更新登录密码。</p>
           </header>
           <dl class="settings-account-info">
             <div>
@@ -792,10 +825,14 @@ async function undoDeletion(): Promise<void> {
           </div>
         </article>
 
-        <article id="settings-preferences" class="settings-card">
+        <article
+          v-show="activeSection === 'preferences'"
+          id="settings-preferences"
+          class="settings-card"
+          role="tabpanel"
+        >
           <header class="settings-card__header">
             <h2>学习偏好</h2>
-            <p>设置默认题量、难度与导出格式，用于智能出题、自动组卷和导出操作的初始值。</p>
           </header>
           <form class="settings-form" novalidate @submit.prevent="savePreferences">
             <div class="settings-field-grid">
@@ -827,11 +864,31 @@ async function undoDeletion(): Promise<void> {
                 />
                 <small>5–20 题，预填智能出题与自动组卷的初始总题量。</small>
               </label>
-              <label class="settings-field" for="settings-default-difficulty">
+              <div class="settings-field">
                 <span>默认难度</span>
+                <div
+                  class="settings-segmented"
+                  role="group"
+                  aria-label="默认难度"
+                >
+                  <button
+                    v-for="option in DIFFICULTY_OPTIONS"
+                    :key="option.value"
+                    type="button"
+                    :class="{ active: prefsForm.defaultDifficulty === option.value }"
+                    :aria-pressed="prefsForm.defaultDifficulty === option.value"
+                    :disabled="prefsSaving"
+                    @click="prefsForm.defaultDifficulty = option.value"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
                 <select
                   id="settings-default-difficulty"
                   v-model="prefsForm.defaultDifficulty"
+                  class="visually-hidden settings-hidden-select"
+                  tabindex="-1"
+                  aria-hidden="true"
                   :disabled="prefsSaving"
                 >
                   <option
@@ -842,8 +899,7 @@ async function undoDeletion(): Promise<void> {
                     {{ option.label }}
                   </option>
                 </select>
-                <small>预填智能出题的初始难度。</small>
-              </label>
+              </div>
             </div>
             <fieldset class="settings-fieldset">
               <legend>参考评分题掌握度</legend>
@@ -862,9 +918,6 @@ async function undoDeletion(): Promise<void> {
             </fieldset>
             <fieldset class="settings-fieldset">
               <legend>智能出题默认题型配比</legend>
-              <p class="settings-hint">
-                仅用于预填智能出题的题型数量，不改变自动组卷使用的默认总题量。不启用时按“默认出题题量”全部预填单选题。
-              </p>
               <label class="settings-check" for="settings-type-counts-enabled">
                 <input
                   id="settings-type-counts-enabled"
@@ -875,7 +928,10 @@ async function undoDeletion(): Promise<void> {
                 />
                 <span>启用默认题型配比</span>
               </label>
-              <div class="settings-field-grid settings-type-count-grid">
+              <div
+                v-if="prefsForm.typeCountsEnabled"
+                class="settings-field-grid settings-type-count-grid"
+              >
                 <label
                   v-for="type in QUESTION_TYPES"
                   :key="type"
@@ -901,6 +957,7 @@ async function undoDeletion(): Promise<void> {
                 </label>
               </div>
               <p
+                v-if="prefsForm.typeCountsEnabled"
                 id="settings-type-counts-total-hint"
                 class="settings-hint"
                 :class="{ 'settings-hint--invalid': prefsForm.typeCountsEnabled && (!typeCountsValid || !typeCountsRangeValid) }"
@@ -921,21 +978,16 @@ async function undoDeletion(): Promise<void> {
               </button>
             </div>
           </form>
-          <div class="settings-subsection settings-model-entry">
-            <h3>模型设置</h3>
-            <p class="settings-hint">
-              配置题目生成与 AI 助手使用的自定义模型；API Key 只写不回显。
-            </p>
-            <RouterLink class="secondary-action" to="/settings/model">
-              前往模型设置
-            </RouterLink>
-          </div>
         </article>
 
-        <article id="settings-notifications" class="settings-card">
+        <article
+          v-show="activeSection === 'notifications'"
+          id="settings-notifications"
+          class="settings-card"
+          role="tabpanel"
+        >
           <header class="settings-card__header">
             <h2>通知提醒</h2>
-            <p>控制首页通知与站内练习提醒；不发送浏览器推送、短信或邮件。</p>
           </header>
           <form class="settings-form" novalidate @submit.prevent="saveNotifications">
             <label class="settings-check settings-check--block" for="settings-feedback-notice">
@@ -998,10 +1050,14 @@ async function undoDeletion(): Promise<void> {
           </form>
         </article>
 
-        <article id="settings-privacy" class="settings-card">
+        <article
+          v-show="activeSection === 'privacy'"
+          id="settings-privacy"
+          class="settings-card"
+          role="tabpanel"
+        >
           <header class="settings-card__header">
             <h2>数据与隐私</h2>
-            <p>导出个人学习数据，或申请注销账号并等待 30 天保留期结束。</p>
           </header>
 
           <div class="settings-subsection">

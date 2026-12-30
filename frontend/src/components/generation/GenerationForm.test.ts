@@ -102,8 +102,10 @@ describe("generation form", () => {
     ]) {
       expect((countInput(wrapper, type).element as HTMLInputElement).value).toBe("0");
     }
-    expect(wrapper.text()).toContain("简答题与代码编写题由 AI 给出参考评分");
-    expect(wrapper.text()).toContain("代码编写题不执行代码");
+    expect(wrapper.findAll(".generation-count-row")).toHaveLength(7);
+    expect(wrapper.find(".generation-mix-bar").attributes("aria-label")).toContain(
+      "单选题 15 题",
+    );
     expect(wrapper.find('[data-testid="generation-count-summary"]').text()).toContain(
       "合计 15 题（需 5–20 题）",
     );
@@ -141,6 +143,24 @@ describe("generation form", () => {
 
     await countInput(wrapper, "single_choice").setValue("20");
     expect(submit.attributes("disabled")).toBeUndefined();
+  });
+
+  it("adjusts counts through visual steppers and keeps the mix graphic in sync", async () => {
+    const wrapper = mountForm();
+
+    await wrapper
+      .find('button[aria-label="增加多选题数量"]')
+      .trigger("click");
+
+    expect(
+      (countInput(wrapper, "multiple_choice").element as HTMLInputElement).value,
+    ).toBe("1");
+    expect(wrapper.find(".generation-mix-bar").attributes("aria-label")).toContain(
+      "多选题 1 题",
+    );
+    expect(
+      wrapper.find(".generation-count-row--multiple_choice .generation-count-track > i").attributes("style"),
+    ).toContain("width: 5%");
   });
 
   it("offers only bloom levels allowed by selected points", async () => {
@@ -189,7 +209,7 @@ describe("generation form", () => {
     expect(wrapper.emitted("select-subject")?.[0]).toEqual(["subject-2"]);
   });
 
-  it("submits short answer and coding counts with reference grading notice", async () => {
+  it("submits short answer and coding counts through the visual quantity controls", async () => {
     const wrapper = mountForm();
     await points(wrapper);
     await countInput(wrapper, "single_choice").setValue("12");

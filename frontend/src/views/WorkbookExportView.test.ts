@@ -264,11 +264,13 @@ describe("导出记录页", () => {
     );
   });
 
-  it("空态说明提及错题导出并保留原有引导入口", async () => {
+  it("空态指向练习记录并保留预置练习册次级入口", async () => {
     vi.mocked(exportsApi.listWorkbookExports).mockResolvedValue(makePage([]));
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.text()).toContain("错题导出");
+    expect(wrapper.text()).toContain("从练习记录或预置练习册导出后");
+    expect(wrapper.findAll(".primary-action")).toHaveLength(1);
+    expect(wrapper.find(".quiet-link").text()).toBe("去预置练习册");
   });
 
   it("下载失败时在页面展示错误", async () => {

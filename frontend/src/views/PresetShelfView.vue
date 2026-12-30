@@ -38,6 +38,15 @@ const activeSubjects = computed(() =>
 const totalPages = computed(() =>
   Math.max(1, Math.ceil((data.value?.total ?? 0) / (data.value?.size ?? PAGE_SIZE))),
 );
+const libraryEmpty = computed(
+  () =>
+    Boolean(data.value) &&
+    data.value?.total === 0 &&
+    subjectId.value === "" &&
+    kind.value === "" &&
+    difficulty.value === "" &&
+    appliedSearch.value === "",
+);
 
 async function loadTree(): Promise<void> {
   try {
@@ -111,11 +120,16 @@ onMounted(() => {
     <div class="preset-shelf__head">
       <div>
         <h1 id="preset-shelf-title">预置练习册</h1>
-        <p class="workspace-lead">
-          成套预置、秒开不调用模型；可按需追加我的薄弱题。
-        </p>
       </div>
-      <label class="preset-course-select" for="preset-filter-subject">
+      <span
+        v-if="activeSubjects.length === 1 && !libraryEmpty"
+        class="preset-course-name"
+      >{{ activeSubjects[0]!.name }}</span>
+      <label
+        v-else-if="activeSubjects.length > 1 && !libraryEmpty"
+        class="preset-course-select"
+        for="preset-filter-subject"
+      >
         <span>课程</span>
         <select id="preset-filter-subject" v-model="subjectId" name="subject_id">
           <option value="">全部课程</option>
@@ -130,7 +144,12 @@ onMounted(() => {
       </label>
     </div>
 
-    <form class="preset-filterbar" role="search" @submit.prevent="applySearch">
+    <form
+      v-if="!libraryEmpty"
+      class="preset-filterbar"
+      role="search"
+      @submit.prevent="applySearch"
+    >
       <div class="preset-kind-tabs" role="tablist" aria-label="卷种">
         <button
           type="button"
@@ -220,7 +239,7 @@ onMounted(() => {
         title="暂无可练的预置卷"
         description="当前条件下暂无可练预置卷。"
       >
-        <RouterLink class="secondary-action" to="/workbook/new">
+        <RouterLink class="primary-link" to="/workbook/new">
           前往自动组卷
         </RouterLink>
       </EmptyState>

@@ -177,7 +177,6 @@ onUnmounted(() => {
     <header class="workspace-heading">
       <p class="section-label">练习册导出</p>
       <h1 id="export-records-title">导出记录</h1>
-      <p class="workspace-lead">导出异步生成，完成后在此下载题目卷、答案卷或错题集。</p>
     </header>
 
     <p v-if="loading" class="loading-line" role="status">正在加载导出记录…</p>
@@ -198,10 +197,10 @@ onUnmounted(() => {
         v-if="items.length === 0"
         class="kb-card export-empty"
         title="还没有导出记录"
-        description="导出异步生成。可从预置练习册、练习记录发起导出，或在错题本勾选错题导出，完成后会显示在这里。"
+        description="从练习记录或预置练习册导出后，可在这里下载。"
       >
-        <RouterLink class="primary-action" to="/preset-papers">去预置练习册</RouterLink>
-        <RouterLink class="secondary-action" to="/history">去练习记录</RouterLink>
+        <RouterLink class="primary-action" to="/history">去练习记录</RouterLink>
+        <RouterLink class="quiet-link" to="/preset-papers">去预置练习册</RouterLink>
       </EmptyState>
 
       <div v-else class="export-list">
@@ -272,9 +271,6 @@ onUnmounted(() => {
               {{ retryingId === item.id ? "正在重试…" : "重试" }}
             </button>
           </template>
-          <p v-else class="helper-copy">
-            导出进行中，页面会自动刷新进度。
-          </p>
         </article>
       </div>
 

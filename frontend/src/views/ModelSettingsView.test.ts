@@ -90,19 +90,17 @@ describe("ModelSettingsView", () => {
     expect(text).toContain("自定义模型 assistant-model");
     expect(text).toContain("题目生成模型");
     expect(text).toContain("AI 助手模型");
-    expect(text).toContain("已配置密钥（不显示）");
-    expect(text).toContain("密钥仅加密保存在服务端，不向页面回显。");
-    expect(text).toContain("Embedding 始终使用平台固定模型");
+    expect(text).toContain("密钥保存后不再回显");
     expect(text).not.toMatch(/费用|价格|付费|免费|余额/);
     expect(wrapper.findAll(".model-settings-card")).toHaveLength(2);
-    expect(wrapper.find("a[data-to='/assistant']").exists()).toBe(true);
-    expect(wrapper.find("a[data-to='/generate']").exists()).toBe(true);
+    expect(wrapper.find("a[data-to='/assistant']").exists()).toBe(false);
+    expect(wrapper.find("a[data-to='/generate']").exists()).toBe(false);
     const back = wrapper.find("a[data-to='/settings']");
     expect(back.exists()).toBe(true);
     expect(back.text()).toContain("返回个人设置");
 
     const baseInput = wrapper.find("#model-base-generation");
-    expect((baseInput.element as HTMLInputElement).value).toBe("");
+    expect(baseInput.exists()).toBe(false);
     const assistantBase = wrapper.find("#model-base-assistant");
     expect((assistantBase.element as HTMLInputElement).value).toBe(
       "https://api.example.com/v1",
@@ -187,6 +185,7 @@ describe("ModelSettingsView", () => {
     );
     const wrapper = mountView();
     await flushPromises();
+    await wrapper.find("#model-enabled-generation").setValue(true);
     await wrapper.find("#model-base-generation").setValue("http://api.example.com/v1");
     await wrapper.findAll(".model-settings-form")[0]!.trigger("submit");
     await flushPromises();
@@ -314,10 +313,7 @@ describe("ModelSettingsView", () => {
     expect(settingsApi.clearModelSetting).toHaveBeenCalledWith("assistant");
     const text = wrapper.text();
     expect(text).toContain("已清除配置，已恢复平台默认模型");
-    expect(text).toContain("尚未配置密钥");
-    expect(
-      (wrapper.find("#model-base-assistant").element as HTMLInputElement).value,
-    ).toBe("");
+    expect(wrapper.find("#model-base-assistant").exists()).toBe(false);
     expect(wrapper.find("#model-enabled-assistant").element).toHaveProperty(
       "checked",
       false,

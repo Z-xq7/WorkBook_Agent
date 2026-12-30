@@ -135,16 +135,20 @@ function statusLabel(status: DocumentStatus): string {
     <div class="workspace-title-row">
       <div>
         <h1 id="knowledge-base-title">课程知识库</h1>
-        <p class="workspace-lead">
-          管理课程资料，在后台完成解析与向量化，并用检索测试台核验证据召回。
-        </p>
       </div>
     </div>
 
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
 
-    <div class="kb-layout">
-    <section class="kb-card kb-documents" aria-labelledby="kb-documents-title">
+    <div
+      class="kb-layout"
+      :class="{ 'kb-layout--empty': store.documentsTotal === 0 && !store.loading }"
+    >
+    <section
+      v-if="store.documentsTotal > 0 || store.loading"
+      class="kb-card kb-documents"
+      aria-labelledby="kb-documents-title"
+    >
       <div class="workspace-section-heading">
         <div>
           <p class="section-label">资料索引</p>
@@ -248,22 +252,15 @@ function statusLabel(status: DocumentStatus): string {
         </svg>
       </span>
       <h2 id="kb-upload-title">上传新资料</h2>
-      <p class="helper-copy">
-        支持 PDF、Word、Markdown、TXT 等格式。上传后自动解析、切分片段并生成向量索引。
-      </p>
+      <p class="kb-upload-panel__formats">支持 PDF、DOCX、Markdown、TXT</p>
       <button class="primary-action kb-upload-panel__btn" type="button" @click="uploadOpen = true">
         上传资料
       </button>
-      <ol class="kb-upload-steps">
-        <li><span>1</span>上传并选择所属课程与章节</li>
-        <li><span>2</span>后台解析内容并完成向量化</li>
-        <li><span>3</span>完成后即可在出题中检索引用</li>
-      </ol>
-      <p class="kb-upload-panel__note">已停用或处理失败的资料不会参与出题检索。</p>
     </aside>
     </div>
 
     <RetrievalWorkbench
+      v-if="store.documentsTotal > 0"
       :tree="store.tree"
       :retrieve-api="retrieve"
       :external-error="store.retrievalError"

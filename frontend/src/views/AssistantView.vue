@@ -71,6 +71,62 @@ const confirmingAction = ref<"" | "confirm" | "cancel">("");
 const confirmError = ref("");
 
 const messages = computed<AssistantMessage[]>(() => detail.value?.messages ?? []);
+
+function visibleToolCalls(
+  records: AssistantToolCallRecord[],
+): AssistantToolCallRecord[] {
+  const seen = new Set<string>();
+  return [...records]
+    .reverse()
+    .filter((record) => {
+      if (record.status === "awaiting_confirm") return true;
+      const signature =
+        record.status === "failed" || record.status === "refused"
+          ? `${record.tool}:${record.status}:${record.error_message ?? record.refusal_reason ?? ""}`
+          : `${record.tool}:${record.status}:${JSON.stringify(record.card ?? record.args)}`;
+      if (seen.has(signature)) return false;
+      seen.add(signature);
+      return true;
+    })
+    .reverse();
+}
+
+const renderedMessages = computed(() => {
+  const rendered: Array<{
+    message: AssistantMessage;
+    records: AssistantToolCallRecord[];
+  }> = [];
+  for (const message of messages.value) {
+    const records = visibleToolCalls(message.tool_calls);
+    const previous = rendered[rendered.length - 1];
+    const failedOnly =
+      message.role === "assistant" &&
+      records.length > 0 &&
+      records.every(
+        (record) =>
+          record.status === "failed" || record.status === "refused",
+      );
+    const previousFailedOnly =
+      previous?.message.role === "assistant" &&
+      previous.records.length > 0 &&
+      previous.records.every(
+        (record) =>
+          record.status === "failed" || record.status === "refused",
+      );
+    if (
+      previous &&
+      failedOnly &&
+      previousFailedOnly &&
+      previous.message.content === message.content
+    ) {
+      previous.message = message;
+      previous.records = visibleToolCalls([...previous.records, ...records]);
+      continue;
+    }
+    rendered.push({ message, records });
+  }
+  return rendered;
+});
 const activeConversation = computed<AssistantConversation | null>(() => {
   if (detail.value) return detail.value;
   return conversations.value.find((item) => item.id === currentId.value) ?? null;
@@ -519,9 +575,6 @@ onMounted(() => {
     <div class="assistant-head">
       <div>
         <h1 id="assistant-title">AI 学习助手</h1>
-        <p class="workspace-lead">
-          可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。
-        </p>
       </div>
       <div class="assistant-model-line">
         <span class="assistant-model-line__dot" aria-hidden="true"></span>
@@ -559,7 +612,7 @@ onMounted(() => {
           </button>
         </div>
         <p v-else-if="!conversations.length" class="assistant-sidebar__empty">
-          还没有会话，点击“新建会话”开始提问。
+          还没有会话
         </p>
         <ul v-else class="assistant-conv-list">
           <li
@@ -651,7 +704,6 @@ onMounted(() => {
                 </svg>
               </span>
               <h3>可以这样问</h3>
-              <p class="assistant-welcome__lead">助手会围绕你的课程与作答记录来回答；涉及生成或修改操作时会先请你确认。</p>
               <div class="assistant-suggestions">
                 <button
                   v-for="item in quickPrompts"
@@ -664,7 +716,6 @@ onMounted(() => {
                   {{ item.label }}
                 </button>
               </div>
-              <p class="field-hint">点击示例会填入输入框，你可以修改后再发送。</p>
               <button
                 v-if="!currentId"
                 class="primary-action"
@@ -676,7 +727,10 @@ onMounted(() => {
               </button>
             </div>
 
-            <template v-for="message in messages" :key="message.id">
+            <template
+              v-for="{ message, records } in renderedMessages"
+              :key="message.id"
+            >
               <div
                 v-if="message.role === 'user'"
                 class="assistant-msg assistant-msg--user"
@@ -687,9 +741,9 @@ onMounted(() => {
                 <div class="assistant-bubble assistant-bubble--assistant">
                   <AssistantMarkdown :content="message.content" />
                 </div>
-                <div v-if="message.tool_calls.length" class="assistant-cards">
+                <div v-if="records.length" class="assistant-cards">
                   <AssistantToolCard
-                    v-for="record in message.tool_calls"
+                    v-for="record in records"
                     :key="record.id"
                     :record="record"
                     :busy="confirmingId !== '' || sending"
@@ -744,7 +798,7 @@ onMounted(() => {
             v-model="draft"
             class="assistant-input"
             maxlength="1000"
-            rows="3"
+            rows="1"
             :disabled="sending || isEnded"
             placeholder="输入课程学习问题，例如：帮我找一下循环的题"
             @keydown.enter.exact="handleEnter"

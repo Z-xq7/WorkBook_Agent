@@ -53,7 +53,8 @@ describe("generation progress", () => {
 
     expect(wrapper.text()).toContain("首题已就绪");
     expect(wrapper.text()).toContain("2 / 3");
-    expect(wrapper.text()).toContain("部分题目未通过校验");
+    expect(wrapper.text()).toContain("1 题未通过");
+    expect(wrapper.text()).not.toContain("部分题目未通过校验");
     expect(wrapper.find('a[href="#ready-questions"]').exists()).toBe(true);
 
     await wrapper.setProps({

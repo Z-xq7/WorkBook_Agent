@@ -869,7 +869,7 @@ onMounted(() => {
         <h1 id="preset-editor-title">
           预置卷编排
         </h1>
-        <p v-if="!isNew && detail" class="workspace-lead">编辑：{{ detail.title }}</p><p v-else class="workspace-lead">配置卷面信息并从共享题库挑选题目</p>
+        <p v-if="!isNew && detail" class="workspace-lead">{{ detail.title }}</p>
       </div>
       <RouterLink class="secondary-action" to="/admin/preset-papers">
         返回列表
@@ -945,7 +945,7 @@ onMounted(() => {
             <header class="workspace-section-heading">
               <div>
                 <p class="section-label">卷面配置</p>
-                <h2 id="preset-editor-form-title">元数据</h2>
+                <h2 id="preset-editor-form-title">卷面信息</h2>
               </div>
               <span v-if="detail" class="tag indigo">
                 {{ PRESET_STATUS_LABELS[detail.status] ?? detail.status }}
@@ -1211,10 +1211,19 @@ onMounted(() => {
               <p v-if="ratioError" class="field-error" role="alert">
                 三项配比须为非负整数且合计 100%。
               </p>
-              <p v-else class="field-hint">
+              <div
+                v-else
+                class="preset-ratio-bar"
+                aria-hidden="true"
+              >
+                <i :style="{ width: `${ratio?.basic ?? 0}%` }"></i>
+                <i :style="{ width: `${ratio?.intermediate ?? 0}%` }"></i>
+                <i :style="{ width: `${ratio?.advanced ?? 0}%` }"></i>
+              </div>
+              <span v-if="!ratioError" class="visually-hidden">
                 基础 {{ ratio?.basic ?? 0 }}% / 提高 {{ ratio?.intermediate ?? 0 }}% /
                 综合 {{ ratio?.advanced ?? 0 }}%
-              </p>
+              </span>
             </fieldset>
 
             </form>

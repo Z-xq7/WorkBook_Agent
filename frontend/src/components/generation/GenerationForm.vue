@@ -34,6 +34,17 @@ const emit = defineEmits<{
 
 type QuestionCounts = Record<ObjectiveQuestionType, number>;
 
+const DIFFICULTY_OPTIONS: Array<{
+  value: Difficulty | "auto";
+  label: string;
+  level: number;
+}> = [
+  { value: "auto", label: "自动", level: 0 },
+  { value: "basic", label: "基础", level: 1 },
+  { value: "intermediate", label: "提高", level: 2 },
+  { value: "advanced", label: "进阶", level: 3 },
+];
+
 const userSettings = useOptionalUserSettings();
 const countDefaultsTouched = ref(false);
 const difficultyDefaultsTouched = ref(false);
@@ -52,6 +63,14 @@ const selectedDifficulty = ref<Difficulty | "auto">("auto");
 const selectedBloomLevels = ref<BloomLevel[]>([]);
 const localError = ref("");
 const pointQuery = ref("");
+const showMoreQuestionTypes = ref(false);
+
+const CORE_QUESTION_TYPES = OBJECTIVE_QUESTION_TYPES.slice(0, 5);
+const MORE_QUESTION_TYPES = OBJECTIVE_QUESTION_TYPES.slice(5);
+const hiddenMoreTypeCount = computed(
+  () =>
+    MORE_QUESTION_TYPES.filter((type) => selectedCounts.value[type] <= 0).length,
+);
 
 function defaultSelectedCounts(): QuestionCounts {
   const configured = userSettings?.preferences.default_question_type_counts;
@@ -171,6 +190,31 @@ const countRangeValid = computed(
   () => totalCount.value >= 5 && totalCount.value <= 20,
 );
 
+function countPercent(type: ObjectiveQuestionType): number {
+  if (totalCount.value <= 0) return 0;
+  return Math.round((selectedCounts.value[type] / totalCount.value) * 100);
+}
+
+function adjustCount(type: ObjectiveQuestionType, step: number): void {
+  if (props.creating) return;
+  const raw = selectedCounts.value[type];
+  const current =
+    typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
+  selectedCounts.value[type] = Math.max(0, Math.min(20, current + step));
+  countDefaultsTouched.value = true;
+}
+
+function removeSelectedPoint(pointId: string): void {
+  selectedPointIds.value = selectedPointIds.value.filter((id) => id !== pointId);
+}
+
+const mixAriaLabel = computed(() => {
+  const parts = OBJECTIVE_QUESTION_TYPES
+    .filter((type) => selectedCounts.value[type] > 0)
+    .map((type) => `${QUESTION_TYPE_LABELS[type]} ${selectedCounts.value[type]} 题`);
+  return parts.length > 0 ? `题型配比：${parts.join("，")}` : "当前尚未配置题量";
+});
+
 const canSubmit = computed(
   () =>
     Boolean(selectedSubjectId.value) &&
@@ -266,7 +310,6 @@ function submit(): void {
 
       <fieldset class="generation-points-fieldset">
         <legend>考点范围</legend>
-        <p class="field-hint">可多选，题目会按考点顺序轮流生成。</p>
         <p v-if="chapterOptions.length === 0" class="generation-empty-note">
           该课程还没有启用的考点。
         </p>
@@ -326,23 +369,74 @@ function submit(): void {
               </div>
             </div>
           </div>
+          <div
+            v-if="selectedPoints.length > 0"
+            class="generation-selected-points"
+            aria-label="已选考点"
+          >
+            <strong>已选 {{ selectedPoints.length }} 个</strong>
+            <button
+              v-for="point in selectedPoints"
+              :key="point.id"
+              type="button"
+              :aria-label="`移除考点 ${point.name}`"
+              :disabled="creating"
+              @click="removeSelectedPoint(point.id)"
+            >
+              {{ point.name }}
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
         </template>
       </fieldset>
 
       <fieldset class="generation-counts-fieldset">
-        <legend>题型与题量</legend>
-        <p class="field-hint">
-          题目会按题型顺序与考点顺序轮流生成。简答题与代码编写题由 AI 给出参考评分，代码编写题不执行代码。
+        <legend>题型配比</legend>
+        <p class="generation-mix-total" aria-live="polite">
+          <strong>{{ totalCount }}</strong>
+          <span>/ 20 题</span>
         </p>
+        <div
+          class="generation-mix-bar"
+          role="img"
+          :aria-label="mixAriaLabel"
+        >
+          <i
+            v-for="type in OBJECTIVE_QUESTION_TYPES"
+            v-show="selectedCounts[type] > 0"
+            :key="type"
+            :class="`generation-mix-bar__${type}`"
+            :style="{ width: `${countPercent(type)}%` }"
+          ></i>
+          <span v-if="totalCount === 0" aria-hidden="true"></span>
+        </div>
+        <div class="generation-mix-scale" aria-hidden="true">
+          <span>0</span>
+          <span>5 题起</span>
+          <span>20 题上限</span>
+        </div>
         <div class="generation-count-grid">
-          <label
+          <div
             v-for="type in OBJECTIVE_QUESTION_TYPES"
             :key="type"
-            class="knowledge-field generation-count-field"
-            :for="`generation-count-${type}`"
+            v-show="showMoreQuestionTypes || CORE_QUESTION_TYPES.includes(type) || selectedCounts[type] > 0"
+            class="generation-count-row"
+            :class="`generation-count-row--${type}`"
           >
-            <span>{{ QUESTION_TYPE_LABELS[type] }}</span>
-            <span class="generation-count-input">
+            <label :for="`generation-count-${type}`">
+              <i aria-hidden="true"></i>
+              <span>{{ QUESTION_TYPE_LABELS[type] }}</span>
+            </label>
+            <span class="generation-count-track" aria-hidden="true">
+              <i :style="{ width: `${(selectedCounts[type] / 20) * 100}%` }"></i>
+            </span>
+            <span class="generation-count-stepper">
+              <button
+                type="button"
+                :aria-label="`减少${QUESTION_TYPE_LABELS[type]}数量`"
+                :disabled="creating || selectedCounts[type] <= 0"
+                @click="adjustCount(type, -1)"
+              >−</button>
               <input
                 :id="`generation-count-${type}`"
                 v-model.number="selectedCounts[type]"
@@ -354,12 +448,26 @@ function submit(): void {
                 :disabled="creating"
                 @input="countDefaultsTouched = true"
               />
-              <span>题</span>
+              <button
+                type="button"
+                :aria-label="`增加${QUESTION_TYPE_LABELS[type]}数量`"
+                :disabled="creating || selectedCounts[type] >= 20"
+                @click="adjustCount(type, 1)"
+              >+</button>
             </span>
-          </label>
+          </div>
         </div>
+        <button
+          v-if="showMoreQuestionTypes || hiddenMoreTypeCount > 0"
+          class="generation-more-types"
+          type="button"
+          :aria-expanded="showMoreQuestionTypes"
+          @click="showMoreQuestionTypes = !showMoreQuestionTypes"
+        >
+          {{ showMoreQuestionTypes ? "收起更多题型" : `更多题型（${hiddenMoreTypeCount}）` }}
+        </button>
         <p
-          class="field-hint generation-count-summary"
+          class="visually-hidden generation-count-summary"
           :class="{ 'generation-count-summary--invalid': !countsValid || !countRangeValid }"
           data-testid="generation-count-summary"
           role="status"
@@ -368,33 +476,61 @@ function submit(): void {
         </p>
       </fieldset>
 
-      <div class="generation-form-row generation-form-row--single">
-        <label class="knowledge-field" for="generation-difficulty">
-          <span>难度</span>
-          <select
-            id="generation-difficulty"
-            v-model="selectedDifficulty"
-            name="difficulty"
-            :disabled="creating"
-            @change="difficultyDefaultsTouched = true"
+      <fieldset class="generation-difficulty-fieldset">
+        <legend>难度</legend>
+        <select
+          id="generation-difficulty"
+          v-model="selectedDifficulty"
+          class="visually-hidden"
+          name="difficulty"
+          tabindex="-1"
+          aria-hidden="true"
+          :disabled="creating"
+          @change="difficultyDefaultsTouched = true"
+        >
+          <option value="auto">自动</option>
+          <option value="basic">基础</option>
+          <option value="intermediate">提高</option>
+          <option value="advanced">进阶</option>
+        </select>
+        <div class="generation-difficulty-options">
+          <label
+            v-for="option in DIFFICULTY_OPTIONS"
+            :key="option.value"
+            class="generation-difficulty-option"
+            :class="{ 'generation-difficulty-option--selected': selectedDifficulty === option.value }"
           >
-            <option value="auto">自动</option>
-            <option value="basic">基础</option>
-            <option value="intermediate">提高</option>
-            <option value="advanced">进阶</option>
-          </select>
-        </label>
-      </div>
+            <input
+              v-model="selectedDifficulty"
+              type="radio"
+              name="difficulty"
+              :value="option.value"
+              :disabled="creating"
+              @change="difficultyDefaultsTouched = true"
+            />
+            <span>
+              <strong>{{ option.label }}</strong>
+              <span
+                class="generation-difficulty-meter"
+                :class="{ 'generation-difficulty-meter--auto': option.value === 'auto' }"
+                aria-hidden="true"
+              >
+                <i
+                  v-for="level in 4"
+                  :key="level"
+                  :class="{ 'is-on': option.level >= level }"
+                ></i>
+              </span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
 
-      <fieldset class="generation-bloom-fieldset">
+      <fieldset
+        v-if="allowedBloomLevels.length > 0"
+        class="generation-bloom-fieldset"
+      >
         <legend>认知层次（可选）</legend>
-        <p class="field-hint">
-          {{
-            selectedPoints.length === 0
-              ? "选择考点后显示共同支持的层次。"
-              : "不勾选时自动使用各考点支持的首个层次。"
-          }}
-        </p>
         <div class="generation-bloom-options">
           <label
             v-for="option in BLOOM_OPTIONS.filter((item) => allowedBloomLevels.includes(item.value))"
@@ -432,48 +568,6 @@ function submit(): void {
       >
         {{ creating ? "正在创建…" : "生成练习" }}
       </button>
-      <p class="helper-copy">系统会逐题生成并校验，通过后立即展示题目。</p>
-
-      <aside class="generation-summary" aria-label="本次出题概览">
-        <h3>本次出题概览</h3>
-        <dl class="generation-summary__stats">
-          <div>
-            <dt>课程</dt>
-            <dd>{{ subjects.find((subject) => subject.id === selectedSubjectId)?.name ?? "未选择" }}</dd>
-          </div>
-          <div>
-            <dt>考点</dt>
-            <dd>{{ selectedPointIds.length }} 个</dd>
-          </div>
-          <div>
-            <dt>题量</dt>
-            <dd>{{ totalCount }} 题</dd>
-          </div>
-          <div>
-            <dt>难度</dt>
-            <dd>
-              {{
-                selectedDifficulty === "auto"
-                  ? "自动"
-                  : selectedDifficulty === "basic"
-                    ? "基础"
-                    : selectedDifficulty === "intermediate"
-                      ? "提高"
-                      : "进阶"
-              }}
-            </dd>
-          </div>
-        </dl>
-        <div class="generation-summary__types">
-          <span v-for="type in OBJECTIVE_QUESTION_TYPES" :key="type">
-            {{ QUESTION_TYPE_LABELS[type] }}
-            <strong>{{ selectedCounts[type] || 0 }}</strong>
-          </span>
-        </div>
-        <p class="generation-summary__note">
-          生成后会自动逐题校验，通过后立即展示题目，可逐题审核再加入练习。
-        </p>
-      </aside>
     </form>
   </section>
 </template>

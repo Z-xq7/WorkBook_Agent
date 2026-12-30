@@ -520,9 +520,11 @@ describe("自动组卷页", () => {
     expect(text).toContain("掌握度驱动");
     expect(text).toContain("可组 2/15 题");
     expect(text).toContain("本次为题库组卷（离线模式）");
-    expect(text).toContain(
-      "题库可用 8 题（共享 6、我的私有 2），已排除近 30 天已答 1 题",
-    );
+    const poolMetrics = normalizedText(preview.find(".workbook-pool-metrics"));
+    expect(poolMetrics).toMatch(/可用\s*8\s*题/);
+    expect(poolMetrics).toMatch(/共享\s*6\s*题/);
+    expect(poolMetrics).toMatch(/我的\s*2\s*题/);
+    expect(poolMetrics).toMatch(/近 30 天已答\s*1\s*题/);
     expect(text).toContain("实际 2 题 / 目标 15 题");
     expect(text).toContain("缺口 13 题");
     expect(text).toContain("目标：基础 9 题、提高 4 题、综合 2 题");
@@ -541,7 +543,7 @@ describe("自动组卷页", () => {
     expect(
       preview.find('.workbook-gaps a').text(),
     ).toBe("前往智能出题");
-    expect(text).toContain("创建练习后可在作答页一键补题补齐题量缺口。");
+    expect(preview.find(".workbook-gap-hint").exists()).toBe(false);
 
     const list = preview.find('[aria-label="组卷题目预览"]');
     expect(list.findAll(".workbook-item")).toHaveLength(2);

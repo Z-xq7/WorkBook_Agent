@@ -52,9 +52,9 @@ defineExpose({ load });
 <template>
   <div class="model-source-notice" aria-live="polite">
     <span class="model-source-notice__dot" aria-hidden="true"></span>
-    <span>{{ loading ? "正在读取模型设置…" : summary }}</span>
+    <span class="visually-hidden">{{ loading ? "正在读取模型设置…" : summary }}</span>
     <RouterLink class="model-source-notice__link" to="/settings/model">
-      模型设置
+      模型
     </RouterLink>
   </div>
 </template>

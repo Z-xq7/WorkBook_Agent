@@ -105,7 +105,6 @@ onMounted(() => {
     <header class="workspace-title-row admin-home__head">
       <div>
         <h1 id="admin-title">管理首页</h1>
-        <p class="workspace-lead">欢迎回来，这里是 WorkBook 管理后台。</p>
       </div>
     </header>
 
@@ -202,10 +201,8 @@ onMounted(() => {
             <span class="admin-module-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /><path d="M5.2 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /><path d="M18.8 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /><path d="M12 8.2v3.6M10.2 13.4 7 16M13.8 13.4 17 16" /></svg>
             </span>
-            <span class="admin-module-card__index">01</span>
           </div>
           <h3>知识体系管理</h3>
-          <p>维护课程、章节、考点与先学后练关系，支持整门课程批量导入。</p>
           <RouterLink class="admin-module-card__link" to="/admin/knowledge">
             进入知识体系管理 <span aria-hidden="true">→</span>
           </RouterLink>
@@ -216,10 +213,8 @@ onMounted(() => {
             <span class="admin-module-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.2c2.9-1.3 5.7-1.3 8.5 0 2.8-1.3 5.6-1.3 8.5 0v12c-2.9-1.3-5.7-1.3-8.5 0-2.8-1.3-5.6-1.3-8.5 0z" /><path d="M12 6.2v12" /></svg>
             </span>
-            <span class="admin-module-card__index">02</span>
           </div>
           <h3>课程知识库</h3>
-          <p>上传课程讲义、考纲与标准答案，解析向量化后用于智能出题检索。</p>
           <RouterLink class="admin-module-card__link" to="/admin/knowledge-base">
             进入课程知识库 <span aria-hidden="true">→</span>
           </RouterLink>
@@ -230,10 +225,8 @@ onMounted(() => {
             <span class="admin-module-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5h7v2.6h-7z" /><path d="M6.5 5.7H4.5v14.3h15V5.7h-2" /><path d="m9 13 2 2 4-4" /></svg>
             </span>
-            <span class="admin-module-card__index">03</span>
           </div>
           <h3>题目审核与治理</h3>
-          <p>题库治理：处理待公共化题目与复核池，按课程查看题库结构分布与反馈热点。</p>
           <div class="admin-module-card__actions">
             <RouterLink class="admin-module-card__link" to="/admin/review">
               进入审核队列 <span aria-hidden="true">→</span>
@@ -249,10 +242,8 @@ onMounted(() => {
             <span class="admin-module-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.8 8.5 4.7-8.5 4.7-8.5-4.7z" /><path d="m4 12.2 8 4.4 8-4.4" /><path d="m4 16.2 8 4.4 8-4.4" /></svg>
             </span>
-            <span class="admin-module-card__index">04</span>
           </div>
           <h3>预置卷管理</h3>
-          <p>按考点专项、章节综合、题型专练、期末模拟四类维护预置卷，校验后上架。</p>
           <RouterLink class="admin-module-card__link" to="/admin/preset-papers">
             进入预置卷管理 <span aria-hidden="true">→</span>
           </RouterLink>

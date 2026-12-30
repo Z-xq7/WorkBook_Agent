@@ -503,12 +503,12 @@ describe("学生首页近 7 天真实趋势卡", () => {
       .findAll(".home-week-trend__bar")
       .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
     expect(heights).toEqual([
-      "height:4px;",
+      "height:0px;",
       "height:6px;",
       "height:11px;",
       "height:28px;",
-      "height:4px;",
-      "height:4px;",
+      "height:0px;",
+      "height:0px;",
       "height:56px;",
     ]);
     expect(
@@ -543,11 +543,11 @@ describe("学生首页近 7 天真实趋势卡", () => {
       .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
     expect(secondHeights).toEqual([
       "height:28px;",
-      "height:4px;",
-      "height:4px;",
-      "height:4px;",
-      "height:4px;",
-      "height:4px;",
+      "height:0px;",
+      "height:0px;",
+      "height:0px;",
+      "height:0px;",
+      "height:0px;",
       "height:56px;",
     ]);
     expect(secondHeights).not.toEqual(heights);
@@ -561,10 +561,7 @@ describe("学生首页近 7 天真实趋势卡", () => {
     expect(wrapper.find(".home-week-card__empty").text()).toBe(
       "近 7 天还没有作答记录",
     );
-    const heights = wrapper
-      .findAll(".home-week-trend__bar")
-      .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
-    expect(heights).toEqual(Array(7).fill("height:4px;"));
+    expect(wrapper.find(".home-week-trend").exists()).toBe(false);
     expect(wrapper.find(".home-week-card__metrics").text()).toContain(
       "正确率 —",
     );
@@ -988,15 +985,7 @@ describe("学生首页北京时间与数据加载", () => {
     expect(wrapper.text()).not.toContain("挑选一套练习");
     expect(wrapper.findAll(".primary-action, .primary-link")).toHaveLength(1);
 
-    const links = wrapper
-      .findAll(".home-secondary-links a")
-      .map((link) => [link.text(), link.attributes("data-to")]);
-    expect(links).toEqual([
-      ["自动组卷", "/workbook/new"],
-      ["预置练习册", "/preset-papers"],
-      ["AI 助手", "/assistant"],
-      ["导出记录", "/workbooks"],
-    ]);
+    expect(wrapper.find(".home-secondary-links").exists()).toBe(false);
     wrapper.unmount();
   });
 });

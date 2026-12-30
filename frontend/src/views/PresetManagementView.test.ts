@@ -202,7 +202,8 @@ describe("预置练习册管理", () => {
     resolvePage(makePage([makePaper(), publishedPaper]));
     await flushPromises();
 
-    expect(wrapper.text()).toContain("预置练习册管理");
+    expect(wrapper.find("h1").text()).toBe("预置卷管理");
+    expect(wrapper.text()).not.toContain("预置练习册管理");
     expect(
       wrapper.find('a[data-to="/admin/preset-papers/new"]').exists(),
     ).toBe(true);

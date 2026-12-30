@@ -467,11 +467,9 @@ describe("学情报告页", () => {
     expect(wrapper.findAll(".learning-trend__chart ol li")).toHaveLength(3);
 
     const calibration = wrapper.find(".learning-calibration").text().replace(/\s+/g, " ");
-    expect(calibration).toContain("难度标定偏差");
-    expect(calibration).toContain("内部观测");
-    expect(calibration).toContain(
-      "平均绝对偏差 0.10（参考目标 ≤ 0.15）· 样本 6 题",
-    );
+    expect(calibration).toContain("难度校准");
+    expect(calibration).toContain("高级数据");
+    expect(calibration).toContain("平均绝对偏差 0.10 · 样本 6 题");
     const tiers = wrapper.findAll(".learning-calibration__tiers li");
     expect(tiers).toHaveLength(3);
     const tierTexts = tiers.map((tier) => tier.text().replace(/\s+/g, " "));
@@ -490,7 +488,7 @@ describe("学情报告页", () => {
     expect(tierTexts[2]).toContain("目标 45%");
     expect(tierTexts[2]).toContain("实测 100%");
     expect(tierTexts[2]).toContain("偏差 0.55");
-    expect(calibration).toContain("仅作内部观测，不参与对外验收");
+    expect(calibration).not.toContain("不参与对外验收");
 
     const links = wrapper.findAllComponents(RouterLinkStub);
     expect(links.map((link) => link.props("to"))).toEqual(["/wrong", "/recommendations"]);
@@ -518,14 +516,8 @@ describe("学情报告页", () => {
       "近 30 天还没有作答记录",
     );
     expect(wrapper.find(".learning-trend__svg").exists()).toBe(false);
-    expect(wrapper.find(".learning-calibration").text()).toContain("暂无作答样本");
-    const tiers = wrapper.findAll(".learning-calibration__tiers li");
-    const firstTier = tiers[0].text().replace(/\s+/g, " ");
-    expect(firstTier).toContain("基础");
-    expect(firstTier).toContain("作答 0 题");
-    expect(firstTier).toContain("目标 85%");
-    expect(firstTier).toContain("实测 暂无");
-    expect(firstTier).toContain("偏差 —");
+    expect(wrapper.find(".learning-calibration-empty").text()).toContain("数据不足");
+    expect(wrapper.find(".learning-calibration__tiers").exists()).toBe(false);
     const links = wrapper.findAllComponents(RouterLinkStub);
     expect(links[0].text().replace(/\s+/g, " ")).toContain("错题本");
     expect(links[0].text()).toContain("暂无待复习错题");

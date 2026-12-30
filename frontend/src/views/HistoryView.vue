@@ -53,16 +53,6 @@ const submittedOnPage = computed(
   () => (history.value?.items ?? []).filter((item) => item.status === "submitted"),
 );
 
-const avgAccuracy = computed<number | null>(() => {
-  const submitted = submittedOnPage.value.filter((item) => item.item_count > 0);
-  if (submitted.length === 0) return null;
-  return Math.round(
-    (submitted.reduce((sum, item) => sum + (item.correct_count ?? 0) / item.item_count, 0) /
-      submitted.length) *
-      100,
-  );
-});
-
 function freshKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return uuid.replaceAll("-", "");
@@ -106,7 +96,6 @@ onMounted(() => { void load(); });
     <div class="workspace-title-row">
       <div>
         <h1>练习记录</h1>
-        <p class="workspace-lead">查看每次练习的完成情况与结果，已提交记录可导出为练习册。</p>
       </div>
       <div class="title-actions">
         <RouterLink class="secondary-action" to="/workbooks">导出记录</RouterLink>
@@ -134,12 +123,13 @@ onMounted(() => { void load(); });
       </div>
       <div class="history-metrics">
         <span>共 <strong>{{ history?.total ?? 0 }}</strong> 份练习</span>
-        <span>本页已提交 <strong>{{ submittedOnPage.length }}</strong> 份</span>
-        <span>本页平均正确率 <strong>{{ avgAccuracy === null ? "—" : `${avgAccuracy}%` }}</strong></span>
+        <span v-if="submittedOnPage.length > 0">
+          本页可导出 <strong>{{ submittedOnPage.length }}</strong> 份
+        </span>
       </div>
     </div>
 
-    <div class="history-export-bar">
+    <div v-if="submittedOnPage.length > 0" class="history-export-bar">
       <fieldset class="export-format-fieldset">
         <legend>导出格式</legend>
         <label class="preset-check">

@@ -142,7 +142,7 @@ describe("薄弱点推荐页", () => {
     vi.mocked(getRecommendations).mockResolvedValue(overview);
   });
 
-  it("加载中显示状态提示，完成后展示 Top 3 卡片与三路径禁用态", async () => {
+  it("加载中显示状态提示，完成后展示精简推荐卡与可用路径", async () => {
     let resolveOverview!: (value: RecommendationOverview) => void;
     vi.mocked(getRecommendations).mockReturnValue(
       new Promise<RecommendationOverview>((resolve) => {
@@ -175,49 +175,16 @@ describe("薄弱点推荐页", () => {
     const first = cards[0]!;
     const text = first.text();
     expect(text).toContain("for 循环");
-    expect(text).toContain("loops.for");
     expect(text).toContain("Python 程序设计 · 循环结构");
-    expect(text).toContain("目标层次");
     expect(text).toContain("理解");
     expect(text).toContain("28%");
     expect(text).toContain("31%");
-    expect(text).toContain("近 14 天正确率 40%（5 次作答）");
-    expect(text).toContain("推荐 补前驱");
-    expect(text).toContain(
-      "当前考点掌握度为 28%，前驱「循环基础」仅 25%，建议先补前驱。",
-    );
-
-    const prerequisite = first.find('[aria-label="补前驱路径"]');
-    expect(prerequisite.classes()).toContain(
-      "recommendation-path--recommended",
-    );
-    expect(prerequisite.text()).toContain("推荐路径");
-    expect(prerequisite.find("button").attributes("disabled")).toBeUndefined();
-    expect(prerequisite.find("button").text()).toBe(
-      "生成 10 道专项练习（补前驱）",
-    );
-    expect(prerequisite.text()).toContain(
-      "含单选 4、多选 2、判断 2、填空 1、代码填空 1",
-    );
-
-    const current = first.find('[aria-label="攻当前路径"]');
-    expect(current.classes()).not.toContain(
-      "recommendation-path--recommended",
-    );
-    expect(current.text()).toContain("可用");
-    expect(current.find("button").attributes("disabled")).toBeUndefined();
-
-    const consolidate = first.find('[aria-label="巩固路径"]');
-    expect(consolidate.classes()).toContain(
-      "recommendation-path--unavailable",
-    );
-    expect(consolidate.text()).toContain("不适用");
-    expect(consolidate.find("button").attributes("disabled")).toBeDefined();
-    expect(consolidate.find("button").text()).toBe(
-      "生成 10 道专项练习（巩固）",
-    );
-
-    expect(cards[1]!.text()).toContain("近 14 天无作答");
+    expect(text).toContain("近 14 天正确率 40%");
+    expect(text).not.toContain("0.60");
+    expect(first.find(".primary-action").text()).toBe("强化补前驱");
+    expect(first.find(".recommendation-alternative").text()).toBe("也可攻当前");
+    expect(text).not.toContain("不适用");
+    expect(cards[1]!.text()).toContain("暂无近期作答");
     wrapper.unmount();
   });
 
@@ -268,9 +235,7 @@ describe("薄弱点推荐页", () => {
       }),
     );
     const wrapper = await mountView();
-    const button = wrapper
-      .find('[aria-label="补前驱路径"]')
-      .find("button");
+    const button = wrapper.find(".recommendation-card .primary-action");
 
     await button.trigger("click");
 
@@ -301,7 +266,7 @@ describe("薄弱点推荐页", () => {
       .mockRejectedValueOnce(blocked)
       .mockResolvedValueOnce(created);
     const wrapper = await mountView();
-    const button = wrapper.find('[aria-label="补前驱路径"]').find("button");
+    const button = wrapper.find(".recommendation-card .primary-action");
 
     await button.trigger("click");
     await flushPromises();
@@ -314,7 +279,7 @@ describe("薄弱点推荐页", () => {
     expect(wrapper.findAll(".recommendation-card")).toHaveLength(3);
     expect(wrapper.find(".recommendation-card").text()).toContain("for 循环");
     expect(button.attributes("disabled")).toBeUndefined();
-    expect(button.text()).toBe("生成 10 道专项练习（补前驱）");
+    expect(button.text()).toBe("强化补前驱");
     expect(pushMock).not.toHaveBeenCalled();
 
     await button.trigger("click");
@@ -343,13 +308,11 @@ describe("薄弱点推荐页", () => {
     const wrapper = await mountView();
 
     await wrapper
-      .find('[aria-label="补前驱路径"]')
-      .find("button")
+      .find(".recommendation-card .primary-action")
       .trigger("click");
     await flushPromises();
     await wrapper
-      .find('[aria-label="攻当前路径"]')
-      .find("button")
+      .find(".recommendation-card .recommendation-alternative")
       .trigger("click");
     await flushPromises();
 

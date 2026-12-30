@@ -51,6 +51,7 @@ const pageSize = 20;
 const router = useRouter();
 const route = useRoute();
 const tab = ref<Tab>(route.query.tab === "today" ? "today" : "wrong");
+const filtersOpen = ref(false);
 const wrong = ref<WrongQuestion[]>([]);
 const wrongTotal = ref<number | null>(null);
 const wrongPage = ref(1);
@@ -681,18 +682,16 @@ onMounted(() => {
       <div>
         <p class="section-label">错题与间隔复习</p>
         <h1 id="wrong-review-title">错题复习</h1>
-        <p class="workspace-lead">
-          按复习计划回看错题，把每一道错题真正弄懂。
-        </p>
       </div>
     </div>
 
     <section class="wrong-review-hero" aria-label="今日复习概览">
-      <div class="wrong-review-hero__copy">
-        <p>
-          按 1、3、7、15 天间隔推进，复习答错回到第 1 天，连续两次答对后标记为已掌握。
-        </p>
-      </div>
+      <ol class="wrong-review-timeline" aria-label="复习节奏">
+        <li><strong>1</strong><span>次日</span></li>
+        <li><strong>3</strong><span>3 天</span></li>
+        <li><strong>7</strong><span>7 天</span></li>
+        <li><strong>15</strong><span>15 天</span></li>
+      </ol>
       <div class="wrong-review-hero__stats">
         <div>
           <strong>{{ todayCount ?? "…" }}</strong>
@@ -744,7 +743,21 @@ onMounted(() => {
       aria-labelledby="wrong-tab"
       class="wrong-review-panel"
     >
-      <form class="kb-card wrong-filters" @submit.prevent="applyFilters">
+      <button
+        class="secondary-action wrong-filter-toggle"
+        type="button"
+        :aria-expanded="filtersOpen"
+        aria-controls="wrong-filter-form"
+        @click="filtersOpen = !filtersOpen"
+      >
+        {{ filtersOpen ? "收起筛选" : "筛选错题" }}
+      </button>
+      <form
+        v-show="filtersOpen"
+        id="wrong-filter-form"
+        class="kb-card wrong-filters"
+        @submit.prevent="applyFilters"
+      >
         <label class="knowledge-field wrong-filter-search">
           <span>搜索题目</span>
           <input
@@ -808,6 +821,7 @@ onMounted(() => {
       <section
         v-if="wrong.length"
         class="kb-card wrong-export-panel"
+        :class="{ 'wrong-export-panel--active': selectedCount > 0 }"
         aria-labelledby="wrong-export-title"
       >
         <header class="wrong-export-panel__head">
@@ -860,9 +874,6 @@ onMounted(() => {
         <p v-if="exportFormats.length === 0" class="field-error" role="alert">
           请至少选择一种导出格式。
         </p>
-        <p v-else class="field-hint">
-          将按所选错题生成错题集，可在导出记录中下载。
-        </p>
         <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
         <div class="wrong-export-panel__actions">
           <button
@@ -907,19 +918,19 @@ onMounted(() => {
 
           <h2>{{ item.stem }}</h2>
           <div class="wrong-card__meta">
-            <span v-for="code in item.knowledge_point_codes" :key="code" class="tag">
-              {{ code }}
-            </span>
             <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
           </div>
 
-          <AttributionPanel
-            :attribution="item.attribution ?? liveAttributions[item.id] ?? null"
-            :allow-diagnose="true"
-            :diagnosing="Boolean(diagnosing[item.id])"
-            :error="diagnosisErrors[item.id]"
-            @diagnose="diagnoseItem(item)"
-          />
+          <details class="wrong-card__reason">
+            <summary>归因与巩固建议</summary>
+            <AttributionPanel
+              :attribution="item.attribution ?? liveAttributions[item.id] ?? null"
+              :allow-diagnose="true"
+              :diagnosing="Boolean(diagnosing[item.id])"
+              :error="diagnosisErrors[item.id]"
+              @diagnose="diagnoseItem(item)"
+            />
+          </details>
 
           <div class="wrong-card__actions">
             <label class="wrong-cause-field">
@@ -1280,10 +1291,15 @@ onMounted(() => {
             <p>{{ results[item.plan_id]!.analysis || "暂无解析" }}</p>
           </div>
 
-          <AttributionPanel
+          <details
             v-if="results[item.plan_id]!.attribution"
-            :attribution="results[item.plan_id]!.attribution"
-          />
+            class="wrong-card__reason"
+          >
+            <summary>归因与巩固建议</summary>
+            <AttributionPanel
+              :attribution="results[item.plan_id]!.attribution"
+            />
+          </details>
 
           <section
             v-if="results[item.plan_id]!.mastery_changes.length"

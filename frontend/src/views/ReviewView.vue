@@ -23,6 +23,7 @@ const editing = ref(false);
 const editingKnowledge = ref<{ id: string; note: string } | null>(null);
 const feedbackEdit = ref<{ id: string; note: string } | null>(null);
 const editError = ref("");
+const moreFiltersOpen = ref(false);
 const selectedSubjectId = computed({
   get: () => store.filters.subject_id ?? "",
   set: (value: string) => {
@@ -244,9 +245,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <div>
         <p class="section-label">题目治理</p>
         <h1 id="review-title">题目审核</h1>
-        <p class="workspace-lead">人工确认题目的共享价值，停用题在独立复核池中恢复原态或废弃。</p>
       </div>
-      <span class="review-shortcuts">J/K 翻题 · A 通过/恢复 · X 驳回/废弃 · E 编辑</span>
+      <span
+        class="review-shortcuts"
+        title="J/K 翻题 · A 通过/恢复 · X 驳回/废弃 · E 编辑"
+      >快捷键 ?</span>
     </div>
     <div class="review-tabs" role="tablist" aria-label="审核工作区">
       <button type="button" role="tab" :aria-selected="store.queue === 'pending'" :class="{ active: store.queue === 'pending' }" @click="changeQueue('pending')">待公共化 <span>{{ store.counts.pending }}</span></button>
@@ -263,19 +266,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         <label class="knowledge-field"><span>课程</span><select v-model="selectedSubjectId"><option value="">全部课程</option><option v-for="subject in tree.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option></select></label>
         <label class="knowledge-field"><span>考点</span><select v-model="store.filters.knowledge_point_id" :disabled="!selectedSubjectId"><option value="">全部考点</option><option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option></select></label>
         <label class="knowledge-field"><span>题型</span><select v-model="store.filters.question_type"><option value="">全部题型</option><option value="single_choice">单选题</option><option value="multiple_choice">多选题</option><option value="judge">判断题</option><option value="fill_blank">填空题</option><option value="code_fill">代码填空题</option><option value="short_answer">简答题</option><option value="coding">代码编写题</option></select></label>
-        <label class="knowledge-field"><span>模型</span><input v-model.trim="store.filters.model" placeholder="deepseek-flash" /></label>
-        <label class="knowledge-field"><span>生成批次</span><input v-model.trim="store.filters.task_id" placeholder="任务 ID" /></label>
-        <label class="knowledge-field"><span>排序</span><select v-model="store.filters.sort"><option value="quality_desc">质量分降序</option><option value="newest">最新优先</option><option value="oldest">最早优先</option></select></label>
-        <div class="review-filter-actions"><button class="primary-action" type="submit">筛选题目</button><button class="secondary-action" type="button" @click="store.filters = { ...store.filters, subject_id: '', knowledge_point_id: '', question_type: '', model: '', task_id: '', page: 1 }; store.load(1)">重置条件</button></div>
+        <template v-if="moreFiltersOpen">
+          <label class="knowledge-field"><span>模型</span><input v-model.trim="store.filters.model" placeholder="deepseek-flash" /></label>
+          <label class="knowledge-field"><span>生成批次</span><input v-model.trim="store.filters.task_id" placeholder="任务 ID" /></label>
+          <label class="knowledge-field"><span>排序</span><select v-model="store.filters.sort"><option value="quality_desc">质量分降序</option><option value="newest">最新优先</option><option value="oldest">最早优先</option></select></label>
+        </template>
+        <div class="review-filter-actions">
+          <button class="primary-action" type="submit">筛选题目</button>
+          <button class="secondary-action" type="button" :aria-expanded="moreFiltersOpen" @click="moreFiltersOpen = !moreFiltersOpen">{{ moreFiltersOpen ? "收起高级筛选" : "更多筛选" }}</button>
+          <button class="secondary-action" type="button" @click="store.filters = { ...store.filters, subject_id: '', knowledge_point_id: '', question_type: '', model: '', task_id: '', page: 1 }; store.load(1)">重置条件</button>
+        </div>
       </form>
     </section>
-    <section class="review-layout">
+    <section class="review-layout" :class="{ 'review-layout--detail': store.current }">
       <div class="kb-card review-queue-card">
         <div class="workspace-section-heading">
           <div><p class="section-label">{{ store.pinnedQuestionId ? "指定题目" : store.queue === "pending" ? "首次公共化" : "停用复核" }}</p><h2>{{ store.pinnedQuestionId ? "指定题目" : store.queue === "pending" ? "待公共化题目" : "复核池" }}</h2></div>
           <span class="kb-count">共 {{ store.total }} 题</span>
         </div>
-        <div v-if="store.queue === 'pending' && !store.pinnedQuestionId" class="review-batch-bar">
+        <div v-if="store.queue === 'pending' && !store.pinnedQuestionId && store.selected.length > 0" class="review-batch-bar">
           <button class="secondary-action" type="button" @click="store.selectPage()">全选当前页</button>
           <button class="quiet-button" type="button" :disabled="store.selected.length === 0" @click="store.clearSelection()">清空选择</button>
           <span>已选 {{ store.selected.length }} 题</span>
@@ -307,7 +316,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         @adopt-knowledge="adoptKnowledge"
         @reject-feedback="rejectFeedback"
       />
-      <aside v-else class="review-detail review-detail--empty"><strong>选择一道题查看详情</strong><span>题干、答案、解析、评分与审核动作会显示在这里。</span></aside>
     </section>
     <ReviewEditDialog
       v-if="store.current"

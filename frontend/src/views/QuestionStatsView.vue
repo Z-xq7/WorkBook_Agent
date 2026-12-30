@@ -113,7 +113,7 @@ const loading = ref(false);
 const error = ref("");
 const days = ref<TrendDays>(7);
 const kpQuery = ref("");
-const onlyWithQuestions = ref(false);
+const onlyWithQuestions = ref(true);
 const kpSort = ref<KnowledgePointSort>("catalog");
 const kpPage = ref(1);
 const KP_PAGE_SIZE = 12;
@@ -302,7 +302,7 @@ function changeSubject(): void {
   error.value = "";
   stats.value = null;
   kpQuery.value = "";
-  onlyWithQuestions.value = false;
+  onlyWithQuestions.value = true;
   kpPage.value = 1;
   if (selectedSubjectId.value) {
     void loadStats(selectedSubjectId.value, days.value);
@@ -336,9 +336,6 @@ onMounted(() => {
       <div>
         <p class="section-label">题库治理</p>
         <h1 id="stats-title">题库统计</h1>
-        <p class="workspace-lead">
-          按课程查看题库规模、结构分布与反馈治理热点，帮助发现需要优先处理的题目。
-        </p>
       </div>
       <div class="title-actions">
         <RouterLink class="secondary-action" to="/admin/review">
@@ -435,32 +432,29 @@ onMounted(() => {
           <article class="kb-card stats-kpi">
             <h2>有效题库题目</h2>
             <strong class="stats-kpi__value">{{ stats.overview.pool_total }}</strong>
-            <span class="stats-kpi__hint">已通过自动校验或在库的有效题</span>
           </article>
           <article class="kb-card stats-kpi">
             <h2>待公共化</h2>
             <strong class="stats-kpi__value">{{ stats.overview.pending_public }}</strong>
-            <span class="stats-kpi__hint">自动通过且尚未公开</span>
           </article>
           <article class="kb-card stats-kpi">
             <h2>复核池积压</h2>
             <strong class="stats-kpi__value">{{ stats.overview.revision_backlog }}</strong>
-            <span class="stats-kpi__hint">停用题与待处理反馈题目</span>
           </article>
           <article class="kb-card stats-kpi">
             <h2>待处理反馈</h2>
             <strong class="stats-kpi__value">{{ stats.overview.pending_feedback }}</strong>
-            <span class="stats-kpi__hint">本课程有效题目上的待处理反馈</span>
           </article>
         </section>
 
-        <section class="kb-card stats-panel stats-trend" aria-labelledby="stats-trend-title">
+        <section
+          v-if="trendHasData || activeGates.length > 0"
+          class="kb-card stats-panel stats-trend"
+          aria-labelledby="stats-trend-title"
+        >
           <div class="workspace-section-heading">
             <div>
               <h2 id="stats-trend-title">近 {{ stats.trend.days }} 天趋势</h2>
-              <p class="stats-panel__hint">
-                按北京时间自然日统计；新增题目含全部来源，审核处理含通过、驳回与停用
-              </p>
             </div>
             <span class="kb-count">共 {{ stats.trend.points.length }} 天</span>
           </div>
@@ -550,7 +544,6 @@ onMounted(() => {
           <div class="stats-gate">
             <div class="stats-panel__head">
               <h3>生成拦截分布</h3>
-              <span>窗口内被拦截题目按拦截关卡统计</span>
             </div>
             <p v-if="activeGates.length === 0" class="stats-empty-text">
               窗口内暂无被拦截题目
@@ -575,11 +568,18 @@ onMounted(() => {
           </div>
         </section>
 
-        <div class="stats-grid">
+        <p
+          v-if="stats.overview.pool_total === 0 && statusTotal === 0"
+          class="kb-card stats-placeholder"
+        >暂无题目数据</p>
+        <section
+          v-if="stats.overview.pool_total > 0 || statusTotal > 0"
+          class="kb-card stats-panel stats-distributions"
+          aria-label="题库结构分布"
+        >
           <section class="kb-card stats-panel" aria-labelledby="stats-difficulty-title">
             <div class="stats-panel__head">
               <h2 id="stats-difficulty-title">难度分布</h2>
-              <span>按有效题库统计</span>
             </div>
             <p v-if="stats.overview.pool_total === 0" class="stats-empty-text">
               暂无有效题目
@@ -611,7 +611,6 @@ onMounted(() => {
           <section class="kb-card stats-panel" aria-labelledby="stats-source-title">
             <div class="stats-panel__head">
               <h2 id="stats-source-title">来源分布</h2>
-              <span>按有效题库统计</span>
             </div>
             <p v-if="stats.overview.pool_total === 0" class="stats-empty-text">
               暂无有效题目
@@ -668,13 +667,12 @@ onMounted(() => {
               </div>
             </div>
           </section>
-        </div>
+        </section>
 
         <section class="kb-card stats-panel" aria-labelledby="stats-kp-title">
           <div class="workspace-section-heading">
             <div>
               <h2 id="stats-kp-title">各考点题目数</h2>
-              <p class="stats-panel__hint">按课程知识树顺序展示，含停用考点</p>
             </div>
             <span class="kb-count">共 {{ stats.knowledge_points.length }} 个考点</span>
           </div>
@@ -777,25 +775,22 @@ onMounted(() => {
                   </button>
                 </div>
               </div>
-              <p class="stats-note">
-                同一题可关联多个考点，考点题目数之和可能大于有效题库总数。
-              </p>
             </template>
           </template>
         </section>
 
-        <section class="kb-card stats-panel" aria-labelledby="stats-top-title">
+        <section
+          v-if="stats.feedback_top.length > 0"
+          class="kb-card stats-panel"
+          aria-labelledby="stats-top-title"
+        >
           <div class="workspace-section-heading">
             <div>
               <h2 id="stats-top-title">反馈集中题目 Top 10</h2>
-              <p class="stats-panel__hint">按累计反馈数排序，含全部处理状态</p>
             </div>
             <span class="kb-count">共 {{ stats.feedback_top.length }} 题</span>
           </div>
-          <p v-if="stats.feedback_top.length === 0" class="stats-empty-text">
-            暂无题目反馈
-          </p>
-          <ol v-else class="stats-top-list">
+          <ol class="stats-top-list">
             <li
               v-for="(item, index) in stats.feedback_top"
               :key="item.question_id"

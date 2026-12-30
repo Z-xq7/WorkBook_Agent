@@ -404,7 +404,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     .locator("#model-key-generation")
     .fill("sk-e2e-gen-secret");
   await generationCard
-    .getByRole("button", { name: "保存", exact: true })
+    .getByRole("button", { name: "保存配置", exact: true })
     .click();
   await expect(generationCard.getByText("已保存", { exact: true })).toBeVisible();
   await expect(
@@ -421,7 +421,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await assistantCard
     .locator("#model-key-assistant")
     .fill("sk-e2e-assistant-secret");
-  await assistantCard.getByRole("button", { name: "保存", exact: true }).click();
+  await assistantCard.getByRole("button", { name: "保存配置", exact: true }).click();
   await expect(assistantCard.getByText("已保存", { exact: true })).toBeVisible();
   await assistantCard
     .getByRole("button", { name: "测试连接", exact: true })
@@ -441,8 +441,8 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await expectNoHorizontalOverflow(page, "AI 助手页");
   await page.goto("/generate");
   await expect(
-    page.getByText("题目生成模型：自定义模型 e2e-gen-model"),
-  ).toBeVisible();
+    page.locator(".model-source-notice"),
+  ).toContainText("题目生成模型：自定义模型 e2e-gen-model");
   await page.goto("/workbook/new");
   await expect(page.locator(".workbook-offline-badge")).toContainText("不调用模型");
 
@@ -499,7 +499,7 @@ test("AI 学习助手生成一周学习计划卡片", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
   await page.goto("/assistant");
   await expect(
-    page.getByText("可以查学情、讲题目、梳理考点、制定学习计划、生成练习和组卷。"),
+    page.getByRole("button", { name: "制定一周学习计划", exact: true }),
   ).toBeVisible();
 
   await page

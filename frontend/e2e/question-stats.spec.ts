@@ -222,6 +222,7 @@ test("administrator views course question statistics and refreshes after feedbac
   await expect(statusPanel).toContainText("5 题 · 100%");
 
   const kpRows = page.locator(".stats-kp-row");
+  await page.locator('input[name="stats-kp-only-with-questions"]').uncheck();
   await expect(kpRows).toHaveCount(2);
   await expect(kpRows.nth(0)).toContainText(kpOneCode);
   await expect(kpRows.nth(0)).toContainText("5 题");

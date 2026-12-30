@@ -161,10 +161,10 @@ describe("UserSettingsView", () => {
       "数据与隐私",
     ]);
     const navButtons = wrapper.findAll(".settings-nav__item");
-    expect(navButtons[0].attributes("aria-current")).toBe("true");
+    expect(navButtons[0].attributes("aria-selected")).toBe("true");
     await navButtons[3].trigger("click");
-    expect(navButtons[3].attributes("aria-current")).toBe("true");
-    expect(navButtons[0].attributes("aria-current")).toBeUndefined();
+    expect(navButtons[3].attributes("aria-selected")).toBe("true");
+    expect(navButtons[0].attributes("aria-selected")).toBe("false");
     wrapper.unmount();
   });
 
@@ -389,9 +389,10 @@ describe("UserSettingsView", () => {
   it("saves reference mastery, type ratios and review due notice preferences", async () => {
     const { wrapper } = await mountSettings();
     const form = wrapper.find("#settings-preferences form");
-    const singleInput = wrapper.find("#settings-type-count-single_choice");
-    expect((singleInput.element as HTMLInputElement).disabled).toBe(true);
+    expect(wrapper.find("#settings-type-count-single_choice").exists()).toBe(false);
     await wrapper.find("#settings-type-counts-enabled").setValue(true);
+    const singleInput = wrapper.find("#settings-type-count-single_choice");
+    expect(singleInput.exists()).toBe(true);
     expect((singleInput.element as HTMLInputElement).disabled).toBe(false);
     expect((singleInput.element as HTMLInputElement).value).toBe("15");
 
@@ -593,13 +594,7 @@ describe("UserSettingsView", () => {
     expect(navLink.attributes("href")).toBe("/settings/model");
 
     const preferences = wrapper.find("#settings-preferences");
-    expect(preferences.text()).toContain("模型设置");
-    expect(preferences.text()).toContain("API Key 只写不回显");
-    const entry = preferences
-      .findAll("a")
-      .find((link) => link.text().includes("前往模型设置"));
-    expect(entry).toBeTruthy();
-    expect(entry!.attributes("href")).toBe("/settings/model");
+    expect(preferences.text()).not.toContain("模型设置");
 
     const notifications = wrapper.find("#settings-notifications");
     expect(notifications.text()).toContain("打开首页时在页面顶部显示站内提醒");

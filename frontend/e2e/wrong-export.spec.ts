@@ -197,7 +197,7 @@ test("student selects wrong questions and exports markdown, and history export o
   await expect(page.locator('input[name="wrong_export_pdf"]')).toBeChecked();
   await expect(page.locator('input[name="wrong_export_docx"]')).not.toBeChecked();
   await expect(page.locator('input[name="wrong_export_markdown"]')).not.toBeChecked();
-  await expect(page.getByText("已选 0 题")).toBeVisible();
+  await expect(page.locator(".wrong-export-panel")).toBeHidden();
 
   await cards.nth(0).locator(".wrong-select input").check();
   await cards.nth(1).locator(".wrong-select input").check();
@@ -230,7 +230,7 @@ test("student selects wrong questions and exports markdown, and history export o
 
   await page.goto("/wrong");
   await expect(page.getByRole("heading", { name: "错题复习" })).toBeVisible();
-  await expect(page.getByText("已选 0 题")).toBeVisible();
+  await expect(page.locator(".wrong-export-panel")).toBeHidden();
 
   await page.goto("/history");
   await expect(page.getByRole("heading", { name: "练习记录", exact: true })).toBeVisible();

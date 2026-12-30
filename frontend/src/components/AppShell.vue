@@ -162,6 +162,7 @@ const router = useRouter();
 const route = useRoute();
 const leaving = ref(false);
 const menuOpen = ref(false);
+const mobileNavOpen = ref(false);
 const menuTrigger = ref<HTMLElement | null>(null);
 const cancellingDeletion = ref(false);
 const bannerError = ref("");
@@ -199,6 +200,7 @@ watch(
   () => route.fullPath,
   () => {
     if (menuOpen.value) closeMenu(false);
+    mobileNavOpen.value = false;
   },
 );
 
@@ -294,7 +296,9 @@ onBeforeUnmount(() => {
         </RouterLink>
         <nav
           v-if="auth.user"
+          id="primary-navigation"
           class="topnav sidebar-nav"
+          :class="{ 'sidebar-nav--expanded': mobileNavOpen }"
           aria-label="主导航"
         >
           <div
@@ -350,6 +354,16 @@ onBeforeUnmount(() => {
             </RouterLink>
           </div>
         </nav>
+        <button
+          v-if="auth.user?.role === 'student'"
+          class="mobile-nav-more"
+          type="button"
+          :aria-expanded="mobileNavOpen"
+          aria-controls="primary-navigation"
+          @click="mobileNavOpen = !mobileNavOpen"
+        >
+          {{ mobileNavOpen ? "收起导航" : "更多功能" }}
+        </button>
         <div v-if="auth.user" class="account sidebar-user">
           <button
             class="sidebar-user__avatar"

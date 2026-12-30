@@ -348,76 +348,27 @@ test("student views ranked weak points with three paths and generates a 10-quest
   const cardTarget = cards.nth(0);
   await expect(cardTarget.locator(".recommendation-rank")).toHaveText("#1");
   await expect(cardTarget.locator(".recommendation-metrics")).toContainText(
-    "理解",
-  );
-  await expect(cardTarget.locator(".recommendation-metrics")).toContainText(
-    "近 14 天正确率 0%（5 次作答）",
+    "近 14 天正确率 0%",
   );
   await expect(cardTarget.locator(".recommendation-reason")).toContainText(
-    savedReason,
+    "前置考点掌握还不够稳",
   );
-  const targetPrerequisite = cardTarget.locator(
-    '.recommendation-path[aria-label="补前驱路径"]',
-  );
-  await expect(targetPrerequisite).toContainText("推荐路径");
-  await expect(targetPrerequisite).toContainText(savedReason);
-  await expect(targetPrerequisite).toContainText(
-    "含单选 4、多选 2、判断 2、填空 1、代码填空 1",
-  );
-  await expect(
-    targetPrerequisite.getByRole("button", { name: "生成 10 道专项练习" }),
-  ).toBeEnabled();
-  const targetConsolidate = cardTarget.locator(
-    '.recommendation-path[aria-label="巩固路径"]',
-  );
-  await expect(targetConsolidate).toContainText("不适用");
-  await expect(targetConsolidate).toContainText(
-    `「${targetName}」理解层掌握度 0.28 低于 0.60，应先补强再巩固。`,
-  );
-  await expect(
-    targetConsolidate.getByRole("button", { name: "生成 10 道专项练习" }),
-  ).toBeDisabled();
+  await expect(cardTarget.locator(".primary-action")).toHaveText("强化补前驱");
+  await expect(cardTarget.locator(".recommendation-alternative")).toHaveText("也可攻当前");
+  await expect(cardTarget).not.toContainText("0.60");
 
   const cardCurrent = cards.nth(1);
   await expect(cardCurrent.locator(".recommendation-card__head")).toContainText(
-    "推荐 攻当前",
+    "攻当前",
   );
-  const currentPrerequisite = cardCurrent.locator(
-    '.recommendation-path[aria-label="补前驱路径"]',
-  );
-  await expect(currentPrerequisite).toContainText("不适用");
-  await expect(currentPrerequisite).toContainText(
-    "暂未发现同层前驱归因证据，不需要先补前驱。",
-  );
-  await expect(currentPrerequisite.getByRole("button")).toBeDisabled();
-  const currentPath = cardCurrent.locator(
-    '.recommendation-path[aria-label="攻当前路径"]',
-  );
-  await expect(currentPath).toContainText("推荐路径");
-  await expect(currentPath).toContainText(
-    `「${currentName}」理解层掌握度 0.42，低于 0.60 干预阈值，建议集中攻当前考点。`,
-  );
-  await expect(currentPath.getByRole("button")).toBeEnabled();
+  await expect(cardCurrent.locator(".primary-action")).toHaveText("强化攻当前");
+  await expect(cardCurrent).not.toContainText("不适用");
 
   const cardConsolidate = cards.nth(2);
   await expect(
     cardConsolidate.locator(".recommendation-card__head"),
-  ).toContainText("推荐 巩固");
-  const consolidatePath = cardConsolidate.locator(
-    '.recommendation-path[aria-label="巩固路径"]',
-  );
-  await expect(consolidatePath).toContainText("推荐路径");
-  await expect(consolidatePath).toContainText(
-    `「${consolidateName}」理解层掌握度 0.60 已不低于 0.60，但近 14 天正确率仅 0%（5 次作答），建议巩固。`,
-  );
-  await expect(consolidatePath.getByRole("button")).toBeEnabled();
-  const consolidateCurrent = cardConsolidate.locator(
-    '.recommendation-path[aria-label="攻当前路径"]',
-  );
-  await expect(consolidateCurrent).toContainText(
-    `「${consolidateName}」理解层掌握度 0.60，不低于 0.60 干预阈值，无需集中攻当前考点。`,
-  );
-  await expect(consolidateCurrent.getByRole("button")).toBeDisabled();
+  ).toContainText("巩固");
+  await expect(cardConsolidate.locator(".primary-action")).toHaveText("强化巩固");
 
   for (const width of [1366, 375, 320]) {
     await page.setViewportSize({ width, height: 812 });
@@ -436,9 +387,7 @@ test("student views ranked weak points with three paths and generates a 10-quest
         .endsWith(`/api/v1/recommendations/${targetId}/start`) &&
       response.request().method() === "POST",
   );
-  await targetPrerequisite
-    .getByRole("button", { name: "生成 10 道专项练习" })
-    .click();
+  await cardTarget.getByRole("button", { name: "强化补前驱" }).click();
   const startResponse = await startResponsePromise;
   expect(startResponse.status()).toBe(202);
   expect(startResponse.request().postDataJSON()).toEqual({

@@ -301,7 +301,6 @@ onBeforeUnmount(() => {
     <div class="workspace-title-row">
       <div>
         <h1 id="result-title">作答结果</h1>
-        <p class="workspace-lead">查看本次作答表现、掌握度变化与逐题解析。</p>
       </div>
       <RouterLink class="secondary-action" to="/history">返回练习记录</RouterLink>
     </div>

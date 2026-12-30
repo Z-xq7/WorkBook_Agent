@@ -1,0 +1,64 @@
+/* ============================================================
+   视觉系统 v4：纸感学习工作台
+   以中性纸色、深墨文字和单一钴蓝操作收敛渐变与玻璃拟态。
+   本层只覆盖视觉，不改变业务布局的行为与测试依赖类名。
+   ============================================================ */
+:root {
+  --c-primary: #2457d6;
+  --c-primary-hover: #1946b8;
+  --c-primary-soft: #e7eefc;
+  --c-primary-softer: #f1f5fd;
+  --grad-primary: linear-gradient(180deg, #2457d6 0%, #2457d6 100%);
+  --grad-primary-hover: linear-gradient(180deg, #1946b8 0%, #1946b8 100%);
+  --grad-soft: #eef2f8;
+  --c-success: #16745b;
+  --c-success-soft: #e2f2ec;
+  --c-warn: #89520d;
+  --c-warn-soft: #f8ecd7;
+  --c-danger: #b63b4d;
+  --c-danger-soft: #f8e5e8;
+  --c-info: #236b9a;
+  --c-info-soft: #e4f0f6;
+  --c-ink: #172033;
+  --c-text: #243047;
+  --c-text-2: #536078;
+  --c-text-3: #687386;
+  --c-border: #dedbd2;
+  --c-border-2: #cfd5df;
+  --c-bg: #f4f2ed;
+  --c-bg-2: #ece9e1;
+  --c-card: #fffdf8;
+  --c-glass: rgba(255, 253, 248, 0.96);
+  --c-surface-2: #f7f5ef;
+  --c-hover: #f2f5fb;
+  --sh-1: 0 1px 2px rgba(23, 32, 51, 0.05);
+  --sh-2: 0 8px 24px -18px rgba(23, 32, 51, 0.28);
+  --sh-3: 0 18px 42px -24px rgba(23, 32, 51, 0.3);
+  --sh-card: 0 1px 2px rgba(23, 32, 51, 0.04);
+  --sh-pop: 0 18px 42px -18px rgba(23, 32, 51, 0.28), 0 2px 6px rgba(23, 32, 51, 0.06);
+  --sh-glow: none;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --v3-ink: #172033;
+  --v3-ink-2: #536078;
+  --v3-ink-3: #687386;
+  --v3-line: #dcd9d0;
+  --v3-primary: #2457d6;
+  --v3-violet: #2457d6;
+  --v3-grad: linear-gradient(180deg, #2457d6 0%, #2457d6 100%);
+  --v3-grad-soft: #e7eefc;
+  --v3-shadow: 0 1px 2px rgba(23, 32, 51, 0.04);
+  --v3-shadow-hover: 0 8px 22px -18px rgba(23, 32, 51, 0.28);
+}
+
+html { background: var(--c-bg); }
+body {
+  color: var(--c-text);
+  background: var(--c-bg);
+  background-image: none;
+  line-height: 1.6;
+}
+::selection { color: #fff; background: #315fce; }
+:focus-visible { outline-color: #2457d6; }

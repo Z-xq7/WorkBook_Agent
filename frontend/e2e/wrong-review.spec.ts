@@ -165,6 +165,9 @@ test("学生筛选错题、修改错因、收藏并在两轮复习后掌握和�
   await expect(page.getByRole("heading", { name: "错题复习" })).toBeVisible();
 
   const search = page.getByLabel("搜索错题");
+  if (!(await search.isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await search.fill(stem);
   await page.getByRole("button", { name: "筛选错题" }).click();
   const wrongCard = page.locator(".wrong-card").filter({ hasText: stem }).first();
@@ -177,6 +180,9 @@ test("学生筛选错题、修改错因、收藏并在两轮复习后掌握和�
   await expect(page.getByText("已收藏该错题")).toBeVisible();
 
   await page.reload();
+  if (!(await search.isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await search.fill(stem);
   await page.getByRole("button", { name: "筛选错题" }).click();
   const persistedCard = page.locator(".wrong-card").filter({ hasText: stem }).first();
@@ -213,6 +219,9 @@ test("学生筛选错题、修改错因、收藏并在两轮复习后掌握和�
   );
 
   await page.locator("#wrong-tab").click();
+  if (!(await page.getByLabel("搜索错题").isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await page.getByLabel("错题状态").selectOption("mastered");
   await page.getByLabel("搜索错题").fill(stem);
   await page.getByRole("button", { name: "筛选错题" }).click();
@@ -226,6 +235,9 @@ test("学生筛选错题、修改错因、收藏并在两轮复习后掌握和�
   await expect(page.getByText("已从错题本移除")).toBeVisible();
 
   await page.reload();
+  if (!(await page.getByLabel("搜索错题").isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await page.getByLabel("错题状态").selectOption("removed");
   await page.getByLabel("搜索错题").fill(stem);
   await page.getByRole("button", { name: "筛选错题" }).click();

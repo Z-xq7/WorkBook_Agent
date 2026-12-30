@@ -249,17 +249,8 @@ describe("预置练习册书架", () => {
       size: 12,
     });
 
-    const subjectOptions = wrapper.findAll("#preset-filter-subject option");
-    expect(subjectOptions.map((option) => option.text())).toEqual([
-      "全部课程",
-      "Python 程序设计",
-    ]);
-
-    await wrapper.find("#preset-filter-subject").setValue("subject-1");
-    await flushPromises();
-    expect(listPresetPapers).toHaveBeenLastCalledWith(
-      expect.objectContaining({ subject_id: "subject-1", page: 1 }),
-    );
+    expect(wrapper.find(".preset-course-name").text()).toBe("Python 程序设计");
+    expect(wrapper.find("#preset-filter-subject").exists()).toBe(false);
 
     await wrapper.find("#preset-filter-kind").setValue("mock");
     await flushPromises();
@@ -282,7 +273,7 @@ describe("预置练习册书架", () => {
     await flushPromises();
     expect(listPresetPapers).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        subject_id: "subject-1",
+        subject_id: "",
         kind: "mock",
         difficulty: "advanced",
         search: "循环",

@@ -140,7 +140,6 @@ function pageLabel(page: number | null, pageEnd: number | null): string {
         <p class="section-label">证据召回</p>
         <h2 id="retrieval-title">检索测试台</h2>
       </div>
-      <p class="helper-copy">只查询已完成且未隔离的资料片段。</p>
     </div>
 
     <form class="retrieval-form" novalidate @submit.prevent="submit">

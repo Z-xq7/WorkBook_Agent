@@ -62,7 +62,7 @@ describe("ModelSourceNotice", () => {
     });
     await flushPromises();
     expect(wrapper.text()).toContain("题目生成模型：自定义模型 my-model");
-    expect(wrapper.find("a[data-to='/settings/model']").text()).toBe("模型设置");
+    expect(wrapper.find("a[data-to='/settings/model']").text()).toBe("模型");
     expect(modelSettingsApi.getModelSettings).toHaveBeenCalledTimes(1);
   });
 

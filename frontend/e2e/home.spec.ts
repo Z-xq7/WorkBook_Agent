@@ -222,7 +222,7 @@ test("student home shows task card, three sidebar groups, model settings entry a
     page.locator(".home-today, .home-quick, .home-assistant, .home-kpi-card"),
   ).toHaveCount(0);
   await expect(page.getByRole("link", { name: "开始生成练习" })).toHaveCount(0);
-  await expect(page.locator(".home-secondary-links a")).toHaveCount(4);
+  await expect(page.locator(".home-secondary-links a")).toHaveCount(0);
   await expectNoHorizontalOverflow(page, "首页 1366px");
 
   await cta.click();
@@ -238,7 +238,7 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(modelNavLink).toContainText("模型设置");
   await expect(
     page.locator("#settings-preferences").getByRole("link", { name: "前往模型设置" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page.locator("#settings-reminder-enabled").locator(".."),
   ).toContainText("打开首页时在页面顶部显示站内提醒");

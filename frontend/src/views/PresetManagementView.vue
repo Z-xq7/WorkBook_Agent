@@ -62,6 +62,15 @@ const activeSubjects = computed(() =>
 const totalPages = computed(() =>
   Math.max(1, Math.ceil((data.value?.total ?? 0) / (data.value?.size ?? PAGE_SIZE))),
 );
+const libraryEmpty = computed(
+  () =>
+    Boolean(data.value) &&
+    data.value?.total === 0 &&
+    subjectId.value === "" &&
+    kind.value === "" &&
+    status.value === "" &&
+    appliedSearch.value === "",
+);
 
 function statusClass(value: PresetStatus): string {
   if (value === "published") {
@@ -76,8 +85,32 @@ function statusClass(value: PresetStatus): string {
   return "";
 }
 
-function kindIcon(value: PresetKind): string {
-  return { kp_drill: "◎", chapter: "▤", type_drill: "◇", mock: "★" }[value];
+const PRESET_KIND_ICONS: Record<PresetKind, string[]> = {
+  kp_drill: [
+    "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z",
+    "M12 7v5l3 2",
+  ],
+  chapter: [
+    "M4.5 5.5h6v6h-6z",
+    "M13.5 5.5h6v6h-6z",
+    "M4.5 13.5h6v5h-6z",
+    "M13.5 13.5h6v5h-6z",
+  ],
+  type_drill: [
+    "M5 5.5l3 3 5-5 3 3",
+    "M5 13l3 3 5-5 3 3",
+    "M5 19.5h14",
+  ],
+  mock: [
+    "M6 3.5h9l3.5 3.5v13.5H6z",
+    "M9 11h6",
+    "M9 14.5h6",
+    "M9 18h4",
+  ],
+};
+
+function kindIcon(value: PresetKind): string[] {
+  return PRESET_KIND_ICONS[value];
 }
 
 function formatLastValidated(value: string | null): string {
@@ -307,18 +340,24 @@ onMounted(() => {
     <div class="workspace-title-row">
       <div>
         <h1 id="preset-admin-title">预置卷管理</h1>
-        <p class="workspace-lead">
-          预置练习册管理：编排四类预置卷，校验通过后上架；已上架卷不可直接编辑。
-        </p>
       </div>
       <div class="title-actions">
-        <RouterLink class="primary-action" to="/admin/preset-papers/new">
+        <RouterLink
+          v-if="!libraryEmpty"
+          class="primary-action"
+          to="/admin/preset-papers/new"
+        >
           新建预置卷
         </RouterLink>
       </div>
     </div>
 
-    <form class="preset-filters preset-admin-tools" role="search" @submit.prevent="applySearch">
+    <form
+      v-if="!libraryEmpty"
+      class="preset-filters preset-admin-tools"
+      role="search"
+      @submit.prevent="applySearch"
+    >
       <div class="preset-status-tabs" role="tablist" aria-label="状态筛选">
         <button
           type="button"
@@ -429,7 +468,7 @@ onMounted(() => {
         title="暂无预置卷"
         description="当前条件下暂无预置卷。"
       >
-        <RouterLink class="secondary-action" to="/admin/preset-papers/new">
+        <RouterLink class="primary-link" to="/admin/preset-papers/new">
           新建预置卷
         </RouterLink>
       </EmptyState>
@@ -448,7 +487,20 @@ onMounted(() => {
         >
           <div class="preset-admin-card__main">
             <span class="preset-admin-card__icon" :class="`preset-admin-card__icon--${paper.kind}`" aria-hidden="true">
-              {{ kindIcon(paper.kind) }}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  v-for="(path, index) in kindIcon(paper.kind)"
+                  :key="index"
+                  :d="path"
+                />
+              </svg>
             </span>
             <div class="preset-admin-card__title">
               <p class="preset-admin-card__eyebrow">

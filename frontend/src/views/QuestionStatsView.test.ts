@@ -250,6 +250,11 @@ describe("题库统计页", () => {
     expect(text).toContain("全部未删除题目 9 道");
     expect(text).toMatch(/生成中\s*1 题 · 11%/);
 
+    expect(wrapper.find('input[name="stats-kp-only-with-questions"]').element).toHaveProperty("checked", true);
+    expect(wrapper.findAll(".stats-kp-row")).toHaveLength(1);
+    await wrapper
+      .find('input[name="stats-kp-only-with-questions"]')
+      .setValue(false);
     const kpRows = wrapper.findAll(".stats-kp-row");
     expect(kpRows).toHaveLength(2);
     expect(kpRows[0]!.text()).toContain("函数定义");
@@ -264,9 +269,7 @@ describe("题库统计页", () => {
     expect(wrapper.findAll(".stats-kp-row__metric .stats-bar > span")[1]!.attributes("style")).toContain(
       "width: 0%",
     );
-    expect(wrapper.text()).toContain(
-      "同一题可关联多个考点，考点题目数之和可能大于有效题库总数。",
-    );
+    expect(wrapper.findAll(".stats-kpi__hint")).toHaveLength(0);
 
     const topItems = wrapper.findAll(".stats-top-item");
     expect(topItems).toHaveLength(2);
@@ -460,16 +463,11 @@ describe("题库统计页", () => {
       "subject-1",
     );
     const text = wrapper.text();
-    expect(text.match(/暂无有效题目/g)).toHaveLength(2);
-    const statusPanel = wrapper.get(
-      'section[aria-labelledby="stats-status-title"]',
-    );
-    expect(statusPanel.text()).toContain("全部未删除题目 0 道");
-    expect(statusPanel.text()).toContain("暂无题目");
+    expect(text).toContain("暂无题目数据");
+    expect(wrapper.find('section[aria-labelledby="stats-status-title"]').exists()).toBe(false);
     expect(text).toContain("该课程暂无考点");
-    expect(text).toContain("暂无题目反馈");
-    expect(text).toContain("窗口内暂无新增题目或审核记录");
-    expect(text).toContain("窗口内暂无被拦截题目");
+    expect(wrapper.find('[aria-labelledby="stats-top-title"]').exists()).toBe(false);
+    expect(wrapper.find(".stats-trend").exists()).toBe(false);
     expect(text).not.toContain("同一题可关联多个考点");
     expect(wrapper.findAll(".stats-kpi__value").map((item) => item.text())).toEqual(
       ["0", "0", "0", "0"],
@@ -684,6 +682,9 @@ describe("题库统计页", () => {
     const wrapper = mountView();
     await flushPromises();
 
+    await wrapper
+      .find('input[name="stats-kp-only-with-questions"]')
+      .setValue(false);
     expect(wrapper.findAll(".stats-kp-row")[0]!.text()).toContain("考点 0");
     await wrapper.findAll(".stats-kp-pagination button")[1]!.trigger("click");
     expect(wrapper.get(".stats-kp-pagination").text()).toContain("第 2 / 2 页");

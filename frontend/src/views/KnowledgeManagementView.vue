@@ -177,9 +177,6 @@ async function imported(result: { subject_id: string }): Promise<void> {
       <div>
         <p class="section-label">知识体系</p>
         <h1 id="knowledge-title">管理课程知识图谱</h1>
-        <p class="workspace-lead">
-          维护课程、章节、考点和先学后练关系。所有结构修改都会留下审计记录。
-        </p>
       </div>
       <div class="title-actions">
         <button class="secondary-action" type="button" @click="importOpen = true">导入课程</button>
@@ -315,13 +312,6 @@ async function imported(result: { subject_id: string }): Promise<void> {
           @toggle="toggleEditorRecord"
           @cancel="editor = null"
         />
-        <section v-else class="selection-placeholder">
-          <p class="section-label">编辑区</p>
-          <h2>{{ knowledge.selectedPoint ? knowledge.selectedPoint.name : "选择一个考点" }}</h2>
-          <p class="helper-copy">
-            从左侧选择考点可编辑认知层次和前置关系，也可以选择章节或课程进行维护。
-          </p>
-        </section>
 
         <RelationEditor
           v-if="knowledge.selectedPoint && knowledge.currentSubject"

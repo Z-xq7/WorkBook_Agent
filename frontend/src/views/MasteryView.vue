@@ -91,13 +91,15 @@ const masterySummary = computed(() => {
 });
 
 function chapterOverall(points: Point[]): number {
-  if (points.length === 0) return 0;
-  return points.reduce((sum, point) => sum + point.overall, 0) / points.length;
+  const answered = points.filter((point) => point.answered_count > 0);
+  if (answered.length === 0) return 0;
+  return answered.reduce((sum, point) => sum + point.overall, 0) / answered.length;
 }
 
 function chapterLevels(points: Point[]): LevelSummary[] {
   const values = new Map<string, number[]>();
   for (const point of points) {
+    if (point.answered_count <= 0) continue;
     for (const level of point.levels) {
       const list = values.get(level.bloom_level) ?? [];
       list.push(level.value);
@@ -116,6 +118,10 @@ function chapterLevels(points: Point[]): LevelSummary[] {
     };
   });
 }
+
+const calibrationReliable = computed(
+  () => (report.value?.difficulty_calibration.sample_count ?? 0) >= 5,
+);
 
 const chapters = computed<ChapterCard[]>(() => {
   const map = new Map<string, ChapterCard>();
@@ -353,16 +359,13 @@ onMounted(() => {
     <header class="workspace-title-row mastery-head">
       <div>
         <h1>学情报告</h1>
-        <p class="workspace-lead">按章节与认知层次，查看你的真实掌握情况。</p>
       </div>
     </header>
 
     <section class="learning-board" aria-labelledby="learning-board-title">
       <header class="learning-board__head">
         <div>
-          <p class="section-label">学情看板</p>
           <h2 id="learning-board-title">学习总览</h2>
-          <p class="helper-copy">按当前课程范围统计，数据来自你的真实作答记录。</p>
         </div>
         <div class="learning-board__controls">
           <label class="learning-course">
@@ -414,7 +417,6 @@ onMounted(() => {
           <article class="kb-card learning-metric">
             <span class="learning-metric__label">练习天数</span>
             <strong>{{ report.summary.practice_days }}<small> 天</small></strong>
-            <p class="helper-copy">有正式作答的累计天数</p>
           </article>
           <article class="kb-card learning-metric">
             <span class="learning-metric__label">累计作答</span>
@@ -519,32 +521,37 @@ onMounted(() => {
           </article>
 
           <div class="learning-side">
-            <article class="kb-card learning-calibration">
-              <header class="learning-card__head">
-                <h3>难度标定偏差 <span class="tag">内部观测</span></h3>
-              </header>
-              <p v-if="calibrationHasSample" class="helper-copy">
-                平均绝对偏差 {{ deviationText(report.difficulty_calibration.mean_abs_deviation) }}（参考目标 ≤ 0.15）·
-                样本 {{ report.difficulty_calibration.sample_count }} 题
-              </p>
-              <p v-else class="helper-copy">暂无作答样本</p>
-              <ul class="learning-calibration__tiers">
-                <li v-for="tier in report.difficulty_calibration.tiers" :key="tier.difficulty">
-                  <div class="learning-calibration__tier-head">
-                    <strong>{{ tier.label }}</strong>
-                    <small>作答 {{ tier.answered }} 题</small>
-                  </div>
-                  <div class="learning-calibration__tier-values">
-                    <span>目标 {{ percent(tier.target_rate) }}</span>
-                    <span>实测 {{ tier.actual_rate === null ? "暂无" : percent(tier.actual_rate) }}</span>
-                    <span>偏差 {{ deviationText(tier.deviation) }}</span>
-                  </div>
-                </li>
-              </ul>
-              <p class="helper-copy">
-                按作答时快照的自评难度与实测正确率对比，仅作内部观测，不参与对外验收。
-              </p>
-            </article>
+            <details
+              v-if="calibrationReliable"
+              class="kb-card learning-calibration"
+            >
+              <summary>
+                <span>难度校准</span>
+                <small>高级数据</small>
+              </summary>
+              <div class="learning-calibration__body">
+                <p v-if="calibrationHasSample" class="helper-copy">
+                  平均绝对偏差 {{ deviationText(report.difficulty_calibration.mean_abs_deviation) }} ·
+                  样本 {{ report.difficulty_calibration.sample_count }} 题
+                </p>
+                <ul class="learning-calibration__tiers">
+                  <li v-for="tier in report.difficulty_calibration.tiers" :key="tier.difficulty">
+                    <div class="learning-calibration__tier-head">
+                      <strong>{{ tier.label }}</strong>
+                      <small>作答 {{ tier.answered }} 题</small>
+                    </div>
+                    <div class="learning-calibration__tier-values">
+                      <span>目标 {{ percent(tier.target_rate) }}</span>
+                      <span>实测 {{ tier.actual_rate === null ? "暂无" : percent(tier.actual_rate) }}</span>
+                      <span>偏差 {{ deviationText(tier.deviation) }}</span>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </details>
+            <p v-else class="kb-card learning-calibration-empty">
+              难度校准：数据不足
+            </p>
 
             <nav class="kb-card learning-links" aria-label="学习入口">
               <RouterLink class="learning-link" to="/wrong">
@@ -559,7 +566,6 @@ onMounted(() => {
               </RouterLink>
               <RouterLink class="learning-link" to="/recommendations">
                 <strong>薄弱点推荐</strong>
-                <span>查看薄弱考点与补强路径</span>
               </RouterLink>
             </nav>
           </div>
@@ -636,9 +642,15 @@ onMounted(() => {
               · {{ entry.card.points.length }} 个考点
             </p>
           </div>
-          <span class="tag">{{ entry.card.chapterCode }}</span>
         </header>
-        <div class="mastery-chapter-card__levels">
+        <div
+          v-if="entry.card.answered === 0"
+          class="mastery-chapter-card__unassessed"
+        >
+          <span>未评估</span>
+          <i aria-hidden="true"></i>
+        </div>
+        <div v-else class="mastery-chapter-card__levels">
           <div v-for="level in entry.card.levels" :key="level.bloom_level" class="mastery-level">
             <div>
               <span>{{ bloomLabel(level.bloom_level) }}</span>
@@ -653,7 +665,9 @@ onMounted(() => {
         <footer class="mastery-chapter-card__foot">
           <div>
             <small>综合掌握度</small>
-            <strong>{{ percent(entry.card.overall) }}</strong>
+            <strong>
+              {{ entry.card.answered === 0 ? "未评估" : percent(entry.card.overall) }}
+            </strong>
           </div>
           <button class="quiet-button" type="button" @click="openHistory(entry.card)">
             查看历史 ›

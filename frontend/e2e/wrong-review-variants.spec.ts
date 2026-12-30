@@ -116,6 +116,9 @@ test("学生按方法错因生成两道变式并刷新复用同一任务", async
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.goto("/wrong");
+  if (!(await page.getByLabel("搜索错题").isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await page.getByLabel("搜索错题").fill(stem);
   await page.getByRole("button", { name: "筛选错题" }).click();
   const wrongCard = page.locator(".wrong-card").filter({ hasText: stem }).first();

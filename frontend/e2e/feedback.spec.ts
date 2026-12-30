@@ -223,7 +223,7 @@ test("student submits feedback, admin resolves it and student reads the result",
     .fill("题干已明确无需修改");
   page.once("dialog", (dialog) => dialog.accept());
   await answerItem.getByRole("button", { name: "不采纳" }).click();
-  await expect(page.locator(".review-detail--empty")).toBeVisible();
+  await expect(page.locator(".review-layout--detail")).toHaveCount(0);
 
   // 学生首页通知 + 我的反馈页
   await page.getByRole("button", { name: "退出" }).click();

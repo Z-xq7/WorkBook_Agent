@@ -42,29 +42,15 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="auth-hero-copy">
-          <p class="auth-hero-slogan">让每一次练习，都更懂你</p>
+          <h2 class="auth-hero-slogan">练习跟着掌握度走</h2>
           <p class="auth-hero-sub">
-            基于大语言模型的个性化练习册系统<br />
-            智能出题 · 自动组卷 · 学情追踪
+            从学习记录找到薄弱点，再决定下一次出题、作答与复习。
           </p>
         </div>
 
-        <ul class="auth-hero-tags" aria-label="系统能力">
-          <li>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M12 3.5l1.7 4.3 4.3 1.7-4.3 1.7L12 15.5l-1.7-4.3L6 9.5l4.3-1.7z" />
-            </svg>
-            智能出题
-          </li>
-          <li>
+        <ol class="auth-flow" aria-label="学习闭环">
+          <li class="auth-flow__step">
+            <span class="auth-flow__index">01</span>
             <svg
               aria-hidden="true"
               viewBox="0 0 24 24"
@@ -78,9 +64,11 @@ async function submit(): Promise<void> {
               <path d="M12 20V4.5" />
               <path d="M19 20v-7" />
             </svg>
-            掌握度追踪
+            <strong>看学情</strong>
+            <small>掌握度与错因</small>
           </li>
-          <li>
+          <li class="auth-flow__step">
+            <span class="auth-flow__index">02</span>
             <svg
               aria-hidden="true"
               viewBox="0 0 24 24"
@@ -92,12 +80,48 @@ async function submit(): Promise<void> {
             >
               <path d="M5 12a7.2 7.2 0 1 1 2.1 5.1" />
               <path d="M5 20v-4.2h4.2" />
-              <path d="m9.8 9.8 4.4 4.4" />
-              <path d="m14.2 9.8-4.4 4.4" />
+              <path d="M8 12h8" />
+              <path d="m12.5 9 3 3-3 3" />
             </svg>
-            错题变式
+            <strong>组练习</strong>
+            <small>按薄弱点出题</small>
           </li>
-        </ul>
+          <li class="auth-flow__step">
+            <span class="auth-flow__index">03</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 4.5h9l3.5 3.5v11.5H6z" />
+              <path d="M9 11h6" />
+              <path d="M9 14.5h4" />
+            </svg>
+            <strong>做练习</strong>
+            <small>逐题判断与讲解</small>
+          </li>
+          <li class="auth-flow__step">
+            <span class="auth-flow__index">04</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 12a7.2 7.2 0 1 1 2.1 5.1" />
+              <path d="M5 20v-4.2h4.2" />
+            </svg>
+            <strong>再巩固</strong>
+            <small>错题复习与变式</small>
+          </li>
+        </ol>
 
         <p class="auth-hero-foot">西北农林科技大学 · 软件工程</p>
       </aside>
@@ -105,7 +129,7 @@ async function submit(): Promise<void> {
       <main class="auth-card" aria-labelledby="login-card-title">
         <header class="auth-hero">
           <h2 id="login-card-title">登录</h2>
-          <p>使用学号或邮箱进入你的学习空间，继续个性化练习</p>
+          <p>使用学号或邮箱登录</p>
         </header>
 
         <form novalidate @submit.prevent="submit">

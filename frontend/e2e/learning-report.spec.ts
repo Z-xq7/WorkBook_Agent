@@ -117,8 +117,8 @@ test("student sees learning report metrics, trend and entries after answering", 
   await expect(board.locator(".learning-metric").nth(2)).toContainText(
     `近 30 天作答 ${windowAfter} 题`,
   );
-  await expect(board.locator(".learning-calibration")).toContainText("难度标定偏差");
-  await expect(board.locator(".learning-calibration")).toContainText("内部观测");
+  await expect(board.locator(".learning-calibration")).toContainText("难度校准");
+  await expect(board.locator(".learning-calibration")).toContainText("高级数据");
   await expect(board.locator(".learning-calibration__tiers li")).toHaveCount(3);
 
   // 默认近 30 天趋势：数据点数量与接口返回的有作答日期数一致。

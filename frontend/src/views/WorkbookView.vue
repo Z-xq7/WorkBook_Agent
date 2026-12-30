@@ -37,18 +37,17 @@ const STRATEGY_OPTIONS: {
   {
     value: "mastery_driven",
     label: "掌握度驱动",
-    description:
-      "薄弱考点优先分配题量，结合难度梯度、认知层次与前驱补强（推荐）",
+    description: "优先补薄弱考点，并兼顾题目难度",
   },
   {
     value: "difficulty_gradient",
     label: "难度梯度",
-    description: "忽略掌握度，按基础 50%、提高 35%、综合 15% 配比选题",
+    description: "从基础到综合按 50 / 35 / 15 配比",
   },
   {
     value: "random",
     label: "随机组卷",
-    description: "在所选考点范围内随机抽题，不约束难度配比",
+    description: "在所选范围内随机抽题",
   },
 ];
 
@@ -180,6 +179,30 @@ const totalCount = computed<number | null>(() => {
 });
 
 const totalCountValid = computed(() => totalCount.value !== null);
+
+function adjustTotalCount(step: number): void {
+  const current = totalCount.value ?? DEFAULT_TOTAL_COUNT;
+  totalCountInput.value = Math.max(
+    TOTAL_COUNT_MIN,
+    Math.min(TOTAL_COUNT_MAX, current + step),
+  );
+  totalCountTouched.value = true;
+}
+
+const currentSubjectName = computed(
+  () =>
+    activeSubjects.value.find((subject) => subject.id === selectedSubjectId.value)
+      ?.name ?? "未选择课程",
+);
+const scopeSummary = computed(() => {
+  if (scopeMode.value === "chapter") {
+    return `已选 ${selectedChapterIds.value.length} 个章节`;
+  }
+  if (scopeMode.value === "point") {
+    return `已选 ${selectedPointIds.value.length} 个考点`;
+  }
+  return "全课程";
+});
 
 const scopeSelectionValid = computed(() => {
   if (scopeMode.value === "all") {
@@ -634,9 +657,6 @@ onMounted(() => {
       <div>
         <p class="section-label">练习册生成</p>
         <h1 id="workbook-title">自动组卷</h1>
-        <p class="workspace-lead">
-          从题库按策略选题，秒开且不调用模型；先预览组卷结果，再确认开始作答。
-        </p>
       </div>
     <div class="title-actions">
         <span class="workbook-offline-badge">
@@ -742,7 +762,6 @@ onMounted(() => {
           </div>
 
           <div v-if="scopeMode === 'chapter'" class="workbook-scope-panel">
-            <p class="field-hint">选择章节后，将使用所选章节下的全部启用考点。</p>
             <p v-if="chapterOptions.length === 0" class="generation-empty-note">
               该课程还没有启用的考点。
             </p>
@@ -776,7 +795,6 @@ onMounted(() => {
           </div>
 
           <div v-else-if="scopeMode === 'point'" class="workbook-scope-panel">
-            <p class="field-hint">可按章节分组多选启用考点，题目只计入主考点。</p>
             <p v-if="pointGroups.length === 0" class="generation-empty-note">
               该课程还没有启用的考点。
             </p>
@@ -835,6 +853,13 @@ onMounted(() => {
                 :value="option.value"
                 :disabled="formDisabled"
               />
+              <span
+                class="workbook-strategy-visual"
+                :class="`workbook-strategy-visual--${option.value}`"
+                aria-hidden="true"
+              >
+                <i></i><i></i><i></i><i></i>
+              </span>
               <span>
                 <strong>{{ option.label }}</strong>
                 <small>{{ option.description }}</small>
@@ -845,7 +870,13 @@ onMounted(() => {
 
         <label class="knowledge-field" for="workbook-total-count">
           <span>总题量</span>
-          <span class="workbook-count-input">
+          <span class="workbook-count-input workbook-total-stepper">
+            <button
+              type="button"
+              aria-label="减少总题量"
+              :disabled="formDisabled || (totalCount ?? 0) <= TOTAL_COUNT_MIN"
+              @click="adjustTotalCount(-1)"
+            >−</button>
             <input
               id="workbook-total-count"
               v-model.number="totalCountInput"
@@ -858,15 +889,21 @@ onMounted(() => {
               :aria-invalid="!totalCountValid"
               @input="totalCountTouched = true"
             />
-            <span>题</span>
+            <button
+              type="button"
+              aria-label="增加总题量"
+              :disabled="formDisabled || (totalCount ?? TOTAL_COUNT_MAX) >= TOTAL_COUNT_MAX"
+              @click="adjustTotalCount(1)"
+            >+</button>
           </span>
         </label>
+        <div class="workbook-count-scale" aria-hidden="true">
+          <span>{{ TOTAL_COUNT_MIN }}</span>
+          <i><b :style="{ width: `${((totalCount ?? 0) / TOTAL_COUNT_MAX) * 100}%` }"></b></i>
+          <span>{{ TOTAL_COUNT_MAX }}</span>
+        </div>
         <p v-if="!totalCountValid" class="field-error" role="alert">
           总题量需为 5–30 的整数。
-        </p>
-        <p v-else class="field-hint">
-          {{ TOTAL_COUNT_MIN }}–{{ TOTAL_COUNT_MAX }} 题，默认
-          {{ DEFAULT_TOTAL_COUNT }} 题。
         </p>
 
         <button
@@ -909,12 +946,24 @@ onMounted(() => {
               可组 {{ preview.report.actual_count }}/{{ preview.report.target_count }} 题
             </span>
             <span class="workbook-summary__offline">本次为题库组卷（离线模式）</span>
-            <span class="helper-copy">
-              题库可用 {{ preview.report.pool.available }} 题（共享
-              {{ preview.report.pool.shared }}、我的私有
-              {{ preview.report.pool.personal }}），已排除近 30 天已答
-              {{ preview.report.pool.excluded_recent }} 题
-            </span>
+            <dl class="workbook-pool-metrics" aria-label="题库可用数量">
+              <div>
+                <dt>可用</dt>
+                <dd>{{ preview.report.pool.available }} 题</dd>
+              </div>
+              <div>
+                <dt>共享</dt>
+                <dd>{{ preview.report.pool.shared }} 题</dd>
+              </div>
+              <div>
+                <dt>我的</dt>
+                <dd>{{ preview.report.pool.personal }} 题</dd>
+              </div>
+              <div>
+                <dt>近 30 天已答</dt>
+                <dd>{{ preview.report.pool.excluded_recent }} 题</dd>
+              </div>
+            </dl>
           </div>
 
           <div class="workbook-checks">
@@ -1039,12 +1088,6 @@ onMounted(() => {
               >
                 前往智能出题
               </RouterLink>
-              <p
-                v-if="preview.report.shortfall > 0"
-                class="helper-copy workbook-gap-hint"
-              >
-                创建练习后可在作答页一键补题补齐题量缺口。
-              </p>
             </div>
           </section>
 
@@ -1059,9 +1102,6 @@ onMounted(() => {
 
             <div v-if="preview.items.length === 0" class="workbook-empty">
               <strong>当前条件下暂无可组题目</strong>
-              <p class="helper-copy">
-                可调整课程、范围、策略或题量后重新预览；也可以前往智能出题生成新题。
-              </p>
               <RouterLink class="primary-link" to="/generate">
                 前往智能出题
               </RouterLink>
@@ -1152,13 +1192,15 @@ onMounted(() => {
                     <p>{{ option.text }}</p>
                   </li>
                 </ol>
-                <p v-else class="helper-copy">
-                  {{
-                    item.type === "judge"
-                      ? "判断题，进入作答后选择正确或错误。"
-                      : "填空题，进入作答后填写答案。"
-                  }}
-                </p>
+                <div v-else class="workbook-item__answer-shape" aria-hidden="true">
+                  <template v-if="item.type === 'judge'">
+                    <span>正确</span>
+                    <span>错误</span>
+                  </template>
+                  <template v-else>
+                    <i></i><i></i><i></i>
+                  </template>
+                </div>
               </li>
             </ol>
 
@@ -1191,9 +1233,6 @@ onMounted(() => {
               >
                 <header class="workbook-candidate-panel__head">
                   <h3>添加题目</h3>
-                  <p class="helper-copy">
-                    仅展示当前分配考点内的可见题目，已排除已选、近 30 天已答与卷内重复题。
-                  </p>
                 </header>
 
                 <div class="workbook-candidate-filters">
@@ -1355,10 +1394,7 @@ onMounted(() => {
 
           <div class="workbook-confirm-bar">
             <div>
-              <p class="section-label">确认成卷</p>
-              <p class="helper-copy">
-                确认后按当前题序创建练习并进入作答页，不会重新调用模型。
-              </p>
+              <strong>共 {{ preview.items.length }} 题</strong>
             </div>
             <button
               class="primary-action"
@@ -1376,16 +1412,22 @@ onMounted(() => {
             正在组卷…
           </p>
           <template v-else>
-            <div class="workbook-placeholder__art" aria-hidden="true">
-              <span class="workbook-placeholder__sheet workbook-placeholder__sheet--back"></span>
-              <span class="workbook-placeholder__sheet">
-                <i></i><i></i><i></i><i></i><i></i>
-              </span>
-            </div>
-            <strong>等待预览组卷</strong>
-            <p class="helper-copy">
-              设置左侧课程、范围、策略与题量后点击“预览组卷”，这里会展示组卷结果、约束校验与题目列表。
-            </p>
+            <span class="workbook-config-kicker">当前配置</span>
+            <strong>{{ currentSubjectName }}</strong>
+            <dl class="workbook-config-summary" aria-label="当前组卷配置">
+              <div>
+                <dt>范围</dt>
+                <dd>{{ scopeSummary }}</dd>
+              </div>
+              <div>
+                <dt>策略</dt>
+                <dd>{{ STRATEGY_LABELS[strategy] }}</dd>
+              </div>
+              <div>
+                <dt>目标题量</dt>
+                <dd>{{ totalCount ?? "—" }} 题</dd>
+              </div>
+            </dl>
           </template>
         </section>
       </div>

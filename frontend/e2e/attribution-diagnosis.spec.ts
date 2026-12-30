@@ -215,12 +215,19 @@ test("浏览器展示双阈值诊断、证据和历史错题立即诊断", async
   ] as const;
   for (let index = 0; index < scenario.cases.length; index += 1) {
     const current = scenario.cases[index]!;
+    if (!(await page.getByLabel("搜索错题").isVisible())) {
+      await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+    }
     await page.getByLabel("搜索错题").fill(current.stem);
     await page.getByRole("button", { name: "筛选错题" }).click();
     const card = page.locator(".wrong-card").filter({ hasText: current.stem }).first();
     await expect(card).toBeVisible();
+    await card.locator(".wrong-card__reason > summary").click();
     await expect(card.getByText("尚未诊断")).toBeVisible();
     await card.getByRole("button", { name: "立即诊断" }).click();
+    await card.locator(".wrong-card__reason").evaluate((element) => {
+      (element as HTMLDetailsElement).open = true;
+    });
     await expect(card.locator(".attribution-panel")).toContainText(expected[index]![0]);
     await expect(card.locator(".attribution-panel")).toContainText(expected[index]![1]);
     await expect(card.locator(".attribution-panel")).toContainText("干预阈值 60%");
@@ -235,11 +242,21 @@ test("浏览器展示双阈值诊断、证据和历史错题立即诊断", async
   }
 
   await page.reload();
+  if (!(await page.getByLabel("搜索错题").isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await page.getByLabel("搜索错题").fill(scenario.cases[1]!.stem);
   await page.getByRole("button", { name: "筛选错题" }).click();
   await expect(
     page.locator(".wrong-card").filter({ hasText: scenario.cases[1]!.stem }),
-  ).toContainText("疑似前驱薄弱");
+  ).toBeVisible();
+  const reloadedCard = page.locator(".wrong-card").filter({
+    hasText: scenario.cases[1]!.stem,
+  });
+  await reloadedCard.locator(".wrong-card__reason").evaluate((element) => {
+    (element as HTMLDetailsElement).open = true;
+  });
+  await expect(reloadedCard).toContainText("疑似前驱薄弱");
 
   await page.goto(`/exercises/${scenario.cases[0]!.exerciseId}/result`);
   const resultPanel = page.locator(".attribution-panel").first();
@@ -248,9 +265,15 @@ test("浏览器展示双阈值诊断、证据和历史错题立即诊断", async
   await expect(resultPanel).toContainText("归因阈值 40%");
 
   await page.goto("/wrong");
+  if (!(await page.getByLabel("搜索错题").isVisible())) {
+    await page.getByRole("button", { name: "筛选错题", exact: true }).click();
+  }
   await page.getByLabel("搜索错题").fill(scenario.cases[1]!.stem);
   await page.getByRole("button", { name: "筛选错题" }).click();
   const evidenceCard = page.locator(".wrong-card").filter({ hasText: scenario.cases[1]!.stem });
+  await evidenceCard.locator(".wrong-card__reason").evaluate((element) => {
+    (element as HTMLDetailsElement).open = true;
+  });
   await evidenceCard.locator(".attribution-evidence summary").click();
   await page.setViewportSize({ width: 375, height: 812 });
   expect(

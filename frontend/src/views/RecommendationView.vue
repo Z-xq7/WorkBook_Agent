@@ -19,8 +19,6 @@ const PATH_LABELS: Record<RecommendationPath, string> = {
   consolidate: "巩固",
 };
 
-const QUESTION_MIX_COPY = "含单选 4、多选 2、判断 2、填空 1、代码填空 1";
-
 const router = useRouter();
 const overview = ref<RecommendationOverview | null>(null);
 const loading = ref(false);
@@ -55,9 +53,22 @@ function percent(value: number): string {
 
 function recentPerformance(item: RecommendationItem): string {
   if (item.recent_accuracy === null || item.recent_sample_count === 0) {
-    return "近 14 天无作答";
+    return "暂无近期作答";
   }
-  return `近 14 天正确率 ${percent(item.recent_accuracy)}（${item.recent_sample_count} 次作答）`;
+  return `近 14 天正确率 ${percent(item.recent_accuracy)}`;
+}
+
+function recommendationReason(item: RecommendationItem): string {
+  if (item.recommended_path === "prerequisite") {
+    return "前置考点掌握还不够稳，先补齐基础再练当前内容。";
+  }
+  if (item.recent_sample_count === 0) {
+    return "近期练习较少，建议先确认当前层次的掌握情况。";
+  }
+  if (item.mastery < 0.4) {
+    return "当前层次基础较弱，适合集中重练这一类题。";
+  }
+  return "近期作答有波动，建议再巩固当前层次。";
 }
 
 function isSubmitting(kpId: string, path: RecommendationPath): boolean {
@@ -119,9 +130,6 @@ onMounted(() => {
     <div class="workspace-title-row">
       <div>
         <h1 id="recommendation-title">薄弱点推荐</h1>
-        <p class="workspace-lead">
-          根据近 14 天答题表现，为你找到最值得优先强化的 3 个考点。
-        </p>
       </div>
     </div>
 
@@ -141,9 +149,6 @@ onMounted(() => {
       class="recommendation-empty"
     >
       <strong>暂无推荐薄弱考点</strong>
-      <p class="helper-copy">
-        当前各考点的分层掌握度与近 14 天正确率均达标，暂时没有需要优先强化的考点。可在智能出题中自选考点继续练习。
-      </p>
       <RouterLink class="primary-link" to="/generate">
         前往智能出题
       </RouterLink>
@@ -159,21 +164,15 @@ onMounted(() => {
         class="recommendation-card"
       >
         <header class="recommendation-card__head">
-          <div class="recommendation-card__badges">
-            <span class="recommendation-level-pill" :class="`recommendation-level-pill--${index % 3}`">
-              {{ ["优先巩固", "再进一步", "稳中求进"][index] ?? "继续巩固" }}
-            </span>
-            <span class="tag indigo">
-              推荐 {{ PATH_LABELS[item.recommended_path] }}
-            </span>
-          </div>
+          <span class="tag indigo">
+            {{ PATH_LABELS[item.recommended_path] }}
+          </span>
           <span class="recommendation-rank" aria-label="推荐排名">#{{ index + 1 }}</span>
         </header>
 
         <div class="recommendation-card__title">
-          <p class="section-label">{{ item.kp_code }}</p>
           <h2>{{ item.kp_name }}</h2>
-          <p class="helper-copy">
+          <p>
             {{ item.subject_name }} · {{ item.chapter_name }} · {{ bloomLabel(item.bloom_level) }}层
           </p>
         </div>
@@ -181,17 +180,12 @@ onMounted(() => {
         <div class="recommendation-hero">
           <strong>{{ percent(item.mastery) }}</strong>
           <span>当前掌握度</span>
+          <i aria-hidden="true">
+            <b :style="{ width: `${Math.round(item.mastery * 100)}%` }"></b>
+          </i>
         </div>
 
         <dl class="recommendation-metrics">
-          <div>
-            <dt>目标层次</dt>
-            <dd>{{ bloomLabel(item.bloom_level) }}</dd>
-          </div>
-          <div>
-            <dt>层次掌握度</dt>
-            <dd>{{ percent(item.mastery) }}</dd>
-          </div>
           <div>
             <dt>汇总掌握度</dt>
             <dd>{{ percent(item.overall) }}</dd>
@@ -202,7 +196,7 @@ onMounted(() => {
           </div>
         </dl>
 
-        <p class="recommendation-reason">{{ item.reason }}</p>
+        <p class="recommendation-reason">{{ recommendationReason(item) }}</p>
 
         <p
           v-if="actionError?.kpId === item.kp_id"
@@ -212,55 +206,36 @@ onMounted(() => {
           {{ actionError.message }}
         </p>
 
-        <p class="recommendation-paths__title">学习路径</p>
         <div class="recommendation-paths">
-          <section
-            v-for="option in item.paths"
+          <template
+            v-for="option in item.paths.filter((path) => path.applicable)"
             :key="option.path"
-            class="recommendation-path"
-            :class="{
-              'recommendation-path--recommended': option.recommended,
-              'recommendation-path--unavailable': !option.applicable,
-            }"
-            :aria-label="`${PATH_LABELS[option.path]}路径`"
           >
-            <div class="recommendation-path__head">
-              <h3>{{ PATH_LABELS[option.path] }}</h3>
-              <span v-if="option.recommended" class="tag indigo">
-                推荐路径
-              </span>
-              <span v-else-if="option.applicable" class="tag green">
-                可用
-              </span>
-              <span v-else class="tag">不适用</span>
-            </div>
-            <p class="recommendation-path__reason">{{ option.reason }}</p>
-            <div class="recommendation-path__actions">
-              <button
-                class="primary-action"
-                type="button"
-                :disabled="!option.applicable || submitting !== null"
-                @click="generate(item, option)"
-              >
-                {{
-                  isSubmitting(item.kp_id, option.path)
-                    ? "正在创建…"
-                    : `生成 10 道专项练习（${PATH_LABELS[option.path]}）`
-                }}
-              </button>
-              <p v-if="option.applicable" class="helper-copy">
-                {{ QUESTION_MIX_COPY }}
-              </p>
-            </div>
-          </section>
+            <button
+              v-if="option.recommended"
+              class="primary-action"
+              type="button"
+              :disabled="submitting !== null"
+              @click="generate(item, option)"
+            >
+              {{
+                isSubmitting(item.kp_id, option.path)
+                  ? "正在创建…"
+                  : `强化${PATH_LABELS[option.path]}`
+              }}
+            </button>
+            <button
+              v-else
+              class="recommendation-alternative"
+              type="button"
+              :disabled="submitting !== null"
+              @click="generate(item, option)"
+            >
+              {{ isSubmitting(item.kp_id, option.path) ? "正在创建…" : `也可${PATH_LABELS[option.path]}` }}
+            </button>
+          </template>
         </div>
       </article>
     </div>
-    <p
-      v-if="overview && overview.items.length > 0"
-      class="recommendation-footnote"
-    >
-      推荐依据：综合掌握度低于 60%，结合近 14 天正确率与前驱考点掌握情况排序；可先补前驱，也可直接攻当前考点。
-    </p>
   </section>
 </template>

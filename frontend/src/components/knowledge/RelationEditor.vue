@@ -57,7 +57,6 @@ function submit(): void {
         <h2 id="relation-title">{{ point.name }} 的学习顺序</h2>
       </div>
     </div>
-    <p class="helper-copy">前置考点应先于当前考点学习；系统不会保存任何循环依赖。</p>
 
     <form class="relation-create" @submit.prevent="submit">
       <label class="knowledge-field">

@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
     <div class="workspace-title-row">
       <div>
         <p class="section-label">练习作答</p>
-        <h1 id="exercise-title">{{ store.detail?.subject.name ?? "练习" }}</h1>
+        <h1 id="exercise-title">练习作答</h1>
       </div>
       <span class="save-state" role="status">{{ store.saveState === "saving" ? "正在保存…" : store.saveState === "saved" ? "草稿已保存" : store.saveState === "error" ? "保存失败" : "" }}</span>
     </div>
@@ -243,8 +243,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <div class="exercise-progress-strip">
         <div class="exercise-progress-strip__meta">
-          <strong>{{ store.detail.subject.name }}</strong>
-          <span>· {{ paperKindLabel }}</span>
+          <span>{{ paperKindLabel }}</span>
         </div>
         <div class="exercise-progress-strip__progress">
           <span>第 {{ current?.seq ?? 0 }} 题 / 共 {{ store.items.length }} 题</span>
@@ -490,10 +489,13 @@ onBeforeUnmount(() => {
                 <p v-if="checkedResult.error_cause_hint" class="helper-copy">
                   错因提示：{{ checkedResult.error_cause_hint }}
                 </p>
-                <AttributionPanel
-                  v-if="checkedResult.attribution"
-                  :attribution="checkedResult.attribution"
-                />
+              </details>
+              <details
+                v-if="checkedResult.attribution"
+                class="exercise-check-reason"
+              >
+                <summary>为什么推荐巩固</summary>
+                <AttributionPanel :attribution="checkedResult.attribution" />
               </details>
             </section>
             <footer class="exercise-controls">

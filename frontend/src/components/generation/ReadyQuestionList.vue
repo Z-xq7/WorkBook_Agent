@@ -47,7 +47,6 @@ const typeLabels: Record<string, string> = {
 
     <div v-if="!exercise || exercise.items.length === 0" class="generation-ready-empty">
       <strong>题目通过校验后会出现在这里</strong>
-      <span>每道题独立校验和保存，首题完成即可先查看。</span>
     </div>
 
     <div v-else class="ready-question-list">
@@ -60,6 +59,10 @@ const typeLabels: Record<string, string> = {
           <span class="ready-question__number">第 {{ item.seq }} 题</span>
           <div class="ready-question__tags">
             <span class="tag">{{ typeLabels[item.type] ?? item.type }}</span>
+            <span
+              v-if="['short_answer', 'coding'].includes(item.type)"
+              class="tag amber"
+            >AI 参考评分</span>
             <span class="tag">{{ difficultyLabels[item.difficulty] }}</span>
             <span class="tag sky">{{ bloomLabels[item.bloom_level] }}</span>
           </div>
@@ -80,17 +83,9 @@ const typeLabels: Record<string, string> = {
           class="ready-question__blank-note"
         >
           <strong>共 {{ item.blank_count ?? 1 }} 空</strong>
-          <span>进入作答后填写，提交前不显示标准答案</span>
         </div>
-        <p
-          v-else-if="item.type === 'short_answer' || item.type === 'coding'"
-          class="helper-copy"
-        >
-          参考评分题：提交后由 AI 给出参考评分，代码编写题不执行代码。
-        </p>
         <footer class="ready-question__foot">
           <span>{{ item.disclaimer }}</span>
-          <span>答案与解析将在提交作答后显示</span>
         </footer>
       </article>
     </div>

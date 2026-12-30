@@ -129,17 +129,14 @@ describe("我的反馈页", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("还没有提交过题目反馈");
     expect(wrapper.find(".feedback-toolbar").exists()).toBe(true);
-    const refresh = wrapper
-      .findAll("button")
-      .find((button) => button.text() === "刷新");
+    const refresh = wrapper.find('button[aria-label="刷新"]');
     expect(refresh).toBeDefined();
-    expect(refresh!.attributes("disabled")).toBeUndefined();
+    expect(refresh.attributes("disabled")).toBeUndefined();
     expect(
       wrapper
         .findAll(".feedback-toolbar button")
-        .find((button) => button.text() === "全部标为已读")!
-        .attributes("disabled"),
-    ).toBeDefined();
+        .some((button) => button.text() === "全部标为已读"),
+    ).toBe(false);
     expect(wrapper.find(".feedback-empty .empty-state__icon").exists()).toBe(
       true,
     );
@@ -171,10 +168,7 @@ describe("我的反馈页", () => {
     const wrapper = mount(FeedbackView);
     await flushPromises();
     expect(wrapper.text()).toContain("还没有提交过题目反馈");
-    await wrapper
-      .findAll("button")
-      .find((button) => button.text() === "刷新")!
-      .trigger("click");
+    await wrapper.find('button[aria-label="刷新"]').trigger("click");
     await flushPromises();
     expect(feedbackApi.listMyFeedbacks).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain("答案错误");

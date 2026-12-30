@@ -147,7 +147,10 @@ test("student manages menu, profile, preferences, export, password and deletion"
 
     // 个人资料：保存后立即同步到顶栏与侧栏。
     await page.locator("#settings-nickname").fill(nickname);
-    await page.locator("#settings-gender").selectOption("female");
+    await page
+      .locator("#settings-profile")
+      .getByRole("button", { name: "女", exact: true })
+      .click();
     await page.locator("#settings-age").fill("20");
     await page.locator("#settings-student-no").fill("2023013419");
     await page.getByRole("button", { name: "保存资料" }).click();
@@ -158,14 +161,19 @@ test("student manages menu, profile, preferences, export, password and deletion"
     );
 
     // 绑定联系邮箱。
+    await page.getByRole("tab", { name: "账号与安全" }).click();
     await page.locator("#settings-email").fill(email);
     await page.getByRole("button", { name: "保存邮箱" }).click();
     await expect(page.locator("#settings-security [role='status']")).toHaveText("邮箱已保存");
 
     // 学习偏好生效到智能出题默认值。
+    await page.getByRole("tab", { name: "学习偏好" }).click();
     await page.locator("#settings-daily-goal").fill("25");
     await page.locator("#settings-default-count").fill("8");
-    await page.locator("#settings-default-difficulty").selectOption("basic");
+    await page
+      .locator("#settings-preferences")
+      .getByRole("button", { name: "基础", exact: true })
+      .click();
     await page.locator("#settings-type-counts-enabled").check();
     await expect(page.locator("#settings-type-count-single_choice")).toHaveValue("8");
     await page.locator("#settings-type-count-short_answer").fill("2");
@@ -186,7 +194,9 @@ test("student manages menu, profile, preferences, export, password and deletion"
 
     // 通知提醒与首页每日目标、提醒条。
     await page.goto("/settings");
+    await page.getByRole("tab", { name: "学习偏好" }).click();
     await expect(page.locator("#settings-reference-mastery")).not.toBeChecked();
+    await page.getByRole("tab", { name: "通知提醒" }).click();
     await expect(page.locator("#settings-review-due-notice")).toBeChecked();
     await page.locator("#settings-review-due-notice").uncheck();
     await page.locator("#settings-reminder-enabled").check();
@@ -196,6 +206,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
       "通知设置已保存",
     );
     await page.reload();
+    await page.getByRole("tab", { name: "学习偏好" }).click();
     await expect(page.locator("#settings-review-due-notice")).not.toBeChecked();
     await expect(page.locator("#settings-type-counts-enabled")).toBeChecked();
     await expect(page.locator("#settings-type-count-short_answer")).toHaveValue("2");
@@ -213,6 +224,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
 
     // 导出 JSON 附件并核对关键内容与脱敏。
     await page.goto("/settings");
+    await page.getByRole("tab", { name: "数据与隐私" }).click();
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "导出我的数据（JSON）" }).click();
     const download = await downloadPromise;
@@ -250,6 +262,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
     );
 
     // 修改密码后以新密码重新登录。
+    await page.getByRole("tab", { name: "账号与安全" }).click();
     await page.locator("#settings-current-password").fill(student.password);
     await page.locator("#settings-new-password").fill(newPassword);
     await page.locator("#settings-confirm-password").fill(newPassword);
@@ -262,6 +275,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
 
     // 申请注销后立即退出，冷静期内重新登录可撤销。
     await page.goto("/settings");
+    await page.getByRole("tab", { name: "数据与隐私" }).click();
     await page.locator("#settings-deletion-password").fill(newPassword);
     await page.getByRole("button", { name: "申请注销账号" }).click();
     await expect(page.locator(".settings-confirm-box")).toContainText("30 天内重新登录可撤销");

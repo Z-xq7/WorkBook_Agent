@@ -77,7 +77,7 @@ test("student selects five objective types and answers the mixed exercise", asyn
   await loginStudent(page);
   await page.goto("/generate");
   await expect(
-    page.getByRole("heading", { name: "生成个性化练习" }),
+    page.getByRole("heading", { name: "智能出题" }),
   ).toBeVisible();
   await page.getByLabel("课程").selectOption(subjectId);
   await page

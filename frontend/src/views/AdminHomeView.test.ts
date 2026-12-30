@@ -182,7 +182,8 @@ describe("管理首页", () => {
     expect(wrapper.find('a[data-to="/admin/preset-papers"]').exists()).toBe(
       true,
     );
-    expect(wrapper.text()).toContain("题库治理");
+    expect(wrapper.text()).toContain("题目审核与治理");
+    expect(wrapper.text()).not.toContain("题库治理：处理待公共化题目");
     expect(wrapper.text()).not.toMatch(/余额|免费|付费/);
     wrapper.unmount();
   });

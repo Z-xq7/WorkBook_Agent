@@ -100,7 +100,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
   await login(page, student);
   await page.goto("/generate");
   await expect(
-    page.getByRole("heading", { name: "生成个性化练习" }),
+    page.getByRole("heading", { name: "智能出题" }),
   ).toBeVisible();
   await page.getByLabel("课程").selectOption(subjectId);
   await page
@@ -110,13 +110,11 @@ test("student answers reference questions and sees AI grading and wrong book", a
     .check();
 
   await page.locator('input[name="count-single_choice"]').fill("3");
+  await page.getByRole("button", { name: /更多题型/ }).click();
   await page.locator('input[name="count-short_answer"]').fill("1");
   await page.locator('input[name="count-coding"]').fill("1");
   await expect(page.getByTestId("generation-count-summary")).toContainText(
     "合计 5 题",
-  );
-  await expect(page.locator(".generation-form")).toContainText(
-    "简答题与代码编写题由 AI 给出参考评分",
   );
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -146,7 +144,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
   for (const label of ["单选题", "简答题", "代码编写题"]) {
     await expect(readyList).toContainText(label);
   }
-  await expect(readyList).toContainText("参考评分题：提交后由 AI 给出参考评分");
+  await expect(readyList.locator(".tag.amber").first()).toContainText("AI 参考评分");
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 1280, height: 720 });
 
