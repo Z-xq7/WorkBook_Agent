@@ -151,6 +151,8 @@ test("student uses progressive hints before submit and full explanation with fol
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
   const firstResult = page.locator(".result-item").first();
   await expect(firstResult).toBeVisible();
+  // 结果页逐题列表默认收起，先展开第一题再操作题内讲解。
+  await firstResult.locator(".result-item__toggle").click();
 
   const resultToggle = firstResult.locator(".question-tutor__toggle");
   const resultPanel = firstResult.locator(".question-tutor__panel");

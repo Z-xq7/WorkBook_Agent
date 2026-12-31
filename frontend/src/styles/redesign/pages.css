@@ -1818,3 +1818,364 @@
 .admin-home .admin-stats { gap: 16px; }
 .admin-home .admin-todo-card,
 .admin-home .admin-stat-card { min-width: 0; }
+
+/* ===== 2026-12-31 第六轮审查：页面结构与阅读节奏 ===== */
+
+/* L1-L3 练习记录：去掉表头与常驻导出卡，按行呈现正确率 + 迷你进度条，导出格式按需展开。 */
+.history-workspace .history-item {
+  position: relative;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+}
+.history-item__result { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.history-item__result--plain { margin: 2px 0 0; color: #59657a; font-size: 12.5px; }
+.history-rate { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.history-rate strong { color: #172033; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.history-rate__bar {
+  display: inline-block;
+  width: 60px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e6e2d9;
+}
+.history-rate__bar i { display: block; height: 100%; border-radius: inherit; background: #2457d6; }
+.history-rate small { color: #788294; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.history-item__time { color: #8a91a0; font-size: 11px; }
+.history-item--exporting { border-color: #b9c6e2; }
+.history-export-panel {
+  display: grid;
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid #dedbd2;
+  border-radius: 10px;
+  gap: 10px;
+  background: #f9f7f2;
+}
+.history-export-panel .export-format-fieldset { align-items: center; gap: 6px 16px; }
+.history-export-panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.history-export-panel__actions .primary-action,
+.history-export-panel__actions .secondary-action { min-height: 34px; padding: 0 14px; font-size: 12.5px; }
+
+/* 首页：卡片按内容自然结束高度，避免右侧被拉长出空白。 */
+.student-home .home-board { align-items: start; }
+.student-home .home-board__main,
+.student-home .home-board__side { align-items: start; }
+
+/* 智能出题：右侧蓝图不再被拉高到与左栏等高，标题下方分隔线回到 1px 暖灰。 */
+.generation-workspace .practice-blueprint {
+  min-height: 0;
+  align-self: flex-start;
+  height: auto;
+}
+.generation-workspace .practice-blueprint__sheet { border-top: 1px solid #dedbd2; }
+.generation-workspace .practice-blueprint__submit { margin-top: 14px; }
+.generation-mix-scale { display: flex; justify-content: space-between; }
+
+/* 自动组卷：未预览时右栏只显示居中的说明块，预览后再展开完整卷面。 */
+.workbook-workspace .workbook-preview-placeholder {
+  display: grid;
+  min-height: 196px;
+  padding: 28px 24px;
+  border: 1px dashed #d6d2c8;
+  border-radius: 14px;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  background: #f9f7f2;
+}
+.workbook-preview-placeholder__icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  place-items: center;
+  color: #2457d6;
+  background: #e7eefc;
+}
+.workbook-preview-placeholder strong { color: #172033; font-size: 14px; font-weight: 640; }
+.workbook-preview-placeholder p { margin: 0; color: #687386; font-size: 12px; }
+.workbook-preview-placeholder__plan { color: #344158; font-size: 12.5px; font-weight: 600; }
+
+/* 学情报告：趋势卡独占整行，难度校准并入趋势卡底部，学习入口压到趋势卡下方；筛选栏去卡片单行排列。 */
+.learning-board .learning-board__grid { grid-template-columns: minmax(0, 1fr); }
+.learning-board .learning-side { display: none; }
+.learning-trend .learning-calibration {
+  margin-top: 12px;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid #e6e2d9;
+  border-radius: 0;
+  background: transparent;
+}
+.learning-trend .learning-calibration > summary {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.learning-trend .learning-calibration > summary::-webkit-details-marker { display: none; }
+.learning-trend .learning-calibration > summary span { color: #344158; font-size: 13px; font-weight: 620; }
+.learning-trend .learning-calibration > summary span::before {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 7px;
+  border-right: 1.5px solid #687386;
+  border-bottom: 1.5px solid #687386;
+  content: "";
+  transform: rotate(-45deg) translateY(-1px);
+}
+.learning-trend .learning-calibration[open] > summary span::before { transform: rotate(45deg) translateY(-1px); }
+.learning-trend .learning-calibration__body { padding: 6px 0 0; border-top: 0; }
+.learning-trend .learning-calibration-empty {
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid #e6e2d9;
+  border-radius: 0;
+  background: transparent;
+}
+.learning-board .learning-links { padding: 12px; }
+.learning-board .learning-links .learning-link span { color: #687386; font-size: 11.5px; }
+.learning-trend__chart { max-height: 196px; }
+.learning-trend__svg { max-height: 196px; }
+.learning-board .mastery-overview-card { grid-template-columns: auto minmax(150px, 0.72fr) minmax(0, 1fr); }
+.learning-board .mastery-summary { justify-content: flex-end; }
+.learning-board .mastery-summary__item { display: grid; min-width: 0; gap: 2px; }
+.learning-board .mastery-summary__item dt { color: #687386; font-size: 11.5px; font-weight: 560; }
+.learning-board .mastery-summary__item dd { margin: 0; color: #172033; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mastery-workspace .mastery-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 14px 0 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.mastery-workspace .mastery-search { flex: 1 1 280px; max-width: 360px; }
+.mastery-total-count { color: #788294; font-size: 12px; }
+.mastery-expand-all { min-height: 32px; margin-left: auto; padding: 0 10px; font-size: 12px; }
+@media (max-width: 900px) {
+  .learning-board .mastery-overview-card { grid-template-columns: auto minmax(0, 1fr); }
+  .learning-board .mastery-summary { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* 结果页：紧凑逐题列表、按考点聚合的掌握度与错因折叠。 */
+.result-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.result-section-head h2 { margin: 0; font-size: 14.5px; font-weight: 680; }
+.result-items__tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; justify-content: flex-end; }
+.result-only-wrong { display: inline-flex; align-items: center; gap: 6px; color: #39465c; font-size: 12px; cursor: pointer; }
+.result-toggle-all { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.result-workspace .result-item { padding: 12px 16px; }
+.result-workspace .result-item__head { flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.result-item__snippet {
+  min-width: 80px;
+  flex: 1 1 180px;
+  overflow: hidden;
+  color: #344158;
+  font-size: 13px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.result-item__toggle { flex: 0 0 auto; min-height: 30px; padding: 0 10px; font-size: 12px; }
+.result-workspace .result-item__body { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ebe7de; }
+.result-items__empty { margin: 12px 0 0; }
+.mastery-changes__detail { margin-top: 8px; }
+.mastery-changes__detail > summary { color: #687386; font-size: 11.5px; cursor: pointer; }
+.mastery-changes__detail ul { display: grid; margin: 8px 0 0; padding: 0; list-style: none; gap: 6px; }
+.mastery-changes__detail li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #4c586b; font-size: 12px; }
+.mastery-changes__detail em { font-style: normal; font-weight: 640; color: #16745b; }
+.mastery-changes__detail em.is-negative { color: #b84556; }
+.result-cause-card__summary { margin: -4px 0 10px; color: #687386; font-size: 11.5px; }
+.result-cause-card__label span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.result-cause-more { margin-top: 10px; padding-top: 8px; border-top: 1px solid #ebe7de; }
+.result-cause-more > summary { color: #2457d6; font-size: 12px; cursor: pointer; }
+.result-cause-rest { display: grid; margin: 8px 0 0; padding: 0; list-style: none; gap: 6px; }
+.result-cause-rest li { display: flex; justify-content: space-between; gap: 10px; color: #59657a; font-size: 11.5px; line-height: 1.5; }
+.result-cause-rest strong { flex: 0 0 auto; color: #344158; font-weight: 620; }
+
+/* 错题页：页签 + 计数 + 筛选合并为一行工具栏；操作行沉到底部，两个折叠区相邻。 */
+.wrong-review-workspace .wrong-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 4px 0 12px;
+}
+.wrong-review-workspace .wrong-toolbar .wrong-review-tabs { margin: 0; }
+.wrong-review-workspace .wrong-toolbar .wrong-result-count { margin: 0; }
+.wrong-review-workspace .wrong-toolbar .wrong-filter-toggle { margin-left: auto; min-height: 34px; padding: 0 12px; font-size: 12px; }
+.wrong-review-workspace .wrong-result-count { font-size: 12px; color: #687386; }
+.wrong-review-workspace .wrong-result-count strong { color: #172033; font-weight: 680; }
+.wrong-review-workspace .wrong-card { padding: 16px 18px; }
+.wrong-review-workspace .wrong-card__stem.question-stem { margin: 8px 0 2px; }
+.wrong-review-workspace .wrong-card__stem .question-stem__text {
+  color: #26334b;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.7;
+}
+.wrong-review-workspace .wrong-card__meta { margin: 0; color: #788294; font-size: 11.5px; }
+.wrong-review-workspace .wrong-card__reason,
+.wrong-review-workspace .wrong-card__study { margin-top: 8px; }
+.wrong-review-workspace .wrong-card__actions {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #ebe7de;
+}
+.wrong-review-workspace .wrong-card__actions > .quiet-button--danger { margin-left: auto; }
+@media (max-width: 560px) {
+  .wrong-review-workspace .wrong-card__actions > .quiet-button--danger { margin-left: 0; }
+}
+
+/* 审核页：筛选条桌面端单行排列，考点选择带搜索与章节分组，行尾提供查看指示。 */
+.review-workspace .review-filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+.review-workspace .review-filters .knowledge-field { min-width: 120px; gap: 4px; }
+.review-workspace .review-filters .knowledge-field > span { font-size: 11.5px; color: #687386; }
+.review-workspace .review-filters select,
+.review-workspace .review-filters input { height: 36px; min-height: 36px; font-size: 12.5px; }
+.review-workspace .review-point-picker { display: flex; min-width: 0; gap: 6px; }
+.review-workspace .review-point-picker input { width: 112px; }
+.review-workspace .review-point-picker select { min-width: 150px; }
+.review-workspace .review-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.review-workspace .review-filter-actions .primary-action,
+.review-workspace .review-filter-actions .secondary-action { min-height: 36px; padding: 0 13px; font-size: 12.5px; }
+.review-workspace .review-filters-card { padding: 14px 16px; }
+.review-workspace .review-table tbody td[data-label="状态"] {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  .review-workspace .review-filter-actions { margin-left: 0; }
+  .review-workspace .review-point-picker { flex-wrap: wrap; }
+}
+
+/* 题库统计：反馈趋势全为零时用摘要替代空坐标图，反馈列收窄。 */
+.stats-workspace .stats-trend__charts--compact-feedback { grid-template-columns: minmax(0, 1fr) minmax(180px, 0.42fr); }
+.stats-workspace .stats-trend-chart--empty { align-content: start; }
+.stats-workspace .stats-trend-empty {
+  display: grid;
+  min-height: 84px;
+  margin: 6px 0 0;
+  padding: 12px 14px;
+  border: 1px dashed #d8d4c9;
+  border-radius: 10px;
+  align-items: center;
+  color: #687386;
+  background: #f9f7f2;
+  font-size: 12px;
+  line-height: 1.6;
+}
+@media (max-width: 900px) {
+  .stats-workspace .stats-trend__charts--compact-feedback { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+/* 推荐主攻卡不再被右侧两张备选卡拉出留白；策略网格显式三列。 */
+.recommendation-workspace .recommendation-card--feature { min-height: 0; grid-row: 1; }
+.workbook-workspace .workbook-strategy-list { display: grid; }
+
+/* 管理首页装饰图标收敛为钴蓝、青绿与中性色，不再使用粉紫多彩。 */
+.admin-home .admin-module-card--blue .admin-module-card__icon,
+.admin-home .admin-module-card--violet .admin-module-card__icon,
+.admin-home .admin-module-card--pink .admin-module-card__icon {
+  color: #2457d6;
+  background: #e7eefc;
+}
+.admin-home .admin-module-card--green .admin-module-card__icon { color: #16745b; background: #e9f4ef; }
+.admin-home .admin-stat-card--amber .admin-stat-card__icon { color: #16745b; background: #e9f4ef; }
+.admin-home .admin-stat-card--green .admin-stat-card__icon { color: #455168; background: #efede7; }
+
+
+/* 结果页新增的 body 包裹层需要显式允许收缩，避免窄屏被 pre / 长代码撑出横向滚动。 */
+.result-workspace .result-item,
+.result-workspace .result-columns__main,
+.result-workspace .result-item__body { min-width: 0; }
+.result-workspace .result-item { grid-template-columns: minmax(0, 1fr); }
+.result-workspace .result-item__body { max-width: 100%; overflow-wrap: anywhere; }
+.result-workspace .result-item__body pre,
+.result-workspace .result-item__body .result-code-block {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+  word-break: normal;
+}
+.result-workspace .result-item__body .result-answer,
+.result-workspace .result-item__body .reference-grade-detail,
+.result-workspace .result-item__body .ready-question__option { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .result-workspace .result-item__snippet { flex-basis: 100%; order: 5; }
+  .result-workspace .result-item__toggle { margin-left: auto; }
+}
+
+/* 推荐备选卡：标题在上、掌握度进度条在下（百分比在条的右端），不再继承基础层的两列网格定位。 */
+.recommendation-compact__body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.recommendation-compact__body .recommendation-card__title {
+  grid-column: 1;
+  grid-row: auto;
+}
+.recommendation-compact__body .recommendation-compact__mastery {
+  grid-column: 1;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.recommendation-compact__body .recommendation-compact__mastery strong { text-align: right; }
+
+/* 预置练习册主按钮沿用全站钴蓝实色，去掉旧紫色渐变。 */
+.preset-shelf .preset-card__actions .primary-action {
+  background: #2457d6;
+  border: 1px solid #1946b8;
+  box-shadow: none;
+  color: #fff;
+}
+.preset-shelf .preset-card__actions .primary-action:hover { background: #1946b8; }
+
+/* 错题卡两个折叠区相邻且统一为中性纸感。 */
+.wrong-review-workspace .wrong-card__study,
+.wrong-review-workspace .wrong-card__study > summary {
+  border-color: #e1ded6;
+  color: #344158;
+  background: #f9f7f2;
+}
+
+/* 组卷策略三列卡片压缩内边距与图标尺寸，名称保持单行。 */
+.workbook-workspace .workbook-strategy-option {
+  padding: 8px 8px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 6px;
+}
+.workbook-workspace .workbook-strategy-option strong { font-size: 12.5px; white-space: nowrap; }
+.workbook-workspace .workbook-strategy-icon { width: 18px; height: 18px; }

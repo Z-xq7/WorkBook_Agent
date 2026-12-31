@@ -221,7 +221,7 @@ test("student home shows task card, three sidebar groups, model settings entry a
   );
   const cta = page.locator(".home-task-card__cta");
   await expect(cta).toBeEnabled();
-  await expect(cta).toHaveText("开始今日练习");
+  await expect(cta).toHaveText("生成薄弱点练习");
   await expect(page.locator(".home-task-stat--review")).toContainText("0");
   // 刚提交的 5 道作答（全部答错）计入今日已练与连续打卡。
   await expect(page.locator(".home-task-stat--goal")).toContainText("5 / 15 题");

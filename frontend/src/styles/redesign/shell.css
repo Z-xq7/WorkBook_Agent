@@ -29,7 +29,9 @@
 .app-stage > .app-main { padding-top: 26px; }
 .app-main {
   width: 100%;
-  max-width: 1480px;
+  max-width: 1360px;
+  margin-right: auto;
+  margin-left: auto;
   padding: 26px 32px 48px;
 }
 .app-sidebar .wordmark {
@@ -166,10 +168,10 @@
 .assistant-view .assistant-head h1,
 .mastery-workspace .mastery-head h1 {
   color: var(--c-ink);
-  font-size: clamp(27px, 2.2vw, 34px);
-  font-weight: 720;
-  letter-spacing: -0.035em;
-  line-height: 1.2;
+  font-size: clamp(24px, 1.6vw, 28px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 .workspace-lead,
 .workspace-view > .workspace-lead,
@@ -179,7 +181,7 @@
   font-size: 13.5px;
   line-height: 1.65;
 }
-.workspace-title-row { margin-bottom: 22px; }
+.workspace-title-row { margin-bottom: 18px; }
 
 /* 按钮只保留一个实色主操作，其余使用白底或文字。 */
 .primary-action,

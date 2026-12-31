@@ -241,11 +241,7 @@ onMounted(() => {
               {{ scope === "generation" ? "题目生成模型" : "学习助手模型" }}
             </h2>
             <p class="model-settings-card__current">
-              <span class="model-settings-card__current-label">当前模型</span>
-              <span
-                class="tag"
-                :class="scopes[scope].effective === 'custom' ? 'indigo' : ''"
-              >{{ summary(scopes[scope]) }}</span>
+              当前模型：{{ summary(scopes[scope]) }}
             </p>
           </header>
 
@@ -334,13 +330,16 @@ onMounted(() => {
               </div>
             </template>
 
-            <div class="model-settings-form__actions">
+            <div
+              v-if="forms[scope].enabled || scopes[scope].effective === 'custom'"
+              class="model-settings-form__actions"
+            >
               <button
                 class="primary-action"
                 type="submit"
                 :disabled="ui[scope].saving || ui[scope].testing || ui[scope].clearing"
               >
-                {{ ui[scope].saving ? "正在保存…" : forms[scope].enabled ? "保存配置" : "使用平台默认" }}
+                {{ ui[scope].saving ? "正在保存…" : forms[scope].enabled ? "保存配置" : "恢复平台默认" }}
               </button>
               <button
                 v-if="forms[scope].enabled"
@@ -352,18 +351,18 @@ onMounted(() => {
                 {{ ui[scope].testing ? "正在测试…" : "测试连接" }}
               </button>
               <button
-                v-if="forms[scope].enabled && !ui[scope].clearConfirm"
+                v-if="scopes[scope].effective === 'custom' && !ui[scope].clearConfirm"
                 class="text-button model-clear-trigger"
                 type="button"
                 :disabled="ui[scope].saving || ui[scope].testing || ui[scope].clearing"
                 @click="ui[scope].clearConfirm = true"
               >
-                清除配置
+                恢复平台默认
               </button>
             </div>
 
             <div
-              v-if="forms[scope].enabled && ui[scope].clearConfirm"
+              v-if="ui[scope].clearConfirm"
               class="model-clear-confirm"
               role="group"
               aria-label="确认清除模型配置"

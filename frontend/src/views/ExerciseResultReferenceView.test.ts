@@ -176,8 +176,9 @@ describe("练习结果页 AI 参考评分", () => {
       "还有 1 道主观题正在生成 AI 参考评分",
     );
     expect(wrapper.text()).toContain("AI 参考评分中");
-    expect(wrapper.find(".result-summary__accuracy").text()).toBe("50%");
-    expect(wrapper.find(".result-ring strong").text()).toBe("1 / 2");
+    // 圆环只保留百分比，答对题数作为环下方说明文字。
+    expect(wrapper.find(".result-ring strong").text()).toBe("50%");
+    expect(wrapper.find(".result-summary__title").text()).toContain("答对 1 / 2 题");
 
     await vi.advanceTimersByTimeAsync(1500);
     await flushPromises();
@@ -189,8 +190,8 @@ describe("练习结果页 AI 参考评分", () => {
     expect(wrapper.text()).toContain("参考待加强（<3 分）");
     expect(wrapper.text()).toContain("要点覆盖完整。");
     expect(wrapper.findAll(".result-code-block").length).toBeGreaterThanOrEqual(2);
-    expect(wrapper.find(".result-summary__accuracy").text()).toBe("67%");
-    expect(wrapper.find(".result-ring strong").text()).toBe("2 / 3");
+    expect(wrapper.find(".result-ring strong").text()).toBe("67%");
+    expect(wrapper.find(".result-summary__title").text()).toContain("答对 2 / 3 题");
     expect(wrapper.find(".result-item--wrong").exists()).toBe(true);
     wrapper.unmount();
   });
@@ -296,7 +297,7 @@ describe("练习结果页 AI 参考评分", () => {
     expect(wrapper.text()).toContain("未作答，未生成 AI 参考评分。");
     expect(wrapper.find(".result-item--wrong").exists()).toBe(true);
     expect(wrapper.find(".reference-progress-card").exists()).toBe(false);
-    expect(wrapper.find(".result-summary__accuracy").text()).toBe("0%");
+    expect(wrapper.find(".result-ring strong").text()).toBe("0%");
     wrapper.unmount();
   });
 

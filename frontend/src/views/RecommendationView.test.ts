@@ -183,11 +183,13 @@ describe("薄弱点推荐页", () => {
     expect(text).toContain("31%");
     expect(text).toContain("近 14 天正确率 40%");
     expect(text).not.toContain("0.60");
-    expect(first.find(".primary-action").text()).toBe("强化补前驱");
+    expect(first.find(".recommendation-card__head").text()).toContain("优先推荐");
+    expect(first.find(".primary-action").text()).toBe("生成专项练习");
     expect(first.find(".recommendation-alternative").text()).toBe("也可攻当前");
     expect(text).not.toContain("不适用");
     expect(cards[1]!.text()).toContain("42%");
-    expect(cards[1]!.text()).toContain("前置考点掌握还不够稳");
+    expect(cards[1]!.text()).toContain("先补齐前置考点「循环基础」");
+    expect(cards[1]!.find(".recommendation-card__head").text()).not.toContain("攻当前");
 
     const featureRing = cards[0]!.find(".recommendation-mastery-ring");
     expect(featureRing.classes()).toContain("mastery-tone--low");
@@ -288,7 +290,7 @@ describe("薄弱点推荐页", () => {
     expect(wrapper.findAll(".recommendation-card")).toHaveLength(3);
     expect(wrapper.find(".recommendation-card").text()).toContain("for 循环");
     expect(button.attributes("disabled")).toBeUndefined();
-    expect(button.text()).toBe("强化补前驱");
+    expect(button.text()).toBe("生成专项练习");
     expect(pushMock).not.toHaveBeenCalled();
 
     await button.trigger("click");

@@ -218,8 +218,17 @@ const trendHasData = computed(() =>
 const trendDataPoints = computed(() =>
   trendPoints.value.filter((point) => point.answered > 0),
 );
-/** 有效作答日期不足 2 天时不画空旷的大折线图，先显示紧凑摘要。 */
-const trendIsSparse = computed(() => trendDataPoints.value.length === 1);
+/**
+ * 数据过少时用紧凑摘要替代大折线图：有效作答 ≤2 天，
+ * 或 30 天窗口里只有 ≤3 个有效日期（时间跨度不足，图上大面积空白）。
+ */
+const trendIsSparse = computed(() => {
+  const points = trendDataPoints.value;
+  if (points.length === 0) return false;
+  if (points.length <= 2) return true;
+  const windowDays = report.value?.scope.days ?? reportDays.value;
+  return windowDays >= 30 && points.length <= 3;
+});
 const trendSummary = computed(() => {
   const current = report.value;
   if (!current || !trendHasData.value) {
@@ -332,6 +341,27 @@ function selectReportDays(days: LearningReportDays): void {
 
 function onSubjectChange(): void {
   void loadReport();
+}
+
+const assessedChapterKeys = computed(() =>
+  visibleChapters.value
+    .filter((entry) => entry.card.assessed > 0)
+    .map((entry) => entry.card.key),
+);
+const allChaptersExpanded = computed(
+  () =>
+    assessedChapterKeys.value.length > 0 &&
+    assessedChapterKeys.value.every((key) => expandedChapterKeys.value.has(key)),
+);
+
+function toggleAllChapters(): void {
+  const next = new Set(expandedChapterKeys.value);
+  if (allChaptersExpanded.value) {
+    for (const key of assessedChapterKeys.value) next.delete(key);
+  } else {
+    for (const key of assessedChapterKeys.value) next.add(key);
+  }
+  expandedChapterKeys.value = next;
 }
 
 function toggleChapterDetails(key: string): void {
@@ -490,7 +520,7 @@ onBeforeUnmount(() => {
               </div>
             </header>
             <div v-if="trendIsSparse" class="learning-trend__sparse">
-              <p class="learning-trend__sparse-title">有效作答 1 天</p>
+              <p class="learning-trend__sparse-title">有效作答 {{ trendDataPoints.length }} 天</p>
               <ul>
                 <li v-for="point in trendDataPoints" :key="point.date">
                   <span>{{ point.date.slice(5) }}</span>
@@ -561,58 +591,57 @@ onBeforeUnmount(() => {
             <p v-else class="helper-copy learning-empty">
               近 {{ report.scope.days }} 天还没有作答记录
             </p>
-          </article>
 
-          <div class="learning-side">
             <details
               v-if="calibrationReliable"
-              class="kb-card learning-calibration"
+              class="learning-calibration"
             >
-              <summary>
-                <span>难度校准</span>
-                <small>高级数据</small>
-              </summary>
-              <div class="learning-calibration__body">
-                <p v-if="calibrationHasSample" class="helper-copy">
-                  平均绝对偏差 {{ deviationText(report.difficulty_calibration.mean_abs_deviation) }} ·
-                  样本 {{ report.difficulty_calibration.sample_count }} 题
-                </p>
-                <ul class="learning-calibration__tiers">
-                  <li v-for="tier in report.difficulty_calibration.tiers" :key="tier.difficulty">
-                    <div class="learning-calibration__tier-head">
-                      <strong>{{ tier.label }}</strong>
-                      <small>作答 {{ tier.answered }} 题</small>
-                    </div>
-                    <div class="learning-calibration__tier-values">
-                      <span>目标 {{ percent(tier.target_rate) }}</span>
-                      <span>实测 {{ tier.actual_rate === null ? "暂无" : percent(tier.actual_rate) }}</span>
-                      <span>偏差 {{ deviationText(tier.deviation) }}</span>
-                    </div>
-                  </li>
-                </ul>
-              </div>
+            <summary>
+              <span>难度校准</span>
+              <small>高级数据</small>
+            </summary>
+            <div class="learning-calibration__body">
+              <p v-if="calibrationHasSample" class="helper-copy">
+                平均绝对偏差 {{ deviationText(report.difficulty_calibration.mean_abs_deviation) }} ·
+                样本 {{ report.difficulty_calibration.sample_count }} 题
+              </p>
+              <ul class="learning-calibration__tiers">
+                <li v-for="tier in report.difficulty_calibration.tiers" :key="tier.difficulty">
+                  <div class="learning-calibration__tier-head">
+                    <strong>{{ tier.label }}</strong>
+                    <small>作答 {{ tier.answered }} 题</small>
+                  </div>
+                  <div class="learning-calibration__tier-values">
+                    <span>目标 {{ percent(tier.target_rate) }}</span>
+                    <span>实测 {{ tier.actual_rate === null ? "暂无" : percent(tier.actual_rate) }}</span>
+                    <span>偏差 {{ deviationText(tier.deviation) }}</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
             </details>
-            <p v-else class="kb-card learning-calibration-empty">
+            <p v-else class="learning-calibration-empty">
               难度校准：数据不足
             </p>
+          </article>
 
-            <nav class="kb-card learning-links" aria-label="学习入口">
-              <RouterLink class="learning-link" to="/wrong">
-                <strong>错题本</strong>
-                <span>
-                  {{
-                    report.wrong_digestion.active > 0
-                      ? `待复习 ${report.wrong_digestion.active} 题`
-                      : "暂无待复习错题"
-                  }}
-                </span>
-              </RouterLink>
-              <RouterLink class="learning-link" to="/recommendations">
-                <strong>薄弱点推荐</strong>
-              </RouterLink>
-            </nav>
-          </div>
-        </div>
+        <nav class="kb-card learning-links" aria-label="学习入口">
+          <RouterLink class="learning-link" to="/wrong">
+            <strong>错题本</strong>
+            <span>
+              {{
+                report.wrong_digestion.active > 0
+                  ? `待复习 ${report.wrong_digestion.active} 题`
+                  : "暂无待复习错题"
+              }}
+            </span>
+          </RouterLink>
+          <RouterLink class="learning-link" to="/recommendations">
+            <strong>薄弱点推荐</strong>
+            <span>按掌握度给出下一组专项练习</span>
+          </RouterLink>
+        </nav>
+      </div>
       </div>
     </section>
 
@@ -638,8 +667,11 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div class="mastery-overview-copy">
-          <strong>已评估 {{ masterySummary.total }} 个考点</strong>
-          <p>已作答 {{ masterySummary.answered }} 个 · 待加强 {{ masterySummary.weak }} 个</p>
+          <strong>共 {{ masterySummary.total }} 个考点</strong>
+          <p>
+            已作答 {{ masterySummary.answered }} 个 · 待加强 {{ masterySummary.weak }} 个 ·
+            未学习 {{ masterySummary.unlearned }} 个
+          </p>
         </div>
         <dl class="mastery-summary">
           <div class="mastery-summary__item mastery-summary__item--weak"><dt>薄弱考点</dt><dd>{{ masterySummary.weak }}</dd></div>
@@ -666,7 +698,16 @@ onBeforeUnmount(() => {
         />
       </label>
       <label class="mastery-check"><input v-model="onlyCandidates" type="checkbox" />仅看推荐候选</label>
+      <span class="mastery-total-count">共 {{ visibleChapters.length }} 个章节</span>
       <span v-if="normalizedPointQuery" class="mastery-match-count">匹配 {{ visiblePointCount }} 个考点</span>
+      <button
+        v-if="assessedChapterKeys.length > 0"
+        class="quiet-button mastery-expand-all"
+        type="button"
+        @click="toggleAllChapters"
+      >
+        {{ allChaptersExpanded ? "收起全部" : "展开全部" }}
+      </button>
     </div>
     <p
       v-if="normalizedPointQuery && visibleChapters.length === 0"

@@ -200,6 +200,8 @@ test("student answers reference questions and sees AI grading and wrong book", a
 
   await page.getByRole("button", { name: "提交整卷" }).click();
   await expect(page).toHaveURL(/\/exercises\/[^/]+\/result/);
+  // 结果页逐题列表默认收起，展开全部后再核对完整题干、代码与参考评分明细。
+  await page.locator(".result-toggle-all").click();
 
   await expect(page.getByText("AI 参考评分 4 / 5").first()).toBeVisible({
     timeout: 25_000,

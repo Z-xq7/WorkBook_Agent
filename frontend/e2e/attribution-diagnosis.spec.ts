@@ -259,6 +259,7 @@ test("浏览器展示双阈值诊断、证据和历史错题立即诊断", async
   await expect(reloadedCard).toContainText("疑似前驱薄弱");
 
   await page.goto(`/exercises/${scenario.cases[0]!.exerciseId}/result`);
+  await page.locator(".result-item .result-item__toggle").first().click();
   const resultPanel = page.locator(".attribution-panel").first();
   await expect(resultPanel).toContainText("错因诊断");
   await expect(resultPanel).toContainText("干预阈值 60%");

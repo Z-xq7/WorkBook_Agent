@@ -486,3 +486,103 @@ describe("练习结果参考评分口径", () => {
     wrapper.unmount();
   });
 });
+
+describe("结果页紧凑列表与掌握度聚合", () => {
+  it("同一考点多次变化聚合为一行，逐题默认收起并支持只看错题与全部展开", async () => {
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 1,
+      total: 2,
+      started_at: "2026-12-15T08:00:00Z",
+      submitted_at: "2026-12-15T08:01:00Z",
+      mastery_changes: [
+        {
+          knowledge_point_id: "point-1",
+          knowledge_point_code: "loops.for",
+          knowledge_point_name: "for 循环",
+          bloom_level: "understand",
+          before_value: 0.4,
+          after_value: 0.66,
+          window_rate: 0.7,
+        },
+        {
+          knowledge_point_id: "point-1",
+          knowledge_point_code: "loops.for",
+          knowledge_point_name: "for 循环",
+          bloom_level: "apply",
+          before_value: 0.3,
+          after_value: 0.42,
+          window_rate: 0.6,
+        },
+      ],
+      items: [
+        {
+          item_id: "item-1",
+          question_id: "question-1",
+          seq: 1,
+          type: "single_choice",
+          stem: "以下代码输出什么？",
+          options: [],
+          submitted_answer: { keys: ["A"] },
+          correct_answer: { keys: ["B"] },
+          is_correct: false,
+          score: 0,
+          duration_ms: 12000,
+          analysis: "解析一",
+          error_cause_hint: "概念不清",
+        },
+        {
+          item_id: "item-2",
+          question_id: "question-2",
+          seq: 2,
+          type: "single_choice",
+          stem: "第二个问题？",
+          options: [],
+          submitted_answer: { keys: ["A"] },
+          correct_answer: { keys: ["A"] },
+          is_correct: true,
+          score: 1,
+          duration_ms: 8000,
+          analysis: "解析二",
+          error_cause_hint: null,
+        },
+      ],
+    } as never);
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+
+    // 同一考点两条层次变化聚合为一行，层次明细收进 details。
+    const rows = wrapper.findAll(".mastery-changes__list > li");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.text()).toContain("for 循环");
+    expect(rows[0]!.text()).toContain("理解");
+    expect(rows[0]!.text()).toContain("应用");
+    expect(wrapper.find(".mastery-changes__delta").text()).toBe("+19%");
+
+    // 逐题默认收起，仅显示摘要行；可切换只看错题与展开全部。
+    expect(wrapper.findAll(".result-item")).toHaveLength(2);
+    const bodies = wrapper.findAll(".result-item__body");
+    expect(bodies[0]!.attributes("style") ?? "").toContain("display: none");
+    expect(wrapper.find(".result-item__snippet").text()).toContain("以下代码输出什么");
+
+    await wrapper.find(".result-only-wrong input").setValue(true);
+    await flushPromises();
+    expect(wrapper.findAll(".result-item")).toHaveLength(1);
+    expect(wrapper.find(".result-item__seq").text()).toContain("第 1 题");
+
+    await wrapper.find(".result-only-wrong input").setValue(false);
+    await flushPromises();
+    expect(wrapper.findAll(".result-item__body")[0]!.attributes("style") ?? "").toContain("display: none");
+    await wrapper.find(".result-toggle-all").trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll(".result-item__body")[0]!.attributes("style") ?? "").not.toContain("display: none");
+    expect(wrapper.find(".result-toggle-all").text()).toBe("收起全部");
+    await wrapper.find(".result-item__toggle").trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll(".result-item__body")[0]!.attributes("style") ?? "").toContain("display: none");
+    wrapper.unmount();
+  });
+});

@@ -104,6 +104,9 @@ const scopeMode = ref<ScopeMode>("all");
 const selectedChapterIds = ref<string[]>([]);
 const selectedPointIds = ref<string[]>([]);
 const strategy = ref<PaperStrategy>("mastery_driven");
+const selectedStrategyOption = computed(
+  () => STRATEGY_OPTIONS.find((option) => option.value === strategy.value) ?? STRATEGY_OPTIONS[0]!,
+);
 const userSettings = useOptionalUserSettings();
 const totalCountTouched = ref(false);
 const totalCountInput = ref<number | string>(DEFAULT_TOTAL_COUNT);
@@ -1069,10 +1072,10 @@ onMounted(() => {
               </svg>
               <span>
                 <strong>{{ option.label }}</strong>
-                <small>{{ option.description }}</small>
               </span>
             </label>
           </div>
+          <p class="workbook-strategy-note">{{ selectedStrategyOption.description }}</p>
         </fieldset>
 
         <label class="knowledge-field" for="workbook-total-count">
@@ -1104,11 +1107,6 @@ onMounted(() => {
             >+</button>
           </span>
         </label>
-        <div class="workbook-count-scale" aria-hidden="true">
-          <span>{{ TOTAL_COUNT_MIN }}</span>
-          <i><b :style="{ width: `${((totalCount ?? 0) / TOTAL_COUNT_MAX) * 100}%` }"></b></i>
-          <span>{{ TOTAL_COUNT_MAX }}</span>
-        </div>
         <p v-if="!totalCountValid" class="field-error" role="alert">
           总题量需为 5–30 的整数。
         </p>
@@ -1134,6 +1132,7 @@ onMounted(() => {
         </p>
 
         <PaperPreviewPanel
+          v-if="previewing || preview"
           :subject-name="
             preview?.subject.name ?? currentSubjectName
           "
@@ -1155,6 +1154,24 @@ onMounted(() => {
           context="auto"
           :loading="previewing"
         />
+
+        <div
+          v-else
+          class="kb-card workbook-preview-placeholder"
+        >
+          <span class="workbook-preview-placeholder__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5h9l4 4v13H6z" />
+              <path d="M14.5 3.5v4h4" />
+              <path d="M9 12h6M9 15.5h4" />
+            </svg>
+          </span>
+          <strong>配置左侧条件后生成卷面预览</strong>
+          <p>点击“预览组卷”后会展示真实题量、题型与难度配比。</p>
+          <span class="workbook-preview-placeholder__plan">
+            {{ totalCountValid ? `计划题量 ${totalCount} 题` : "计划题量待填写" }}
+          </span>
+        </div>
 
         <section
           v-if="previewing"

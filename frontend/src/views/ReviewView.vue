@@ -24,11 +24,13 @@ const editingKnowledge = ref<{ id: string; note: string } | null>(null);
 const feedbackEdit = ref<{ id: string; note: string } | null>(null);
 const editError = ref("");
 const moreFiltersOpen = ref(false);
+const pointKeyword = ref("");
 const selectedSubjectId = computed({
   get: () => store.filters.subject_id ?? "",
   set: (value: string) => {
     store.filters.subject_id = value;
     store.filters.knowledge_point_id = "";
+    pointKeyword.value = "";
   },
 });
 const points = computed(() =>
@@ -36,6 +38,25 @@ const points = computed(() =>
     .find((subject) => subject.id === selectedSubjectId.value)
     ?.chapters?.flatMap((chapter) => chapter.knowledge_points ?? []) ?? [],
 );
+/** 考点按章节分组，并支持输入关键词即时过滤，避免 60 个考点的长下拉难以定位。 */
+const pointGroups = computed(() => {
+  const subject = tree.value.subjects.find(
+    (item) => item.id === selectedSubjectId.value,
+  );
+  const keyword = pointKeyword.value.trim().toLowerCase();
+  return (subject?.chapters ?? [])
+    .map((chapter) => ({
+      id: chapter.id,
+      name: chapter.name,
+      points: (chapter.knowledge_points ?? []).filter(
+        (point) =>
+          !keyword ||
+          point.name.toLowerCase().includes(keyword) ||
+          point.code.toLowerCase().includes(keyword),
+      ),
+    }))
+    .filter((group) => group.points.length > 0);
+});
 const questionPoints = computed<KnowledgePoint[]>(() => {
   const subject = tree.value.subjects.find(
     (item) => item.id === store.current?.subject.id,
@@ -322,9 +343,49 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <p v-if="store.notice" class="review-notice" role="status">{{ store.notice }}</p>
     <section class="kb-card review-filters-card">
       <form class="review-filters" @submit.prevent="store.load(1)">
-        <label class="knowledge-field"><span>课程</span><select v-model="selectedSubjectId"><option value="">全部课程</option><option v-for="subject in tree.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option></select></label>
-        <label class="knowledge-field"><span>考点</span><select v-model="store.filters.knowledge_point_id" :disabled="!selectedSubjectId"><option value="">全部考点</option><option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option></select></label>
-        <label class="knowledge-field"><span>题型</span><select v-model="store.filters.question_type"><option value="">全部题型</option><option value="single_choice">单选题</option><option value="multiple_choice">多选题</option><option value="judge">判断题</option><option value="fill_blank">填空题</option><option value="code_fill">代码填空题</option><option value="short_answer">简答题</option><option value="coding">代码编写题</option></select></label>
+        <label class="knowledge-field">
+          <span>课程</span>
+          <select v-model="selectedSubjectId" aria-label="课程筛选">
+            <option value="">全部课程</option>
+            <option v-for="subject in tree.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
+          </select>
+        </label>
+        <div class="knowledge-field review-point-filter">
+          <span>考点</span>
+          <div class="review-point-picker">
+            <input
+              v-model.trim="pointKeyword"
+              type="search"
+              aria-label="搜索考点"
+              placeholder="搜索考点"
+              autocomplete="off"
+              :disabled="!selectedSubjectId"
+            />
+            <select
+              v-model="store.filters.knowledge_point_id"
+              aria-label="考点筛选"
+              :disabled="!selectedSubjectId || points.length === 0"
+            >
+              <option value="">全部考点</option>
+              <optgroup v-for="group in pointGroups" :key="group.id" :label="group.name">
+                <option v-for="point in group.points" :key="point.id" :value="point.id">{{ point.name }}</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+        <label class="knowledge-field">
+          <span>题型</span>
+          <select v-model="store.filters.question_type" aria-label="题型筛选">
+            <option value="">全部题型</option>
+            <option value="single_choice">单选题</option>
+            <option value="multiple_choice">多选题</option>
+            <option value="judge">判断题</option>
+            <option value="fill_blank">填空题</option>
+            <option value="code_fill">代码填空题</option>
+            <option value="short_answer">简答题</option>
+            <option value="coding">代码编写题</option>
+          </select>
+        </label>
         <template v-if="moreFiltersOpen">
           <label class="knowledge-field"><span>模型</span><input v-model.trim="store.filters.model" placeholder="deepseek-flash" /></label>
           <label class="knowledge-field"><span>生成批次</span><input v-model.trim="store.filters.task_id" placeholder="任务 ID" /></label>
@@ -333,7 +394,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         <div class="review-filter-actions">
           <button class="primary-action" type="submit">筛选题目</button>
           <button class="secondary-action" type="button" :aria-expanded="moreFiltersOpen" @click="moreFiltersOpen = !moreFiltersOpen">{{ moreFiltersOpen ? "收起高级筛选" : "更多筛选" }}</button>
-          <button class="secondary-action" type="button" @click="store.filters = { ...store.filters, subject_id: '', knowledge_point_id: '', question_type: '', model: '', task_id: '', page: 1 }; store.load(1)">重置条件</button>
+          <button class="secondary-action" type="button" @click="store.filters = { ...store.filters, subject_id: '', knowledge_point_id: '', question_type: '', model: '', task_id: '', page: 1 }; pointKeyword = ''; store.load(1)">重置条件</button>
         </div>
       </form>
       <div

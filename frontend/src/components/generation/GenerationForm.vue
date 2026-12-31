@@ -557,8 +557,7 @@ function submit(): void {
         </div>
         <div class="generation-mix-scale" aria-hidden="true">
           <span>0</span>
-          <span>5 题起</span>
-          <span>合计上限 20 题</span>
+          <span>20</span>
         </div>
         <div class="generation-count-grid">
           <div

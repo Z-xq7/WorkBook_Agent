@@ -451,7 +451,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await expectNoHorizontalOverflow(page, "模型设置页");
   const assistantCardAgain = page.locator(".model-settings-card").nth(1);
   await assistantCardAgain
-    .getByRole("button", { name: "清除配置", exact: true })
+    .getByRole("button", { name: "恢复平台默认", exact: true })
     .click();
   await assistantCardAgain
     .getByRole("button", { name: "确认清除", exact: true })
@@ -464,7 +464,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   ).toBeVisible();
   const generationCardAgain = page.locator(".model-settings-card").nth(0);
   await generationCardAgain
-    .getByRole("button", { name: "清除配置", exact: true })
+    .getByRole("button", { name: "恢复平台默认", exact: true })
     .click();
   await generationCardAgain
     .getByRole("button", { name: "确认清除", exact: true })

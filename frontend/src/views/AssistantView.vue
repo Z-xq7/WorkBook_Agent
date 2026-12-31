@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 
 import {
   confirmToolCall,
@@ -142,6 +142,58 @@ const visibleConversations = computed(() => {
 });
 
 const messages = computed<AssistantMessage[]>(() => detail.value?.messages ?? []);
+
+const messagesRef = ref<HTMLElement | null>(null);
+const pinnedToBottom = ref(true);
+const showJumpLatest = ref(false);
+const SCROLL_FOLLOW_THRESHOLD = 48;
+
+function nearBottom(element: HTMLElement): boolean {
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= SCROLL_FOLLOW_THRESHOLD;
+}
+
+function onMessagesScroll(): void {
+  const element = messagesRef.value;
+  if (!element) return;
+  pinnedToBottom.value = nearBottom(element);
+  if (pinnedToBottom.value) showJumpLatest.value = false;
+}
+
+async function scrollToLatest(smooth = true): Promise<void> {
+  await nextTick();
+  const element = messagesRef.value;
+  if (!element) return;
+  if (typeof element.scrollTo === "function") {
+    element.scrollTo({ top: element.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  } else {
+    element.scrollTop = element.scrollHeight;
+  }
+  pinnedToBottom.value = true;
+  showJumpLatest.value = false;
+}
+
+// 发送消息与流式回复时：用户位于底部则自动跟随；正在翻看历史时不强制跳转，只显示“回到最新”。
+watch(
+  () => [detail.value?.messages.length ?? 0, pending.value?.assistantContent.length ?? 0] as const,
+  () => {
+    if (pinnedToBottom.value) {
+      void scrollToLatest(false);
+    } else {
+      showJumpLatest.value = true;
+    }
+  },
+);
+
+// 切换会话时回到该会话最新消息。
+watch(
+  () => detail.value?.id ?? "",
+  (id) => {
+    if (!id) return;
+    pinnedToBottom.value = true;
+    showJumpLatest.value = false;
+    void scrollToLatest(false);
+  },
+);
 
 function visibleToolCalls(
   records: AssistantToolCallRecord[],
@@ -897,7 +949,13 @@ onMounted(() => {
           </div>
         </header>
 
-        <div class="assistant-messages" role="log" aria-label="会话消息">
+        <div
+          ref="messagesRef"
+          class="assistant-messages"
+          role="log"
+          aria-label="会话消息"
+          @scroll.passive="onMessagesScroll"
+        >
           <p v-if="detailLoading" class="assistant-muted" role="status">正在加载会话…</p>
           <div v-else-if="detailError" class="assistant-detail-error">
             <p class="form-notice" role="alert">{{ detailError }}</p>
@@ -1037,6 +1095,14 @@ onMounted(() => {
           </template>
         </div>
 
+        <button
+          v-if="showJumpLatest"
+          class="assistant-jump-latest"
+          type="button"
+          @click="scrollToLatest(true)"
+        >
+          回到最新 ↓
+        </button>
         <div class="assistant-composer">
           <p v-if="sendError" class="form-notice" role="alert">{{ sendError }}</p>
           <p v-if="confirmError" class="form-notice" role="alert">{{ confirmError }}</p>

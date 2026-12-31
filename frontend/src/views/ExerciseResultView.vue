@@ -230,10 +230,105 @@ const wrongCount = computed(() => {
   if (!result.value) return 0;
   return result.value.items.filter(isWrongItem).length;
 });
+
+interface MasteryLevelRow {
+  key: string;
+  bloom: string;
+  before: number;
+  after: number;
+}
+interface MasteryRow {
+  key: string;
+  name: string;
+  before: number;
+  after: number;
+  delta: number;
+  levels: MasteryLevelRow[];
+}
+
+function average(values: number[]): number {
+  if (values.length === 0) return 0;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** 同一考点的多次变化按考点聚合为一行，认知层次明细收进展开区。 */
+const masteryRows = computed<MasteryRow[]>(() => {
+  const groups = new Map<string, { name: string; levels: MasteryLevelRow[] }>();
+  for (const change of result.value?.mastery_changes ?? []) {
+    const key = change.knowledge_point_id;
+    let group = groups.get(key);
+    if (!group) {
+      group = { name: change.knowledge_point_name, levels: [] };
+      groups.set(key, group);
+    }
+    group.levels.push({
+      key: `${key}-${change.bloom_level}-${change.before_value}`,
+      bloom: change.bloom_level,
+      before: change.before_value,
+      after: change.after_value,
+    });
+  }
+  return [...groups.entries()].map(([key, group]) => {
+    const before = average(group.levels.map((level) => level.before));
+    const after = average(group.levels.map((level) => level.after));
+    return { key, name: group.name, before, after, delta: after - before, levels: group.levels };
+  });
+});
+
+const expandedItems = ref<Set<string>>(new Set());
+const onlyWrong = ref(false);
+const visibleItems = computed(() => {
+  const items = result.value?.items ?? [];
+  return onlyWrong.value ? items.filter(isWrongItem) : items;
+});
+const allItemsExpanded = computed(
+  () =>
+    visibleItems.value.length > 0 &&
+    visibleItems.value.every((item) => expandedItems.value.has(item.item_id)),
+);
+
+function isItemExpanded(itemId: string): boolean {
+  return expandedItems.value.has(itemId);
+}
+
+function toggleItem(itemId: string): void {
+  const next = new Set(expandedItems.value);
+  if (next.has(itemId)) next.delete(itemId);
+  else next.add(itemId);
+  expandedItems.value = next;
+}
+
+function toggleAllItems(): void {
+  if (allItemsExpanded.value) {
+    expandedItems.value = new Set();
+    return;
+  }
+  expandedItems.value = new Set(visibleItems.value.map((item) => item.item_id));
+}
+
+function percentInt(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function deltaText(delta: number): string {
+  const points = Math.round(delta * 100);
+  return `${points >= 0 ? "+" : ""}${points}%`;
+}
+
+function stemSummary(stem: string): string {
+  const text = stem
+    .replace(/```[\s\S]*?```/g, " [代码] ")
+    .replace(/[#*_`>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > 64 ? `${text.slice(0, 64)}…` : text;
+}
 const totalDuration = computed(() => {
   if (!result.value) return 0;
   return result.value.items.reduce((sum, item) => sum + (item.duration_ms ?? 0), 0);
 });
+const causeTopRows = computed(() => errorCauseRows.value.slice(0, 3));
+const causeRestRows = computed(() => errorCauseRows.value.slice(3));
 const errorCauseRows = computed(() => {
   if (!result.value) return [];
   const counts = new Map<string, number>();
@@ -327,15 +422,8 @@ onBeforeUnmount(() => {
     <template v-if="result">
       <div class="result-hero">
         <section class="kb-card result-summary">
-          <div class="result-ring" aria-hidden="true">
-            <svg viewBox="0 0 64 64">
-              <defs>
-                <linearGradient id="resultRingGradient" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#3f66f6" />
-                  <stop offset="55%" stop-color="#8a4df4" />
-                  <stop offset="100%" stop-color="#ef3ca8" />
-                </linearGradient>
-              </defs>
+          <div class="result-ring" role="img" :aria-label="`正确率 ${accuracyPercent}%`">
+            <svg viewBox="0 0 64 64" aria-hidden="true">
               <circle class="result-ring__track" cx="32" cy="32" r="26" />
               <circle
                 class="result-ring__value"
@@ -347,17 +435,15 @@ onBeforeUnmount(() => {
                 transform="rotate(-90 32 32)"
               />
             </svg>
-            <strong>{{ result.correct_count }} / {{ gradedTotal }}</strong>
+            <strong>{{ accuracyPercent }}%</strong>
           </div>
           <div class="result-summary__meta">
-            <p class="result-summary__kicker">本次正确率</p>
-            <strong class="result-summary__accuracy">{{ accuracyPercent }}%</strong>
             <span class="result-summary__title">
-              答对 {{ result.correct_count }} 题 ·
+              答对 {{ result.correct_count }} / {{ gradedTotal }} 题
               <template v-if="gradedTotal !== result.total">
-                已评分 {{ gradedTotal }} 题 / 共 {{ result.total }} 题
+                · 已评分 {{ gradedTotal }} 题
               </template>
-              <template v-else>共 {{ result.total }} 题</template>
+              · 共 {{ result.total }} 题
             </span>
             <small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small>
           </div>
@@ -457,24 +543,38 @@ onBeforeUnmount(() => {
 
       <div class="result-columns">
         <div class="result-columns__main">
-          <section v-if="result.mastery_changes?.length" class="kb-card mastery-changes">
-            <h2>本次掌握度变化</h2>
+          <section v-if="masteryRows.length" class="kb-card mastery-changes">
+            <header class="result-section-head">
+              <h2>本次掌握度变化</h2>
+              <span class="kb-count">{{ masteryRows.length }} 个考点</span>
+            </header>
             <ul class="mastery-changes__list">
-              <li v-for="change in result.mastery_changes" :key="`${change.knowledge_point_id}-${change.bloom_level}-${change.before_value}`">
+              <li v-for="row in masteryRows" :key="row.key">
                 <div class="mastery-changes__head">
-                  <strong>{{ change.knowledge_point_name }}</strong>
-                  <span class="tag">{{ bloomLabel(change.bloom_level) }}</span>
-                  <span class="mastery-changes__delta" :class="{ 'is-negative': change.after_value < change.before_value }">
-                    {{ change.after_value >= change.before_value ? "+" : "" }}{{ Math.round((change.after_value - change.before_value) * 100) }}%
+                  <strong>{{ row.name }}</strong>
+                  <span class="mastery-changes__delta" :class="{ 'is-negative': row.delta < 0 }">
+                    {{ deltaText(row.delta) }}
                   </span>
                 </div>
                 <div class="mastery-changes__row">
-                  <span>{{ Math.round(change.before_value * 100) }}%</span>
+                  <span>{{ percentInt(row.before) }}</span>
                   <div class="mastery-changes__bar">
-                    <i :style="{ width: `${Math.round(change.after_value * 100)}%` }"></i>
+                    <i :style="{ width: `${percentInt(row.after)}` }"></i>
                   </div>
-                  <strong>{{ Math.round(change.after_value * 100) }}%</strong>
+                  <strong>{{ percentInt(row.after) }}</strong>
                 </div>
+                <details class="mastery-changes__detail">
+                  <summary>认知层次明细（{{ row.levels.length }}）</summary>
+                  <ul>
+                    <li v-for="level in row.levels" :key="level.key">
+                      <span class="tag">{{ bloomLabel(level.bloom) }}</span>
+                      <span>{{ percentInt(level.before) }} → {{ percentInt(level.after) }}</span>
+                      <em :class="{ 'is-negative': level.after < level.before }">
+                        {{ deltaText(level.after - level.before) }}
+                      </em>
+                    </li>
+                  </ul>
+                </details>
               </li>
             </ul>
           </section>
@@ -483,20 +583,35 @@ onBeforeUnmount(() => {
             <header class="result-items__head">
               <div>
                 <h2 id="result-items-title">逐题解析</h2>
-                <p>共 {{ result.total }} 题，展开可查看选项、解析与题内提示。</p>
+                <p>共 {{ result.total }} 题，默认仅显示摘要，展开可查看完整题干、选项、解析与题内提示。</p>
               </div>
-              <span class="tag" :class="wrongCount > 0 ? 'amber' : 'green'">
-                {{ wrongCount > 0 ? `错题 ${wrongCount} 道` : "全部答对" }}
-              </span>
+              <div class="result-items__tools">
+                <span class="tag" :class="wrongCount > 0 ? 'amber' : 'green'">
+                  {{ wrongCount > 0 ? `错题 ${wrongCount} 道` : "全部答对" }}
+                </span>
+                <label class="result-only-wrong">
+                  <input v-model="onlyWrong" type="checkbox" />
+                  <span>只看错题</span>
+                </label>
+                <button
+                  class="quiet-button result-toggle-all"
+                  type="button"
+                  :disabled="visibleItems.length === 0"
+                  @click="toggleAllItems"
+                >
+                  {{ allItemsExpanded ? "收起全部" : "展开全部" }}
+                </button>
+              </div>
             </header>
 
             <article
-              v-for="item in result.items"
+              v-for="item in visibleItems"
               :key="item.item_id"
               class="result-item"
               :class="{
                 'result-item--wrong': isWrongItem(item),
                 'result-item--reference': isReferenceType(item.type),
+                'result-item--collapsed': !isItemExpanded(item.item_id),
               }"
             >
               <header class="result-item__head">
@@ -513,8 +628,23 @@ onBeforeUnmount(() => {
                   <span class="tag" :class="item.is_correct ? 'green' : 'red'">{{ item.is_correct ? "回答正确" : "回答错误" }}</span>
                   <span class="result-item__seq">第 {{ item.seq }} 题 · 得分 {{ item.score.toFixed(2) }}</span>
                 </template>
+                <span class="result-item__snippet" :title="item.stem">{{ stemSummary(item.stem) }}</span>
                 <small>{{ item.duration_ms ? `耗时 ${Math.round(item.duration_ms / 1000)} 秒` : "未记录耗时" }}</small>
+                <button
+                  class="quiet-button result-item__toggle"
+                  type="button"
+                  :aria-expanded="isItemExpanded(item.item_id)"
+                  :aria-controls="`result-item-body-${item.item_id}`"
+                  @click="toggleItem(item.item_id)"
+                >
+                  {{ isItemExpanded(item.item_id) ? "收起" : "展开" }}
+                </button>
               </header>
+              <div
+                v-show="isItemExpanded(item.item_id)"
+                :id="`result-item-body-${item.item_id}`"
+                class="result-item__body"
+              >
               <div class="result-item__stem">
                 <QuestionStem :stem="item.stem" />
               </div>
@@ -630,7 +760,11 @@ onBeforeUnmount(() => {
                   :question-id="item.question_id"
                 />
               </div>
+              </div>
             </article>
+            <p v-if="visibleItems.length === 0" class="helper-copy result-items__empty">
+              本次没有错题。
+            </p>
           </section>
         </div>
 
@@ -649,15 +783,27 @@ onBeforeUnmount(() => {
 
           <section v-if="errorCauseRows.length" class="kb-card result-cause-card">
             <h2>错因分布</h2>
+            <p class="result-cause-card__summary">
+              共 {{ errorCauseRows.length }} 类错因，主要：{{ causeTopRows[0]!.label }}（{{ causeTopRows[0]!.count }} 题）
+            </p>
             <ul>
-              <li v-for="row in errorCauseRows" :key="row.label">
+              <li v-for="row in causeTopRows" :key="row.label">
                 <div class="result-cause-card__label">
-                  <span>{{ row.label }}</span>
+                  <span :title="row.label">{{ row.label }}</span>
                   <strong>{{ row.count }} 题</strong>
                 </div>
                 <div class="result-cause-card__bar"><i :style="{ width: `${row.width}%` }"></i></div>
               </li>
             </ul>
+            <details v-if="causeRestRows.length" class="result-cause-more">
+              <summary>查看全部 {{ errorCauseRows.length }} 类错因</summary>
+              <ul class="result-cause-rest">
+                <li v-for="row in errorCauseRows" :key="row.label">
+                  <span>{{ row.label }}</span>
+                  <strong>{{ row.count }} 题</strong>
+                </li>
+              </ul>
+            </details>
           </section>
         </aside>
       </div>

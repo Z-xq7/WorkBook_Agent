@@ -192,6 +192,11 @@ const reviewChart = computed(() =>
 const feedbackChart = computed(() =>
   buildTrendChart(stats.value?.trend.points ?? [], FEEDBACK_SERIES),
 );
+const feedbackHasActivity = computed(() =>
+  (stats.value?.trend.points ?? []).some(
+    (point) => point.new_feedback + point.resolved_feedback > 0,
+  ),
+);
 const activeGates = computed(() =>
   (stats.value?.generation_gates ?? []).filter((gate) => gate.count > 0),
 );
@@ -475,7 +480,11 @@ onMounted(() => {
           <p v-if="!trendHasData" class="stats-empty-text">
             窗口内暂无新增题目或审核记录
           </p>
-          <div v-else class="stats-trend__charts">
+          <div
+            v-else
+            class="stats-trend__charts"
+            :class="{ 'stats-trend__charts--compact-feedback': !feedbackHasActivity }"
+          >
             <figure class="stats-trend-chart">
               <figcaption>题目与审核</figcaption>
               <svg
@@ -515,7 +524,10 @@ onMounted(() => {
                 </li>
               </ul>
             </figure>
-            <figure class="stats-trend-chart">
+            <figure
+              v-if="feedbackHasActivity"
+              class="stats-trend-chart"
+            >
               <figcaption>题目反馈</figcaption>
               <svg
                 class="stats-trend-chart__svg"
@@ -547,6 +559,21 @@ onMounted(() => {
                   {{ label.text }}
                 </text>
               </svg>
+              <ul class="stats-trend-legend">
+                <li v-for="item in FEEDBACK_SERIES" :key="item.key">
+                  <i :class="['trend-dot', item.tone]" aria-hidden="true"></i>
+                  {{ item.label }}
+                </li>
+              </ul>
+            </figure>
+            <figure
+              v-else
+              class="stats-trend-chart stats-trend-chart--empty"
+            >
+              <figcaption>题目反馈</figcaption>
+              <p class="stats-trend-empty">
+                近 {{ stats.trend.days }} 天没有新增反馈或处理记录
+              </p>
               <ul class="stats-trend-legend">
                 <li v-for="item in FEEDBACK_SERIES" :key="item.key">
                   <i :class="['trend-dot', item.tone]" aria-hidden="true"></i>

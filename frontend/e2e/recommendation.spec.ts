@@ -351,28 +351,28 @@ test("student views ranked weak points with three paths and generates a 10-quest
     "近 14 天正确率 0%",
   );
   await expect(cardTarget.locator(".recommendation-reason")).toContainText(
-    "前置考点掌握还不够稳",
+    "前置考点",
   );
-  await expect(cardTarget.locator(".primary-action")).toHaveText("强化补前驱");
+  await expect(cardTarget.locator(".recommendation-card__head")).toContainText(
+    "优先推荐",
+  );
+  await expect(cardTarget.locator(".primary-action")).toHaveText("生成专项练习");
   await expect(cardTarget.locator(".recommendation-alternative")).toHaveText("也可攻当前");
   await expect(cardTarget).not.toContainText("0.60");
 
   const cardCurrent = cards.nth(1);
-  await expect(cardCurrent.locator(".recommendation-card__head")).toContainText(
+  await expect(cardCurrent.locator(".recommendation-card__head")).not.toContainText(
     "攻当前",
   );
   await expect(cardCurrent.locator(".recommendation-compact__action")).toHaveText(
-    "生成攻当前练习",
+    "生成专项练习",
   );
   await expect(cardCurrent).not.toContainText("不适用");
 
   const cardConsolidate = cards.nth(2);
   await expect(
-    cardConsolidate.locator(".recommendation-card__head"),
-  ).toContainText("巩固");
-  await expect(
     cardConsolidate.locator(".recommendation-compact__action"),
-  ).toHaveText("生成巩固练习");
+  ).toHaveText("生成专项练习");
 
   for (const width of [1366, 375, 320]) {
     await page.setViewportSize({ width, height: 812 });
@@ -391,7 +391,7 @@ test("student views ranked weak points with three paths and generates a 10-quest
         .endsWith(`/api/v1/recommendations/${targetId}/start`) &&
       response.request().method() === "POST",
   );
-  await cardTarget.getByRole("button", { name: "强化补前驱" }).click();
+  await cardTarget.getByRole("button", { name: "生成专项练习" }).click();
   const startResponse = await startResponsePromise;
   expect(startResponse.status()).toBe(202);
   expect(startResponse.request().postDataJSON()).toEqual({

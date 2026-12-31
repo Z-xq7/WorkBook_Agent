@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import EmptyState from "@/components/EmptyState.vue";
 
@@ -86,10 +86,23 @@ async function load(): Promise<void> {
   }
 }
 
-function applySearch(): void {
-  appliedSearch.value = searchInput.value.trim();
+let searchTimer: number | undefined;
+const SEARCH_DEBOUNCE_MS = 300;
+
+function runSearch(): void {
+  if (searchTimer !== undefined) {
+    window.clearTimeout(searchTimer);
+    searchTimer = undefined;
+  }
+  const next = searchInput.value.trim();
+  if (next === appliedSearch.value && page.value === 1) return;
+  appliedSearch.value = next;
   page.value = 1;
   void load();
+}
+
+function applySearch(): void {
+  runSearch();
 }
 
 function changeFilter(): void {
@@ -109,9 +122,22 @@ function ratioWidth(ratio: Record<string, number>, key: string): string {
 
 watch([subjectId, kind, difficulty], changeFilter);
 
+// 搜索输入即搜：300ms 防抖后自动请求，不再依赖单独的“搜索”按钮。
+watch(searchInput, () => {
+  if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    searchTimer = undefined;
+    runSearch();
+  }, SEARCH_DEBOUNCE_MS);
+});
+
 onMounted(() => {
   void loadTree();
   void load();
+});
+
+onBeforeUnmount(() => {
+  if (searchTimer !== undefined) window.clearTimeout(searchTimer);
 });
 </script>
 
@@ -202,9 +228,6 @@ onMounted(() => {
           placeholder="搜索预置卷标题"
         />
       </label>
-      <button class="primary-action preset-filters__submit" type="submit">
-        搜索
-      </button>
       <label class="visually-hidden" for="preset-filter-kind">卷种</label>
       <select id="preset-filter-kind" v-model="kind" name="kind" class="visually-hidden" tabindex="-1" aria-hidden="true">
         <option value="">全部卷种</option>
@@ -239,7 +262,7 @@ onMounted(() => {
         title="暂无可练的预置卷"
         description="当前条件下暂无可练预置卷。"
       >
-        <RouterLink class="primary-link" to="/workbook/new">
+        <RouterLink class="secondary-action" to="/workbook/new">
           前往自动组卷
         </RouterLink>
       </EmptyState>

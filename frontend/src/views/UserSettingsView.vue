@@ -458,6 +458,18 @@ async function submitPassword(): Promise<void> {
   }
 }
 
+function stepPref(
+  field: "dailyGoal" | "defaultCount",
+  delta: number,
+  min: number,
+  max: number,
+): void {
+  const current = Number(prefsForm[field]);
+  const base = Number.isFinite(current) && prefsForm[field] !== "" ? current : min;
+  const next = Math.min(max, Math.max(min, Math.round(base + delta)));
+  prefsForm[field] = String(next);
+}
+
 async function savePreferences(): Promise<void> {
   if (prefsSaving.value || noticeSaving.value) return;
   prefsError.value = "";
@@ -836,34 +848,62 @@ async function undoDeletion(): Promise<void> {
           </header>
           <form class="settings-form" novalidate @submit.prevent="savePreferences">
             <div class="settings-field-grid">
-              <label class="settings-field" for="settings-daily-goal">
-                <span>每日目标题量</span>
-                <input
-                  id="settings-daily-goal"
-                  v-model="prefsForm.dailyGoal"
-                  type="number"
-                  min="5"
-                  max="50"
-                  step="1"
-                  inputmode="numeric"
-                  :disabled="prefsSaving"
-                />
+              <div class="settings-field">
+                <label for="settings-daily-goal">每日目标题量</label>
+                <div class="settings-number-stepper">
+                  <button
+                    type="button"
+                    aria-label="减少每日目标题量"
+                    :disabled="prefsSaving || Number(prefsForm.dailyGoal) <= 5"
+                    @click="stepPref('dailyGoal', -1, 5, 50)"
+                  >−</button>
+                  <input
+                    id="settings-daily-goal"
+                    v-model="prefsForm.dailyGoal"
+                    type="number"
+                    min="5"
+                    max="50"
+                    step="1"
+                    inputmode="numeric"
+                    :disabled="prefsSaving"
+                  />
+                  <button
+                    type="button"
+                    aria-label="增加每日目标题量"
+                    :disabled="prefsSaving || Number(prefsForm.dailyGoal) >= 50"
+                    @click="stepPref('dailyGoal', 1, 5, 50)"
+                  >+</button>
+                </div>
                 <small>5–50 题，用于首页每日目标提示。</small>
-              </label>
-              <label class="settings-field" for="settings-default-count">
-                <span>默认出题题量</span>
-                <input
-                  id="settings-default-count"
-                  v-model="prefsForm.defaultCount"
-                  type="number"
-                  min="5"
-                  max="20"
-                  step="1"
-                  inputmode="numeric"
-                  :disabled="prefsSaving"
-                />
+              </div>
+              <div class="settings-field">
+                <label for="settings-default-count">默认出题题量</label>
+                <div class="settings-number-stepper">
+                  <button
+                    type="button"
+                    aria-label="减少默认出题题量"
+                    :disabled="prefsSaving || Number(prefsForm.defaultCount) <= 5"
+                    @click="stepPref('defaultCount', -1, 5, 20)"
+                  >−</button>
+                  <input
+                    id="settings-default-count"
+                    v-model="prefsForm.defaultCount"
+                    type="number"
+                    min="5"
+                    max="20"
+                    step="1"
+                    inputmode="numeric"
+                    :disabled="prefsSaving"
+                  />
+                  <button
+                    type="button"
+                    aria-label="增加默认出题题量"
+                    :disabled="prefsSaving || Number(prefsForm.defaultCount) >= 20"
+                    @click="stepPref('defaultCount', 1, 5, 20)"
+                  >+</button>
+                </div>
                 <small>5–20 题，预填智能出题与自动组卷的初始总题量。</small>
-              </label>
+              </div>
               <div class="settings-field">
                 <span>默认难度</span>
                 <div

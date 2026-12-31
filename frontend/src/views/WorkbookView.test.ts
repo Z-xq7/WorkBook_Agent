@@ -1217,8 +1217,13 @@ describe("自动组卷页", () => {
     await nextTick();
 
     expect(wrapper.find(".workbook-preview").exists()).toBe(false);
-    expect(wrapper.find(".paper-preview").exists()).toBe(true);
-    expect(wrapper.find(".paper-preview").text()).toContain("当前配置");
+    // 未预览时右栏只显示居中的说明块与计划题量，不再展示“卷面题量 15 / 15 题”。
+    expect(wrapper.find(".paper-preview").exists()).toBe(false);
+    const placeholder = wrapper.find(".workbook-preview-placeholder");
+    expect(placeholder.exists()).toBe(true);
+    expect(placeholder.text()).toContain("配置左侧条件后生成卷面预览");
+    expect(placeholder.text()).toContain("计划题量 15 题");
+    expect(wrapper.text()).not.toContain("卷面题量");
 
     await wrapper.find("form").trigger("submit");
     await flushPromises();

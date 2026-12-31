@@ -326,7 +326,7 @@ describe("学生首页今日任务卡", () => {
     );
     expect(wrapper.find(".home-task-stat--review dd").text()).toContain("2");
     const cta = wrapper.find(".home-task-card__cta");
-    expect(cta.text()).toBe("开始今日练习");
+    expect(cta.text()).toBe("开始错题复习");
     await cta.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/wrong?tab=today");
@@ -774,27 +774,48 @@ describe("学生首页通知横幅", () => {
     wrapper.unmount();
   });
 
-  it("未开启每日提醒时展示到期错题横幅，关闭错题提醒后隐藏", async () => {
+  it("任务卡已是错题复习时不再重复到期错题横幅；有进行中练习时横幅仍有价值", async () => {
     setSettings({ preferences: { review_due_notice_enabled: true } });
     vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(1));
     let mounted = await mountHome();
     await flushPromises();
-    let notice = mounted.wrapper.find(".home-review-notice");
+    // 任务卡本身就是“开始错题复习”，顶部横幅不再重复同一件事。
+    expect(mounted.wrapper.find(".home-review-notice").exists()).toBe(false);
+    expect(mounted.wrapper.find(".home-task-card__cta").text()).toBe("开始错题复习");
+    expect(mounted.wrapper.findAll(".home-notice")).toHaveLength(0);
+    mounted.wrapper.unmount();
+
+    // 有进行中练习时任务卡指向继续作答，此时到期错题横幅仍有独立信息价值。
+    vi.mocked(exercisesApi.listExercises).mockResolvedValue({
+      items: [
+        exerciseItem({
+          id: "exercise-ongoing",
+          status: "ongoing",
+          item_count: 5,
+          answered_count: 3,
+          correct_count: null,
+          submitted_at: null,
+        }),
+      ],
+      total: 1,
+      page: 1,
+      size: 50,
+    } as never);
+    mounted = await mountHome();
+    await flushPromises();
+    const notice = mounted.wrapper.find(".home-review-notice");
     expect(notice.exists()).toBe(true);
     expect(notice.text()).toContain("今日有 1 道错题到期待复习");
     expect(notice.find("a[data-to='/wrong?tab=today']").exists()).toBe(true);
     expect(mounted.wrapper.findAll(".home-notice")).toHaveLength(1);
     mounted.wrapper.unmount();
 
+    // 关闭错题提醒开关后横幅隐藏，任务卡仍显示待复习数据。
     setSettings({ preferences: { review_due_notice_enabled: false } });
     mounted = await mountHome();
     await flushPromises();
     expect(mounted.wrapper.find(".home-review-notice").exists()).toBe(false);
-    // 开关只控制提醒类内容；任务卡仍显示待复习并优先路由到错题复习。
     expect(mounted.wrapper.find(".home-task-stat--review dd").text()).toContain("1");
-    expect(mounted.wrapper.find(".home-task-card__reason").text()).toContain(
-      "1 道错题到期待复习",
-    );
     mounted.wrapper.unmount();
   });
 

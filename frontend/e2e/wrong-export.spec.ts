@@ -234,14 +234,17 @@ test("student selects wrong questions and exports markdown, and history export o
 
   await page.goto("/history");
   await expect(page.getByRole("heading", { name: "练习记录", exact: true })).toBeVisible();
+  // 导出格式面板改为点击行内“导出”后展开，默认仅勾选 PDF。
+  await expect(page.locator('input[name="history_export_pdf"]')).toHaveCount(0);
+  const historyItem = page.locator(".history-item", { hasText: subjectName });
+  await expect(historyItem).toHaveCount(1);
+  await historyItem.getByRole("button", { name: "导出", exact: true }).click();
   await expect(page.locator('input[name="history_export_pdf"]')).toBeChecked();
   await expect(page.locator('input[name="history_export_docx"]')).not.toBeChecked();
   await expect(page.locator('input[name="history_export_markdown"]')).not.toBeChecked();
   await page.locator('input[name="history_export_pdf"]').uncheck();
   await page.locator('input[name="history_export_markdown"]').check();
-  const historyItem = page.locator(".history-item", { hasText: subjectName });
-  await expect(historyItem).toHaveCount(1);
-  await historyItem.getByRole("button", { name: "导出", exact: true }).click();
+  await page.locator(".history-export-panel").getByRole("button", { name: "确认导出", exact: true }).click();
   await expect(page).toHaveURL(/\/workbooks$/);
   await expect(page.locator(".export-card").first()).toContainText("已完成", {
     timeout: 30_000,

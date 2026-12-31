@@ -117,6 +117,11 @@ describe("ModelSettingsView", () => {
       "checked",
       false,
     );
+    // 默认平台状态下只显示开关，不再出现重复语义的“使用平台默认”按钮。
+    const generationCard = wrapper.findAll(".model-settings-card")[0]!;
+    expect(
+      generationCard.findAll("button").some((button) => button.text().includes("使用平台默认")),
+    ).toBe(false);
   });
 
   it("保存时提交两作用域独立配置，成功后更新视图并清空密钥输入", async () => {
@@ -268,7 +273,7 @@ describe("ModelSettingsView", () => {
     ).toBe(true);
   });
 
-  it("清除配置需要行内二次确认，确认后恢复平台默认状态并清空表单", async () => {
+  it("恢复平台默认需要行内二次确认，确认后恢复默认状态并清空表单", async () => {
     const custom = makeResponse(
       {},
       {
@@ -290,7 +295,7 @@ describe("ModelSettingsView", () => {
 
     await assistantCard
       .findAll("button")
-      .find((button) => button.text() === "清除配置")!
+      .find((button) => button.text() === "恢复平台默认")!
       .trigger("click");
     expect(settingsApi.clearModelSetting).not.toHaveBeenCalled();
     expect(wrapper.find(".model-clear-confirm").text()).toContain("确认清除");
@@ -303,7 +308,7 @@ describe("ModelSettingsView", () => {
     await wrapper
       .findAll(".model-settings-card")[1]!
       .findAll("button")
-      .find((button) => button.text() === "清除配置")!
+      .find((button) => button.text() === "恢复平台默认")!
       .trigger("click");
     await wrapper
       .findAll(".model-clear-confirm button")

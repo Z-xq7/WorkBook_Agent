@@ -1592,7 +1592,7 @@
 
 /* 学习助手整屏工作区：左侧“学习助手 / 新建任务 / 历史会话”，右侧聊天与贴底输入区。 */
 @media (min-width: 1025px) {
-  .app-main:has(> .assistant-view) { padding: 0; }
+  .app-main:has(> .assistant-view) { max-width: none; margin: 0; padding: 0; }
   .assistant-view.workspace-view {
     display: flex;
     height: 100vh;
@@ -2587,4 +2587,334 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1.7;
+}
+
+/* ===== 2026-12-31 第六轮审查：统一控件与旧配色清理 ===== */
+
+/* G4 统一复选框：18px、6px 圆角、选中钴蓝底白勾；用于考点、全选本章、导出格式与设置开关。 */
+.app-main input[type="checkbox"] {
+  position: relative;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1.5px solid #b7bfcd;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  place-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.app-main input[type="checkbox"]:checked {
+  border-color: #2457d6;
+  background: #2457d6
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.3-7.2' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 12px 12px no-repeat;
+}
+.app-main input[type="checkbox"]:focus-visible {
+  outline: 2px solid rgba(36, 87, 214, 0.4);
+  outline-offset: 2px;
+}
+.app-main input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
+/* 去掉导出格式等处旧的“胶囊勾选框”外观，统一为复选框 + 文本。 */
+.app-main .preset-check {
+  display: inline-flex;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  align-items: center;
+  gap: 8px;
+  color: #39465c;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.app-main .preset-check:has(input:checked) {
+  border: 0;
+  color: #172033;
+  background: transparent;
+  font-weight: 560;
+}
+.app-main .preset-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #2457d6;
+}
+
+/* S3 隐藏所有数字输入的原生上下箭头。 */
+.app-main input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.app-main input[type="number"]::-webkit-inner-spin-button,
+.app-main input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+/* G1/G2 标题层级与阅读宽度收紧后的首屏节奏。 */
+.app-main .workspace-title-row { align-items: center; }
+.app-main .workspace-title-row h1 { margin: 0; }
+
+/* 助手页最大宽度已单独放开（见上一节），这里只约束内容页。 */
+.app-main:not(:has(> .assistant-view)) { box-sizing: border-box; }
+
+/* S1 个人设置左侧导航选中态与侧栏统一为浅钴蓝底 + 钴蓝字 + 左侧标记。 */
+.settings-nav__item { border-radius: 8px; color: #59657a; font-weight: 540; }
+.settings-nav__item:hover { color: #172033; background: #efede7; }
+.settings-nav__item--active,
+.settings-nav__item--active:hover {
+  color: #1946b8;
+  background: #e7eefc;
+  box-shadow: inset 3px 0 0 #2457d6;
+  font-weight: 620;
+}
+.settings-nav__link { color: #2457d6; font-weight: 560; }
+.settings-nav__link:hover { color: #1946b8; background: #e7eefc; }
+
+/* S2 偏好数字输入改为 140px 紧凑步进器，两字段并排。 */
+.settings-number-stepper {
+  display: inline-flex;
+  width: 140px;
+  max-width: 100%;
+  height: 40px;
+  border: 1px solid #cbd2dd;
+  border-radius: 8px;
+  align-items: center;
+  background: #fff;
+  overflow: hidden;
+}
+.settings-number-stepper:focus-within {
+  border-color: #6688d9;
+  box-shadow: 0 0 0 3px rgba(36, 87, 214, 0.12);
+}
+.settings-number-stepper button {
+  width: 34px;
+  height: 100%;
+  flex: 0 0 auto;
+  border: 0;
+  color: #455168;
+  background: #f7f5ef;
+  font-size: 16px;
+  line-height: 1;
+}
+.settings-number-stepper button:hover:not(:disabled) { color: #1946b8; background: #eef2fa; }
+.settings-number-stepper button:disabled { opacity: 0.45; }
+.app-main .settings-number-stepper input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none !important;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* S4 参考评分与通知开关：去掉外层色块边框，说明文字直接位于开关下方。 */
+.settings-view .settings-check--block,
+.settings-view .settings-check {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  gap: 10px;
+}
+.settings-view .settings-check--block strong { font-size: 13px; font-weight: 620; color: #172033; }
+.settings-view .settings-check--block small {
+  margin-top: 3px;
+  color: #687386;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.settings-view .settings-check-row { gap: 12px 20px; }
+
+/* G3 练习记录紫色残留：图标块改纸白线性，来源标签改中性灰。 */
+.history-workspace .history-item__icon,
+.history-workspace .history-item__icon--submitted,
+.history-workspace .history-item__icon--ongoing,
+.history-workspace .history-item__icon--abandoned,
+.history-workspace .history-item__icon--preparing {
+  color: #5f6b7f;
+  background: #f5f3ed;
+  border: 1px solid #e3dfd6;
+  box-shadow: none;
+}
+.history-workspace .history-item__icon--submitted { color: #1946b8; background: #eef3fc; border-color: #d6e0f5; }
+.history-workspace .history-item__icon--ongoing { color: #89520d; background: #fbf3e6; border-color: #eedec4; }
+.history-item__source {
+  padding: 1px 7px;
+  border: 1px solid #e0dcd3;
+  border-radius: 5px;
+  color: #59657a;
+  background: #efede7;
+  font-size: 11px;
+  font-weight: 560;
+}
+
+/* G3 练习报告圆环只用钴蓝单色，去掉紫粉渐变文字。 */
+.result-workspace .result-ring__track { stroke: #e6e2d9; }
+.result-workspace .result-ring__value { stroke: #2457d6; }
+.result-workspace .result-summary__accuracy {
+  color: #172033;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+.result-workspace .result-stats__item { background: #f5f3ed; border: 1px solid #e6e2d9; }
+.result-workspace .result-stats__item--good { background: #edf7f2; border-color: #cfe6da; }
+.result-workspace .result-stats__item--bad { background: #fdf1f2; border-color: #f0d2d6; }
+
+/* G3 学情概览右侧三块淡彩大块 → 三列紧凑数字，无底色。 */
+.mastery-workspace .mastery-summary__item,
+.mastery-workspace .mastery-summary__item--weak,
+.mastery-workspace .mastery-summary__item--good {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid #e6e2d9;
+  border-radius: 0;
+  padding: 2px 14px;
+}
+.mastery-workspace .mastery-summary__item--weak dd { color: #89520d; }
+.mastery-workspace .mastery-summary__item--good dd { color: #16745b; }
+
+/* 推荐页：去掉残留淡靛/淡紫背景。 */
+.recommendation-workspace .recommendation-card,
+.recommendation-workspace .recommendation-hero {
+  background-image: none;
+}
+.recommendation-workspace .recommendation-reason {
+  padding: 8px 10px;
+  border-left: 2px solid #d8d5cc;
+  border-radius: 0;
+  color: #59657a;
+  background: #f7f5ef;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+/* 预置练习册：难度筛选与卷种分段控件统一为浅槽 + 白底选中。 */
+.app-main .preset-difficulty-chips {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid #d8d5cc;
+  border-radius: 10px;
+  align-items: center;
+  gap: 2px;
+  background: #ebe8e1;
+}
+.app-main .preset-difficulty-chips button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #59657a;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 580;
+  white-space: nowrap;
+}
+.app-main .preset-difficulty-chips button:hover { color: #172033; }
+.app-main .preset-difficulty-chips button.active {
+  border-color: #cfd5df;
+  color: #1946b8;
+  background: #fff;
+  font-weight: 620;
+}
+
+/* 自动组卷策略：三列网格只放图标与名称，说明在选中项下方显示一次。 */
+.workbook-workspace .workbook-strategy-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.workbook-workspace .workbook-strategy-option {
+  min-height: 56px;
+  padding: 10px 10px;
+  grid-template-columns: 26px minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  gap: 8px;
+}
+.workbook-workspace .workbook-strategy-option small { display: none; }
+.workbook-workspace .workbook-strategy-note {
+  margin: 8px 0 0;
+  color: #687386;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 审核表分数默认中性，仅低分突出。 */
+.review-workspace .review-score { color: #59657a; }
+.review-workspace .review-score--low { color: #b84556; font-weight: 720; }
+.review-workspace .review-row-open {
+  width: 22px;
+  color: #a6adba;
+  font-size: 15px;
+  text-align: right;
+  transition: color 0.15s ease;
+}
+.review-workspace .review-table tbody tr:hover .review-row-open,
+.review-workspace .review-table tbody tr:focus-within .review-row-open { color: #2457d6; }
+
+/* 统计分布：去掉内层重复卡片底色，以竖向分隔线区分三栏。 */
+.stats-workspace .stats-distributions {
+  display: grid;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.stats-workspace .stats-distributions > .stats-panel {
+  padding: 18px 20px;
+  border: 0;
+  border-left: 1px solid #e6e2d9;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.stats-workspace .stats-distributions > .stats-panel:first-child { border-left: 0; }
+@media (max-width: 900px) {
+  .stats-workspace .stats-distributions { grid-template-columns: minmax(0, 1fr); }
+  .stats-workspace .stats-distributions > .stats-panel { border-left: 0; border-top: 1px solid #e6e2d9; }
+  .stats-workspace .stats-distributions > .stats-panel:first-child { border-top: 0; }
+}
+
+/* 知识体系：编辑章节按钮悬停或选中时显现（触屏常显）。 */
+.knowledge-workspace .tree-chapter__actions .quiet-button { opacity: 0; transition: opacity 0.15s ease; }
+.knowledge-workspace .tree-chapter:hover .tree-chapter__actions .quiet-button,
+.knowledge-workspace .tree-chapter:focus-within .tree-chapter__actions .quiet-button,
+.knowledge-workspace .tree-chapter--selected .tree-chapter__actions .quiet-button { opacity: 1; }
+@media (hover: none) {
+  .knowledge-workspace .tree-chapter__actions .quiet-button { opacity: 1; }
+}
+
+/* 学习助手：保持最新消息跟随与“回到最新”浮动按钮。 */
+.assistant-view .assistant-chat { position: relative; }
+.assistant-view .assistant-jump-latest {
+  position: absolute;
+  z-index: 4;
+  right: 50%;
+  bottom: 122px;
+  display: inline-flex;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid #cfd5df;
+  border-radius: 999px;
+  align-items: center;
+  color: #1946b8;
+  background: #fffdf8;
+  box-shadow: 0 10px 22px -16px rgba(23, 32, 51, 0.4);
+  font-size: 12px;
+  font-weight: 600;
+  transform: translateX(50%);
+}
+.assistant-view .assistant-jump-latest:hover { border-color: #9bb1de; background: #f4f7fd; }
+@media (max-width: 1024px) {
+  .assistant-view .assistant-jump-latest { right: 16px; bottom: 110px; transform: none; }
 }

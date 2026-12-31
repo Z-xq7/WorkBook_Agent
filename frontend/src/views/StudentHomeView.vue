@@ -140,7 +140,7 @@ const nextStep = computed<NextStep>(() => {
     return {
       key: "review",
       to: "/wrong?tab=today",
-      action: "开始今日练习",
+      action: "开始错题复习",
       reason: `今天有 ${todayReviewCount.value ?? 0} 道错题到期待复习，先巩固错题`,
     };
   }
@@ -152,14 +152,14 @@ const nextStep = computed<NextStep>(() => {
     return {
       key: "recommend",
       to: "/recommendations",
-      action: "开始今日练习",
+      action: "生成薄弱点练习",
       reason: `先补强薄弱考点「${recommendationItems.value[0]!.kp_name}」`,
     };
   }
   return {
     key: "generate",
     to: "/generate",
-    action: "开始今日练习",
+    action: "开始自主练习",
     reason: "按你的学情生成一组新练习",
   };
 });
@@ -433,7 +433,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section
-      v-else-if="activeNotice === 'review'"
+      v-else-if="activeNotice === 'review' && nextStep.key !== 'review'"
       class="home-notice home-review-notice"
       role="status"
     >
@@ -655,7 +655,7 @@ onBeforeUnmount(() => {
             <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
           </div>
           <ul v-else class="home-recent__list">
-            <li v-for="item in recentExercises.slice(0, 4)" :key="item.id">
+            <li v-for="item in recentExercises.slice(0, 3)" :key="item.id">
               <RouterLink class="home-recent__item" :to="`/exercises/${item.id}`">
                 <span class="home-recent__dot" aria-hidden="true"></span>
                 <span class="home-recent__body">

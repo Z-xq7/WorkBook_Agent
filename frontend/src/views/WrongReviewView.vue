@@ -753,29 +753,45 @@ onMounted(() => {
       </button>
     </section>
 
-    <div class="review-tabs wrong-review-tabs" role="tablist" aria-label="错题复习工作区">
-      <button
-        id="wrong-tab"
-        type="button"
-        role="tab"
-        aria-controls="wrong-panel"
-        :aria-selected="tab === 'wrong'"
-        :class="{ active: tab === 'wrong' }"
-        @click="switchTab('wrong')"
-      >
-        错题本<span>{{ wrongTotal ?? "—" }}</span>
-      </button>
-      <button
-        id="today-review-tab"
-        type="button"
-        role="tab"
-        aria-controls="today-review-panel"
-        :aria-selected="tab === 'today'"
-        :class="{ active: tab === 'today' }"
-        @click="switchTab('today')"
-      >
-        今日复习<span>{{ todayCount ?? 0 }}</span>
-      </button>
+    <div class="wrong-toolbar">
+      <div class="review-tabs wrong-review-tabs" role="tablist" aria-label="错题复习工作区">
+        <button
+          id="wrong-tab"
+          type="button"
+          role="tab"
+          aria-controls="wrong-panel"
+          :aria-selected="tab === 'wrong'"
+          :class="{ active: tab === 'wrong' }"
+          @click="switchTab('wrong')"
+        >
+          错题本<span>{{ wrongTotal ?? "—" }}</span>
+        </button>
+        <button
+          id="today-review-tab"
+          type="button"
+          role="tab"
+          aria-controls="today-review-panel"
+          :aria-selected="tab === 'today'"
+          :class="{ active: tab === 'today' }"
+          @click="switchTab('today')"
+        >
+          今日复习<span>{{ todayCount ?? 0 }}</span>
+        </button>
+      </div>
+      <template v-if="tab === 'wrong'">
+        <span class="wrong-result-count" role="status">
+          共找到 <strong>{{ wrongTotal ?? "—" }}</strong> 道错题
+        </span>
+        <button
+          class="secondary-action wrong-filter-toggle"
+          type="button"
+          :aria-expanded="filtersOpen"
+          aria-controls="wrong-filter-form"
+          @click="filtersOpen = !filtersOpen"
+        >
+          {{ filtersOpen ? "收起筛选" : "筛选错题" }}
+        </button>
+      </template>
     </div>
 
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
@@ -789,15 +805,6 @@ onMounted(() => {
       aria-labelledby="wrong-tab"
       class="wrong-review-panel"
     >
-      <button
-        class="secondary-action wrong-filter-toggle"
-        type="button"
-        :aria-expanded="filtersOpen"
-        aria-controls="wrong-filter-form"
-        @click="filtersOpen = !filtersOpen"
-      >
-        {{ filtersOpen ? "收起筛选" : "筛选错题" }}
-      </button>
       <form
         v-show="filtersOpen"
         id="wrong-filter-form"
@@ -859,10 +866,6 @@ onMounted(() => {
           </button>
         </div>
       </form>
-
-      <p class="wrong-result-count" role="status">
-        共找到 <strong>{{ wrongTotal ?? "—" }}</strong> 道错题
-      </p>
 
       <section
         v-if="wrong.length"
@@ -978,48 +981,6 @@ onMounted(() => {
             />
           </details>
 
-          <div class="wrong-card__actions">
-            <label class="wrong-cause-field">
-              <span>错因标签</span>
-              <select
-                aria-label="修改错因"
-                :value="item.error_cause ?? ''"
-                :disabled="Boolean(busy[item.id])"
-                @change="changeCause(item, $event)"
-              >
-                <option value="">未标记</option>
-                <option v-for="(label, value) in causeLabels" :key="value" :value="value">
-                  {{ label }}
-                </option>
-              </select>
-            </label>
-            <button
-              class="secondary-action"
-              type="button"
-              :disabled="Boolean(busy[item.id])"
-              @click="updateFavorite(item)"
-            >
-              {{ item.is_favorite ? "取消收藏" : "收藏" }}
-            </button>
-            <button
-              v-if="canGenerateVariant(item)"
-              class="primary-action"
-              type="button"
-              :disabled="Boolean(busy[item.id])"
-              @click="openVariantDialog(item)"
-            >
-              生成变式练习
-            </button>
-            <button
-              class="quiet-button quiet-button--danger"
-              type="button"
-              :disabled="Boolean(busy[item.id])"
-              @click="removeItem(item)"
-            >
-              移出错题本
-            </button>
-          </div>
-
           <details class="wrong-snapshot wrong-card__study">
             <summary>最近作答、解析与题内提示</summary>
             <div class="wrong-snapshot__body">
@@ -1070,6 +1031,48 @@ onMounted(() => {
               :question-id="item.question_id"
             />
           </details>
+
+          <div class="wrong-card__actions">
+            <label class="wrong-cause-field">
+              <span>错因标签</span>
+              <select
+                aria-label="修改错因"
+                :value="item.error_cause ?? ''"
+                :disabled="Boolean(busy[item.id])"
+                @change="changeCause(item, $event)"
+              >
+                <option value="">未标记</option>
+                <option v-for="(label, value) in causeLabels" :key="value" :value="value">
+                  {{ label }}
+                </option>
+              </select>
+            </label>
+            <button
+              class="secondary-action"
+              type="button"
+              :disabled="Boolean(busy[item.id])"
+              @click="updateFavorite(item)"
+            >
+              {{ item.is_favorite ? "取消收藏" : "收藏" }}
+            </button>
+            <button
+              v-if="canGenerateVariant(item)"
+              class="secondary-action"
+              type="button"
+              :disabled="Boolean(busy[item.id])"
+              @click="openVariantDialog(item)"
+            >
+              生成变式练习
+            </button>
+            <button
+              class="quiet-button quiet-button--danger"
+              type="button"
+              :disabled="Boolean(busy[item.id])"
+              @click="removeItem(item)"
+            >
+              移出错题本
+            </button>
+          </div>
         </article>
       </div>
 

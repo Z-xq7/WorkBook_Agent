@@ -145,6 +145,7 @@ test("student submits feedback, admin resolves it and student reads the result",
   await expect(page).toHaveURL(new RegExp(`/exercises/${exerciseId}/result`));
   const firstResult = page.locator(".result-item").first();
   await expect(firstResult).toBeVisible();
+  await firstResult.locator(".result-item__toggle").click();
   const resultFeedback = firstResult.locator(".question-feedback");
   await resultFeedback.locator(".question-feedback__toggle").click();
   await expect(resultFeedback).toContainText("答案错误");

@@ -232,6 +232,7 @@ describe("预置练习册书架", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("当前条件下暂无可练预置卷。");
+    expect(wrapper.find(".preset-filterbar").exists()).toBe(false);
     expect(wrapper.find('a[data-to="/workbook/new"]').exists()).toBe(true);
   });
 
@@ -264,12 +265,15 @@ describe("预置练习册书架", () => {
       expect.objectContaining({ difficulty: "advanced", page: 1 }),
     );
 
+    // 输入即搜：300ms 防抖后自动发起请求，无需再点搜索按钮。
     const callsBeforeTyping = vi.mocked(listPresetPapers).mock.calls.length;
+    expect(
+      wrapper.findAll("button").some((button) => button.text() === "搜索"),
+    ).toBe(false);
     await wrapper.find("#preset-search").setValue("循环");
     await flushPromises();
     expect(listPresetPapers).toHaveBeenCalledTimes(callsBeforeTyping);
-
-    await wrapper.find("form").trigger("submit");
+    await new Promise((resolve) => setTimeout(resolve, 330));
     await flushPromises();
     expect(listPresetPapers).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -279,6 +283,14 @@ describe("预置练习册书架", () => {
         search: "循环",
         page: 1,
       }),
+    );
+
+    // 回车提交时立即生效并取消尚未触发的防抖计时。
+    await wrapper.find("#preset-search").setValue("排序");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(listPresetPapers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "排序", page: 1 }),
     );
   });
 

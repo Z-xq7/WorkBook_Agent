@@ -83,7 +83,7 @@
 ## 字体与层级
 
 - 字体：`PingFang SC`、`HarmonyOS Sans SC`、`Microsoft YaHei` 与系统无衬线字体；代码使用 `JetBrains Mono`、`Cascadia Mono`、`Consolas`。
-- 页面主标题 `h1`：`clamp(27px, 2.2vw, 34px)`、字重 720、`letter-spacing: -0.035em`；页面副标题（`.workspace-lead`）13.5px、`--c-text-2`，最多两行。
+- 页面主标题 `h1`：`clamp(24px, 1.6vw, 28px)`、字重 650、`letter-spacing: -0.02em`、行高 1.25（2026-12-31 第六轮下调，原 27–34px/720 过大）；标题行下边距 18px；页面副标题（`.workspace-lead`）13.5px、`--c-text-2`，最多两行。
 - 卡片标题 15–17px、字重 680–700；表单标签 12.5–13px、600；辅助说明 11–12px。
 - 关键统计数字 28–36px、字重 650–720，使用深墨色或单一钴蓝强调，不使用渐变文字。
 
@@ -110,7 +110,7 @@
 - 底部用户卡：白色半透明圆角卡、头像圆（可点击打开同一账号菜单，含 `aria-label="打开账号菜单"` 与 `title=显示名`）、显示名（默认取登录名 @ 前缀，`title` 展示完整账号）、角色标签与右侧“消息提示”铃铛图标（`.sidebar-user__notice`）；≤760px 保留 26px 可见头像与消息提示图标，身份文字在 ≤520px 隐藏。
 - 个人设置页 `/settings`（`UserSettingsView.vue`）：标题“个人设置” + 一行副标题；两栏 `.settings-layout`（左 212px 粘性分区导航、右 `.settings-sections` 五张 `.settings-card`，≤900px 单列且导航变横向滚动胶囊，≤680px 字段单列，题型配比网格 `.settings-type-count-grid` 例外保持 2 列）。五个分区全部可见、导航点击滚动并高亮：个人资料（头像首字预览、昵称、性别、年龄、学号）、账号与安全（登录账号/角色、绑定邮箱与解除绑定、修改密码三字段）、学习偏好（每日目标题量 5–50、默认出题题量 5–20〔文案注明为智能出题与自动组卷初始总题量〕、默认难度、“参考评分题掌握度”开关〔说明按平台折算权重默认 50% 计入、关闭仍入错题/复习/学情、不回溯历史〕、“智能出题默认题型配比”〔启用复选框 + 七题型 0–20 数字输入，合计提示 5–20 题，非法时 `.settings-hint--invalid` 红色文字且输入框 `aria-invalid`，仅预填智能出题不改变自动组卷题量〕）、通知提醒（首页反馈通知开关、“今日有错题到期时在首页提醒”开关、每日练习提醒开关与时间）、数据与隐私（导出 JSON 按钮、注销账号二次确认/当前密码/撤销注销/管理员限制说明）；左侧分区导航末尾与学习偏好卡片底部各提供模型设置入口（`settings-nav__link`「模型设置 →」与 `settings-subsection`「前往模型设置」，说明“配置题目生成与 AI 助手使用的自定义模型；API Key 只写不回显。”）。区间字段网格桌面 2 列（密码 3 列）、≤680px 单列；主保存主渐变按钮，危险操作红色描边或红色字按钮；错误 `role="alert"`、保存成功 `role="status"`。通知提醒文案明确为被动站内提醒：“到达设定时间后，打开首页时在页面顶部显示站内提醒；不发送浏览器推送、短信或邮件。”“开启后，今日有到期待复习的错题时，打开首页会在顶部横幅提示；到达每日提醒时间时也优先提示复习错题。”
 - 首页每日目标与提醒：今日任务卡展示“今日已练 X / N 题”进度条（N 取偏好 `daily_goal`）、达成时“今日目标已达成”徽标与“连续打卡 N 天”（`streak_days`，偏好未加载或报告失败为 `—`）。首屏只渲染一条 `.home-notice` 横幅，优先级互斥：未读反馈 `.home-feedback-notice`（保留“查看全部 / 全部标为已读”）> 到点提醒 `.home-reminder`（淡绿，时钟线性 SVG，北京时间到达 `daily_reminder_time`；开启错题提醒且今日有到期错题时展示错题文案与 `/wrong?tab=today`，否则“开始今天的练习吧”与 `/generate`）> 到期错题 `.home-review-notice`（暖黄，循环箭头线性 SVG，“今日有 N 道错题到期待复习”与 `/wrong?tab=today`）；关闭首页反馈通知仅隐藏反馈横幅（`/feedback` 不受影响），关闭错题到期提醒只影响提醒类横幅，不影响任务卡待复习数与主按钮路由。
-- 主内容区 `.app-main`：内边距 26–32px。页面标题行统一为“左侧 `h1` + 一行副标题，右侧该页唯一主操作或状态胶囊”；`redesign.css` 隐藏页面顶部/卡片标题区装饰性 `.section-label`（仅 `.preset-card .section-label` 作为预置卷种胶囊保留）；作答卡片的“题号 / 题型 / 来源”行与检索证据的分页标签属于功能信息，必须保持可见，新增页面不再依赖顶部小标签。
+- 主内容区 `.app-main`：最大宽度 1360px 且水平居中（`max-width: 1360px; margin: 0 auto`），内边距 26px 32px 48px（2026-12-31 第六轮，宽屏两侧留白交给背景；学习助手页面单独放开 `max-width: none`）。页面标题行统一为“左侧 `h1` + 一行副标题，右侧该页唯一主操作或状态胶囊”；`redesign.css` 隐藏页面顶部/卡片标题区装饰性 `.section-label`（仅 `.preset-card .section-label` 作为预置卷种胶囊保留）；作答卡片的“题号 / 题型 / 来源”行与检索证据的分页标签属于功能信息，必须保持可见，新增页面不再依赖顶部小标签。
 - 窄屏（≤ 760px）：取消画布留白与圆角，侧边栏转为顶部两行条（品牌 + 头像与消息提示、下方横向可滚动的全部导航与工具入口），主内容单列，不得横向溢出。
 
 ## 登录页
@@ -200,7 +200,7 @@
 ### 预置练习册
 
 - 头部：`h1`“预置练习册” + 副标题，右侧“课程”下拉。
-- 筛选条 `.preset-filterbar`：左侧卷种分段 Tab `.preset-kind-tabs`（全部 / 考点专项 / 章节综合 / 题型专练 / 期末模拟），中间难度 chips `.preset-difficulty-chips`（全部难度 / 基础 / 提高 / 综合），右侧搜索框 + 走马灯主按钮“搜索”。
+- 筛选条 `.preset-filterbar`：左侧卷种分段 Tab `.preset-kind-tabs`（全部 / 考点专项 / 章节综合 / 题型专练 / 期末模拟），中间难度 chips `.preset-difficulty-chips`（全部难度 / 基础 / 提高 / 综合），右侧搜索框（输入即搜：300ms 防抖自动请求，回车立即生效；不再有独立“搜索”按钮）；真正空库且未施加任何筛选时整条筛选器隐藏，空态卡片整体居中（图标、标题、说明、按钮）。难度筛选胶囊与卷种分段统一为浅槽 + 白底选中项。
 - 卡片 3 列网格（≤900px 2 列 / 单列）：卷种 SVG 图标块 + 卷种胶囊（保留 `.preset-card .section-label`），标题、课程、简介、题量/预计时长、三色难度分段条与比例文字、练习进度，底部“查看详情”次按钮 + “开始练习”主按钮（有进行中练习时继续作答）。
 - 筛选组件可访问名与原有隐藏 select（`#preset-filter-kind` / `#preset-filter-difficulty`）保留供测试与表单语义。
 
@@ -371,11 +371,50 @@
 - 管理端账号菜单：快捷入口替换为管理端真实页面（题目审核 / 题库统计 / 预置卷管理），移除“管理端”列表项；学生端菜单保持不变。
 
 
+## 2026-12-31 审查清单优化口径（第六轮）
+
+### 全局
+- 内容最大宽度 1360px 居中；`h1` `clamp(24px, 1.6vw, 28px)` / 650；标题行下边距 18px。
+- **统一复选框**：`.app-main input[type="checkbox"]` 为 18px、6px 圆角、选中钴蓝底 `#2457d6` + SVG 白色对勾；考点选择、全选本章、导出格式、设置开关共用；`.preset-check` 不再使用胶囊外框与勾选变色。多选标签组（如有）仍是唯一例外。
+- 行内与卡片内操作一律描边/文字按钮：错题卡片“生成变式练习”改 `secondary-action`、练习记录“继续作答”改描边、预置练习册空态“前往自动组卷”改描边；实心主按钮仅用于页面级下一步（今日任务卡、组卷预览、生成确认、结果页导出等）。
+- 数字输入隐藏浏览器原生上下箭头；范围小的数值用自定义“− 输入 +”步进器（个人设置题量 140px 步进器）。
+- 旧紫色清理：练习记录图标块改纸白/浅语义底线性图标、来源标签改中性灰；练习报告圆环改钴蓝单色、累计用时统计块改 `#f5f3ed`；学情概览三数字取消淡彩底；管理首页统计与模块图标收敛为钴蓝、青绿、中性；预置练习册主按钮改钴蓝实色（去掉旧紫色渐变）。
+- 页面最多出现一个实心主按钮；搜索不设按钮。
+
+### 智能出题 / 自动组卷
+- 智能出题：右侧蓝图 `align-self: flex-start`、取消 `min-height: 560px`（不再被拉高）；蓝图表头分隔线 1px `#dedbd2`；题型配比刻度只保留左“0”右“20”；考点/全选本章用统一复选框。
+- 自动组卷：删除总题量滑杆（保留步进器与校验文案）；策略改为三列网格（图标 + 名称），说明文字在选中项下方显示一次；未预览时右栏只显示居中说明块（`.workbook-preview-placeholder`：图标 + “配置左侧条件后生成卷面预览” + “计划题量 N 题”），预览成功后再显示 `PaperPreview` 与完整结果；组卷范围复选统一。
+
+### 练习记录 / 练习结果
+- 练习记录：删除常驻导出格式卡与列表表头；行内点击“导出”展开 `.history-export-panel`（默认仅勾选 PDF，改格式即换幂等键，“确认导出”创建任务，失败保留面板）；已提交行显示“正确率 X%”+ 60px 迷你进度条 + “N / M 正确”副文案；进行中行显示“已答 N / M 题”。
+- 练习结果：圆环内只显示百分比（`result-ring strong`），环下显示“答对 N / M 题 · 共 T 题”；导出格式复选框统一；掌握度变化按考点聚合为一行（练习前 → 练习后 + 总变化，认知层次明细进 `details`）；逐题解析默认收起（摘要行：正误/题号/得分/题干摘要/耗时/展开），支持“只看错题”与“展开全部/收起全部”（`.result-items__tools`、`.result-item__toggle`、`.result-only-wrong`）；错因分布仅绘制前 3 类横条，其余进 `details.result-cause-more`。
+
+### 错题复习
+- 页签、结果计数与“筛选错题”合并为 `.wrong-toolbar` 一行（筛选面板展开后向下延伸）。
+- 题干 15px 常规字重 / 1.7，不再加粗；错因下拉为 36px 自定义箭头（`appearance: none` + `::after`）。
+- 卡片结构：头部标签与时间 → 题干 → 连续答对次数 → “归因与巩固建议” → “最近作答、解析与题内提示” → 底部操作行（错因标签、收藏、描边“生成变式练习”、右对齐的危险文字“移出错题本”）。
+- 错题本左右分栏（列表 + 详情）与默认一次展开一张卡仍作为后续可选结构优化，本轮未改。
+
+### 学情报告 / 薄弱点推荐
+- 趋势图：有效作答 ≤2 天，或 30 天窗口内仅 ≤3 个有效日期时使用 `.learning-trend__sparse` 紧凑摘要；图表容器最大高度 196px。
+- 难度校准折叠区并入趋势卡底部；学习入口 `nav.learning-links` 移到趋势卡下方；移除旧的右栏空白；`mastery-overview-card` 右侧三数字改为无底色三列（细竖线分隔），文案为“共 N 个考点 / 已作答 · 待加强 · 未学习”。
+- 筛选行去掉外卡片，单行放搜索、仅看推荐候选、章节数、匹配数（如有）与“展开全部/收起全部”（`.mastery-expand-all`）。
+- 推荐理由按路径区分（补前驱引用前置考点名、攻当前给出掌握度与近 14 天正确率、巩固给出近期正确率）；仅第一张卡显示“优先推荐”标签，其他卡不显示路径标签；主攻卡不再被拉高；备选卡按“标题 → 进度条（百分比在右）→ 理由 → 生成专项练习”排列；主/次按钮文案统一“生成专项练习”（备选仍为“也可…”，文案保留路径）。
+
+### 管理端 / 设置 / 助手
+- 题目审核：筛选条桌面端单行（课程 / 考点搜索 + 按章节分组下拉 / 题型 / 操作按钮；更多筛选展开后换行）；质量分默认中性色，仅 <4.0 标红；状态列追加弱化箭头“›”提示可点击。
+- 题库统计：反馈趋势全为零时右侧显示摘要块 `.stats-trend-chart--empty` 并把反馈列收窄；分布区三层卡片改为单层容器 + 分栏竖线（`stats-distributions`）。
+- 知识体系：章节“编辑”按钮悬停/聚焦/选中显现（触屏常显）；结构操作记录 `AuditActivity` 将 `question.*`、`feedback.*`、预置卷、文档等事件码映射为可读中文动作与对象名称，未知事件显示“更新记录”。
+- 模型设置：默认状态仅显示“当前模型：平台默认模型 deepseek-flash”和“使用自定义模型”开关；开关打开后展开表单与“保存配置 / 测试连接”；已生效自定义模型时提供“恢复平台默认”（行内二次确认）；提交按钮不再显示“使用平台默认”。
+- 学习助手：消息区支持保持在底部自动跟随；用户上翻阅读历史时不强制跳转，出现悬浮“回到最新 ↓”（`.assistant-jump-latest`）；切换会话自动回到底部。
+- 首页：任务卡按钮按任务类型显示“继续作答 / 开始错题复习 / 生成薄弱点练习 / 开始自主练习”；任务卡已是错题复习时不重复展示到期错题横幅；最近练习显示 3 条；首页两卡按内容自然高度。
+
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2026-12-31 第五轮）：Vitest 80 个文件 / 628 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2026-12-31 第六轮）：Vitest 80 个文件 / 630 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

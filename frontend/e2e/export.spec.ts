@@ -369,6 +369,7 @@ test("preset paper and submitted exercise export both volumes as Word and PDF", 
   const historyItem = page.locator(".history-item", { hasText: scope.subjectName });
   await expect(historyItem).toHaveCount(1);
   await historyItem.getByRole("button", { name: "导出", exact: true }).click();
+  await page.locator(".history-export-panel").getByRole("button", { name: "确认导出", exact: true }).click();
   await expect(page).toHaveURL(/\/workbooks$/);
   await expect(page.locator(".export-card")).toHaveCount(3);
   await expect(page.locator(".export-card").first()).toContainText("已完成", {

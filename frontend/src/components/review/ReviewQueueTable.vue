@@ -83,11 +83,7 @@ function showStatusTag(item: ReviewQuestion): boolean {
           <td data-label="质量分">
             <strong
               class="review-score"
-              :class="{
-                'review-score--high': (item.quality_score ?? 0) >= 4.3,
-                'review-score--mid':
-                  (item.quality_score ?? 0) >= 4 && (item.quality_score ?? 0) < 4.3,
-              }"
+              :class="{ 'review-score--low': (item.quality_score ?? 5) < 4 }"
             >
               {{ item.quality_score?.toFixed(2) ?? "—" }}
             </strong>
@@ -126,6 +122,7 @@ function showStatusTag(item: ReviewQuestion): boolean {
               <i aria-hidden="true"></i>{{ statusLabel[item.status] }}
             </span>
             <span v-else class="visually-hidden">{{ statusLabel[item.status] }}</span>
+            <span class="review-row-open" aria-hidden="true">›</span>
           </td>
         </tr>
         <tr v-if="!loading && items.length === 0">

@@ -11,6 +11,8 @@ const history = ref<ExerciseHistory | null>(null);
 const status = ref("");
 const exportingId = ref("");
 const exportError = ref("");
+const exportOpenId = ref("");
+const exportSignatures = new Map<string, string>();
 const exportKeys = new Map<string, string>();
 const exportDocx = ref(false);
 const exportPdf = ref(true);
@@ -59,6 +61,29 @@ function freshKey(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 64);
 }
 
+function correctRate(item: ExerciseHistory["items"][number]): number {
+  if (!item.item_count) return 0;
+  return Math.round(((item.correct_count ?? 0) / item.item_count) * 100);
+}
+
+/** 行内“导出”按需展开轻量格式面板，默认仅勾选 PDF。 */
+function toggleExportPanel(item: ExerciseHistory["items"][number]): void {
+  if (exportingId.value) return;
+  exportError.value = "";
+  if (exportOpenId.value === item.id) {
+    exportOpenId.value = "";
+    return;
+  }
+  exportOpenId.value = item.id;
+  exportDocx.value = false;
+  exportPdf.value = true;
+  exportMarkdown.value = false;
+}
+
+watch([exportDocx, exportPdf, exportMarkdown], () => {
+  exportError.value = "";
+});
+
 async function exportItem(item: ExerciseHistory["items"][number]): Promise<void> {
   if (item.status !== "submitted" || exportingId.value) return;
   if (exportFormats.value.length === 0) {
@@ -67,14 +92,18 @@ async function exportItem(item: ExerciseHistory["items"][number]): Promise<void>
   }
   exportingId.value = item.id;
   exportError.value = "";
+  const signature = exportFormats.value.join("+");
   let key = exportKeys.get(item.id);
-  if (!key) {
+  if (!key || exportSignatures.get(item.id) !== signature) {
     key = freshKey();
     exportKeys.set(item.id, key);
+    exportSignatures.set(item.id, signature);
   }
   try {
     await createWorkbookExport("exercise", item.id, exportFormats.value, key);
     exportKeys.delete(item.id);
+    exportSignatures.delete(item.id);
+    exportOpenId.value = "";
     await router.push("/workbooks");
   } catch (reason) {
     exportError.value = reason instanceof ApiError ? reason.message : "创建导出任务失败，请稍后重试";
@@ -82,11 +111,6 @@ async function exportItem(item: ExerciseHistory["items"][number]): Promise<void>
     exportingId.value = "";
   }
 }
-
-watch([exportDocx, exportPdf, exportMarkdown], () => {
-  exportKeys.clear();
-  exportError.value = "";
-});
 
 onMounted(() => { void load(); });
 </script>
@@ -129,46 +153,21 @@ onMounted(() => { void load(); });
       </div>
     </div>
 
-    <div v-if="submittedOnPage.length > 0" class="history-export-bar">
-      <fieldset class="export-format-fieldset">
-        <legend>导出格式</legend>
-        <label class="preset-check">
-          <input v-model="exportDocx" type="checkbox" name="history_export_docx" />
-          <span>Word（.docx）</span>
-        </label>
-        <label class="preset-check">
-          <input v-model="exportPdf" type="checkbox" name="history_export_pdf" />
-          <span>PDF</span>
-        </label>
-        <label class="preset-check">
-          <input v-model="exportMarkdown" type="checkbox" name="history_export_markdown" />
-          <span>Markdown（.md）</span>
-        </label>
-      </fieldset>
-      <p v-if="exportFormats.length === 0" class="field-error" role="alert">
-        请至少选择一种导出格式。
-      </p>
-    </div>
-
     <p v-if="error" class="form-notice" role="alert">{{ error }}</p>
     <p v-if="exportError" class="form-notice" role="alert">{{ exportError }}</p>
     <div v-if="history" class="history-list">
-      <div class="history-table-head" aria-hidden="true">
-        <span>练习内容</span>
-        <span>作答结果</span>
-        <span>操作</span>
-      </div>
       <article
         v-for="item in history.items"
         :key="item.id"
         class="kb-card history-item"
+        :class="{ 'history-item--exporting': exportOpenId === item.id }"
       >
         <span
           class="history-item__icon"
           :class="`history-item__icon--${item.status}`"
           aria-hidden="true"
         >
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z" />
             <path d="M8.5 8.5h7M8.5 12h4.5M8.5 15.5l1.5-1.5 1.5 1.5 2.5-2.5" />
           </svg>
@@ -181,22 +180,81 @@ onMounted(() => { void load(); });
               {{ statusLabels[item.status] ?? item.status }}
             </span>
           </div>
-          <h2>{{ item.status === "submitted" ? `${item.correct_count ?? 0} / ${item.item_count} 正确` : `已答 ${item.answered_count} / ${item.item_count}` }}</h2>
-          <small>开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
+          <div v-if="item.status === 'submitted'" class="history-item__result">
+            <span class="history-rate">
+              <strong>正确率 {{ correctRate(item) }}%</strong>
+              <span class="history-rate__bar" aria-hidden="true">
+                <i :style="{ width: `${correctRate(item)}%` }"></i>
+              </span>
+              <small>{{ item.correct_count ?? 0 }} / {{ item.item_count }} 正确</small>
+            </span>
+          </div>
+          <p v-else class="history-item__result history-item__result--plain">
+            已答 {{ item.answered_count }} / {{ item.item_count }} 题
+          </p>
+          <small class="history-item__time">开始于 {{ new Date(item.started_at).toLocaleString("zh-CN") }}</small>
         </div>
         <div v-if="item.status === 'submitted'" class="history-item__actions">
           <RouterLink class="secondary-action" :to="`/exercises/${item.id}/result`">查看结果</RouterLink>
           <button
-            class="secondary-action"
+            class="secondary-action history-export-trigger"
             type="button"
-            :disabled="Boolean(exportingId) || exportFormats.length === 0"
-            @click="exportItem(item)"
+            aria-haspopup="true"
+            :aria-expanded="exportOpenId === item.id"
+            :aria-controls="`history-export-panel-${item.id}`"
+            :disabled="exportingId === item.id"
+            @click="toggleExportPanel(item)"
           >
             {{ exportingId === item.id ? "正在创建…" : "导出" }}
           </button>
         </div>
-        <RouterLink v-else-if="item.status === 'ongoing'" class="primary-action" :to="`/exercises/${item.id}`">继续作答</RouterLink>
+        <RouterLink v-else-if="item.status === 'ongoing'" class="secondary-action" :to="`/exercises/${item.id}`">继续作答</RouterLink>
         <span v-else class="tag">不可继续</span>
+
+        <div
+          v-if="item.status === 'submitted' && exportOpenId === item.id"
+          :id="`history-export-panel-${item.id}`"
+          class="history-export-panel"
+          role="group"
+          :aria-label="`导出 ${item.subject.name} 练习记录`"
+        >
+          <fieldset class="export-format-fieldset">
+            <legend>导出格式</legend>
+            <label class="preset-check">
+              <input v-model="exportDocx" type="checkbox" name="history_export_docx" />
+              <span>Word（.docx）</span>
+            </label>
+            <label class="preset-check">
+              <input v-model="exportPdf" type="checkbox" name="history_export_pdf" />
+              <span>PDF</span>
+            </label>
+            <label class="preset-check">
+              <input v-model="exportMarkdown" type="checkbox" name="history_export_markdown" />
+              <span>Markdown（.md）</span>
+            </label>
+          </fieldset>
+          <p v-if="exportFormats.length === 0" class="field-error" role="alert">
+            请至少选择一种导出格式。
+          </p>
+          <div class="history-export-panel__actions">
+            <button
+              class="primary-action"
+              type="button"
+              :disabled="exportingId === item.id || exportFormats.length === 0"
+              @click="exportItem(item)"
+            >
+              {{ exportingId === item.id ? "正在创建…" : "确认导出" }}
+            </button>
+            <button
+              class="secondary-action"
+              type="button"
+              :disabled="Boolean(exportingId)"
+              @click="exportOpenId = ''"
+            >
+              取消
+            </button>
+          </div>
+        </div>
       </article>
       <div v-if="history.items.length === 0" class="history-empty">
         <EmptyState

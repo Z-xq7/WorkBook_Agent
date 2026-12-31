@@ -61,15 +61,22 @@ function recentPerformance(item: RecommendationItem): string {
 
 function recommendationReason(item: RecommendationItem): string {
   if (item.recommended_path === "prerequisite") {
-    return "前置考点掌握还不够稳，先补齐基础再练当前内容。";
+    const prerequisite = item.paths.find((option) => option.path === "prerequisite");
+    const scopeName = prerequisite?.scope_kp_name;
+    return scopeName
+      ? `先补齐前置考点「${scopeName}」，再练「${item.kp_name}」。`
+      : `前置考点掌握还不够稳，先补齐基础再练「${item.kp_name}」。`;
   }
-  if (item.recent_sample_count === 0) {
-    return "近期练习较少，建议先确认当前层次的掌握情况。";
+  if (item.recommended_path === "consolidate") {
+    if (item.recent_accuracy !== null && item.recent_sample_count > 0) {
+      return `近 14 天正确率 ${percent(item.recent_accuracy)}，再练一组巩固当前层次。`;
+    }
+    return "当前层次接近稳定，再练一组巩固。";
   }
-  if (item.mastery < 0.4) {
-    return "当前层次基础较弱，适合集中重练这一类题。";
+  if (item.recent_sample_count === 0 || item.recent_accuracy === null) {
+    return `当前层次掌握度 ${percent(item.mastery)}，近期还没有作答记录，建议先练一组确认。`;
   }
-  return "近期作答有波动，建议再巩固当前层次。";
+  return `当前层次掌握度 ${percent(item.mastery)}，近 14 天正确率 ${percent(item.recent_accuracy)}，建议集中重练。`;
 }
 
 function preferredOption(item: RecommendationItem): RecommendationPathOption | null {
@@ -180,9 +187,7 @@ onMounted(() => {
         }"
       >
         <header class="recommendation-card__head">
-          <span class="tag indigo">
-            {{ PATH_LABELS[item.recommended_path] }}
-          </span>
+          <span v-if="index === 0" class="tag indigo">优先推荐</span>
           <span class="recommendation-rank" aria-label="推荐排名">#{{ index + 1 }}</span>
         </header>
 
@@ -256,7 +261,7 @@ onMounted(() => {
                 {{
                   isSubmitting(item.kp_id, option.path)
                     ? "正在创建…"
-                    : `强化${PATH_LABELS[option.path]}`
+                    : "生成专项练习"
                 }}
               </button>
               <button
@@ -289,10 +294,10 @@ onMounted(() => {
               class="recommendation-compact__mastery"
               :class="masteryToneClass(item.mastery)"
             >
-              <strong>{{ percent(item.mastery) }}</strong>
               <i aria-hidden="true">
                 <b :style="{ width: `${Math.round(item.mastery * 100)}%` }"></b>
               </i>
+              <strong>{{ percent(item.mastery) }}</strong>
             </div>
             <p class="recommendation-reason">
               {{ recommendationReason(item) }}
@@ -317,7 +322,7 @@ onMounted(() => {
             {{
               isSubmitting(item.kp_id, preferredOption(item)!.path)
                 ? "正在创建…"
-                : `生成${PATH_LABELS[preferredOption(item)!.path]}练习`
+                : "生成专项练习"
             }}
           </button>
         </template>

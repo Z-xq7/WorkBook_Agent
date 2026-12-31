@@ -545,8 +545,9 @@ test("administrator publishes a preset paper and a student finishes it with appe
       response.request().method() === "GET" &&
       new URL(response.url()).searchParams.get("search") === title,
   );
+  // 输入即搜：300ms 防抖后自动请求，不再有独立的“搜索”按钮。
+  await expect(page.getByRole("button", { name: "搜索", exact: true })).toHaveCount(0);
   await page.locator("#preset-search").fill(title);
-  await page.getByRole("button", { name: "搜索", exact: true }).click();
   await searchListResponse;
   await expect(shelfCard).toHaveCount(1);
 
