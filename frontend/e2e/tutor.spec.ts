@@ -130,7 +130,7 @@ test("student uses progressive hints before submit and full explanation with fol
   await panel.getByLabel("追问内容").fill("这一步为什么");
   await panel.getByRole("button", { name: "发送追问" }).click();
   await expect(panel).toContainText("问：这一步为什么");
-  await expect(panel).toContainText("答：追问提示：");
+  await expect(panel).toContainText(/答：\s*追问提示：/);
   await expect(panel).toContainText("本题追问 1/5 轮");
   await expect(panel).toContainText(/剩余\s*6\/10\s*次/);
   await expect(panel).not.toContainText("【参考答案】");
@@ -165,7 +165,7 @@ test("student uses progressive hints before submit and full explanation with fol
   await resultPanel.getByLabel("追问内容").fill("再讲一遍这一步");
   await resultPanel.getByRole("button", { name: "发送追问" }).click();
   await expect(resultPanel).toContainText("问：再讲一遍这一步");
-  await expect(resultPanel).toContainText("答：追问讲解：");
+  await expect(resultPanel).toContainText(/答：\s*追问讲解：/);
   await expect(resultPanel).toContainText("本题追问 2/5 轮");
   await expect(resultPanel).toContainText(/剩余\s*4\/10\s*次/);
 

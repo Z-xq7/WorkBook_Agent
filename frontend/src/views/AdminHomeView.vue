@@ -158,7 +158,9 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="admin-stats" aria-label="数据概览">
+    <section class="admin-stats-section" aria-labelledby="admin-stats-title">
+      <h2 id="admin-stats-title" class="admin-section-title">数据概览</h2>
+      <div class="admin-stats">
       <article class="admin-stat-card admin-stat-card--blue">
         <div class="admin-stat-card__top">
           <span class="admin-stat-card__icon" aria-hidden="true">
@@ -191,6 +193,7 @@ onMounted(() => {
         <strong class="admin-stat-card__value">{{ presetTotal === null ? "—" : presetTotal }}</strong>
         <p class="admin-stat-card__meta">份预置卷 · 四类卷种统一维护</p>
       </article>
+      </div>
     </section>
 
     <section class="admin-modules" aria-labelledby="admin-modules-title">

@@ -152,11 +152,6 @@ const studentNavGroups: NavGroup[] = [
   },
 ];
 
-const adminUtilityItems: NavItem[] = [
-  { to: "/admin/question-stats", label: "题库统计", icon: "pie" },
-  { to: "/settings/model", label: "模型设置", icon: "sliders" },
-];
-
 const auth = useAuthStore();
 const settings = useUserSettingsStore();
 const layout = useWorkspaceLayoutStore();
@@ -220,17 +215,13 @@ const navGroups = computed<NavGroup[]>(() => {
           { to: "/admin/knowledge", label: "知识体系", icon: "network" },
           { to: "/admin/knowledge-base", label: "知识库", icon: "bookOpen" },
           { to: "/admin/review", label: "题目审核", icon: "clipboard" },
+          { to: "/admin/question-stats", label: "题库统计", icon: "pie" },
           { to: "/admin/preset-papers", label: "预置卷管理", icon: "stack" },
         ],
       },
     ];
   }
   return studentNavGroups;
-});
-
-const utilityItems = computed<NavItem[]>(() => {
-  if (!auth.user || auth.user.role !== "admin") return [];
-  return adminUtilityItems;
 });
 
 function openMenu(event: MouseEvent): void {
@@ -308,32 +299,6 @@ onBeforeUnmount(() => {
               :to="item.to"
               :active-class="item.exact ? '' : 'router-link-active'"
               :exact-active-class="'router-link-active'"
-              :title="item.label"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path v-for="(d, i) in NAV_ICONS[item.icon]" :key="i" :d="d" />
-              </svg>
-              <span>{{ item.label }}</span>
-            </RouterLink>
-          </div>
-          <div
-            v-if="utilityItems.length > 0"
-            class="sidebar-utilities"
-            aria-label="更多功能"
-          >
-            <RouterLink
-              v-for="item in utilityItems"
-              :key="item.to"
-              :to="item.to"
-              class="sidebar-utility"
               :title="item.label"
             >
               <svg

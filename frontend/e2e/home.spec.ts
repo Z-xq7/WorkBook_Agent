@@ -201,6 +201,18 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(mainNav.getByRole("link", { name: "薄弱点推荐" })).toHaveCount(0);
   await expect(mainNav.getByRole("link", { name: "模型设置" })).toHaveCount(0);
 
+  // 学生侧栏 11 项在常见笔记本可视高度（1366×650）内完整展示，不出现滚动条。
+  await page.setViewportSize({ width: 1366, height: 650 });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const nav = document.querySelector<HTMLElement>(".sidebar-nav");
+        return nav ? nav.scrollHeight - nav.clientHeight : -1;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1366, height: 900 });
+
   // 首页首屏：单横幅为空、今日任务卡与真实近 7 天趋势卡。
   await expect(page.locator(".home-task-card")).toBeVisible();
   await expect(page.locator(".home-notice")).toHaveCount(0);

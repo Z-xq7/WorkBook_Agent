@@ -21,6 +21,9 @@ function makeRouter() {
       { path: "/wrong", name: "wrong-review", component: Empty },
       { path: "/mastery", name: "mastery", component: Empty },
       { path: "/admin", name: "admin", component: Empty },
+      { path: "/admin/review", name: "admin-review", component: Empty },
+      { path: "/admin/question-stats", name: "admin-question-stats", component: Empty },
+      { path: "/admin/preset-papers", name: "admin-preset-papers", component: Empty },
     ],
   });
 }
@@ -100,20 +103,34 @@ describe("UserMenuPanel", () => {
     wrapper.unmount();
   });
 
-  it("shows admin entry for administrators", async () => {
-    const { wrapper } = await mountPanel();
+  it("shows admin shortcuts and no admin entry for administrators", async () => {
+    const { wrapper, router } = await mountPanel();
     setUser("admin");
     await flushPromises();
-    const links = wrapper.findAll(".user-menu__item");
-    expect(links.map((item) => item.text())).toEqual([
-      "个人设置",
-      "管理端",
-      "退出登录",
+    const shortcuts = wrapper.findAll(".user-menu__shortcut");
+    expect(shortcuts.map((link) => link.text())).toEqual([
+      "题目审核",
+      "题库统计",
+      "预置卷管理",
     ]);
-    expect(links[1].attributes("href")).toBe("/admin");
+    expect(shortcuts.map((link) => link.attributes("href"))).toEqual([
+      "/admin/review",
+      "/admin/question-stats",
+      "/admin/preset-papers",
+    ]);
+    const items = wrapper.findAll(".user-menu__item");
+    expect(items.map((item) => item.text())).toEqual(["个人设置", "退出登录"]);
+    expect(wrapper.text()).not.toContain("管理端");
+    expect(wrapper.text()).not.toContain("我的组卷");
+    expect(wrapper.text()).not.toContain("错题本");
+    expect(wrapper.text()).not.toContain("学情报告");
     expect(wrapper.find(".user-menu__identity span").text()).toBe(
       "管理员 · admin@example.com",
     );
+
+    await shortcuts[0]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/admin/review");
     wrapper.unmount();
   });
 

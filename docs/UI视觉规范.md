@@ -100,11 +100,12 @@
 - 侧边栏导航：
   - 顶部品牌：36px 暖纸配色版 Logo 图形标（`/brand/workbook-mark.png`，透明底，无底板） + `WorkBook` + “个性化练习册”；
   - **学生三组导航**（`studentNavGroups`）：学习（学习首页、智能出题、自动组卷、预置练习册、AI 助手，5 项）、记录（练习记录、错题复习、学情报告，3 项）、工具（导出记录、我的反馈、个人设置，3 项）；三组均显示 `.sidebar-group__label` 分组标签。
-  - **管理主入口**（5 项）：管理（管理首页、知识体系、知识库、题目审核、预置卷管理），底部 `.sidebar-utilities` 保留题库统计 / 模型设置。
+  - **管理主入口**（6 项）：管理（管理首页、知识体系、知识库、题目审核、题库统计、预置卷管理）；管理端不再渲染底部 `.sidebar-utilities` 工具栏，也不在侧栏提供“模型设置”入口（改由个人设置页左侧导航的“模型设置 →”进入，`/settings/model` 路由与页面保持可达）。
   - 主导航项高 38px、圆角 8px、左侧 17px 线性图标；当前项为浅钴蓝底、钴蓝文字与左侧 3px 标记，不使用渐变胶囊和发光阴影。
   - 学生侧栏不渲染底部 `.sidebar-utilities`；薄弱点推荐不占侧栏位（从首页“薄弱点推荐”卡片、学情报告学习入口进入）；模型设置不占侧栏位（从个人设置页入口及题目生成/助手/题内提示的上下文链接进入，`/settings/model` 路由与页面保持可达）。
+  - 侧栏高度紧凑化（2026-12-31 第五轮）：学生 11 项与账号卡在常见笔记本可视高度内完整展示、不出现滚动条。导航项高 34px（管理端同为 34px）、分组间距 1px、分组标签外边距 3px/2px、用户卡内边距 7px 8px；`@media (max-height: 700px) and (min-width: 761px)` 进一步压紧（侧栏上下内边距 12/10px、导航项 32px、分组间距 0、导航组间距 5px、分组标签外边距 2px/1px、用户卡内边距 5px 8px），实测 1366×614 与 1366×560 下 `.sidebar-nav` 无纵向滚动、11 项与账号卡全部可见。
   - 不设页面顶栏（原 `.shell-topbar` 及右上角铃铛、头像已移除，2026-12-31）。底部用户卡右侧为“消息提示”铃铛入口（`.sidebar-user__notice`，链接 `/feedback`，`aria-label="消息提示"`），原“退出”按钮已移入账号菜单。
-- 账号菜单 `.user-menu`（`UserMenuPanel.vue`，`role="menu"`）：桌面固定于左下角用户卡上方（`left: 14px; bottom: 78px; width: min(300px, calc(100vw - 28px)); max-height: calc(100vh - 96px)` 可滚动），由侧栏头像 `.sidebar-user__avatar` 打开；≤760px 时用户卡位于顶部条右侧，菜单改为 `top: 64px; right: 10px; width: min(300px, calc(100vw - 20px))`。内容为：头像 + 显示名 + `角色 · 邮箱或登录账号`；三格快捷入口（我的组卷→`/workbooks`、错题本→`/wrong`、学情报告→`/mastery`，36px 淡色圆角图标块）；列表项“个人设置”→`/settings`、管理员额外“管理端”→`/admin`、底部红色“退出登录”。**不放“外观/深色模式”**，不展示演示课程/学期；支持 Esc、点击外部与路由切换关闭，打开聚焦菜单，关闭归还触发按钮，上下方向键/Home/End 在菜单项间移动。
+- 账号菜单 `.user-menu`（`UserMenuPanel.vue`，`role="menu"`）：桌面固定于左下角用户卡上方（`left: 14px; bottom: 78px; width: min(300px, calc(100vw - 28px)); max-height: calc(100vh - 96px)` 可滚动），由侧栏头像 `.sidebar-user__avatar` 打开；≤760px 时用户卡位于顶部条右侧，菜单改为 `top: 64px; right: 10px; width: min(300px, calc(100vw - 20px))`。内容为：头像 + 显示名 + `角色 · 邮箱或登录账号`；三格快捷入口按角色区分（36px 淡色圆角图标块）：学生为我的组卷→`/workbooks`、错题本→`/wrong`、学情报告→`/mastery`；管理员为题目审核→`/admin/review`、题库统计→`/admin/question-stats`、预置卷管理→`/admin/preset-papers`，不出现学生端入口；列表项仅“个人设置”→`/settings` 与底部红色“退出登录”（不再有“管理端”项）。**不放“外观/深色模式”**，不展示演示课程/学期；支持 Esc、点击外部与路由切换关闭，打开聚焦菜单，关闭归还触发按钮，上下方向键/Home/End 在菜单项间移动。
 - 待注销提示条 `.account-pending-banner`：设置加载且存在注销申请时显示在页面顶部，文案说明清理日期（北京时间 `YYYY-MM-DD`）与“30 天内重新登录可撤销”，含“撤销注销”按钮；文本 `role="status"`，错误 `role="alert"`。
 - 底部用户卡：白色半透明圆角卡、头像圆（可点击打开同一账号菜单，含 `aria-label="打开账号菜单"` 与 `title=显示名`）、显示名（默认取登录名 @ 前缀，`title` 展示完整账号）、角色标签与右侧“消息提示”铃铛图标（`.sidebar-user__notice`）；≤760px 保留 26px 可见头像与消息提示图标，身份文字在 ≤520px 隐藏。
 - 个人设置页 `/settings`（`UserSettingsView.vue`）：标题“个人设置” + 一行副标题；两栏 `.settings-layout`（左 212px 粘性分区导航、右 `.settings-sections` 五张 `.settings-card`，≤900px 单列且导航变横向滚动胶囊，≤680px 字段单列，题型配比网格 `.settings-type-count-grid` 例外保持 2 列）。五个分区全部可见、导航点击滚动并高亮：个人资料（头像首字预览、昵称、性别、年龄、学号）、账号与安全（登录账号/角色、绑定邮箱与解除绑定、修改密码三字段）、学习偏好（每日目标题量 5–50、默认出题题量 5–20〔文案注明为智能出题与自动组卷初始总题量〕、默认难度、“参考评分题掌握度”开关〔说明按平台折算权重默认 50% 计入、关闭仍入错题/复习/学情、不回溯历史〕、“智能出题默认题型配比”〔启用复选框 + 七题型 0–20 数字输入，合计提示 5–20 题，非法时 `.settings-hint--invalid` 红色文字且输入框 `aria-invalid`，仅预填智能出题不改变自动组卷题量〕）、通知提醒（首页反馈通知开关、“今日有错题到期时在首页提醒”开关、每日练习提醒开关与时间）、数据与隐私（导出 JSON 按钮、注销账号二次确认/当前密码/撤销注销/管理员限制说明）；左侧分区导航末尾与学习偏好卡片底部各提供模型设置入口（`settings-nav__link`「模型设置 →」与 `settings-subsection`「前往模型设置」，说明“配置题目生成与 AI 助手使用的自定义模型；API Key 只写不回显。”）。区间字段网格桌面 2 列（密码 3 列）、≤680px 单列；主保存主渐变按钮，危险操作红色描边或红色字按钮；错误 `role="alert"`、保存成功 `role="status"`。通知提醒文案明确为被动站内提醒：“到达设定时间后，打开首页时在页面顶部显示站内提醒；不发送浏览器推送、短信或邮件。”“开启后，今日有到期待复习的错题时，打开首页会在顶部横幅提示；到达每日提醒时间时也优先提示复习错题。”
@@ -271,7 +272,8 @@
 ### 管理首页
 
 - 头部：`h1`“管理首页” + 一行说明；顶部先渲染 `.admin-todo`“待办事项”（副文“按先后顺序处理”），三张整卡可点的 `.admin-todo-card`（白底细边框、12px 圆角、hover 边框主色，无渐变与多余阴影）：待审核题目（数字 + 复核池数，`/admin/review`，CTA“去审核 →”）、待处理反馈（数字 + “有效题目上的待处理反馈”，`/admin/review?queue=revision`，CTA“去处理 →”）、维护中预置卷（数字 + “已上架后进入维护的预置卷”，`/admin/preset-papers?status=maintenance`，CTA“去查看 →”）；数量为 0 时卡片加 `.admin-todo-card--clear` 并显示“已清空”小标签，加载失败显示“—”（各卡互不影响）。
-- 下方 `.admin-stats` 概览卡为 3 张：知识体系（仅统计启用课程下的启用章节与启用考点）、题库总量与待公共化（按全部启用课程逐一查询题库统计后汇总，任一课程查询失败则显示“—”而不展示部分数字）、预置练习卷（全部预置卷数量）；无接口支持的指标不展示。
+- 待办区 `.admin-todo` 与下方数据概览区 `.admin-stats-section` 之间保留 24px 间距，数据概览区与模块区之间 26px，待办卡与统计卡网格间距 14px/16px，避免卡片相邻贴靠或重叠。
+- 下方 `.admin-stats-section` 带区块标题 `h2.admin-section-title`“数据概览”（与“待办事项”“管理模块”同字号同位置），内部 `.admin-stats` 概览卡为 3 张：知识体系（仅统计启用课程下的启用章节与启用考点）、题库总量与待公共化（按全部启用课程逐一查询题库统计后汇总，任一课程查询失败则显示“—”而不展示部分数字）、预置练习卷（全部预置卷数量）；无接口支持的指标不展示。
 - 模块卡网格保持不变：审核队列（带“进入审核队列 →”）、知识体系、课程知识库、预置卷管理、题库统计等入口，文案与路由保持既有测试一致。
 
 ### 知识体系
@@ -360,11 +362,20 @@
 - 动效：侧栏折叠 160ms、分段/页签/数字/进度 150ms、骨架 shimmer；`prefers-reduced-motion` 关闭骨架与过渡。
 
 
+## 2026-12-31 细节修正口径（第五轮）
+
+- 题内提示与追问（作答页、练习结果页与错题复习）：渐进提示、完整讲解与追问回答统一经 `AssistantMarkdown` 按 Markdown 渲染为标题、加粗、行内代码、代码块、列表、引用与表格，不再直接输出 `##`、`**` 等原始标记；容器 `.question-tutor__md` 内沿用纸感配色（代码块 `#f7f5ef` 底 + 细边框、可横向滚动；标题 13–14px；正文 13px / 1.75），表头 `#f5f3ed`，链接钴蓝；追问前缀“答：”以 `.question-tutor__answer-label` 独立呈现，后接 Markdown 正文。渲染前仍经 HTML 转义，只输出白名单标签。
+- 学生侧栏去掉滚动条：通过压紧导航项高度、分组间距与用户卡内边距，并在 ≤700px 可视高度启用紧凑密度，保证 11 项导航与账号卡在 1366×614 / 1366×560 下完整展示且 `.sidebar-nav` 无纵向溢出；更矮视口仍保留自动滚动兜底。
+- 管理首页：待办区与数据概览区留出明确间距，数量统计三张卡上方新增“数据概览”区块标题。
+- 管理端侧栏：题库统计并入“管理”分组并排在“题目审核”之后，管理分组共 6 项；移除侧栏底部工具栏与“模型设置”入口。
+- 管理端账号菜单：快捷入口替换为管理端真实页面（题目审核 / 题库统计 / 预置卷管理），移除“管理端”列表项；学生端菜单保持不变。
+
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2026-12-31 第四轮）：Vitest 80 个文件 / 626 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2026-12-31 第五轮）：Vitest 80 个文件 / 628 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

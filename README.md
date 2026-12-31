@@ -370,7 +370,7 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 ## 用户自定义模型设置
 
-页面 `/settings/model` 提供题目生成、AI 助手两个独立卡片；学生从个人设置页（左侧导航末尾“模型设置 →”或学习偏好底部的“前往模型设置”）进入，管理员从侧栏工具区“模型设置”进入，页面头部提供“← 返回个人设置”，题目生成/助手/题内提示的上下文链接保持不变。接口：`GET /api/v1/me/model-settings`、`PUT /api/v1/me/model-settings/{scope}`、`DELETE /api/v1/me/model-settings/{scope}`、`POST /api/v1/me/model-settings/{scope}/test`。
+页面 `/settings/model` 提供题目生成、AI 助手两个独立卡片；个人设置页左侧导航末尾提供“模型设置 →”（学习偏好底部另有“前往模型设置”），管理员与普通用户均从个人设置进入（管理端侧栏不再提供“模型设置”入口），页面头部提供“← 返回个人设置”，题目生成/助手/题内提示的上下文链接保持不变。接口：`GET /api/v1/me/model-settings`、`PUT /api/v1/me/model-settings/{scope}`、`DELETE /api/v1/me/model-settings/{scope}`、`POST /api/v1/me/model-settings/{scope}/test`。
 
 - 接口地址必须为 HTTPS 公网域名：拒绝 userinfo、query、fragment、IP 字面量、`localhost`、内网/本地后缀与解析到回环/私网/保留地址的主机；模型名与 API Key 有独立长度与字符校验（中文错误统一 `422 MODEL_SETTINGS_INVALID`）。
 - API Key 使用 Fernet 加密落库，密钥来自 `MODEL_SETTINGS_ENCRYPTION_KEY`（至少 32 字节，留空时由 `JWT_SECRET` 派生）；`GET/PUT` 响应仅返回 `api_key_configured` 布尔值，不回显明文或密文；留空保存保持原密钥，`enabled=false` 保留配置并恢复平台默认模型，`DELETE` 幂等清除。
@@ -390,7 +390,7 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 - 答案伦理与证据：提示词只传题干、选项、考点、参考片段与前序提示，不传答案/解析；`hint` 模式追问同样不传答案。证据按快照主考点从课程知识库检索（考点停用不限制），无主考点或 Embedding 失败时降级为空证据但仍可生成。
 - 缓存与版本：复用 `ai_response_cache`（`kind='hint'|'explain'`），缓存键包含提示词版本、题目 ID、题目版本、快照内容摘要、模式、`kind`、`level`、追问文本与历史摘要、前序内容摘要、证据摘要及降级标记；题目修订或不同快照练习之间不串用缓存。迁移 `0015_question_tutor` 新增 `question_tutor_turns` 记录每卷每题的提示、讲解与追问回合，并以部分唯一索引约束同层提示、同题完整讲解与追问轮次唯一。
 - 模型与保护：复用 AI 助手作用域的自定义模型与平台默认模型；平台保护月度成本汇总同时统计 `assistant` 与 `tutor`，官方模型触发时返回 `429 TUTOR_PROTECTION_LIMIT` 并附“前往模型设置”，自定义模型不可用或失败返回 `503 TUTOR_MODEL_UNAVAILABLE` 且不静默回退、不扣次数。
-- 前端：新增加载/重试/折叠面板，展示 AI 生成说明、剩余次数、证据折叠、追问历史与输入框（回车发送并排除输入法组合输入），错误时保留已解锁内容与输入并按错误码给出“前往模型设置”链接；1366/375/320 无横向溢出，不展示金额、余额或免费/付费文案。练习结果接口条目新增向后兼容的 `question_id`。
+- 前端：新增加载/重试/折叠面板，展示 AI 生成说明、剩余次数、证据折叠、追问历史与输入框（回车发送并排除输入法组合输入），错误时保留已解锁内容与输入并按错误码给出“前往模型设置”链接；渐进提示、完整讲解与追问回答经 `AssistantMarkdown` 按 Markdown 渲染（标题、列表、表格、代码块与行内代码均按纸感配色排版，不展示原始标记）；1366/375/320 无横向溢出，不展示金额、余额或免费/付费文案。练习结果接口条目新增向后兼容的 `question_id`。
 - 不包含：今日复习提交前的题内提示（避免泄露答案）、提示内容人工审核或缓存管理页面、提示词在线配置、流式 SSE、跨课程检索与多模态。
 
 ## 题目反馈与复核闭环
@@ -410,7 +410,7 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 ## 题库质量统计
 
-管理端 `/admin/question-stats`（侧栏底部“题库统计”与管理首页“查看题库统计”入口）提供按课程查看的只读质量统计（FR-14-04），不调用模型、不写审计、不新增数据库迁移，每次请求实时聚合。
+管理端 `/admin/question-stats`（侧栏“管理”分组的“题库统计”与管理首页“查看题库统计”入口）提供按课程查看的只读质量统计（FR-14-04），不调用模型、不写审计、不新增数据库迁移，每次请求实时聚合。
 
 - 接口：`GET /api/v1/admin/question-stats?subject_id={课程ID}&days=7|30`（`days` 默认 7，非法值 422），仅管理员可访问（未登录 401、学生 403、缺少或非法课程 ID 422、课程不存在 404 `SUBJECT_NOT_FOUND`）；停用课程仍可查看。
 - 趋势与生成拦截：`trend` 按北京时间自然日返回定长 `points`（循环补零）——新增题目（未删除题目 `created_at`）、审核通过 / 审核驳回（`audit_logs` 审核动作 join 题目限定课程）、新增反馈、已处理反馈（`created_at` / `resolved_at`，仅未删除题目）；`generation_gates` 统计窗口内 `task_steps.status='rejected'`（`task_group='generation'` 且任务 `params.subject_id` 为本课程）按拦截关卡 `schema/dedup/selfcheck/scorecard/llm/timeout` 分组，固定关卡含 0 返回、未知关卡追加在后。
@@ -423,7 +423,7 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 ## 用户设置与个人数据
 
-登录后内容区右上角提供“我的反馈”铃铛与头像按钮，侧栏底部用户卡头像也可点击打开同一账号菜单；菜单提供“我的组卷 / 错题本 / 学情报告”快捷入口、“个人设置”（`/settings`）、管理员额外可见的“管理端”与“退出登录”，不提供无后端支持的深色模式或演示数据。页面迁移 `0017_user_settings` 新增 `user_settings` 表（资料、学习偏好 JSONB、注销申请时间与 `lower(email)` 唯一索引）；接口与能力：
+登录后不再有右上角顶栏；左下角用户卡提供头像（点击打开账号菜单）与“消息提示”铃铛（`/feedback`）。账号菜单快捷入口按角色区分：学生为“我的组卷 / 错题本 / 学情报告”，管理员为“题目审核 / 题库统计 / 预置卷管理”；列表项为“个人设置”（`/settings`）与“退出登录”，不再有“管理端”项（管理员登录后默认进入 `/admin`），不提供无后端支持的深色模式或演示数据。页面迁移 `0017_user_settings` 新增 `user_settings` 表（资料、学习偏好 JSONB、注销申请时间与 `lower(email)` 唯一索引）；接口与能力：
 
 - `GET /api/v1/me/settings`：返回账号、资料、偏好与注销状态；无记录时返回默认值（显示名为登录名 @ 前缀）。
 - `PUT /api/v1/me/profile`：昵称（1–20 字符，空值回落默认显示名）、性别（不透露/男/女/其他）、年龄（10–100，可空）、学号（字母数字下划线连字符，≤32）、联系邮箱（格式校验、统一小写、全站不区分大小写唯一；仅作联系邮箱，不发验证码、不作为登录凭据）。非法 `422 USER_PROFILE_INVALID`（`details.field`），邮箱冲突 `409 EMAIL_ALREADY_IN_USE`。
@@ -473,7 +473,7 @@ npm run type-check
 npm run build
 ```
 
-浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 30 项 Chromium E2E（约 3 分钟），覆盖登录与角色隔离、生成、作答、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情）、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
+浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 31 项 Chromium E2E（约 3.5 分钟），覆盖登录与角色隔离、生成、作答、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情）、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
 
 ```powershell
 Set-Location frontend

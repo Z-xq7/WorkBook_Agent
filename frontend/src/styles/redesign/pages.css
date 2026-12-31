@@ -1801,3 +1801,20 @@
 @media (hover: none) {
   .document-table tbody tr .document-actions .quiet-button { opacity: 1; }
 }
+
+/* 管理首页：区块之间保留呼吸间距，数量统计区带区块标题。 */
+.admin-home .admin-todo { margin-bottom: 24px; }
+.admin-home .admin-stats-section { margin-bottom: 26px; }
+.admin-home .admin-stats-section .admin-stats { margin-bottom: 0; }
+.admin-home .admin-section-title,
+.admin-home .admin-modules > h2 {
+  margin: 0 0 12px;
+  color: #172033;
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 1.4;
+}
+.admin-home .admin-todo-grid { gap: 14px; }
+.admin-home .admin-stats { gap: 16px; }
+.admin-home .admin-todo-card,
+.admin-home .admin-stat-card { min-width: 0; }

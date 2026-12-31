@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { ApiError } from "@/api/http";
+import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import {
   askQuestionTutor,
   getQuestionTutor,
@@ -432,7 +433,9 @@ async function submitAsk(): Promise<void> {
               <strong>L{{ hint.level }} {{ hint.level_name }}</strong>
               <span v-if="hint.cached" class="tag">缓存</span>
             </header>
-            <p>{{ hint.content }}</p>
+            <div class="question-tutor__md">
+              <AssistantMarkdown :content="hint.content" />
+            </div>
             <details
               v-if="hint.evidence.length"
               class="question-tutor__evidence"
@@ -480,7 +483,9 @@ async function submitAsk(): Promise<void> {
             <header>
               <strong>完整讲解</strong>
             </header>
-            <p>{{ state.explain.content }}</p>
+            <div class="question-tutor__md">
+              <AssistantMarkdown :content="state.explain.content" />
+            </div>
             <details
               v-if="state.explain.evidence.length"
               class="question-tutor__evidence"
@@ -534,7 +539,12 @@ async function submitAsk(): Promise<void> {
               class="question-tutor__followup"
             >
               <p class="question-tutor__question">问：{{ item.question }}</p>
-              <p class="question-tutor__answer">答：{{ item.answer }}</p>
+              <div class="question-tutor__answer">
+                <span class="question-tutor__answer-label">答：</span>
+                <div class="question-tutor__md">
+                  <AssistantMarkdown :content="item.answer" />
+                </div>
+              </div>
               <span class="tag">
                 {{ item.mode === "explain" ? "完整讲解" : "渐进提示" }}
               </span>

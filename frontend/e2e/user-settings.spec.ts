@@ -327,7 +327,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
   }
 });
 
-test("administrator sees admin entry in the menu and cannot self-delete", async ({
+test("administrator sees admin shortcuts in the menu and cannot self-delete", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
@@ -340,7 +340,14 @@ test("administrator sees admin entry in the menu and cannot self-delete", async 
   await page.locator(".sidebar-user__avatar").click();
   const menu = page.locator(".user-menu");
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "管理端" })).toHaveAttribute("href", "/admin");
+  await expect(menu).not.toContainText("管理端");
+  for (const [name, href] of [
+    ["题目审核", "/admin/review"],
+    ["题库统计", "/admin/question-stats"],
+    ["预置卷管理", "/admin/preset-papers"],
+  ] as const) {
+    await expect(menu.getByRole("menuitem", { name })).toHaveAttribute("href", href);
+  }
   await menu.getByRole("menuitem", { name: "个人设置" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.locator("#settings-privacy")).toContainText("管理员账号不支持自助注销");
@@ -348,8 +355,8 @@ test("administrator sees admin entry in the menu and cannot self-delete", async 
   await expect(page.locator("#settings-deletion-password")).toHaveCount(0);
 
   await page.locator(".sidebar-user__avatar").click();
-  await page.locator(".user-menu").getByRole("menuitem", { name: "管理端" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await page.locator(".user-menu").getByRole("menuitem", { name: "题目审核" }).click();
+  await expect(page).toHaveURL(/\/admin\/review$/);
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 320, height: 720 });

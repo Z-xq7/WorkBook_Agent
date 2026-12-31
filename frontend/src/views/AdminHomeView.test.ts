@@ -159,8 +159,10 @@ describe("管理首页", () => {
     expect(todoCards[2]!.attributes("data-to")).toBe(
       "/admin/preset-papers?status=maintenance",
     );
-    expect(wrapper.findAll(".admin-stat-card")).toHaveLength(3);
-    expect(wrapper.findAll(".admin-stat-card__label").map((item) => item.text())).toEqual([
+    const statsSection = wrapper.get(".admin-stats-section");
+    expect(statsSection.get(".admin-section-title").text()).toBe("数据概览");
+    expect(statsSection.findAll(".admin-stat-card")).toHaveLength(3);
+    expect(statsSection.findAll(".admin-stat-card__label").map((item) => item.text())).toEqual([
       "知识体系",
       "题库总量",
       "预置练习卷",

@@ -12,14 +12,34 @@ const MENU_ICONS: Record<string, string[]> = {
   wrong: ["M6.5 4.5h11v15l-5.5-3.5-5.5 3.5z"],
   mastery: ["M5 19V11", "M12 19V5", "M19 19v-6", "M3.5 19h17"],
   settings: ["M4 7.5h9", "M17 7.5h3", "M4 16.5h4", "M12 16.5h8"],
-  admin: ["M12 3.5 19 6v5.5c0 4.2-2.8 7.2-7 8.9-4.2-1.7-7-4.7-7-8.9V6z", "m9 11.8 2.1 2.1 4-4"],
+  clipboard: [
+    "M8.5 4.5h7v2.6h-7z",
+    "M6.5 5.7H4.5v14.3h15V5.7h-2",
+    "m9 13 2 2 4-4",
+  ],
+  pie: [
+    "M12 3.5a8.5 8.5 0 1 0 8.5 8.5H12z",
+    "M14 3.8a8.5 8.5 0 0 1 6.2 6.2H14z",
+  ],
+  stack: [
+    "m12 3.8 8.5 4.7-8.5 4.7-8.5-4.7z",
+    "m4 12.2 8 4.4 8-4.4",
+    "m4 16.2 8 4.4 8-4.4",
+  ],
   logout: ["M10 5H5v14h5", "M14 8l4 4-4 4", "M18 12H9"],
 };
 
-const shortcuts = [
+const studentShortcuts = [
   { to: "/workbooks", label: "我的组卷", icon: "workbooks" },
   { to: "/wrong", label: "错题本", icon: "wrong" },
   { to: "/mastery", label: "学情报告", icon: "mastery" },
+];
+
+// 管理端账号只给出管理端真实存在的页面，不再指向学生端功能。
+const adminShortcuts = [
+  { to: "/admin/review", label: "题目审核", icon: "clipboard" },
+  { to: "/admin/question-stats", label: "题库统计", icon: "pie" },
+  { to: "/admin/preset-papers", label: "预置卷管理", icon: "stack" },
 ];
 
 const auth = useAuthStore();
@@ -48,6 +68,10 @@ const subtitle = computed(() => {
 });
 
 const isAdmin = computed(() => auth.user?.role === "admin");
+
+const shortcuts = computed(() =>
+  isAdmin.value ? adminShortcuts : studentShortcuts,
+);
 
 async function logout(): Promise<void> {
   if (loggingOut.value) return;
@@ -170,26 +194,6 @@ onBeforeUnmount(() => {
           <path v-for="(d, index) in MENU_ICONS.settings" :key="index" :d="d" />
         </svg>
         <span>个人设置</span>
-      </RouterLink>
-      <RouterLink
-        v-if="isAdmin"
-        to="/admin"
-        class="user-menu__item"
-        role="menuitem"
-        @click="emit('close')"
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path v-for="(d, index) in MENU_ICONS.admin" :key="index" :d="d" />
-        </svg>
-        <span>管理端</span>
       </RouterLink>
       <button
         class="user-menu__item user-menu__logout"

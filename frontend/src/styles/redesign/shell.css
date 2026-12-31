@@ -14,7 +14,7 @@
   top: 0;
   width: 224px;
   height: 100vh;
-  padding: 20px 14px 14px;
+  padding: 16px 14px 12px;
   border-right: 1px solid #d8d5cc;
   border-radius: 0;
   background: #fbfaf6;
@@ -32,7 +32,11 @@
   max-width: 1480px;
   padding: 26px 32px 48px;
 }
-.wordmark { padding: 0 8px; margin-bottom: 20px; gap: 11px; }
+.app-sidebar .wordmark {
+  padding: 0 8px;
+  margin-bottom: 12px;
+  gap: 10px;
+}
 .wordmark__mark {
   display: grid;
   width: 36px;
@@ -47,17 +51,17 @@
 .wordmark__mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .wordmark__text strong { font-size: 17px; letter-spacing: -0.02em; }
 .wordmark__text small { margin-top: 2px; color: #788195; letter-spacing: 0.08em; }
-.app-sidebar .topnav.sidebar-nav { gap: 12px; padding: 0 0 6px; }
-.app-sidebar .sidebar-group { gap: 2px; }
+.app-sidebar .topnav.sidebar-nav { gap: 8px; padding: 0 0 2px; }
+.app-sidebar .sidebar-group { gap: 1px; }
 .app-sidebar .sidebar-group__label {
-  margin: 5px 10px 4px;
+  margin: 3px 10px 2px;
   color: #8a91a0;
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.1em;
 }
 .app-sidebar .topnav.sidebar-nav a {
-  height: 38px;
+  height: 34px;
   padding: 0 11px;
   border-radius: 8px;
   color: #455168;
@@ -80,9 +84,9 @@
 }
 .mobile-nav-more { display: none; }
 .sidebar-utilities { border-top-color: #dedbd2; }
-.account.sidebar-user {
-  margin-top: 8px;
-  padding: 9px 8px;
+.app-sidebar .account.sidebar-user {
+  margin-top: 6px;
+  padding: 7px 8px;
   border-color: #ddd9cf;
   border-radius: 10px;
   background: #f5f3ed;

@@ -623,4 +623,76 @@ describe("题内提示与追问组件边界同步", () => {
     expect(findButton(wrapper, "发送追问").attributes("disabled")).toBeDefined();
     wrapper.unmount();
   });
+
+  it("渐进提示正文按 Markdown 渲染", async () => {
+    const wrapper = await expandAndLoad(
+      baseState({
+        unlocked_level: 1,
+        next_hint_level: 2,
+        mode: "hint",
+        mode_label: "渐进提示",
+        hints: [
+          {
+            level: 1,
+            level_name: "方向引导",
+            content: "先看 **循环变量** 的初始值：`i = 0`",
+            evidence: [],
+            cached: false,
+            created_at: "2026-12-31T05:00:00Z",
+          },
+        ],
+        followup_used: 0,
+        can_ask: true,
+      }),
+    );
+    const hint = wrapper.find(".question-tutor__hint .assistant-md");
+    expect(hint.find("strong").text()).toBe("循环变量");
+    expect(hint.find("code").text()).toBe("i = 0");
+    expect(wrapper.find(".question-tutor__hint").text()).not.toContain("**循环变量**");
+    wrapper.unmount();
+  });
+
+  it("完整讲解与追问回答按 Markdown 渲染标题、加粗与代码块", async () => {
+    const markdown =
+      "## 正确结论\n\n**答案：B** 选项 `\"hello\"` 正确。\n\n```python\nx = 10\nprint(x)\n```";
+    const wrapper = await expandAndLoad(
+      baseState({
+        mode: "explain",
+        mode_label: "完整讲解",
+        next_hint_level: null,
+        can_request_hint: false,
+        can_request_explain: false,
+        explain: {
+          content: markdown,
+          evidence: [],
+          created_at: "2026-12-31T05:00:00Z",
+        },
+        followups: [
+          {
+            turn: 1,
+            mode: "explain",
+            question: "为什么",
+            answer: "**先看** `x` 的赋值",
+            evidence: [],
+            created_at: "2026-12-31T05:01:00Z",
+          },
+        ],
+        followup_used: 1,
+        can_ask: true,
+      }),
+    );
+    const explain = wrapper.find(".question-tutor__explain .assistant-md");
+    expect(explain.find("h2").text()).toBe("正确结论");
+    expect(explain.find("strong").text()).toBe("答案：B");
+    expect(explain.find("pre.md-code code").text()).toContain("print(x)");
+    expect(explain.text()).not.toContain("## 正确结论");
+    expect(explain.text()).not.toContain("**答案：B**");
+
+    const answer = wrapper.find(".question-tutor__answer");
+    expect(answer.find(".assistant-md strong").text()).toBe("先看");
+    expect(answer.find(".assistant-md code").text()).toBe("x");
+    expect(answer.text()).not.toContain("**先看**");
+    expect(answer.find(".question-tutor__answer-label").text()).toBe("答：");
+    wrapper.unmount();
+  });
 });

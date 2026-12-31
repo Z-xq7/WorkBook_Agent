@@ -18,6 +18,24 @@ test("管理首页三张待办卡与深链筛选", async ({ page }) => {
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
+  // 管理端侧栏：六个入口全部在“管理”分组，不再有底部工具栏与模型设置。
+  const adminNav = page.getByRole("navigation", { name: "主导航" });
+  await expect(adminNav.locator(".sidebar-group__label")).toHaveText(["管理"]);
+  await expect(adminNav.locator(".sidebar-group a")).toHaveCount(6);
+  for (const name of ["管理首页", "知识体系", "知识库", "题目审核", "题库统计", "预置卷管理"]) {
+    await expect(adminNav.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  await expect(page.locator(".sidebar-utilities")).toHaveCount(0);
+  await expect(adminNav.getByRole("link", { name: "模型设置" })).toHaveCount(0);
+
+  // 数据概览区块带标题，且与上方待办卡片保持间距。
+  await expect(page.locator("#admin-stats-title")).toHaveText("数据概览");
+  const todoBox = await page.locator(".admin-todo").boundingBox();
+  const statsBox = await page.locator(".admin-stats-section").boundingBox();
+  expect(todoBox).not.toBeNull();
+  expect(statsBox).not.toBeNull();
+  expect(statsBox!.y - (todoBox!.y + todoBox!.height)).toBeGreaterThanOrEqual(16);
+
   const cards = page.locator(".admin-todo-card");
   await expect(cards).toHaveCount(3);
   await expect(cards.nth(0)).toContainText("待审核题目");
