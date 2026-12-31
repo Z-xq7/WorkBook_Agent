@@ -144,7 +144,7 @@
   - 卡片说明 `.home-task-card__reason` 与按钮文案随下一步变化：进行中练习（“继续作答”，`/exercises/{id}`）→ 今日到期复习（“开始今日练习”，`/wrong?tab=today`）→ 薄弱点推荐（`/recommendations`）→ 智能出题（`/generate`）；初始加载完成前按钮禁用并显示“正在准备今日任务…”，失败数据源自动跳过对应分支。
   - 三栏指标 `.home-task-stat`（桌面横向 3 列、≤680px 单列）：待复习（`—` / `…` / N 题）、今日已练（`today_answered / daily_goal 题` + `.home-task-goal-bar` 进度条 + 达成徽标 `.home-task-goal-badge`）、连续打卡（`streak_days` 天）。
   - 待复习、报告或最近练习失败时卡片底部显示“学习数据加载失败”与“重试”。
-- 近 7 天趋势卡 `.home-week-card`：数据来自 `GET /api/v1/mastery/report?days=7`（与学情报告同口径）；展示“近 7 天作答 N 题”“正确率 X%”，7 根柱形高度由 `trend.points[i].answered` 相对最大值计算（`max(4px, round(answered / max * 56))`，全 0 显示基线并提示“近 7 天还没有作答记录”），今日柱 `.home-week-trend__bar--today` 高亮；图形容器 `role="img"` + `aria-label` 逐日描述，另有 `.visually-hidden` 列表读出逐日作答数；加载中“正在加载近 7 天数据…”，失败显示错误与重试。**不得出现任何硬编码柱高或前端现算的替代口径。**
+- 近 7 天学习卡 `.home-week-card`（2026-12-31 重设计）：数据来自 `GET /api/v1/mastery/report?days=7`（与学情报告同口径）；独立纸感卡片，头部为柱状图图标 + “近 7 天学习”与副标题“每天一点积累，变化看得见”，右侧“查看学情报告 ›”。主体先给三格指标 `.home-week-card__metrics`（“近 7 天作答 N 题 / 正确率 X% / 练习天数 D / 7 天”，取报告 `summary.window_answered`、`window_correct_rate` 与 `practice_days`），再给柱状图区 `.home-week-chart`（标题“每日作答（题）”，图例“今天”）：柱高 `max(6px, round(answered / max * 68))`，柱顶显示当日作答数（0 弱化），柱下显示星期（今天显示“今天”），今日列 `.home-week-trend__col--today` 浅钴蓝底并高亮 `.home-week-trend__bar--today`；每列 `title` 含日期、作答数与正确率。全 0 时不渲染图形，展示 `.home-week-empty`（“近 7 天还没有作答记录” + “去智能出题 ›”）。图形容器保留 `role="img"` + `aria-label` 与 `.visually-hidden` 逐日列表；加载中“正在加载近 7 天数据…”，失败显示错误与重试。**不得出现任何硬编码柱高或前端现算的替代口径。**
 - 学习看板 `.home-board`（桌面约 1.45fr : 0.9fr，≤1100px 单列）：
   - 学习看板主列直接展示“薄弱点推荐”，不再保留“掌握度概览”模块；右侧为最近练习。
   - 主列“薄弱点推荐”卡片：最多 3 条推荐（序号 01/02/03、考点名、课程 · 章节 · 目标层次、掌握度百分比与推荐路径胶囊），右上“查看薄弱点推荐 ›”；失败“薄弱点推荐加载失败，请重试。”与重试。
@@ -167,11 +167,14 @@
 ### AI 助手
 
 - 名称：页面 `h1`“学习助手”（原“AI 学习助手”，2026-12-31 改名），与历史会话同处左侧栏；不再在页面顶部另设标题行。
-- 主体两栏：左侧 220px 栏顶部为 `h1.assistant-title`“学习助手”，其下为“历史会话”标题 + “新建会话”按钮 + 会话列表 / 空态提示；右侧整块为聊天区（会话标题、消息流、欢迎建议 2×2 网格与底部一体化 Composer）。桌面布局高度 `calc(100vh - 108px)`（最小 680px），左栏取消旧 `max-height` 限制并与右侧等高。
+- 主体两栏（≥1025px 整屏工作区）：`.assistant-view.workspace-view` 高度 `100vh`、`box-sizing: border-box`、`overflow: hidden`，外层 `.app-main:has(> .assistant-view)` 取消内边距，页面自身不出现整页纵向滚动条；`.assistant-layout` 填满视口（圆角 16px 纸感面板），左栏 220px、右栏聊天区等高。
+- 左侧栏自上而下：`h1.assistant-title`“学习助手” → 间距 16px → 浅色次按钮“＋ 新建任务”（`.assistant-new-btn`，白底细边框，不再是蓝色主按钮）→ “历史会话”小标题 → 会话列表 / 空态提示。会话标题改称“新建任务”，空态欢迎卡按钮与轮次上限提示同步为“新建任务”。
 - ≤760px 时左侧栏保持折叠抽屉（切换按钮在会话标题行），标题行额外显示 `.assistant-mobile-title`（`role="heading" aria-level="1"`）“学习助手”，保证窄屏仍可见页面名称。
-- 左会话栏与右聊天区等高；欢迎区保留“新建会话”DOM 供测试与空态提示，视觉上不重复出现主按钮；移动端侧栏折叠并提供切换按钮。
+- 左会话栏与右聊天区等高；欢迎区保留“新建任务”次按钮供测试与空态提示，视觉上不重复出现主按钮；移动端侧栏折叠并提供切换按钮（≤1024px 不强制整屏高度，沿用折叠抽屉与页面滚动）。
 - 普通助手文本回复使用无边框 Markdown 正文，左侧仅保留小型 `AI` 标识；题目、薄弱点、学习计划、确认操作等工具结果继续使用独立结构化卡片，用户消息保留钴蓝气泡。历史会话删除仅在悬停或键盘聚焦时显示，无悬停设备保持可见。
-- Composer 将文本域、字数与发送按钮放在同一个 `.assistant-composer__box` 容器中；发送按钮为简洁线性图标，正常长度下字数保持低对比度，仅接近 1000 字上限时以琥珀色突出。
+- Composer 贴底居中（`width: min(860px, calc(100% - 44px))`，`margin: 0 auto 18px`；消息区 `flex: 1` 内部滚动、取消 `max-height` 限制），采用 Codex 式大圆角输入框：顶部可放附件文件条 `.assistant-attachments`（文件图标 + 文件名 + 大小 + 移除按钮），中间多行文本域（`min-height: 44px`，上限 160px），底部工具栏左侧为纸夹按钮 `.assistant-attach-btn`（`aria-label="添加文件"`，支持 PDF / DOCX / Markdown / TXT，单个 ≤ 5 MiB、每条消息最多 3 个；上传解析中显示“正在解析附件…”）与字数计数（默认低对比度，≥850 字转琥珀），右侧为模型选择按钮 `.assistant-model-btn`（绿点 + 当前模型名 + 箭头）与圆形发送按钮 `.assistant-send`。
+- 模型菜单 `.assistant-model-menu`（角色 `menu`，`menuitemradio`）向上弹出：始终包含“平台默认”（`deepseek-flash`），配置了自定义模型（接口地址、模型名与 API Key 齐全）时追加“自定义模型 · {model}”；选中项带勾与浅钴蓝底，底部入口“管理模型设置 / 配置自定义模型 ›”指向 `/settings/model`。默认选中跟随 `/me/model-settings` 的 `effective`（平台或自定义），切换后记忆在本地；发送消息时携带 `model_source`（`official` / `custom`）。
+- 用户消息气泡上方展示附件文件条 `.assistant-bubble__file`（纯展示，不可移除），历史消息与流式回显一致；文件内容由服务端解析后随提示词送入模型，原文不在界面展开。
 - 确认卡、工具结果卡、学情摘要卡沿用既有组件结构与真实数据；欢迎快捷提问保留 4 个可执行入口：“查一下我的学情 / 制定一周学习计划 / 帮我找一下循环的题 / 生成 8 道关于 for 循环的练习题”。
 - 学情摘要卡在 `sections` 含 `report` 时显示“近 7 天”区块（今日已练 N 题 · 连续打卡 N 天 / 近 7 天正确率 · 累计正确率 / 查看学情报告）。
 - 助手气泡（历史消息与流式回显）使用 `AssistantMarkdown` 渲染安全 Markdown（`.assistant-md`：标题、列表、粗斜体、行内代码、代码块、引用、表格与链接，表格可横向滚动、代码块可横向滚动，不保留原始 HTML）；用户气泡保持纯文本与换行。

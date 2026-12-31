@@ -24,7 +24,17 @@ export interface AssistantMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  attachments?: AssistantAttachment[];
   tool_calls: AssistantToolCallRecord[];
+}
+
+export interface AssistantAttachment {
+  id: string;
+  filename: string;
+  media_type: string;
+  file_size: number;
+  char_count: number;
+  preview?: string;
 }
 
 export interface AssistantConversationDetail extends AssistantConversation {
@@ -476,7 +486,28 @@ export async function confirmToolCall(
 
 export interface StreamAssistantMessageOptions {
   signal?: AbortSignal;
+  attachmentIds?: string[];
+  modelSource?: AssistantModelSource;
   onEvent: (event: AssistantStreamEvent) => void;
+}
+
+/** 上传并解析助手消息附件（PDF / DOCX / Markdown / TXT，单个不超过 5 MiB）。 */
+export function uploadAssistantAttachment(
+  file: File,
+): Promise<AssistantAttachment> {
+  const form = new FormData();
+  form.append("file", file);
+  return apiClient.request<AssistantAttachment>("/assistant/attachments", {
+    method: "POST",
+    rawBody: form,
+  });
+}
+
+export function deleteAssistantAttachment(attachmentId: string): Promise<void> {
+  return apiClient.request<void>(
+    `/assistant/attachments/${encodeURIComponent(attachmentId)}`,
+    { method: "DELETE" },
+  );
 }
 
 /**
@@ -487,9 +518,16 @@ export async function streamAssistantMessage(
   content: string,
   options: StreamAssistantMessageOptions,
 ): Promise<void> {
+  const body: Record<string, unknown> = { content };
+  if (options.attachmentIds && options.attachmentIds.length > 0) {
+    body.attachment_ids = options.attachmentIds;
+  }
+  if (options.modelSource) {
+    body.model_source = options.modelSource;
+  }
   const response = await apiClient.postEventStream(
     `/assistant/conversations/${encodeURIComponent(conversationId)}/messages`,
-    { body: { content }, signal: options.signal },
+    { body, signal: options.signal },
   );
   if (!response.body) {
     throw new ApiError(503, "ASSISTANT_STREAM_UNAVAILABLE", "消息流不可用，请稍后重试");

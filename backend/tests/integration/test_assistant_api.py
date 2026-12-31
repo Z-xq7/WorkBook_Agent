@@ -410,12 +410,13 @@ async def send_message(
     conversation_id: str,
     content: str,
     headers: dict[str, str] | None = None,
+    extra: dict[str, object] | None = None,
 ) -> tuple[int, dict[str, str], str, list[tuple[str, dict[str, object]]]]:
     async with harness.client.stream(
         "POST",
         f"/api/v1/assistant/conversations/{conversation_id}/messages",
         headers=headers or harness.student_auth,
-        json={"content": content},
+        json={"content": content, **(extra or {})},
     ) as response:
         body = (await response.aread()).decode("utf-8")
         status = response.status_code
@@ -1577,3 +1578,174 @@ async def test_assistant_replies_with_plain_text_without_tool_card(
     tool_event = one_event(events, "tool_call")
     assert tool_event["tool"] == "query_learning_state"
     assert tool_event["status"] == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_attachment_upload_binding_and_model_source_override(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+
+    async def upload(
+        name: str,
+        data: bytes,
+        content_type: str,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        return await harness.client.post(
+            "/api/v1/assistant/attachments",
+            headers=headers or harness.student_auth,
+            files={"file": (name, data, content_type)},
+        )
+
+    uploaded = await upload(
+        "notes.txt",
+        "for 循环按顺序遍历可迭代对象。\n示例：for i in range(3): print(i)".encode(),
+        "text/plain",
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    attachment = uploaded.json()
+    attachment_id = attachment["id"]
+    assert attachment["filename"] == "notes.txt"
+    assert attachment["media_type"] == "text/plain"
+    assert attachment["file_size"] > 0
+    assert attachment["char_count"] > 0
+    assert "for 循环" in attachment["preview"]
+
+    # 格式校验与非 UTF-8 文本拒绝
+    unsupported = await upload("slides.pptx", b"not supported", "application/octet-stream")
+    assert unsupported.status_code == 415, unsupported.text
+    binary_text = await upload("bad.txt", b"\xff\xfe\x00bad", "text/plain")
+    assert binary_text.status_code == 415, binary_text.text
+    empty = await upload("empty.txt", b"", "text/plain")
+    assert empty.status_code == 422, empty.text
+
+    # 其他用户不能使用该附件
+    created_other = await create_conversation(harness, harness.other_auth)
+    status, _, other_body, _ = await send_message(
+        harness,
+        str(created_other["id"]),
+        "请参考附件",
+        headers=harness.other_auth,
+        extra={"attachment_ids": [attachment_id]},
+    )
+    assert status == 404, other_body
+
+    # 正常发送：附件绑定到用户消息并随会话详情返回
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    status, _, _, events = await send_message(
+        harness,
+        conversation_id,
+        "请参考附件回答问题",
+        extra={"attachment_ids": [attachment_id]},
+    )
+    assert status == 200, status
+    assert one_event(events, "done")["turn"] == 1
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert detail.status_code == 200, detail.text
+    user_message = detail.json()["messages"][0]
+    assert user_message["role"] == "user"
+    assert user_message["content"] == "请参考附件回答问题"
+    assert user_message["attachments"] == [
+        {
+            "id": attachment_id,
+            "filename": "notes.txt",
+            "media_type": "text/plain",
+            "file_size": attachment["file_size"],
+            "char_count": attachment["char_count"],
+        }
+    ]
+    assistant_message = detail.json()["messages"][1]
+    assert assistant_message["attachments"] == []
+
+    # 已绑定的附件不能再次使用
+    status, _, body, _ = await send_message(
+        harness,
+        conversation_id,
+        "再引用一次",
+        extra={"attachment_ids": [attachment_id]},
+    )
+    assert status == 404
+    assert "ASSISTANT_ATTACHMENT_NOT_FOUND" in body
+
+    # 超过 3 个附件在请求校验阶段即拒绝
+    too_many = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages",
+        headers=harness.student_auth,
+        json={
+            "content": "太多附件",
+            "attachment_ids": [attachment_id] * 4,
+        },
+    )
+    assert too_many.status_code == 422, too_many.text
+
+    # 未发送的附件可以删除，删除后不可再使用
+    pending = await upload("draft.md", "# 草稿\n内容".encode(), "text/markdown")
+    assert pending.status_code == 201, pending.text
+    pending_id = pending.json()["id"]
+    deleted = await harness.client.delete(
+        f"/api/v1/assistant/attachments/{pending_id}",
+        headers=harness.student_auth,
+    )
+    assert deleted.status_code == 204, deleted.text
+    status, _, _, _ = await send_message(
+        harness,
+        conversation_id,
+        "使用已删除附件",
+        extra={"attachment_ids": [pending_id]},
+    )
+    assert status == 404
+
+    # 启用自定义模型后默认使用自定义模型；本次消息指定 official 时回到平台默认模型
+    saved_setting = await harness.client.put(
+        "/api/v1/me/model-settings/assistant",
+        headers=harness.student_auth,
+        json={
+            "enabled": True,
+            "api_base": "https://api.example.com/v1",
+            "model": "my-assistant-model",
+            "api_key": "sk-attachment-test-secret",
+        },
+    )
+    assert saved_setting.status_code == 200, saved_setting.text
+    created_custom = await create_conversation(harness)
+    status, _, _, custom_events = await send_message(
+        harness, str(created_custom["id"]), "你可以帮我做什么"
+    )
+    assert status == 200
+    custom_done = one_event(custom_events, "done")
+    assert custom_done["model_source"] == "custom"
+    assert custom_done["model"] == "my-assistant-model"
+
+    created_official = await create_conversation(harness)
+    status, _, _, official_events = await send_message(
+        harness,
+        str(created_official["id"]),
+        "你可以帮我做什么",
+        extra={"model_source": "official"},
+    )
+    assert status == 200
+    official_done = one_event(official_events, "done")
+    assert official_done["model_source"] == "official"
+    assert official_done["model"] == harness.settings.assistant_llm_model
+
+    # 未配置自定义模型却指定 custom 时降级为模型不可用兜底，而不是静默改用平台模型
+    cleared = await harness.client.delete(
+        "/api/v1/me/model-settings/assistant",
+        headers=harness.student_auth,
+    )
+    assert cleared.status_code == 204, cleared.text
+    created_missing = await create_conversation(harness)
+    status, _, _, missing_events = await send_message(
+        harness,
+        str(created_missing["id"]),
+        "你可以帮我做什么",
+        extra={"model_source": "custom"},
+    )
+    assert status == 200
+    missing_done = one_event(missing_events, "done")
+    assert missing_done["degraded"] is True

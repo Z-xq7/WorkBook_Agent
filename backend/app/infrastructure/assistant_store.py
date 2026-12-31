@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.application.preset_paper_ports import PresetShelfFilters
 from app.domain.assistant import (
+    AssistantAttachmentNotFound,
     AssistantConversationEnded,
     AssistantConversationNotFound,
     AssistantDailyLimitReached,
@@ -24,6 +25,7 @@ from app.domain.questions import QuestionType
 from app.domain.recommendation import RECOMMENDATION_PATH_LABELS, recommend
 from app.infrastructure.assistant_models import (
     AiResponseCacheRecord,
+    AssistantAttachmentRecord,
     AssistantConversationRecord,
     AssistantMessageRecord,
     ToolCallRecord,
@@ -204,10 +206,34 @@ class AssistantRepository:
                     .order_by(ToolCallRecord.seq)
                 )
             )
+            attachments = list(
+                await session.scalars(
+                    select(AssistantAttachmentRecord)
+                    .join(
+                        AssistantMessageRecord,
+                        AssistantAttachmentRecord.message_id
+                        == AssistantMessageRecord.id,
+                    )
+                    .where(
+                        AssistantMessageRecord.conversation_id == conversation.id
+                    )
+                    .order_by(
+                        AssistantAttachmentRecord.created_at,
+                        AssistantAttachmentRecord.id,
+                    )
+                )
+            )
             by_message: dict[UUID, list[dict[str, object]]] = {}
             for call in tool_calls:
                 by_message.setdefault(call.message_id, []).append(
                     _tool_call_view(call)
+                )
+            files_by_message: dict[UUID, list[dict[str, object]]] = {}
+            for attachment in attachments:
+                if attachment.message_id is None:
+                    continue
+                files_by_message.setdefault(attachment.message_id, []).append(
+                    _attachment_view(attachment)
                 )
             payload["messages"] = [
                 {
@@ -216,6 +242,7 @@ class AssistantRepository:
                     "role": message.role,
                     "content": message.content,
                     "created_at": message.created_at.isoformat(),
+                    "attachments": files_by_message.get(message.id, []),
                     "tool_calls": by_message.get(message.id, []),
                 }
                 for message in messages
@@ -275,6 +302,33 @@ class AssistantRepository:
                 )
             )
             rows.reverse()
+            files_by_message: dict[UUID, list[dict[str, object]]] = {}
+            if rows:
+                history_attachments = list(
+                    await session.scalars(
+                        select(AssistantAttachmentRecord)
+                        .where(
+                            AssistantAttachmentRecord.message_id.in_(
+                                [row.id for row in rows]
+                            )
+                        )
+                        .order_by(
+                            AssistantAttachmentRecord.created_at,
+                            AssistantAttachmentRecord.id,
+                        )
+                    )
+                )
+                for attachment in history_attachments:
+                    if attachment.message_id is None:
+                        continue
+                    files_by_message.setdefault(
+                        attachment.message_id, []
+                    ).append(
+                        {
+                            "filename": attachment.filename,
+                            "content_text": attachment.content_text,
+                        }
+                    )
             return {
                 "id": conversation.id,
                 "title": conversation.title,
@@ -284,9 +338,96 @@ class AssistantRepository:
                 "tokens_out": conversation.tokens_out,
                 "cost_yuan": conversation.cost_yuan,
                 "messages": [
-                    {"role": row.role, "content": row.content} for row in rows
+                    {
+                        "role": row.role,
+                        "content": row.content,
+                        "attachments": files_by_message.get(row.id, []),
+                    }
+                    for row in rows
                 ],
             }
+
+    # ------------------------------------------------------------------
+    # 消息附件
+    # ------------------------------------------------------------------
+
+    async def create_attachment(
+        self,
+        *,
+        user_id: UUID,
+        filename: str,
+        media_type: str,
+        file_size: int,
+        content_text: str,
+        now: datetime,
+    ) -> dict[str, object]:
+        record = AssistantAttachmentRecord(
+            id=uuid4(),
+            user_id=user_id,
+            message_id=None,
+            filename=filename,
+            media_type=media_type,
+            file_size=max(0, file_size),
+            char_count=len(content_text),
+            content_text=content_text,
+            created_at=now,
+        )
+        async with self._sessions() as session, session.begin():
+            session.add(record)
+            await session.flush()
+            view = _attachment_view(record)
+        preview = " ".join(content_text.split())[:120]
+        return {**view, "preview": preview}
+
+    async def delete_pending_attachment(
+        self, *, user_id: UUID, attachment_id: UUID
+    ) -> bool:
+        async with self._sessions() as session, session.begin():
+            record = await session.scalar(
+                select(AssistantAttachmentRecord)
+                .where(
+                    AssistantAttachmentRecord.id == attachment_id,
+                    AssistantAttachmentRecord.user_id == user_id,
+                    AssistantAttachmentRecord.message_id.is_(None),
+                )
+                .with_for_update()
+            )
+            if record is None:
+                return False
+            await session.delete(record)
+            return True
+
+    async def prepare_attachments(
+        self, *, user_id: UUID, attachment_ids: Sequence[UUID]
+    ) -> list[dict[str, object]]:
+        if not attachment_ids:
+            return []
+        async with self._sessions() as session:
+            records = list(
+                await session.scalars(
+                    select(AssistantAttachmentRecord).where(
+                        AssistantAttachmentRecord.id.in_(list(attachment_ids)),
+                        AssistantAttachmentRecord.user_id == user_id,
+                    )
+                )
+            )
+        by_id = {record.id: record for record in records}
+        prepared: list[dict[str, object]] = []
+        for attachment_id in attachment_ids:
+            record = by_id.get(attachment_id)
+            if record is None or record.message_id is not None:
+                raise AssistantAttachmentNotFound()
+            prepared.append(
+                {
+                    "id": record.id,
+                    "filename": record.filename,
+                    "media_type": record.media_type,
+                    "file_size": record.file_size,
+                    "char_count": record.char_count,
+                    "content_text": record.content_text,
+                }
+            )
+        return prepared
 
     async def save_turn(
         self,
@@ -296,6 +437,7 @@ class AssistantRepository:
         user_content: str,
         assistant_content: str,
         tool_calls: Sequence[ToolCallDraft],
+        attachments: Sequence[dict[str, object]] = (),
         tokens_in: int,
         tokens_out: int,
         cost_yuan: float,
@@ -353,6 +495,23 @@ class AssistantRepository:
             session.add(user_message)
             session.add(assistant_message)
             await session.flush()
+            if attachments:
+                attachment_ids = [attachment["id"] for attachment in attachments]
+                rows = list(
+                    await session.scalars(
+                        select(AssistantAttachmentRecord)
+                        .where(
+                            AssistantAttachmentRecord.id.in_(attachment_ids),
+                            AssistantAttachmentRecord.user_id == user_id,
+                            AssistantAttachmentRecord.message_id.is_(None),
+                        )
+                        .with_for_update()
+                    )
+                )
+                if len(rows) != len(attachment_ids):
+                    raise AssistantAttachmentNotFound()
+                for row in rows:
+                    row.message_id = user_message.id
             for index, draft in enumerate(tool_calls, start=1):
                 session.add(
                     ToolCallRecord(
@@ -1461,6 +1620,16 @@ def _conversation_view(
         "created_at": record.created_at.isoformat(),
         "updated_at": record.updated_at.isoformat(),
         "ended_at": record.ended_at.isoformat() if record.ended_at is not None else None,
+    }
+
+
+def _attachment_view(record: AssistantAttachmentRecord) -> dict[str, object]:
+    return {
+        "id": str(record.id),
+        "filename": record.filename,
+        "media_type": record.media_type,
+        "file_size": record.file_size,
+        "char_count": record.char_count,
     }
 
 

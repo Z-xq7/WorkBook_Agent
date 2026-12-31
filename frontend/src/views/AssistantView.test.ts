@@ -20,6 +20,8 @@ vi.mock("@/api/assistant", () => ({
   deleteConversation: vi.fn(),
   confirmToolCall: vi.fn(),
   streamAssistantMessage: vi.fn(),
+  uploadAssistantAttachment: vi.fn(),
+  deleteAssistantAttachment: vi.fn(),
 }));
 
 vi.mock("@/api/modelSettings", () => ({
@@ -142,6 +144,10 @@ function okModelSettings(assistantModel = "assistant-model") {
     },
   };
 }
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
 
 describe("AssistantView", () => {
   beforeEach(() => {
@@ -502,7 +508,7 @@ describe("AssistantView", () => {
     expect(wrapper.findAll(".assistant-conv-item")).toHaveLength(1);
   });
 
-  it("会话达到轮次上限后禁用输入并提示新建会话", async () => {
+  it("会话达到轮次上限后禁用输入并提示新建任务", async () => {
     const ended = makeConversation({
       id: "conv-1",
       title: "已结束会话",
@@ -523,7 +529,7 @@ describe("AssistantView", () => {
     );
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.text()).toContain("本轮会话已达上限，请新建会话继续。");
+    expect(wrapper.text()).toContain("本轮会话已达上限，请新建任务继续。");
     expect(wrapper.text()).toContain("第 5 / 5 轮");
     expect(wrapper.find("#assistant-input").attributes("disabled")).toBeDefined();
     expect(wrapper.find(".assistant-send").attributes("disabled")).toBeDefined();
@@ -648,5 +654,244 @@ describe("AssistantView 能力说明与学习计划入口", () => {
     expect(wrapper.find(".assistant-md li strong").text()).toBe("实时重点");
     releaseStream?.();
     await flushPromises();
+  });
+});
+
+describe("AssistantView 输入区附件与模型选择", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    window.localStorage.clear();
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(
+      okModelSettings(),
+    );
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+    });
+  });
+
+  function seedConversation() {
+    const conversation = makeConversation({ id: "conv-1", title: "继续讨论" });
+    const detail = makeDetail(conversation, [
+      makeMessage({ id: "m1", seq: 1, role: "assistant", content: "你好" }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(detail);
+    return detail;
+  }
+
+  const uploadedAttachment = {
+    id: "att-1",
+    filename: "loops.txt",
+    media_type: "text/plain",
+    file_size: 2048,
+    char_count: 16,
+    preview: "for 循环",
+  };
+
+  it("新建任务按钮带图标且位于历史会话标题上方，标题与按钮留有间距", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const sidebar = wrapper.find(".assistant-sidebar");
+    const html = sidebar.html();
+    const button = sidebar.find(".assistant-new-btn");
+    expect(button.text()).toBe("新建任务");
+    expect(button.find(".assistant-new-btn__icon").exists()).toBe(true);
+    expect(sidebar.find(".assistant-sidebar__head h2").text()).toBe("历史会话");
+    expect(html.indexOf("assistant-new-btn")).toBeLessThan(
+      html.indexOf("assistant-sidebar__head"),
+    );
+  });
+
+  it("输入区包含附件按钮与模型选择器，无自定义模型时只显示平台默认", async () => {
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue({
+      scopes: {
+        ...okModelSettings().scopes,
+        assistant: {
+          ...okModelSettings().scopes.assistant,
+          enabled: false,
+          api_base: null,
+          model: null,
+          api_key_configured: false,
+          effective: "official" as const,
+          effective_model: "deepseek-flash",
+        },
+      },
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-attach-btn").attributes("aria-label")).toBe(
+      "添加文件",
+    );
+    expect(
+      wrapper.find('input[type="file"]').attributes("accept"),
+    ).toContain(".pdf");
+    expect(wrapper.find(".assistant-model-btn").text()).toContain("deepseek-flash");
+    await wrapper.find(".assistant-model-btn").trigger("click");
+    const options = wrapper.findAll(".assistant-model-option");
+    expect(options).toHaveLength(1);
+    expect(options[0]!.text()).toContain("平台默认");
+    expect(wrapper.find(".assistant-model-menu__foot").text()).toContain(
+      "配置自定义模型",
+    );
+  });
+
+  it("选择模型后发送消息会携带 model_source", async () => {
+    seedConversation();
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      async (_conversationId, _content, options) => {
+        options.onEvent({
+          type: "done",
+          data: {
+            conversation_id: "conv-1",
+            message_id: "m2",
+            turn: 1,
+            max_turns: 5,
+            status: "active",
+            tokens_in: 1,
+            tokens_out: 1,
+            cost_yuan: 0,
+            model_source: "official",
+            model: "deepseek-flash",
+            degraded: false,
+            fallback: false,
+          },
+        });
+      },
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-model-btn").text()).toContain("assistant-model");
+    await wrapper.find(".assistant-model-btn").trigger("click");
+    const options = wrapper.findAll(".assistant-model-option");
+    expect(options.map((item) => item.text())).toEqual([
+      "deepseek-flash平台默认",
+      "assistant-model自定义模型",
+    ]);
+    await options[0]!.trigger("click");
+    expect(wrapper.find(".assistant-model-btn").text()).toContain("deepseek-flash");
+
+    await wrapper.find("#assistant-input").setValue("请用平台默认模型回答");
+    await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+    expect(assistantApi.streamAssistantMessage).toHaveBeenCalledWith(
+      "conv-1",
+      "请用平台默认模型回答",
+      expect.objectContaining({ modelSource: "official", attachmentIds: [] }),
+    );
+  });
+
+  it("上传附件后展示文件条，发送时携带 attachment_ids 并在成功后清空", async () => {
+    seedConversation();
+    vi.mocked(assistantApi.uploadAssistantAttachment).mockResolvedValue(
+      uploadedAttachment,
+    );
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      async (_conversationId, _content, options) => {
+        options.onEvent({
+          type: "done",
+          data: {
+            conversation_id: "conv-1",
+            message_id: "m2",
+            turn: 1,
+            max_turns: 5,
+            status: "active",
+            tokens_in: 1,
+            tokens_out: 1,
+            cost_yuan: 0,
+            model_source: "custom",
+            model: "assistant-model",
+            degraded: false,
+            fallback: false,
+          },
+        });
+      },
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    const input = wrapper.find('input[type="file"]');
+    const file = new File(["for 循环"], "loops.txt", { type: "text/plain" });
+    Object.defineProperty(input.element, "files", {
+      configurable: true,
+      value: [file],
+    });
+    await input.trigger("change");
+    await flushPromises();
+    expect(assistantApi.uploadAssistantAttachment).toHaveBeenCalledWith(file);
+    expect(wrapper.find(".assistant-attachment__name").text()).toBe("loops.txt");
+    expect(wrapper.find(".assistant-attachment__meta").text()).toBe("2 KB");
+
+    await wrapper.find("#assistant-input").setValue("请结合附件回答");
+    await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+    expect(assistantApi.streamAssistantMessage).toHaveBeenCalledWith(
+      "conv-1",
+      "请结合附件回答",
+      expect.objectContaining({ attachmentIds: ["att-1"] }),
+    );
+    expect(wrapper.find(".assistant-attachment").exists()).toBe(false);
+  });
+
+  it("移除附件调用删除接口，不支持的格式保留提示且不上传", async () => {
+    seedConversation();
+    vi.mocked(assistantApi.uploadAssistantAttachment).mockResolvedValue(
+      uploadedAttachment,
+    );
+    vi.mocked(assistantApi.deleteAssistantAttachment).mockResolvedValue(undefined);
+    const wrapper = mountView();
+    await flushPromises();
+
+    const badInput = wrapper.find('input[type="file"]');
+    Object.defineProperty(badInput.element, "files", {
+      configurable: true,
+      value: [new File(["x"], "slides.pptx", { type: "application/octet-stream" })],
+    });
+    await badInput.trigger("change");
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toContain("格式不支持");
+    expect(assistantApi.uploadAssistantAttachment).not.toHaveBeenCalled();
+
+    Object.defineProperty(badInput.element, "files", {
+      configurable: true,
+      value: [new File(["for 循环"], "loops.txt", { type: "text/plain" })],
+    });
+    await badInput.trigger("change");
+    await flushPromises();
+    expect(wrapper.find(".assistant-attachment").exists()).toBe(true);
+    await wrapper.find(".assistant-attachment__remove").trigger("click");
+    await flushPromises();
+    expect(assistantApi.deleteAssistantAttachment).toHaveBeenCalledWith("att-1");
+    expect(wrapper.find(".assistant-attachment").exists()).toBe(false);
+  });
+
+  it("已保存的用户消息展示附件文件条", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "带附件" });
+    const detail = makeDetail(conversation, [
+      makeMessage({
+        id: "u1",
+        seq: 1,
+        role: "user",
+        content: "请参考附件",
+        attachments: [uploadedAttachment],
+      }),
+      makeMessage({ id: "a1", seq: 2, role: "assistant", content: "好的" }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(detail);
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-bubble__file").text()).toContain("loops.txt");
   });
 });

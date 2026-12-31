@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.application.assistant_prompts import (
     build_assistant_messages,
+    build_attachment_prompt,
     build_explain_messages,
     build_knowledge_point_messages,
     build_system_prompt,
@@ -63,6 +64,9 @@ from app.domain.assistant import (
     FALLBACK_MESSAGE,
     INVALID_ARGS_MESSAGE,
     KNOWLEDGE_POINT_NOT_FOUND_MESSAGE,
+    MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENT_COUNT,
+    MAX_ATTACHMENT_STORED_CHARS,
     MODEL_UNAVAILABLE_MESSAGE,
     PRESET_PAPER_EMPTY_MESSAGE,
     PROTECTION_MESSAGE,
@@ -72,6 +76,9 @@ from app.domain.assistant import (
     TOOL_DEFINITIONS,
     UNKNOWN_TOOL_MESSAGE,
     WRONG_NOT_FOUND_MESSAGE,
+    AssistantAttachmentLimitReached,
+    AssistantAttachmentNotFound,
+    AssistantAttachmentTooLarge,
     AssistantConversationBusy,
     AssistantConversationNotFound,
     AssistantToolCallBusy,
@@ -124,6 +131,7 @@ from app.domain.variant import (
     is_variant_type_supported,
 )
 from app.infrastructure.assistant_store import AssistantRepository, TurnSaved
+from app.infrastructure.document_parsers import parse_document, validate_upload
 from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.embedding_providers import create_embedding_provider
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
@@ -301,11 +309,57 @@ class AssistantService:
             raise AssistantConversationNotFound()
 
     # ------------------------------------------------------------------
+    # 消息附件
+    # ------------------------------------------------------------------
+
+    async def upload_attachment(
+        self,
+        *,
+        user_id: UUID,
+        filename: str,
+        media_type: str,
+        content: bytes,
+    ) -> dict[str, object]:
+        clean_name = (
+            filename.replace("\\", "/").split("/")[-1].strip()[:255] or "未命名文件"
+        )
+        if len(content) > MAX_ATTACHMENT_BYTES:
+            raise AssistantAttachmentTooLarge()
+        validated = validate_upload(clean_name, media_type, content)
+        pages = parse_document(validated.media, content)
+        extracted = "\n".join(page.text for page in pages).strip()
+        stored = extracted[:MAX_ATTACHMENT_STORED_CHARS]
+        now = await self._now()
+        return await self._repo.create_attachment(
+            user_id=user_id,
+            filename=clean_name,
+            media_type=validated.media.value,
+            file_size=validated.file_size,
+            content_text=stored,
+            now=now,
+        )
+
+    async def delete_pending_attachment(
+        self, *, user_id: UUID, attachment_id: UUID
+    ) -> None:
+        deleted = await self._repo.delete_pending_attachment(
+            user_id=user_id, attachment_id=attachment_id
+        )
+        if not deleted:
+            raise AssistantAttachmentNotFound()
+
+    # ------------------------------------------------------------------
     # 消息发送（SSE 事件列表在落库后生成）
     # ------------------------------------------------------------------
 
     async def send_message(
-        self, *, user_id: UUID, conversation_id: UUID, content: str
+        self,
+        *,
+        user_id: UUID,
+        conversation_id: UUID,
+        content: str,
+        attachment_ids: Sequence[UUID] = (),
+        model_source: ModelSource | None = None,
     ) -> list[dict[str, object]]:
         lock_value = _lock_key(f"assistant.conversation:{conversation_id}")
         async with self._sessions() as lock_session:
@@ -320,6 +374,8 @@ class AssistantService:
                     user_id=user_id,
                     conversation_id=conversation_id,
                     content=content,
+                    attachment_ids=attachment_ids,
+                    model_source=model_source,
                 )
             finally:
                 await lock_session.execute(
@@ -329,9 +385,21 @@ class AssistantService:
                 await lock_session.rollback()
 
     async def _run_turn(
-        self, *, user_id: UUID, conversation_id: UUID, content: str
+        self,
+        *,
+        user_id: UUID,
+        conversation_id: UUID,
+        content: str,
+        attachment_ids: Sequence[UUID] = (),
+        model_source: ModelSource | None = None,
     ) -> list[dict[str, object]]:
         now = await self._now()
+        if len(attachment_ids) > MAX_ATTACHMENT_COUNT:
+            raise AssistantAttachmentLimitReached()
+        unique_attachment_ids = list(dict.fromkeys(attachment_ids))
+        attachments = await self._repo.prepare_attachments(
+            user_id=user_id, attachment_ids=unique_attachment_ids
+        )
         context = await self._repo.load_turn_context(
             user_id=user_id,
             conversation_id=conversation_id,
@@ -340,7 +408,7 @@ class AssistantService:
         if context is None:
             raise AssistantConversationNotFound()
         history = cast(list[dict[str, object]], context["messages"])
-        model_source = ModelSource.OFFICIAL.value
+        model_source_value = ModelSource.OFFICIAL.value
         model_name = self._settings.assistant_llm_model
         drafts: list[ToolCallDraft] = []
         tokens_in = 0
@@ -370,6 +438,7 @@ class AssistantService:
                     settings=self._settings,
                     sessions=self._sessions,
                     user_id=user_id,
+                    prefer_source=model_source,
                 )
             except (CustomModelUnavailable, ModelSettingsInvalid):
                 resolved = None
@@ -388,7 +457,7 @@ class AssistantService:
                 fallback = True
                 degraded = True
             else:
-                model_source = resolved.source.value
+                model_source_value = resolved.source.value
                 model_name = resolved.model
                 try:
                     protected = await self._protection_triggered(
@@ -423,10 +492,22 @@ class AssistantService:
                                 summary_inputs["recent_wrongs"],
                             ),
                         )
+                        history_messages: list[dict[str, object]] = []
+                        for item in history:
+                            item_content = str(item.get("content", ""))
+                            item_attachments = item.get("attachments")
+                            if isinstance(item_attachments, list) and item_attachments:
+                                item_content = build_attachment_prompt(
+                                    item_content,
+                                    cast(list[dict[str, object]], item_attachments),
+                                )
+                            history_messages.append(
+                                {"role": item.get("role", ""), "content": item_content}
+                            )
                         base_messages = build_assistant_messages(
                             system_prompt=system_prompt,
-                            history=history,
-                            user_content=content,
+                            history=history_messages,
+                            user_content=build_attachment_prompt(content, attachments),
                         )
                         outcome = await self._run_model_turn(
                             user_id=user_id,
@@ -449,6 +530,7 @@ class AssistantService:
             user_content=content,
             assistant_content=assistant_content,
             tool_calls=drafts,
+            attachments=attachments,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             cost_yuan=cost_yuan,
@@ -459,7 +541,7 @@ class AssistantService:
             saved=saved,
             drafts=drafts,
             assistant_content=assistant_content,
-            model_source=model_source,
+            model_source=model_source_value,
             model=model_name,
             degraded=degraded,
             fallback=fallback,

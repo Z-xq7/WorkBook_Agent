@@ -94,6 +94,42 @@ class AssistantMessageRecord(Base):
     )
 
 
+class AssistantAttachmentRecord(Base):
+    __tablename__ = "assistant_attachments"
+    __table_args__ = (
+        CheckConstraint("file_size >= 0", name="ck_assistant_attachments_size"),
+        CheckConstraint("char_count >= 0", name="ck_assistant_attachments_chars"),
+        Index("ix_assistant_attachments_user_time", "user_id", "created_at"),
+        Index("ix_assistant_attachments_message", "message_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id", name="fk_assistant_attachments_user", ondelete="CASCADE"
+        ),
+        nullable=False,
+    )
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "assistant_messages.id",
+            name="fk_assistant_attachments_message",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class ToolCallRecord(Base):
     __tablename__ = "tool_calls"
     __table_args__ = (

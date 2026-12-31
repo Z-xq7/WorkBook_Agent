@@ -7,11 +7,13 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.application.assistant_service import AssistantService
 from app.domain.accounts import User
+from app.domain.assistant import MAX_ATTACHMENT_BYTES, AssistantAttachmentTooLarge
+from app.domain.model_settings import ModelSource
 from app.interfaces.http.assistant_schemas import (
     AssistantMessageRequest,
     ToolConfirmRequest,
@@ -19,6 +21,18 @@ from app.interfaces.http.assistant_schemas import (
 from app.interfaces.http.dependencies import get_assistant_service, get_current_user
 
 router = APIRouter(prefix="/assistant", tags=["AI 学习助手"])
+
+
+async def _read_attachment(file: UploadFile) -> bytes:
+    content = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        if len(content) + len(chunk) > MAX_ATTACHMENT_BYTES:
+            raise AssistantAttachmentTooLarge()
+        content.extend(chunk)
+    return bytes(content)
 
 
 @router.post("/conversations", status_code=201)
@@ -58,6 +72,33 @@ async def delete_conversation(
     return Response(status_code=204)
 
 
+@router.post("/attachments", status_code=201)
+async def upload_attachment(
+    file: Annotated[UploadFile, File()],
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssistantService, Depends(get_assistant_service)],
+) -> dict[str, object]:
+    content = await _read_attachment(file)
+    return await service.upload_attachment(
+        user_id=user.id,
+        filename=file.filename or "",
+        media_type=file.content_type or "",
+        content=content,
+    )
+
+
+@router.delete("/attachments/{attachment_id}", status_code=204)
+async def delete_attachment(
+    attachment_id: UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssistantService, Depends(get_assistant_service)],
+) -> Response:
+    await service.delete_pending_attachment(
+        user_id=user.id, attachment_id=attachment_id
+    )
+    return Response(status_code=204)
+
+
 @router.post("/conversations/{conversation_id}/messages")
 async def send_message(
     conversation_id: UUID,
@@ -69,6 +110,12 @@ async def send_message(
         user_id=user.id,
         conversation_id=conversation_id,
         content=payload.content,
+        attachment_ids=payload.attachment_ids,
+        model_source=(
+            ModelSource(payload.model_source)
+            if payload.model_source is not None
+            else None
+        ),
     )
 
     async def stream_events() -> AsyncIterator[str]:

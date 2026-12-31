@@ -4,10 +4,13 @@ import { computed, nextTick, onMounted, ref } from "vue";
 import {
   confirmToolCall,
   createConversation,
+  deleteAssistantAttachment,
   deleteConversation,
   getConversation,
   listConversations,
   streamAssistantMessage,
+  uploadAssistantAttachment,
+  type AssistantAttachment,
   type AssistantConversation,
   type AssistantConversationDetail,
   type AssistantConversationStatus,
@@ -17,11 +20,17 @@ import {
   type AssistantToolCallRecord,
 } from "@/api/assistant";
 import { ApiError } from "@/api/http";
+import {
+  getModelSettings,
+  type ModelSettingView,
+  type ModelSource,
+} from "@/api/modelSettings";
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import AssistantToolCard from "@/components/AssistantToolCard.vue";
 
 interface PendingStream {
   userContent: string;
+  userAttachments: AssistantAttachment[];
   assistantContent: string;
   cards: AssistantToolCallRecord[];
   done: AssistantDoneEventData | null;
@@ -60,9 +69,64 @@ const sendError = ref("");
 const pending = ref<PendingStream | null>(null);
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 
+const attachments = ref<AssistantAttachment[]>([]);
+const uploadingCount = ref(0);
+const attachmentError = ref("");
+const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const modelSetting = ref<ModelSettingView | null>(null);
+const selectedModelSource = ref<ModelSource>("official");
+const modelMenuOpen = ref(false);
+
 const confirmingId = ref("");
 const confirmingAction = ref<"" | "confirm" | "cancel">("");
 const confirmError = ref("");
+
+const MAX_ATTACHMENT_COUNT = 3;
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ATTACHMENT_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".txt"];
+const MODEL_STORAGE_KEY = "workbook.assistant.model-source";
+const OFFICIAL_MODEL_FALLBACK = "deepseek-flash";
+
+const customModelReady = computed(() => {
+  const setting = modelSetting.value;
+  return Boolean(
+    setting && setting.api_base && setting.model && setting.api_key_configured,
+  );
+});
+
+const modelOptions = computed<
+  Array<{ value: ModelSource; label: string; hint: string }>
+>(() => {
+  const setting = modelSetting.value;
+  const officialModel =
+    setting && setting.effective === "official"
+      ? setting.effective_model
+      : OFFICIAL_MODEL_FALLBACK;
+  const options: Array<{ value: ModelSource; label: string; hint: string }> = [
+    { value: "official", label: officialModel, hint: "平台默认" },
+  ];
+  if (customModelReady.value && setting?.model) {
+    options.push({ value: "custom", label: setting.model, hint: "自定义模型" });
+  }
+  return options;
+});
+
+const selectedModelLabel = computed(() => {
+  if (!modelSetting.value) return "模型设置";
+  return (
+    modelOptions.value.find((option) => option.value === selectedModelSource.value)
+      ?.label ?? OFFICIAL_MODEL_FALLBACK
+  );
+});
+
+const modelSourceForRequest = computed<ModelSource | undefined>(() => {
+  if (!modelSetting.value) return undefined;
+  if (selectedModelSource.value === "custom" && !customModelReady.value) {
+    return "official";
+  }
+  return selectedModelSource.value;
+});
 
 const messages = computed<AssistantMessage[]>(() => detail.value?.messages ?? []);
 
@@ -161,6 +225,125 @@ function resetChatState(): void {
   confirmingAction.value = "";
 }
 
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readStoredModelSource(): ModelSource | null {
+  try {
+    const value = window.localStorage.getItem(MODEL_STORAGE_KEY);
+    return value === "official" || value === "custom" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadModelSetting(): Promise<void> {
+  try {
+    const response = await getModelSettings();
+    const setting = response.scopes.assistant;
+    modelSetting.value = setting;
+    const customAvailable = Boolean(
+      setting.api_base && setting.model && setting.api_key_configured,
+    );
+    const stored = readStoredModelSource();
+    if (stored === "custom" && customAvailable) {
+      selectedModelSource.value = "custom";
+    } else if (stored === "official") {
+      selectedModelSource.value = "official";
+    } else {
+      selectedModelSource.value =
+        setting.effective === "custom" && customAvailable ? "custom" : "official";
+    }
+  } catch {
+    modelSetting.value = null;
+    selectedModelSource.value = "official";
+  }
+}
+
+function selectModelSource(source: ModelSource): void {
+  if (source === "custom" && !customModelReady.value) {
+    modelMenuOpen.value = false;
+    return;
+  }
+  selectedModelSource.value = source;
+  modelMenuOpen.value = false;
+  try {
+    window.localStorage.setItem(MODEL_STORAGE_KEY, source);
+  } catch {
+    // 本地存储不可用时仅本次会话内生效。
+  }
+}
+
+function pickAttachment(): void {
+  if (sending.value || creating.value || isEnded.value) return;
+  fileInputRef.value?.click();
+}
+
+async function onFilesSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  if (files.length === 0) return;
+  attachmentError.value = "";
+  const remaining =
+    MAX_ATTACHMENT_COUNT - attachments.value.length - uploadingCount.value;
+  if (remaining <= 0) {
+    attachmentError.value = "每条消息最多添加 3 个附件";
+    return;
+  }
+  if (files.length > remaining) {
+    attachmentError.value = `每条消息最多添加 3 个附件，已保留前 ${remaining} 个`;
+  }
+  for (const file of files.slice(0, remaining)) {
+    const lower = file.name.toLowerCase();
+    if (!ATTACHMENT_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
+      attachmentError.value = `${file.name} 格式不支持，仅支持 PDF、DOCX、Markdown 与 TXT`;
+      continue;
+    }
+    if (file.size === 0) {
+      attachmentError.value = `${file.name} 是空文件`;
+      continue;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      attachmentError.value = `${file.name} 超过 5 MiB，无法上传`;
+      continue;
+    }
+    uploadingCount.value += 1;
+    try {
+      const uploaded = await uploadAssistantAttachment(file);
+      if (attachments.value.length < MAX_ATTACHMENT_COUNT) {
+        attachments.value = [...attachments.value, uploaded];
+      }
+    } catch (reason) {
+      attachmentError.value = errorMessage(
+        reason,
+        `${file.name} 上传失败，请稍后重试`,
+      );
+    } finally {
+      uploadingCount.value -= 1;
+    }
+  }
+}
+
+async function removeAttachment(attachmentId: string): Promise<void> {
+  attachments.value = attachments.value.filter((item) => item.id !== attachmentId);
+  attachmentError.value = "";
+  try {
+    await deleteAssistantAttachment(attachmentId);
+  } catch {
+    // 清理未使用附件失败不影响输入框后续操作。
+  }
+}
+
+function clearComposer(): void {
+  draft.value = "";
+  attachments.value = [];
+  attachmentError.value = "";
+}
+
 async function loadConversations(initial = false): Promise<void> {
   listLoading.value = true;
   listError.value = "";
@@ -239,7 +422,7 @@ async function createNewConversation(): Promise<void> {
     deleteConfirmId.value = "";
     historyOpen.value = false;
   } catch (reason) {
-    createError.value = errorMessage(reason, "新建会话失败，请稍后重试");
+    createError.value = errorMessage(reason, "新建任务失败，请稍后重试");
   } finally {
     creating.value = false;
   }
@@ -399,6 +582,7 @@ function fallbackLocalTurn(
     role: "user",
     content,
     created_at: now,
+    attachments: stream.userAttachments,
     tool_calls: [],
   };
   const assistantMessage: AssistantMessage = {
@@ -419,7 +603,7 @@ function fallbackLocalTurn(
 
 async function sendContent(raw: string): Promise<void> {
   const content = raw.trim();
-  if (!content || sending.value) return;
+  if (!content || sending.value || uploadingCount.value > 0) return;
   if (content.length > 1000) {
     sendError.value = "消息不能超过 1000 字";
     return;
@@ -428,8 +612,12 @@ async function sendContent(raw: string): Promise<void> {
   sending.value = true;
   sendError.value = "";
   confirmError.value = "";
+  attachmentError.value = "";
+  modelMenuOpen.value = false;
+  const sendingAttachments = [...attachments.value];
   const stream: PendingStream = {
     userContent: content,
+    userAttachments: sendingAttachments,
     assistantContent: "",
     cards: [],
     done: null,
@@ -445,6 +633,8 @@ async function sendContent(raw: string): Promise<void> {
       detail.value = { ...created, messages: [] };
     }
     await streamAssistantMessage(conversationId, content, {
+      attachmentIds: sendingAttachments.map((item) => item.id),
+      modelSource: modelSourceForRequest.value,
       onEvent: handleStreamEvent,
     });
     if (currentId.value === conversationId) {
@@ -457,14 +647,14 @@ async function sendContent(raw: string): Promise<void> {
       if (full) {
         detail.value = full;
         pending.value = null;
-        draft.value = "";
+        clearComposer();
       } else if (stream.done) {
         fallbackLocalTurn(conversationId, content, stream);
         pending.value = null;
-        draft.value = "";
+        clearComposer();
         sendError.value = "消息已发送，但会话刷新失败，可重新选择会话查看。";
       } else {
-        draft.value = "";
+        clearComposer();
       }
       await refreshListQuietly();
     }
@@ -539,6 +729,7 @@ function handleCancel(toolCallId: string): void {
 }
 
 onMounted(() => {
+  void loadModelSetting();
   void loadConversations(true);
 });
 </script>
@@ -552,16 +743,27 @@ onMounted(() => {
         aria-label="历史会话"
       >
         <h1 id="assistant-title" class="assistant-title">学习助手</h1>
+        <button
+          class="secondary-action assistant-new-btn"
+          type="button"
+          :disabled="creating || sending"
+          @click="createNewConversation"
+        >
+          <svg
+            class="assistant-new-btn__icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>{{ creating ? "正在新建…" : "新建任务" }}</span>
+        </button>
         <div class="assistant-sidebar__head">
           <h2>历史会话</h2>
-          <button
-            class="primary-action assistant-new-btn"
-            type="button"
-            :disabled="creating || sending"
-            @click="createNewConversation"
-          >
-            {{ creating ? "正在新建…" : "新建会话" }}
-          </button>
         </div>
         <p v-if="createError" class="form-notice" role="alert">{{ createError }}</p>
         <p v-if="actionError" class="form-notice" role="alert">{{ actionError }}</p>
@@ -686,12 +888,12 @@ onMounted(() => {
               </div>
               <button
                 v-if="!currentId"
-                class="primary-action"
+                class="secondary-action"
                 type="button"
                 :disabled="creating"
                 @click="createNewConversation"
               >
-                {{ creating ? "正在新建…" : "新建会话" }}
+                {{ creating ? "正在新建…" : "新建任务" }}
               </button>
             </div>
 
@@ -703,7 +905,26 @@ onMounted(() => {
                 v-if="message.role === 'user'"
                 class="assistant-msg assistant-msg--user"
               >
-                <div class="assistant-bubble assistant-bubble--user">{{ message.content }}</div>
+                <div class="assistant-bubble assistant-bubble--user">
+                  <div
+                    v-if="message.attachments && message.attachments.length"
+                    class="assistant-bubble__attachments"
+                  >
+                    <span
+                      v-for="file in message.attachments"
+                      :key="file.id"
+                      class="assistant-bubble__file"
+                      :title="file.filename"
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" />
+                      </svg>
+                      <span>{{ file.filename }}</span>
+                    </span>
+                  </div>
+                  <span v-if="message.content" class="assistant-bubble__text">{{ message.content }}</span>
+                </div>
               </div>
               <div v-else class="assistant-msg assistant-msg--assistant">
                 <span class="assistant-response__mark" aria-hidden="true">AI</span>
@@ -731,7 +952,24 @@ onMounted(() => {
             <template v-if="pending">
               <div class="assistant-msg assistant-msg--user">
                 <div class="assistant-bubble assistant-bubble--user">
-                  {{ pending.userContent }}
+                  <div
+                    v-if="pending.userAttachments.length"
+                    class="assistant-bubble__attachments"
+                  >
+                    <span
+                      v-for="file in pending.userAttachments"
+                      :key="file.id"
+                      class="assistant-bubble__file"
+                      :title="file.filename"
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" />
+                      </svg>
+                      <span>{{ file.filename }}</span>
+                    </span>
+                  </div>
+                  <span class="assistant-bubble__text">{{ pending.userContent }}</span>
                 </div>
               </div>
               <div class="assistant-msg assistant-msg--assistant">
@@ -762,11 +1000,64 @@ onMounted(() => {
         <div class="assistant-composer">
           <p v-if="sendError" class="form-notice" role="alert">{{ sendError }}</p>
           <p v-if="confirmError" class="form-notice" role="alert">{{ confirmError }}</p>
+          <p v-if="attachmentError" class="form-notice" role="alert">
+            {{ attachmentError }}
+          </p>
           <p v-if="isEnded" class="assistant-ended-note" role="status">
-            本轮会话已达上限，请新建会话继续。
+            本轮会话已达上限，请新建任务继续。
           </p>
           <label class="visually-hidden" for="assistant-input">输入学习问题</label>
           <div class="assistant-composer__box">
+            <ul
+              v-if="attachments.length"
+              class="assistant-attachments"
+              aria-label="已添加的附件"
+            >
+              <li
+                v-for="file in attachments"
+                :key="file.id"
+                class="assistant-attachment"
+              >
+                <svg
+                  class="assistant-attachment__icon"
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5" />
+                </svg>
+                <span class="assistant-attachment__name" :title="file.filename">
+                  {{ file.filename }}
+                </span>
+                <span class="assistant-attachment__meta">
+                  {{ formatFileSize(file.file_size) }}
+                </span>
+                <button
+                  class="assistant-attachment__remove"
+                  type="button"
+                  :aria-label="`移除附件 ${file.filename}`"
+                  title="移除附件"
+                  :disabled="sending"
+                  @click="removeAttachment(file.id)"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                  >
+                    <path d="m7 7 10 10M17 7 7 17" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
             <textarea
               id="assistant-input"
               ref="textareaRef"
@@ -775,40 +1066,168 @@ onMounted(() => {
               maxlength="1000"
               rows="1"
               :disabled="sending || isEnded"
-              placeholder="输入学习问题，例如：找一下循环的题"
+              placeholder="输入学习问题，或添加资料文件…"
               @keydown.enter.exact="handleEnter"
             ></textarea>
             <div class="assistant-composer__foot">
-              <span
-                class="assistant-counter"
-                :class="{ 'assistant-counter--near-limit': draft.length >= 850 }"
-              >
-                {{ draft.length }} / 1000
-              </span>
-              <button
-                class="primary-action assistant-send"
-                type="button"
-                :aria-label="sending ? '正在思考' : '发送消息'"
-                :disabled="sending || isEnded || !draft.trim()"
-                @click="sendCurrent"
-              >
-                <svg
-                  v-if="!sending"
-                  viewBox="0 0 24 24"
-                  width="18"
-                  height="18"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
+              <div class="assistant-composer__tools">
+                <input
+                  ref="fileInputRef"
+                  class="visually-hidden"
+                  type="file"
+                  accept=".pdf,.docx,.md,.markdown,.txt"
+                  multiple
+                  tabindex="-1"
                   aria-hidden="true"
+                  @change="onFilesSelected"
+                />
+                <button
+                  class="assistant-attach-btn"
+                  type="button"
+                  aria-label="添加文件"
+                  title="添加文件（PDF、DOCX、Markdown、TXT，单个不超过 5 MiB）"
+                  :disabled="
+                    sending ||
+                    isEnded ||
+                    uploadingCount > 0 ||
+                    attachments.length >= MAX_ATTACHMENT_COUNT
+                  "
+                  @click="pickAttachment"
                 >
-                  <path d="m5 12 14-7-5 14-2.5-5.5L5 12Z" />
-                  <path d="m11.5 13.5 7.5-8.5" />
-                </svg>
-                <span class="visually-hidden">{{ sending ? "正在思考…" : "发送" }}</span>
-              </button>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.2 3.2 0 0 1 4.5 4.5l-8.5 8.5a1.4 1.4 0 0 1-2-2l7.4-7.4"
+                    />
+                  </svg>
+                </button>
+                <span
+                  v-if="uploadingCount > 0"
+                  class="assistant-upload-status"
+                  role="status"
+                >
+                  正在解析附件…
+                </span>
+                <span
+                  v-else
+                  class="assistant-counter"
+                  :class="{ 'assistant-counter--near-limit': draft.length >= 850 }"
+                >
+                  {{ draft.length }} / 1000
+                </span>
+              </div>
+              <div class="assistant-composer__tools assistant-composer__tools--end">
+                <div
+                  class="assistant-model-picker"
+                  @keydown.esc="modelMenuOpen = false"
+                >
+                  <button
+                    class="assistant-model-btn"
+                    type="button"
+                    aria-haspopup="menu"
+                    :aria-expanded="modelMenuOpen"
+                    :title="`当前模型：${selectedModelLabel}`"
+                    @click="modelMenuOpen = !modelMenuOpen"
+                  >
+                    <span class="assistant-model-btn__dot" aria-hidden="true"></span>
+                    <span class="assistant-model-btn__label">{{ selectedModelLabel }}</span>
+                    <svg
+                      class="assistant-model-btn__chevron"
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                  <template v-if="modelMenuOpen">
+                    <div
+                      class="assistant-model-backdrop"
+                      aria-hidden="true"
+                      @click="modelMenuOpen = false"
+                    ></div>
+                    <div class="assistant-model-menu" role="menu" aria-label="选择模型">
+                      <button
+                        v-for="option in modelOptions"
+                        :key="option.value"
+                        class="assistant-model-option"
+                        :class="{
+                          'assistant-model-option--active':
+                            option.value === selectedModelSource,
+                        }"
+                        type="button"
+                        role="menuitemradio"
+                        :aria-checked="option.value === selectedModelSource"
+                        @click="selectModelSource(option.value)"
+                      >
+                        <span class="assistant-model-option__body">
+                          <strong>{{ option.label }}</strong>
+                          <small>{{ option.hint }}</small>
+                        </span>
+                        <svg
+                          v-if="option.value === selectedModelSource"
+                          class="assistant-model-option__check"
+                          aria-hidden="true"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="m5 12.5 4.5 4.5L19 7" />
+                        </svg>
+                      </button>
+                      <div class="assistant-model-menu__foot">
+                        <RouterLink
+                          class="quiet-link"
+                          to="/settings/model"
+                          @click="modelMenuOpen = false"
+                        >
+                          {{ customModelReady ? "管理模型设置" : "配置自定义模型" }} ›
+                        </RouterLink>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+                <button
+                  class="primary-action assistant-send"
+                  type="button"
+                  :aria-label="sending ? '正在思考' : '发送消息'"
+                  :disabled="
+                    sending || isEnded || uploadingCount > 0 || !draft.trim()
+                  "
+                  @click="sendCurrent"
+                >
+                  <svg
+                    v-if="!sending"
+                    viewBox="0 0 24 24"
+                    width="18"
+                    height="18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 14-7-5 14-2.5-5.5L5 12Z" />
+                    <path d="m11.5 13.5 7.5-8.5" />
+                  </svg>
+                  <span class="visually-hidden">{{ sending ? "正在思考…" : "发送" }}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

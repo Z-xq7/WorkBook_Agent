@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.application.llm_ports import LlmProvider
 from app.core.config import Settings
 from app.domain.model_settings import (
+    CustomModelUnavailable,
     ModelScope,
     ModelSource,
     validate_public_host,
@@ -96,11 +97,23 @@ async def resolve_assistant_llm(
     settings: Settings,
     sessions: async_sessionmaker[AsyncSession],
     user_id: UUID,
+    prefer_source: ModelSource | None = None,
 ) -> ResolvedLlm:
+    """解析助手使用的模型；传入 prefer_source 时按本次消息选择覆盖默认启用开关。"""
+
     async with sessions() as session:
-        credentials = await SqlAlchemyUserModelSettingsStore(session).enabled_credentials(
-            user_id, ModelScope.ASSISTANT, settings
-        )
+        store = SqlAlchemyUserModelSettingsStore(session)
+        if prefer_source is ModelSource.OFFICIAL:
+            credentials = None
+        else:
+            credentials = await store.enabled_credentials(
+                user_id,
+                ModelScope.ASSISTANT,
+                settings,
+                require_enabled=prefer_source is None,
+            )
+    if prefer_source is ModelSource.CUSTOM and credentials is None:
+        raise CustomModelUnavailable("自定义模型尚未配置")
     if credentials is None:
         if settings.llm_provider == "deterministic_fake":
             provider: LlmProvider = DeterministicLlmProvider(settings)

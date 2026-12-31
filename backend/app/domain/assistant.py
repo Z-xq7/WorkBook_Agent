@@ -45,6 +45,9 @@ KNOWLEDGE_POINT_NOT_FOUND_MESSAGE = "考点不存在或已停用。"
 PRESET_PAPER_EMPTY_MESSAGE = "当前没有可用的预置练习册。"
 UNKNOWN_TOOL_MESSAGE = "该操作不在可用工具范围内，无法执行。"
 DEFAULT_MAX_TURNS = 5
+MAX_ATTACHMENT_COUNT = 3
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_ATTACHMENT_STORED_CHARS = 20_000
 
 
 class AssistantConversationNotFound(Exception):
@@ -86,6 +89,21 @@ class AssistantToolPrepareError(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.message = message
+
+
+class AssistantAttachmentNotFound(Exception):
+    code = "ASSISTANT_ATTACHMENT_NOT_FOUND"
+    message = "附件不存在或已失效，请重新上传"
+
+
+class AssistantAttachmentLimitReached(Exception):
+    code = "ASSISTANT_ATTACHMENT_LIMIT_REACHED"
+    message = "每次消息最多添加 3 个附件"
+
+
+class AssistantAttachmentTooLarge(Exception):
+    code = "ASSISTANT_ATTACHMENT_TOO_LARGE"
+    message = "单个附件不能超过 5 MiB"
 
 
 class ToolName(StrEnum):

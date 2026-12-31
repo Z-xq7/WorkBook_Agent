@@ -340,7 +340,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   ).toBeVisible();
   await waitIdle(page);
   await expect(
-    page.getByText("本轮会话已达上限，请新建会话继续。"),
+    page.getByText("本轮会话已达上限，请新建任务继续。"),
   ).toBeVisible();
   await expect(page.locator("#assistant-input")).toBeDisabled();
 
@@ -353,7 +353,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     page.getByRole("heading", { name: "导出记录", exact: true }),
   ).toBeVisible();
 
-  // 新建会话、回看历史与行内确认删除旧会话
+  // 新建任务、回看历史与行内确认删除旧会话
   await page.goto("/assistant");
   await expect(page.locator(".assistant-turn")).toHaveText("第 5 / 5 轮");
   await page.locator(".assistant-new-btn").click();
@@ -539,4 +539,68 @@ test("AI 学习助手直接文本回复并渲染 Markdown", async ({ page }) => 
   await expect(markdown).not.toContainText("## 我可以帮你");
   await expect(page.locator(".assistant-cards")).toHaveCount(0);
   await expect(page.locator(".assistant-card--refused")).toHaveCount(0);
+});
+
+
+test("AI 学习助手整屏布局、附件上传与模型选择", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const studentLogin = `e2e-attach-${suffix}@example.com`;
+  const studentPassword = "E2E attach password 2026";
+  createStudentAccount(studentLogin, studentPassword);
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/login");
+  await page.locator("#login").fill(studentLogin);
+  await page.locator("#password").fill(studentPassword);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/assistant");
+
+  // 整屏工作区：页面本身不出现纵向滚动条，输入区贴近视口底部。
+  const layoutFits = await page.evaluate(
+    () => document.documentElement.scrollHeight <= window.innerHeight + 1,
+  );
+  expect(layoutFits, "学习助手在 1366x900 下不应产生整页纵向滚动").toBe(true);
+  const composerBox = await page.locator(".assistant-composer").boundingBox();
+  expect(composerBox).not.toBeNull();
+  expect((composerBox?.y ?? 0) + (composerBox?.height ?? 0)).toBeGreaterThan(
+    900 - 70,
+  );
+  await expect(page.locator(".assistant-new-btn")).toHaveText("新建任务");
+
+  // 模型选择器：未配置自定义模型时仅显示平台默认，并可跳转模型设置。
+  await page.locator(".assistant-model-btn").click();
+  const modelMenu = page.locator(".assistant-model-menu");
+  await expect(modelMenu).toBeVisible();
+  await expect(modelMenu.locator(".assistant-model-option")).toHaveCount(1);
+  await expect(modelMenu).toContainText("平台默认");
+  await expect(modelMenu).toContainText("配置自定义模型");
+  await page.keyboard.press("Escape");
+
+  // 上传文本附件：解析后显示文件条，随消息发送并落库展示。
+  await page
+    .locator('.assistant-composer input[type="file"]')
+    .setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("for 循环按顺序遍历可迭代对象，range(3) 产生 0、1、2。", "utf8"),
+    });
+  await expect(page.locator(".assistant-attachment__name")).toHaveText("notes.txt");
+  await page.locator("#assistant-input").fill("请参考附件总结这个知识点");
+  await page.locator(".assistant-send").click();
+  await waitIdle(page);
+  await expect(page.locator(".assistant-attachment")).toHaveCount(0);
+  await expect(
+    page.locator(".assistant-bubble--user .assistant-bubble__file").first(),
+  ).toContainText("notes.txt");
+
+  await page.reload();
+  await expect(
+    page.locator(".assistant-bubble--user .assistant-bubble__file").first(),
+  ).toContainText("notes.txt");
+  await expect(
+    page.locator(".assistant-bubble--user .assistant-bubble__text").first(),
+  ).toHaveText("请参考附件总结这个知识点");
+
+  await expectNoHorizontalOverflow(page, "学习助手");
 });

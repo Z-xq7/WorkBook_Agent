@@ -79,6 +79,9 @@ from app.application.workbook_ports import (
     SupplementInProgress,
 )
 from app.domain.assistant import (
+    AssistantAttachmentLimitReached,
+    AssistantAttachmentNotFound,
+    AssistantAttachmentTooLarge,
     AssistantConversationBusy,
     AssistantConversationEnded,
     AssistantConversationNotFound,
@@ -749,6 +752,24 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: AssistantDailyLimitReached
     ) -> JSONResponse:
         return error_response(request, 429, error.code, error.message)
+
+    @app.exception_handler(AssistantAttachmentNotFound)
+    async def handle_assistant_attachment_not_found(
+        request: Request, error: AssistantAttachmentNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, error.message)
+
+    @app.exception_handler(AssistantAttachmentLimitReached)
+    async def handle_assistant_attachment_limit(
+        request: Request, error: AssistantAttachmentLimitReached
+    ) -> JSONResponse:
+        return error_response(request, 422, error.code, error.message)
+
+    @app.exception_handler(AssistantAttachmentTooLarge)
+    async def handle_assistant_attachment_too_large(
+        request: Request, error: AssistantAttachmentTooLarge
+    ) -> JSONResponse:
+        return error_response(request, 413, error.code, error.message)
 
     @app.exception_handler(AssistantToolCallNotFound)
     async def handle_assistant_tool_not_found(

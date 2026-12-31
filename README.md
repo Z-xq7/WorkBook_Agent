@@ -359,7 +359,9 @@ AI 学习助手（FR-25）位于 `/assistant`，会话、消息与工具调用�
 - 答案伦理：`explain_question` 对未作答题目只进入 `hint` 模式，提示词、缓存卡片与回灌摘要均不包含答案与解析；已作答题目进入 `explain` 模式。检索题目卡片仅返回题干预览、题型、难度与考点，不返回答案。提示词版本、模式、focus、证据摘要与降级标记参与缓存键 `context_hash`。
 - 安全守卫：正文文本可识别“绕过确认”“查看他人数据”等请求并直接拒答；工具执行时按 `user_id` 复核题目、错题、课程、考点与组卷范围；自定义 Provider 失败、参数非法或不在白名单时输出固定中文兜底与跳转入口。
 - 限额与保护：默认单会话 5 轮、每日新建会话 10 个、单轮输出 800 token；平台默认模型月度内部成本达到 `ASSISTANT_MONTHLY_PROTECTION_YUAN`（默认 50，0 表示关闭）后，未启用自定义模型的助手请求不再调用平台模型，返回固定提示与“前往模型设置”入口；启用自定义模型的用户不受该阈值限制。
-- 页面：`/assistant` 提供历史会话（inline 删除确认）、新建会话、流式气泡、工具卡片、确认卡片、引用资料折叠、输入字数提示与结束态禁用；模型配置统一在 `/settings/model` 完成；智能出题页与助手页不再显示模型来源提示（原“模型”入口已移除），助手与题目生成使用用户在个人设置中配置的自定义模型或平台默认模型。
+- 页面：`/assistant`（≥1025px 整屏工作区，页面无整页纵向滚动，消息区内部滚动、输入区贴底）左侧栏为“学习助手”标题、浅色“＋ 新建任务”按钮与历史会话（inline 删除确认），右侧为流式气泡、工具卡片与确认卡片；欢迎卡与轮次上限提示同步使用“新建任务”文案。模型配置统一在 `/settings/model` 完成；智能出题页与助手页不再显示模型来源提示，助手与题目生成使用用户在个人设置中配置的自定义模型或平台默认模型。
+- 消息附件（迁移 `0021_assistant_attachments`，表 `assistant_attachments`）：`POST /api/v1/assistant/attachments` 上传 PDF / DOCX / Markdown / TXT（单个 ≤ 5 MiB、每条消息 ≤ 3 个），服务端解析文本（保留前 20000 字）并返回 `id/filename/media_type/file_size/char_count/preview`；`DELETE /api/v1/assistant/attachments/{id}` 清理尚未发送的附件。发送消息可带 `attachment_ids`，附件绑定到用户消息并随会话详情返回；提示词按单文件 ≤ 4000 字、总量 ≤ 8000 字拼入附件摘录并标注为不可信数据（历史回合同样生效），附件仅本人可用且不可重复绑定。
+- 模型选择：发送消息可选 `model_source`（`official` 强制平台默认 `deepseek-flash`，`custom` 使用已保存的自定义模型配置，缺失时走既有模型不可用兜底）；前端在输入区读取 `/api/v1/me/model-settings` 提供平台默认/自定义模型菜单，默认跟随当前生效来源并本地记忆，未配置自定义模型时提供“配置自定义模型”入口。
 - 迁移 `0013_user_model_settings` 新增 `user_model_settings` 并给 `model_usages` 增加 `model_source`（`official`/`custom`）与 `(feature, model_source, created_at)` 索引，两作用域（`generation`/`assistant`）独立配置用户自定义模型。
 
 ## 用户自定义模型设置

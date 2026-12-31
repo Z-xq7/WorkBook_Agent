@@ -4,10 +4,12 @@ import {
   confirmToolCall,
   createConversation,
   decodeAssistantEvent,
+  deleteAssistantAttachment,
   deleteConversation,
   getConversation,
   listConversations,
   streamAssistantMessage,
+  uploadAssistantAttachment,
   type AssistantStreamEvent,
 } from "./assistant";
 import { apiClient, ApiError } from "./http";
@@ -223,6 +225,47 @@ describe("streamAssistantMessage", () => {
       "message_delta",
       "done",
     ]);
+  });
+
+  it("sends attachment ids and model source when provided", async () => {
+    const post = vi
+      .spyOn(apiClient, "postEventStream")
+      .mockResolvedValue(
+        sseResponse(`event: done\ndata: ${JSON.stringify(doneData)}\n\n`),
+      );
+    await streamAssistantMessage("conv-1", "请参考附件", {
+      attachmentIds: ["att-1", "att-2"],
+      modelSource: "custom",
+      onEvent: () => undefined,
+    });
+    expect(post).toHaveBeenCalledWith("/assistant/conversations/conv-1/messages", {
+      body: {
+        content: "请参考附件",
+        attachment_ids: ["att-1", "att-2"],
+        model_source: "custom",
+      },
+      signal: undefined,
+    });
+  });
+
+  it("uploads and deletes assistant attachments", async () => {
+    const request = vi
+      .spyOn(apiClient, "request")
+      .mockResolvedValueOnce({ id: "att-1" })
+      .mockResolvedValueOnce(undefined);
+    const file = new File(["for 循环"], "loops.txt", { type: "text/plain" });
+    await expect(uploadAssistantAttachment(file)).resolves.toEqual({ id: "att-1" });
+    const uploadCall = request.mock.calls[0]!;
+    expect(uploadCall[0]).toBe("/assistant/attachments");
+    const uploadOptions = uploadCall[1] as { method?: string; rawBody?: FormData };
+    expect(uploadOptions.method).toBe("POST");
+    expect(uploadOptions.rawBody).toBeInstanceOf(FormData);
+    expect((uploadOptions.rawBody as FormData).get("file")).toBe(file);
+
+    await deleteAssistantAttachment("att-1");
+    expect(request).toHaveBeenLastCalledWith("/assistant/attachments/att-1", {
+      method: "DELETE",
+    });
   });
 
   it("fails when the stream ends without a valid done event", async () => {

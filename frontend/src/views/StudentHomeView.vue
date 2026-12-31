@@ -39,8 +39,9 @@ const PATH_LABELS: Record<RecommendationPath, string> = {
   current: "攻当前",
   consolidate: "巩固",
 };
-const TREND_MAX_PX = 56;
-const TREND_MIN_PX = 4;
+const TREND_MAX_PX = 68;
+const TREND_MIN_PX = 6;
+const WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 const greetingName = computed(() => {
   if (userSettings.displayName) return userSettings.displayName;
@@ -224,6 +225,23 @@ const trendAriaLabel = computed(() => {
   );
   return `近 7 天每日作答数：${parts.join("，")}`;
 });
+
+function trendPointTitle(point: LearningTrendPoint): string {
+  const rate =
+    point.correct_rate === null
+      ? ""
+      : `，正确率 ${Math.round(point.correct_rate * 100)}%`;
+  return `${point.date} 作答 ${point.answered} 题${rate}`;
+}
+
+function weekdayLabel(date: string, isToday: boolean): string {
+  if (isToday) return "今天";
+  const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date.slice(5);
+  const value = new Date(year, month - 1, day);
+  if (Number.isNaN(value.getTime())) return date.slice(5);
+  return WEEKDAY_LABELS[value.getDay()] ?? date.slice(5);
+}
 
 const weeklyCorrectRate = computed(() => {
   const summary = reportSummary.value;
@@ -488,11 +506,29 @@ onBeforeUnmount(() => {
     </article>
 
     <section class="home-card home-week-card" aria-labelledby="home-week-title">
-      <header class="home-card__head">
-        <div>
-          <h2 id="home-week-title">近 7 天</h2>
+      <header class="home-week__head">
+        <div class="home-week__heading">
+          <span class="home-week__icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 19.5h16" />
+              <path d="M7.5 16V9.5" />
+              <path d="M12 16V5.5" />
+              <path d="M16.5 16v-3.5" />
+            </svg>
+          </span>
+          <div>
+            <h2 id="home-week-title">近 7 天学习</h2>
+            <p>每天一点积累，变化看得见</p>
+          </div>
         </div>
-        <RouterLink class="home-card__more" to="/mastery">学情报告 ›</RouterLink>
+        <RouterLink class="home-card__more" to="/mastery">查看学情报告 ›</RouterLink>
       </header>
       <p v-if="reportFailed" class="form-notice" role="alert">
         近 7 天数据加载失败，请重试
@@ -502,31 +538,50 @@ onBeforeUnmount(() => {
         正在加载近 7 天数据…
       </p>
       <template v-else-if="weeklyReport && reportSummary">
-        <p class="home-week-card__metrics">
-          <span>近 7 天作答 <strong>{{ reportSummary.window_answered }}</strong> 题</span>
-          <span>正确率 <strong>{{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}</strong></span>
-        </p>
-        <p v-if="trendIsEmpty" class="helper-copy home-week-card__empty">
-          近 7 天还没有作答记录
-        </p>
         <div
-          v-if="!trendIsEmpty"
-          class="home-week-trend"
-          role="img"
-          :aria-label="trendAriaLabel"
+          class="home-week-card__metrics home-week-metrics"
+          role="group"
+          aria-label="近 7 天学习概览"
         >
+          <span class="home-week-metric"><span class="home-week-metric__label">近 7 天作答</span> <span class="home-week-metric__value"><strong>{{ reportSummary.window_answered }}</strong><small> 题</small></span></span>
+          <span class="home-week-metric"><span class="home-week-metric__label">正确率</span> <span class="home-week-metric__value"><strong>{{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}</strong></span></span>
+          <span class="home-week-metric"><span class="home-week-metric__label">练习天数</span> <span class="home-week-metric__value"><strong>{{ reportSummary.practice_days }}</strong><small> / 7 天</small></span></span>
+        </div>
+        <div v-if="trendIsEmpty" class="home-week-empty">
+          <p class="helper-copy home-week-card__empty">近 7 天还没有作答记录</p>
+          <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
+        </div>
+        <div v-else class="home-week-chart">
+          <div class="home-week-chart__head">
+            <span>每日作答（题）</span>
+            <span class="home-week-chart__legend"><i aria-hidden="true"></i>今天</span>
+          </div>
           <div
-            v-for="point in trendPoints"
-            :key="point.date"
-            class="home-week-trend__col"
-            aria-hidden="true"
+            class="home-week-trend"
+            role="img"
+            :aria-label="trendAriaLabel"
           >
-            <i
-              class="home-week-trend__bar"
-              :class="{ 'home-week-trend__bar--today': point.date === weeklyReport.scope.window_end }"
-              :style="{ height: `${trendBarPx(point)}px` }"
-            ></i>
-            <span class="home-week-trend__tick">{{ point.date.slice(8) }}</span>
+            <div
+              v-for="point in trendPoints"
+              :key="point.date"
+              class="home-week-trend__col"
+              :class="{ 'home-week-trend__col--today': point.date === weeklyReport.scope.window_end }"
+              :title="trendPointTitle(point)"
+              aria-hidden="true"
+            >
+              <span
+                class="home-week-trend__value"
+                :class="{ 'home-week-trend__value--zero': point.answered === 0 }"
+              >{{ point.answered }}</span>
+              <div class="home-week-trend__track">
+                <i
+                  class="home-week-trend__bar"
+                  :class="{ 'home-week-trend__bar--today': point.date === weeklyReport.scope.window_end }"
+                  :style="{ height: `${trendBarPx(point)}px` }"
+                ></i>
+              </div>
+              <span class="home-week-trend__tick">{{ weekdayLabel(point.date, point.date === weeklyReport.scope.window_end) }}</span>
+            </div>
           </div>
         </div>
         <ul class="visually-hidden">

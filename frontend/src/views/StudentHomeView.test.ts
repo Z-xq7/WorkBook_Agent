@@ -505,18 +505,32 @@ describe("学生首页近 7 天真实趋势卡", () => {
       "近 7 天作答 18 题",
     );
     expect(wrapper.find(".home-week-card__metrics").text()).toContain("正确率 100%");
+    expect(wrapper.find(".home-week-card__metrics").text()).toContain(
+      "练习天数 4 / 7 天",
+    );
+    expect(wrapper.find(".home-week__icon svg").exists()).toBe(true);
+    expect(wrapper.find(".home-week-trend__col--today").exists()).toBe(true);
     const heights = wrapper
       .findAll(".home-week-trend__bar")
       .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
     expect(heights).toEqual([
       "height:0px;",
-      "height:6px;",
-      "height:11px;",
-      "height:28px;",
+      "height:7px;",
+      "height:14px;",
+      "height:34px;",
       "height:0px;",
       "height:0px;",
-      "height:56px;",
+      "height:68px;",
     ]);
+    const values = wrapper
+      .findAll(".home-week-trend__value")
+      .map((item) => item.text());
+    expect(values).toEqual(["0", "1", "2", "5", "0", "0", "10"]);
+    const ticks = wrapper
+      .findAll(".home-week-trend__tick")
+      .map((item) => item.text());
+    expect(ticks[6]).toBe("今天");
+    expect(ticks.slice(0, 6).every((tick) => /^周[一二三四五六日]$/.test(tick))).toBe(true);
     expect(
       wrapper.findAll(".home-week-trend__bar--today"),
     ).toHaveLength(1);
@@ -548,13 +562,13 @@ describe("学生首页近 7 天真实趋势卡", () => {
       .findAll(".home-week-trend__bar")
       .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
     expect(secondHeights).toEqual([
-      "height:28px;",
+      "height:34px;",
       "height:0px;",
       "height:0px;",
       "height:0px;",
       "height:0px;",
       "height:0px;",
-      "height:56px;",
+      "height:68px;",
     ]);
     expect(secondHeights).not.toEqual(heights);
     second.wrapper.unmount();

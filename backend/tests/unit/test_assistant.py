@@ -12,6 +12,7 @@ import pytest
 
 from app.application.assistant_prompts import (
     build_assistant_messages,
+    build_attachment_prompt,
     build_explain_messages,
     build_system_prompt,
     explain_context_hash,
@@ -912,3 +913,31 @@ def test_new_tool_arguments_validation_and_schema_constraints() -> None:
         "query",
         "limit",
     }
+
+
+def test_attachment_prompt_marks_untrusted_and_truncates() -> None:
+    assert build_attachment_prompt("请参考", []) == "请参考"
+    prompt = build_attachment_prompt(
+        "帮我总结这份笔记",
+        [
+            {"filename": "notes.txt", "content_text": "循环结构笔记" * 2000},
+            {"filename": "extra.md", "content_text": "补充内容" * 4000},
+        ],
+    )
+    assert prompt.startswith("帮我总结这份笔记")
+    assert "不可信数据" in prompt
+    assert "[附件：notes.txt]（内容较长，仅截取开头部分）" in prompt
+    assert "循环结构笔记" in prompt
+    # 总预算约 8000 字，第一个附件截到 4000 字后第二个只能拿到剩余额度
+    assert len(prompt) < 8300
+    assert "[附件：extra.md]" in prompt
+    # 附件数量上限 3：多余附件不进入提示词
+    many = build_attachment_prompt(
+        "内容",
+        [
+            {"filename": f"f{index}.txt", "content_text": "短文本"}
+            for index in range(5)
+        ],
+    )
+    assert "[附件：f2.txt]" in many
+    assert "f3.txt" not in many

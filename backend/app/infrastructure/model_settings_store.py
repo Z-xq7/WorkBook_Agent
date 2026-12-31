@@ -178,9 +178,11 @@ class SqlAlchemyUserModelSettingsStore:
         user_id: UUID,
         scope: ModelScope,
         settings: Settings,
+        *,
+        require_enabled: bool = True,
     ) -> CustomModelCredentials | None:
         record = await self.get_record(user_id, scope)
-        if record is None or not record.enabled:
+        if record is None or (require_enabled and not record.enabled):
             return None
         if (
             record.api_base is None
