@@ -863,8 +863,9 @@ describe("学生首页北京时间与数据加载", () => {
     let mounted = await mountHome();
     await flushPromises();
     const title = mounted.wrapper.find("#student-home-title").text();
-    expect(title).toContain("上午好，祥奇同学");
+    expect(title).toContain("晚上好，祥奇同学");
     expect(title).not.toContain("👋");
+    expect(mounted.wrapper.get(".home-whisper__text").text()).toContain("夜猫子");
     expect(mounted.wrapper.find(".home-hero__date").text()).toContain("12月30日");
     expect(mounted.wrapper.find(".home-hero__date").text()).toContain("星期三");
     mounted.wrapper.unmount();

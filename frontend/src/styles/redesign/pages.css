@@ -2548,3 +2548,112 @@
   font-size: 10px;
   font-weight: 640;
 }
+
+/* 学习首页：学习小纸条浮层（桌面右下角，窄屏回到正文流内，不遮挡内容）。 */
+.student-home .home-whisper {
+  position: fixed;
+  z-index: 30;
+  right: 24px;
+  bottom: 20px;
+  display: grid;
+  width: min(300px, calc(100vw - 32px));
+  padding: 12px 14px 10px;
+  border: 1px solid #dedbd2;
+  border-left: 3px solid #2457d6;
+  border-radius: 12px;
+  gap: 6px;
+  background: #fffdf8;
+  box-shadow: 0 16px 36px -24px rgba(23, 32, 51, 0.45);
+}
+.home-whisper__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.home-whisper__icon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  place-items: center;
+  color: #2457d6;
+  background: #e7eefc;
+}
+.home-whisper__icon svg { width: 14px; height: 14px; }
+.home-whisper__head strong {
+  flex: 1 1 auto;
+  color: #172033;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.home-whisper__close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  place-items: center;
+  color: #788294;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.home-whisper__close:hover { color: #172033; background: #f0eee8; }
+.home-whisper__text {
+  margin: 0;
+  color: #344158;
+  font-size: 12.5px;
+  line-height: 1.65;
+  animation: home-whisper-in 0.26s ease;
+}
+.home-whisper__actions { display: flex; justify-content: flex-end; }
+.home-whisper__next {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid #cfd5df;
+  border-radius: 7px;
+  color: #1946b8;
+  background: #fffdf8;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.home-whisper__next:hover { border-color: #9bb1de; background: #f4f7fd; }
+.home-whisper--closed {
+  width: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.home-whisper__reopen {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #cfd5df;
+  border-radius: 999px;
+  color: #1946b8;
+  background: #fffdf8;
+  box-shadow: 0 8px 20px -16px rgba(23, 32, 51, 0.4);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.home-whisper__reopen:hover { border-color: #9bb1de; background: #f4f7fd; }
+@keyframes home-whisper-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 760px) {
+  .student-home .home-whisper {
+    position: static;
+    width: auto;
+    margin: 0 0 14px;
+    box-shadow: none;
+  }
+  .student-home .home-whisper--closed { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-whisper__text { animation: none; }
+}

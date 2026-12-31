@@ -420,11 +420,17 @@
 - 题库统计：趋势 SVG 按原始像素宽度渲染（7 天 320px、30 天 552px，`text` 10px 不再被 `viewBox` 放大）；无反馈数据时只显示一句摘要，不渲染反馈图例与虚线空框。
 - 其他：智能出题禁用步进按钮 40% 不透明度且无 hover；自动组卷总题量步进器 160px 并与“预览组卷”同行右对齐；学情入口纸白底 + 1px 边框；个人设置表单列（含卡片）限宽 760px；首页最近练习圆点按状态着色；审核质量分默认中性仅 <4.0 标红并带 `title="质量分"`；学习助手离开底部超阈值即显示“回到最新”，新消息叠加角标；学生侧栏 logo 下边距 20px、模块间距 14px、组内间距 2px、链接高 35px（矮视口保持紧凑密度）。
 
+## 2027-01-01 首页细节修正口径（第八轮）
+
+- 学生侧栏：标准间距为行高 36px、模块间距 12px、组内间距 2px、Logo 下边距 16px（1366×650 仍无滚动）；仅在 ≤640px 与 ≤580px 可视高度逐级压缩，不再对 ≤700px 一刀切。
+- 问候语：按北京时间 0–4 点“晚上好”、5–10 点“上午好”、11–13 点“下午好”、14–17 点“傍晚好”、18–23 点“晚上好”。
+- 学习小纸条（`.home-whisper`）：桌面右下角 300px 浮层、窄屏正文流内卡片；包含头顶图标 / 标题 / 收起按钮、文案、换一句；每 14 秒自动轮换，收起后变“学习小纸条”小按钮可重新展开。文案为本地固定池（时段关怀 + 学习建议 + 冷知识），凌晨 0–5 点首条为夜猫子彩蛋；不伪造新闻。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2026-12-31 第七轮）：Vitest 80 个文件 / 635 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2027-01-01 第八轮）：Vitest 82 个文件 / 639 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

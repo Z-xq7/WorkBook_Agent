@@ -200,6 +200,24 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(page.locator(".sidebar-utilities")).toHaveCount(0);
   await expect(mainNav.getByRole("link", { name: "薄弱点推荐" })).toHaveCount(0);
   await expect(mainNav.getByRole("link", { name: "模型设置" })).toHaveCount(0);
+  // 侧栏标签间距明显小于模块间距，且与 Logo 留出空隙。
+  const sidebarSpacing = await page.evaluate(() => {
+    const links = [...document.querySelectorAll<HTMLElement>(".sidebar-nav a")];
+    const groups = [...document.querySelectorAll<HTMLElement>(".sidebar-group")];
+    const logo = document.querySelector<HTMLElement>(".wordmark")!;
+    return {
+      linkPitch: links[1]!.getBoundingClientRect().top - links[0]!.getBoundingClientRect().top,
+      groupGap:
+        groups[1]!.getBoundingClientRect().top - groups[0]!.getBoundingClientRect().bottom,
+      logoGap: groups[0]!.getBoundingClientRect().top - logo.getBoundingClientRect().bottom,
+    };
+  });
+  expect(sidebarSpacing.linkPitch).toBeGreaterThanOrEqual(36);
+  expect(sidebarSpacing.groupGap).toBeGreaterThanOrEqual(10);
+  expect(sidebarSpacing.logoGap).toBeGreaterThanOrEqual(14);
+  // 首页学习小纸条常驻可关闭，不产生横向溢出。
+  await expect(page.locator(".home-whisper")).toBeVisible();
+  await expect(page.locator(".home-whisper__text")).not.toBeEmpty();
 
   // 学生侧栏 11 项在常见笔记本可视高度（1366×650）内完整展示，不出现滚动条。
   await page.setViewportSize({ width: 1366, height: 650 });

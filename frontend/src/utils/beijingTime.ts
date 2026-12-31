@@ -32,6 +32,8 @@ export function beijingMinutes(date: Date): number {
 
 export function beijingGreeting(date: Date): string {
   const hour = beijingHour(date);
+  // 凌晨 0–4 点按“晚上好”处理（仍属于夜晚），5 点后才算上午。
+  if (hour < 5) return "晚上好";
   if (hour < 11) return "上午好";
   if (hour < 14) return "下午好";
   if (hour < 18) return "傍晚好";

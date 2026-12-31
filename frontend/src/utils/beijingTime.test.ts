@@ -22,7 +22,7 @@ describe("beijingTime", () => {
     expect(beijingDateKey(utcLate)).toBe("2026-12-30");
     expect(beijingHour(utcLate)).toBe(0);
     expect(beijingMinutes(utcLate)).toBe(30);
-    expect(beijingGreeting(utcLate)).toBe("上午好");
+    expect(beijingGreeting(utcLate)).toBe("晚上好");
 
     const beijingLateNight = new Date("2026-12-29T15:59:00Z");
     expect(beijingDateKey(beijingLateNight)).toBe("2026-12-29");
@@ -31,8 +31,10 @@ describe("beijingTime", () => {
     expect(beijingGreeting(beijingLateNight)).toBe("晚上好");
   });
 
-  it("问候语在 11/14/18 点边界切换", () => {
-    expect(beijingGreeting(beijingAt("2026-12-30", 0))).toBe("上午好");
+  it("问候语在 5/11/14/18 点边界切换，凌晨仍为晚上好", () => {
+    expect(beijingGreeting(beijingAt("2026-12-30", 0))).toBe("晚上好");
+    expect(beijingGreeting(beijingAt("2026-12-30", 4, 59))).toBe("晚上好");
+    expect(beijingGreeting(beijingAt("2026-12-30", 5))).toBe("上午好");
     expect(beijingGreeting(beijingAt("2026-12-30", 10, 59))).toBe("上午好");
     expect(beijingGreeting(beijingAt("2026-12-30", 11))).toBe("下午好");
     expect(beijingGreeting(beijingAt("2026-12-30", 13, 59))).toBe("下午好");
