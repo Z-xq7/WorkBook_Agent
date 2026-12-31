@@ -2309,6 +2309,7 @@
   }
   .app-shell--focus .wordmark { padding: 0; margin-bottom: 10px; justify-content: center; }
   .app-shell--focus .wordmark__text { display: none; }
+  .app-shell--focus .wordmark__mark { width: 40px; height: 40px; }
   .app-shell--focus .app-sidebar .topnav.sidebar-nav { width: 100%; padding: 0; align-items: center; gap: 8px; }
   .app-shell--focus .sidebar-group { width: 100%; align-items: center; gap: 4px; }
   .app-shell--focus .sidebar-group__label { display: none; }

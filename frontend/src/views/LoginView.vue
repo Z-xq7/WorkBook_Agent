@@ -34,7 +34,9 @@ async function submit(): Promise<void> {
     <div class="auth-shell">
       <aside class="auth-hero-panel">
         <div class="auth-hero-brand">
-          <span aria-hidden="true" class="wordmark__mark">习</span>
+          <span aria-hidden="true" class="wordmark__mark">
+            <img src="/brand/workbook-mark.png" alt="" width="44" height="44" />
+          </span>
           <h1 id="login-title">
             <strong>WorkBook</strong>
             <span>个性化练习册</span>

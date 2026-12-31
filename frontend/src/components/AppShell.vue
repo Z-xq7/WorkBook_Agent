@@ -281,7 +281,9 @@ onBeforeUnmount(() => {
     <div class="app-frame">
       <aside class="app-sidebar">
         <RouterLink class="wordmark" :to="homePath">
-          <span aria-hidden="true" class="wordmark__mark">习</span>
+          <span aria-hidden="true" class="wordmark__mark">
+            <img src="/brand/workbook-mark.png" alt="" width="36" height="36" />
+          </span>
           <span class="wordmark__text">
             <strong>WorkBook</strong>
             <small>个性化练习册</small>

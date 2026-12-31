@@ -96,6 +96,7 @@
     display: none;
   }
   .wordmark { margin-bottom: 8px; }
+  .app-sidebar .wordmark__mark { width: 30px; height: 30px; border-radius: 0; }
   .auth-wrap { padding: 0; }
   .auth-shell { min-height: 100vh; border: 0; border-radius: 0; }
   .auth-hero-panel { min-height: auto; padding: 22px 22px 18px; }
