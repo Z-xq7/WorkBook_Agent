@@ -28,6 +28,7 @@ interface ChapterCard {
   points: Point[];
   overall: number;
   answered: number;
+  assessed: number;
   levels: LevelSummary[];
 }
 interface ChartPoint {
@@ -67,6 +68,7 @@ const report = ref<LearningReport | null>(null);
 const reportDays = ref<LearningReportDays>(30);
 const reportLoading = ref(true);
 const reportError = ref("");
+const expandedChapterKeys = ref<Set<string>>(new Set());
 let reportSerial = 0;
 
 const subjectOptions = computed(() => overview.value?.subjects ?? []);
@@ -139,6 +141,7 @@ const chapters = computed<ChapterCard[]>(() => {
           points: [],
           overall: 0,
           answered: 0,
+          assessed: 0,
           levels: [],
         };
         map.set(key, card);
@@ -151,6 +154,7 @@ const chapters = computed<ChapterCard[]>(() => {
       ...card,
       overall: chapterOverall(card.points),
       answered: card.points.reduce((sum, point) => sum + point.answered_count, 0),
+      assessed: card.points.filter((point) => point.answered_count > 0).length,
       levels: chapterLevels(card.points),
     }))
     .sort((a, b) => a.chapterSortOrder - b.chapterSortOrder || a.chapterCode.localeCompare(b.chapterCode) || a.subjectName.localeCompare(b.subjectName));
@@ -315,6 +319,13 @@ function selectReportDays(days: LearningReportDays): void {
 
 function onSubjectChange(): void {
   void loadReport();
+}
+
+function toggleChapterDetails(key: string): void {
+  const next = new Set(expandedChapterKeys.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedChapterKeys.value = next;
 }
 
 function closeHistory(): void {
@@ -631,50 +642,110 @@ onMounted(() => {
     >
       没有匹配的考点，请调整关键词或取消“仅看推荐候选”。
     </p>
-    <div v-if="visibleChapters.length > 0" class="mastery-chapters mastery-grid">
-      <article v-for="entry in visibleChapters" :key="entry.card.key" class="kb-card mastery-card mastery-chapter-card">
-        <header class="mastery-chapter-card__head">
-          <div>
-            <h2>{{ entry.card.chapterName }}</h2>
-            <p class="helper-copy">
-              {{ entry.card.subjectName }}
-              <template v-if="entry.card.chapterSortOrder > 0">· 第 {{ entry.card.chapterSortOrder }} 章</template>
-              · {{ entry.card.points.length }} 个考点
-            </p>
-          </div>
-        </header>
-        <div
-          v-if="entry.card.answered === 0"
-          class="mastery-chapter-card__unassessed"
-        >
-          <span>未评估</span>
-          <i aria-hidden="true"></i>
+    <section
+      v-if="visibleChapters.length > 0"
+      class="kb-card mastery-chapters mastery-chapter-list"
+      aria-label="章节掌握度列表"
+    >
+      <article
+        v-for="entry in visibleChapters"
+        :key="entry.card.key"
+        class="mastery-card mastery-chapter-card"
+        :class="{
+          'mastery-chapter-card--expanded': expandedChapterKeys.has(entry.card.key),
+          'mastery-chapter-card--unassessed': entry.card.assessed === 0,
+        }"
+      >
+        <div class="mastery-chapter-card__summary">
+          <button
+            class="mastery-chapter-card__toggle"
+            type="button"
+            :aria-expanded="
+              entry.card.assessed > 0 && expandedChapterKeys.has(entry.card.key)
+            "
+            :aria-controls="`mastery-chapter-levels-${entry.card.key}`"
+            :disabled="entry.card.assessed === 0"
+            @click="toggleChapterDetails(entry.card.key)"
+          >
+            <span class="mastery-chapter-card__name">
+              <strong>{{ entry.card.chapterName }}</strong>
+              <small>
+                {{ entry.card.subjectName }}
+                <template v-if="entry.card.chapterSortOrder > 0">
+                  · 第 {{ entry.card.chapterSortOrder }} 章
+                </template>
+              </small>
+            </span>
+            <span class="mastery-chapter-card__coverage">
+              <strong>{{ entry.card.assessed }}/{{ entry.card.points.length }}</strong>
+              <small>已评估考点</small>
+            </span>
+            <span class="mastery-chapter-card__score">
+              <strong>
+                {{
+                  entry.card.assessed === 0
+                    ? "未评估"
+                    : percent(entry.card.overall)
+                }}
+              </strong>
+              <i aria-hidden="true">
+                <b
+                  :style="{
+                    width:
+                      entry.card.assessed === 0
+                        ? '0%'
+                        : `${Math.round(entry.card.overall * 100)}%`,
+                  }"
+                ></b>
+              </i>
+            </span>
+            <svg
+              v-if="entry.card.assessed > 0"
+              class="mastery-chapter-card__chevron"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="m8 10 4 4 4-4" />
+            </svg>
+          </button>
+          <button
+            class="quiet-button mastery-chapter-card__history"
+            type="button"
+            @click="openHistory(entry.card)"
+          >
+            查看历史
+          </button>
         </div>
-        <div v-else class="mastery-chapter-card__levels">
-          <div v-for="level in entry.card.levels" :key="level.bloom_level" class="mastery-level">
+
+        <div
+          v-if="
+            entry.card.assessed > 0 &&
+            expandedChapterKeys.has(entry.card.key)
+          "
+          :id="`mastery-chapter-levels-${entry.card.key}`"
+          class="mastery-chapter-card__details"
+        >
+          <div
+            v-for="level in entry.card.levels"
+            :key="level.bloom_level"
+            class="mastery-level"
+          >
             <div>
               <span>{{ bloomLabel(level.bloom_level) }}</span>
               <small>{{ percent(level.value) }}</small>
             </div>
-            <div class="mastery-bar"><span :style="{ width: `${Math.round(level.value * 100)}%` }"></span></div>
+            <div class="mastery-bar">
+              <span
+                :style="{ width: `${Math.round(level.value * 100)}%` }"
+              ></span>
+            </div>
           </div>
         </div>
         <p class="visually-hidden">
           章节考点：{{ entry.card.points.map((point) => point.name).join("、") }}
         </p>
-        <footer class="mastery-chapter-card__foot">
-          <div>
-            <small>综合掌握度</small>
-            <strong>
-              {{ entry.card.answered === 0 ? "未评估" : percent(entry.card.overall) }}
-            </strong>
-          </div>
-          <button class="quiet-button" type="button" @click="openHistory(entry.card)">
-            查看历史 ›
-          </button>
-        </footer>
       </article>
-    </div>
+    </section>
     <div v-if="historyChapter" class="dialog-backdrop" @click.self="closeHistory">
       <aside class="kb-detail-drawer" role="dialog" aria-label="掌握度历史">
         <header class="workspace-section-heading">

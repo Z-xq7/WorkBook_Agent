@@ -590,6 +590,30 @@ describe("预置卷编排页", () => {
     ).toBe("加入");
   });
 
+  it("已选题目可通过拖柄排序，底部摘要同步题数、时长与校验状态", async () => {
+    routeState.params = { id: "paper-1" };
+    const wrapper = mountView();
+    await flushPromises();
+
+    const items = wrapper.findAll(".preset-selected-list .preset-item");
+    const handles = wrapper.findAll(".preset-item__drag");
+    expect(handles[0]!.attributes("draggable")).toBe("true");
+    await handles[1]!.trigger("dragstart");
+    await items[0]!.trigger("drop");
+
+    const reordered = wrapper.findAll(".preset-selected-list .preset-item");
+    expect(reordered[0]!.find("h3").text()).toBe(
+      "while 循环条件为真时会持续执行。",
+    );
+    const status = wrapper.find(".preset-editor__status").text();
+    expect(status).toContain("2 / 5 题");
+    expect(status).toContain("10 分钟");
+    expect(status).toContain("校验通过");
+    expect(wrapper.find(".preset-selected .paper-preview").text()).toContain(
+      "单选题",
+    );
+  });
+
   it("保存新建按当前顺序提交配置，跳转编辑地址并展示校验报告", async () => {
     const report = makeReport({
       passed: false,

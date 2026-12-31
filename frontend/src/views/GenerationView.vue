@@ -1,17 +1,28 @@
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import GenerationForm from "@/components/generation/GenerationForm.vue";
 import ModelSourceNotice from "@/components/ModelSourceNotice.vue";
 import GenerationProgress from "@/components/generation/GenerationProgress.vue";
+import PracticeBlueprint from "@/components/generation/PracticeBlueprint.vue";
 import ReadyQuestionList from "@/components/generation/ReadyQuestionList.vue";
+import type { PracticeBlueprintSummary } from "@/components/generation/practiceBlueprint";
 import type { GenerationInput } from "@/stores/generation";
 import { useGenerationStore } from "@/stores/generation";
 
 const route = useRoute();
 const router = useRouter();
 const store = useGenerationStore();
+const blueprint = ref<PracticeBlueprintSummary>({
+  subjectName: "",
+  selectedPointNames: [],
+  totalCount: 0,
+  typeCounts: [],
+  difficultyLabel: "自动",
+  bloomLabels: [],
+  ready: false,
+});
 
 watch(
   () => route.query.task,
@@ -94,22 +105,30 @@ onBeforeUnmount(() => store.stop());
         :loading="store.loading"
         :creating="store.creating"
         :server-error="store.error"
-        :conflict-task-id="store.conflictTaskId"
         @select-subject="store.selectSubject"
-        @view-existing="viewExisting"
+        @blueprint="blueprint = $event"
         @submit="submit"
       />
 
       <div class="generation-main-column">
-        <GenerationProgress
-          :task="store.task"
-          :mode="store.streamMode"
-          :cancelling="store.cancelling"
-          :error="store.error"
-          :ready-count="store.exercise?.items.length ?? 0"
-          @cancel="store.cancelCurrent"
+        <template v-if="store.task">
+          <GenerationProgress
+            :task="store.task"
+            :mode="store.streamMode"
+            :cancelling="store.cancelling"
+            :error="store.error"
+            :ready-count="store.exercise?.items.length ?? 0"
+            @cancel="store.cancelCurrent"
+          />
+          <ReadyQuestionList v-if="store.task" :exercise="store.exercise" />
+        </template>
+        <PracticeBlueprint
+          v-else
+          :blueprint="blueprint"
+          :creating="store.creating"
+          :conflict-task-id="store.conflictTaskId"
+          @view-existing="viewExisting"
         />
-        <ReadyQuestionList v-if="store.task" :exercise="store.exercise" />
       </div>
     </div>
   </section>

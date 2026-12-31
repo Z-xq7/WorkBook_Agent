@@ -71,6 +71,17 @@ function recommendationReason(item: RecommendationItem): string {
   return "近期作答有波动，建议再巩固当前层次。";
 }
 
+function preferredOption(item: RecommendationItem): RecommendationPathOption | null {
+  return (
+    item.paths.find(
+      (option) => option.applicable && option.path === item.recommended_path,
+    ) ??
+    item.paths.find((option) => option.applicable && option.recommended) ??
+    item.paths.find((option) => option.applicable) ??
+    null
+  );
+}
+
 function isSubmitting(kpId: string, path: RecommendationPath): boolean {
   return submitting.value?.kpId === kpId && submitting.value.path === path;
 }
@@ -162,6 +173,10 @@ onMounted(() => {
         v-for="(item, index) in overview.items"
         :key="item.kp_id"
         class="recommendation-card"
+        :class="{
+          'recommendation-card--feature': index === 0,
+          'recommendation-card--compact': index > 0,
+        }"
       >
         <header class="recommendation-card__head">
           <span class="tag indigo">
@@ -170,71 +185,137 @@ onMounted(() => {
           <span class="recommendation-rank" aria-label="推荐排名">#{{ index + 1 }}</span>
         </header>
 
-        <div class="recommendation-card__title">
-          <h2>{{ item.kp_name }}</h2>
-          <p>
-            {{ item.subject_name }} · {{ item.chapter_name }} · {{ bloomLabel(item.bloom_level) }}层
-          </p>
-        </div>
+        <template v-if="index === 0">
+          <div class="recommendation-feature">
+            <div
+              class="recommendation-mastery-ring"
+              role="img"
+              :aria-label="`当前掌握度 ${percent(item.mastery)}`"
+            >
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="recommendation-mastery-ring__track" cx="60" cy="60" r="48" />
+                <circle
+                  class="recommendation-mastery-ring__value"
+                  cx="60"
+                  cy="60"
+                  r="48"
+                  pathLength="100"
+                  :stroke-dasharray="`${Math.round(item.mastery * 100)} 100`"
+                />
+              </svg>
+              <strong>{{ percent(item.mastery) }}</strong>
+              <span>当前掌握度</span>
+            </div>
 
-        <div class="recommendation-hero">
-          <strong>{{ percent(item.mastery) }}</strong>
-          <span>当前掌握度</span>
-          <i aria-hidden="true">
-            <b :style="{ width: `${Math.round(item.mastery * 100)}%` }"></b>
-          </i>
-        </div>
-
-        <dl class="recommendation-metrics">
-          <div>
-            <dt>汇总掌握度</dt>
-            <dd>{{ percent(item.overall) }}</dd>
+            <div class="recommendation-feature__copy">
+              <div class="recommendation-card__title">
+                <h2>{{ item.kp_name }}</h2>
+                <p>
+                  {{ item.subject_name }} · {{ item.chapter_name }} ·
+                  {{ bloomLabel(item.bloom_level) }}层
+                </p>
+              </div>
+              <dl class="recommendation-metrics">
+                <div>
+                  <dt>汇总掌握度</dt>
+                  <dd>{{ percent(item.overall) }}</dd>
+                </div>
+                <div>
+                  <dt>近期表现</dt>
+                  <dd>{{ recentPerformance(item) }}</dd>
+                </div>
+              </dl>
+              <p class="recommendation-reason">
+                {{ recommendationReason(item) }}
+              </p>
+            </div>
           </div>
-          <div>
-            <dt>近期表现</dt>
-            <dd>{{ recentPerformance(item) }}</dd>
-          </div>
-        </dl>
 
-        <p class="recommendation-reason">{{ recommendationReason(item) }}</p>
-
-        <p
-          v-if="actionError?.kpId === item.kp_id"
-          class="form-notice recommendation-card__error"
-          role="alert"
-        >
-          {{ actionError.message }}
-        </p>
-
-        <div class="recommendation-paths">
-          <template
-            v-for="option in item.paths.filter((path) => path.applicable)"
-            :key="option.path"
+          <p
+            v-if="actionError?.kpId === item.kp_id"
+            class="form-notice recommendation-card__error"
+            role="alert"
           >
-            <button
-              v-if="option.recommended"
-              class="primary-action"
-              type="button"
-              :disabled="submitting !== null"
-              @click="generate(item, option)"
+            {{ actionError.message }}
+          </p>
+
+          <div class="recommendation-paths">
+            <template
+              v-for="option in item.paths.filter((path) => path.applicable)"
+              :key="option.path"
             >
-              {{
-                isSubmitting(item.kp_id, option.path)
-                  ? "正在创建…"
-                  : `强化${PATH_LABELS[option.path]}`
-              }}
-            </button>
-            <button
-              v-else
-              class="recommendation-alternative"
-              type="button"
-              :disabled="submitting !== null"
-              @click="generate(item, option)"
-            >
-              {{ isSubmitting(item.kp_id, option.path) ? "正在创建…" : `也可${PATH_LABELS[option.path]}` }}
-            </button>
-          </template>
-        </div>
+              <button
+                v-if="option.path === preferredOption(item)?.path"
+                class="primary-action"
+                type="button"
+                :disabled="submitting !== null"
+                @click="generate(item, option)"
+              >
+                {{
+                  isSubmitting(item.kp_id, option.path)
+                    ? "正在创建…"
+                    : `强化${PATH_LABELS[option.path]}`
+                }}
+              </button>
+              <button
+                v-else
+                class="recommendation-alternative"
+                type="button"
+                :disabled="submitting !== null"
+                @click="generate(item, option)"
+              >
+                {{
+                  isSubmitting(item.kp_id, option.path)
+                    ? "正在创建…"
+                    : `也可${PATH_LABELS[option.path]}`
+                }}
+              </button>
+            </template>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="recommendation-compact__body">
+            <div class="recommendation-card__title">
+              <h2>{{ item.kp_name }}</h2>
+              <p>
+                {{ item.subject_name }} · {{ item.chapter_name }} ·
+                {{ bloomLabel(item.bloom_level) }}层
+              </p>
+            </div>
+            <div class="recommendation-compact__mastery">
+              <strong>{{ percent(item.mastery) }}</strong>
+              <i aria-hidden="true">
+                <b :style="{ width: `${Math.round(item.mastery * 100)}%` }"></b>
+              </i>
+            </div>
+            <p class="recommendation-reason">
+              {{ recommendationReason(item) }}
+            </p>
+          </div>
+
+          <p
+            v-if="actionError?.kpId === item.kp_id"
+            class="form-notice recommendation-card__error"
+            role="alert"
+          >
+            {{ actionError.message }}
+          </p>
+
+          <button
+            v-if="preferredOption(item)"
+            class="secondary-action recommendation-compact__action"
+            type="button"
+            :disabled="submitting !== null"
+            @click="generate(item, preferredOption(item)!)"
+          >
+            {{
+              isSubmitting(item.kp_id, preferredOption(item)!.path)
+                ? "正在创建…"
+                : `生成${PATH_LABELS[preferredOption(item)!.path]}练习`
+            }}
+          </button>
+        </template>
       </article>
     </div>
   </section>

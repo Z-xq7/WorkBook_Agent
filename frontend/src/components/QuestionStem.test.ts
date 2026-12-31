@@ -31,6 +31,7 @@ describe("QuestionStem 题干代码块渲染", () => {
     expect(code.find("code").text()).toBe(
       "for i in range(3):\n    print(i)",
     );
+    expect(wrapper.find(".question-stem__language").text()).toBe("python");
   });
 
   it("未加围栏的多行代码与中文说明分为两段", () => {
@@ -46,5 +47,6 @@ describe("QuestionStem 题干代码块渲染", () => {
     expect(wrapper.find(".question-stem__code code").text()).toContain(
       "total += i;",
     );
+    expect(wrapper.find(".question-stem__language").text()).toBe("代码");
   });
 });

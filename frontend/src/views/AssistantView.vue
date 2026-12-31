@@ -13,12 +13,10 @@ import {
   type AssistantConversationStatus,
   type AssistantDoneEventData,
   type AssistantMessage,
-  type AssistantModelSource,
   type AssistantStreamEvent,
   type AssistantToolCallRecord,
 } from "@/api/assistant";
 import { ApiError } from "@/api/http";
-import { getModelSettings } from "@/api/modelSettings";
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import AssistantToolCard from "@/components/AssistantToolCard.vue";
 
@@ -39,7 +37,6 @@ const quickPrompts: QuickPrompt[] = [
   { label: "制定一周学习计划", text: "帮我制定一周学习计划" },
   { label: "帮我找一下循环的题", text: "帮我找一下循环的题" },
   { label: "生成 8 道关于 for 循环的练习题", text: "生成 8 道关于 for 循环的练习题" },
-  { label: "帮我组卷导出练习册，6 道，只要 Word", text: "帮我组卷导出练习册，6 道，只要 Word" },
 ];
 
 const conversations = ref<AssistantConversation[]>([]);
@@ -56,9 +53,6 @@ const detail = ref<AssistantConversationDetail | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
 const historyOpen = ref(false);
-
-const modelSource = ref<AssistantModelSource>("official");
-const modelName = ref("deepseek-flash");
 
 const draft = ref("");
 const sending = ref(false);
@@ -138,11 +132,6 @@ const turnLabel = computed(() =>
     : "",
 );
 const statusLabel = computed(() => (isEnded.value ? "已结束" : "进行中"));
-const assistantModelText = computed(() =>
-  modelSource.value === "custom"
-    ? `助手模型：自定义模型 ${modelName.value}`
-    : `助手模型：平台默认模型 ${modelName.value}`,
-);
 const showWelcome = computed(
   () =>
     !listLoading.value &&
@@ -162,20 +151,6 @@ function formatTime(value: string): string {
   if (Number.isNaN(date.getTime())) return value.slice(0, 16).replace("T", " ");
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-async function loadModelSettings(): Promise<void> {
-  try {
-    const response = await getModelSettings();
-    const view = response.scopes.assistant;
-    if (view) {
-      modelSource.value = view.effective;
-      modelName.value = view.effective_model || "deepseek-flash";
-    }
-  } catch {
-    modelSource.value = "official";
-    modelName.value = "deepseek-flash";
-  }
 }
 
 function resetChatState(): void {
@@ -365,8 +340,6 @@ function liveRecordFromConfirm(
 }
 
 function applyDone(done: AssistantDoneEventData): void {
-  modelSource.value = done.model_source;
-  modelName.value = done.model;
   conversations.value = conversations.value.map((item) =>
     item.id === done.conversation_id
       ? {
@@ -566,7 +539,7 @@ function handleCancel(toolCallId: string): void {
 }
 
 onMounted(() => {
-  void Promise.all([loadModelSettings(), loadConversations(true)]);
+  void loadConversations(true);
 });
 </script>
 
@@ -575,13 +548,6 @@ onMounted(() => {
     <div class="assistant-head">
       <div>
         <h1 id="assistant-title">AI 学习助手</h1>
-      </div>
-      <div class="assistant-model-line">
-        <span class="assistant-model-line__dot" aria-hidden="true"></span>
-        <span>{{ assistantModelText }}</span>
-        <RouterLink class="model-source-notice__link" to="/settings/model">
-          切换模型
-        </RouterLink>
       </div>
     </div>
 
@@ -738,21 +704,24 @@ onMounted(() => {
                 <div class="assistant-bubble assistant-bubble--user">{{ message.content }}</div>
               </div>
               <div v-else class="assistant-msg assistant-msg--assistant">
-                <div class="assistant-bubble assistant-bubble--assistant">
-                  <AssistantMarkdown :content="message.content" />
-                </div>
-                <div v-if="records.length" class="assistant-cards">
-                  <AssistantToolCard
-                    v-for="record in records"
-                    :key="record.id"
-                    :record="record"
-                    :busy="confirmingId !== '' || sending"
-                    :active-action="confirmingId === record.tool_call_id ? confirmingAction : ''"
-                    :disabled="sending"
-                    @confirm="handleConfirm"
-                    @cancel="handleCancel"
-                    @explain="handleExplain"
-                  />
+                <span class="assistant-response__mark" aria-hidden="true">AI</span>
+                <div class="assistant-turn-content">
+                  <div class="assistant-bubble assistant-bubble--assistant">
+                    <AssistantMarkdown :content="message.content" />
+                  </div>
+                  <div v-if="records.length" class="assistant-cards">
+                    <AssistantToolCard
+                      v-for="record in records"
+                      :key="record.id"
+                      :record="record"
+                      :busy="confirmingId !== '' || sending"
+                      :active-action="confirmingId === record.tool_call_id ? confirmingAction : ''"
+                      :disabled="sending"
+                      @confirm="handleConfirm"
+                      @cancel="handleCancel"
+                      @explain="handleExplain"
+                    />
+                  </div>
                 </div>
               </div>
             </template>
@@ -764,21 +733,24 @@ onMounted(() => {
                 </div>
               </div>
               <div class="assistant-msg assistant-msg--assistant">
-                <div
-                  v-if="pending.assistantContent"
-                  class="assistant-bubble assistant-bubble--assistant"
-                >
-                  <AssistantMarkdown :content="pending.assistantContent" />
-                </div>
-                <div v-else class="assistant-thinking" role="status">正在思考…</div>
-                <div v-if="pending.cards.length" class="assistant-cards">
-                  <AssistantToolCard
-                    v-for="record in pending.cards"
-                    :key="record.id"
-                    :record="record"
-                    :busy="true"
-                    :disabled="true"
-                  />
+                <span class="assistant-response__mark" aria-hidden="true">AI</span>
+                <div class="assistant-turn-content">
+                  <div
+                    v-if="pending.assistantContent"
+                    class="assistant-bubble assistant-bubble--assistant"
+                  >
+                    <AssistantMarkdown :content="pending.assistantContent" />
+                  </div>
+                  <div v-else class="assistant-thinking" role="status">正在思考…</div>
+                  <div v-if="pending.cards.length" class="assistant-cards">
+                    <AssistantToolCard
+                      v-for="record in pending.cards"
+                      :key="record.id"
+                      :record="record"
+                      :busy="true"
+                      :disabled="true"
+                    />
+                  </div>
                 </div>
               </div>
             </template>
@@ -792,27 +764,50 @@ onMounted(() => {
             本轮会话已达上限，请新建会话继续。
           </p>
           <label class="visually-hidden" for="assistant-input">输入学习问题</label>
-          <textarea
-            id="assistant-input"
-            ref="textareaRef"
-            v-model="draft"
-            class="assistant-input"
-            maxlength="1000"
-            rows="1"
-            :disabled="sending || isEnded"
-            placeholder="输入课程学习问题，例如：帮我找一下循环的题"
-            @keydown.enter.exact="handleEnter"
-          ></textarea>
-          <div class="assistant-composer__foot">
-            <span class="assistant-counter">{{ draft.length }} / 1000</span>
-            <button
-              class="primary-action assistant-send"
-              type="button"
-              :disabled="sending || isEnded || !draft.trim()"
-              @click="sendCurrent"
-            >
-              {{ sending ? "正在思考…" : "发送" }}
-            </button>
+          <div class="assistant-composer__box">
+            <textarea
+              id="assistant-input"
+              ref="textareaRef"
+              v-model="draft"
+              class="assistant-input"
+              maxlength="1000"
+              rows="1"
+              :disabled="sending || isEnded"
+              placeholder="输入课程学习问题，例如：帮我找一下循环的题"
+              @keydown.enter.exact="handleEnter"
+            ></textarea>
+            <div class="assistant-composer__foot">
+              <span
+                class="assistant-counter"
+                :class="{ 'assistant-counter--near-limit': draft.length >= 850 }"
+              >
+                {{ draft.length }} / 1000
+              </span>
+              <button
+                class="primary-action assistant-send"
+                type="button"
+                :aria-label="sending ? '正在思考' : '发送消息'"
+                :disabled="sending || isEnded || !draft.trim()"
+                @click="sendCurrent"
+              >
+                <svg
+                  v-if="!sending"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m5 12 14-7-5 14-2.5-5.5L5 12Z" />
+                  <path d="m11.5 13.5 7.5-8.5" />
+                </svg>
+                <span class="visually-hidden">{{ sending ? "正在思考…" : "发送" }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>

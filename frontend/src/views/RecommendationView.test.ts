@@ -168,6 +168,8 @@ describe("薄弱点推荐页", () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false);
     const cards = wrapper.findAll(".recommendation-card");
     expect(cards).toHaveLength(3);
+    expect(cards[0]!.classes()).toContain("recommendation-card--feature");
+    expect(cards[1]!.classes()).toContain("recommendation-card--compact");
     expect(cards[0]!.text()).toContain("#1");
     expect(cards[1]!.text()).toContain("#2");
     expect(cards[2]!.text()).toContain("#3");
@@ -184,7 +186,8 @@ describe("薄弱点推荐页", () => {
     expect(first.find(".primary-action").text()).toBe("强化补前驱");
     expect(first.find(".recommendation-alternative").text()).toBe("也可攻当前");
     expect(text).not.toContain("不适用");
-    expect(cards[1]!.text()).toContain("暂无近期作答");
+    expect(cards[1]!.text()).toContain("42%");
+    expect(cards[1]!.text()).toContain("前置考点掌握还不够稳");
     wrapper.unmount();
   });
 

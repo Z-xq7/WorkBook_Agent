@@ -15,6 +15,7 @@ import type {
 } from "@/api/knowledge";
 import type { GenerationInput } from "@/stores/generation";
 import { useOptionalUserSettings } from "@/stores/userSettings";
+import type { PracticeBlueprintSummary } from "./practiceBlueprint";
 
 const props = defineProps<{
   subjects: Subject[];
@@ -23,11 +24,12 @@ const props = defineProps<{
   loading: boolean;
   creating: boolean;
   serverError: string;
-  conflictTaskId: string | null;
+  conflictTaskId?: string | null;
 }>();
 
 const emit = defineEmits<{
   submit: [input: GenerationInput];
+  blueprint: [summary: PracticeBlueprintSummary];
   "select-subject": [subjectId: string];
   "view-existing": [];
 }>();
@@ -44,6 +46,16 @@ const DIFFICULTY_OPTIONS: Array<{
   { value: "intermediate", label: "提高", level: 2 },
   { value: "advanced", label: "进阶", level: 3 },
 ];
+const TOTAL_QUESTION_LIMIT = 20;
+const QUESTION_TYPE_ICONS: Record<ObjectiveQuestionType, string[]> = {
+  single_choice: ["M7 12h10", "M12 7v10", "M5 5h14v14H5z"],
+  multiple_choice: ["M5 6l2 2 4-4", "M5 14l2 2 4-4", "M13 7h6", "M13 15h6"],
+  judge: ["m5 12 4 4 9-9"],
+  fill_blank: ["M5 17 10 6l5 11", "M7 13h6", "M17 11h3", "M17 15h3"],
+  code_fill: ["m8 8-4 4 4 4", "m16 8 4 4-4 4", "m14 5-4 14"],
+  short_answer: ["M5 6h14", "M5 10h14", "M5 14h9", "M5 18h6"],
+  coding: ["m8 8-4 4 4 4", "m16 8 4 4-4 4", "M5 19h14"],
+};
 
 const userSettings = useOptionalUserSettings();
 const countDefaultsTouched = ref(false);
@@ -64,6 +76,7 @@ const selectedBloomLevels = ref<BloomLevel[]>([]);
 const localError = ref("");
 const pointQuery = ref("");
 const showMoreQuestionTypes = ref(false);
+const expandedChapters = ref<Set<string>>(new Set());
 
 const CORE_QUESTION_TYPES = OBJECTIVE_QUESTION_TYPES.slice(0, 5);
 const MORE_QUESTION_TYPES = OBJECTIVE_QUESTION_TYPES.slice(5);
@@ -119,6 +132,44 @@ const chapterOptions = computed(() =>
       chapter.is_active && (chapter.knowledge_points?.length ?? 0) > 0,
   ),
 );
+
+watch(
+  chapterOptions,
+  (chapters) => {
+    const next = new Set(expandedChapters.value);
+    const first = chapters[0]?.id;
+    if (first && next.size === 0) next.add(first);
+    expandedChapters.value = next;
+  },
+  { immediate: true },
+);
+
+function toggleChapter(chapterId: string): void {
+  const next = new Set(expandedChapters.value);
+  if (next.has(chapterId)) next.delete(chapterId);
+  else next.add(chapterId);
+  expandedChapters.value = next;
+}
+
+function chapterPointIds(chapter: Chapter): string[] {
+  return (chapter.knowledge_points ?? [])
+    .filter((point) => point.is_active)
+    .map((point) => point.id);
+}
+
+function chapterSelected(chapter: Chapter): boolean {
+  const ids = chapterPointIds(chapter);
+  return ids.every((id) => selectedPointIds.value.includes(id));
+}
+
+function toggleChapterSelection(chapter: Chapter): void {
+  const ids = chapterPointIds(chapter);
+  if (chapterSelected(chapter)) {
+    selectedPointIds.value = selectedPointIds.value.filter((id) => !ids.includes(id));
+  } else {
+    selectedPointIds.value = [...new Set([...selectedPointIds.value, ...ids])];
+  }
+}
 
 const normalizedPointQuery = computed(() => pointQuery.value.trim().toLowerCase());
 
@@ -195,12 +246,31 @@ function countPercent(type: ObjectiveQuestionType): number {
   return Math.round((selectedCounts.value[type] / totalCount.value) * 100);
 }
 
+function maxCountFor(type: ObjectiveQuestionType): number {
+  const others = OBJECTIVE_QUESTION_TYPES.reduce((total, candidate) => {
+    if (candidate === type) return total;
+    const value = selectedCounts.value[candidate];
+    return total + (typeof value === "number" && Number.isFinite(value) ? value : 0);
+  }, 0);
+  return Math.max(0, TOTAL_QUESTION_LIMIT - others);
+}
+
+function normalizeCount(type: ObjectiveQuestionType): void {
+  const raw = selectedCounts.value[type];
+  const value = typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : 0;
+  selectedCounts.value[type] = Math.max(0, Math.min(maxCountFor(type), value));
+  countDefaultsTouched.value = true;
+}
+
 function adjustCount(type: ObjectiveQuestionType, step: number): void {
   if (props.creating) return;
   const raw = selectedCounts.value[type];
   const current =
     typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
-  selectedCounts.value[type] = Math.max(0, Math.min(20, current + step));
+  selectedCounts.value[type] = Math.max(
+    0,
+    Math.min(maxCountFor(type), current + step),
+  );
   countDefaultsTouched.value = true;
 }
 
@@ -222,6 +292,34 @@ const canSubmit = computed(
     countsValid.value &&
     countRangeValid.value &&
     !props.creating,
+);
+
+const blueprintSummary = computed<PracticeBlueprintSummary>(() => ({
+  subjectName:
+    props.subjects.find((subject) => subject.id === selectedSubjectId.value)
+      ?.name ?? "",
+  selectedPointNames: selectedPoints.value.map((point) => point.name),
+  totalCount: totalCount.value,
+  typeCounts: OBJECTIVE_QUESTION_TYPES.map((type) => ({
+    label: QUESTION_TYPE_LABELS[type],
+    count: selectedCounts.value[type],
+  })),
+  difficultyLabel:
+    DIFFICULTY_OPTIONS.find(
+      (option) => option.value === selectedDifficulty.value,
+    )?.label ?? "自动",
+  bloomLabels: BLOOM_OPTIONS.filter((option) =>
+    selectedBloomLevels.value.includes(option.value),
+  ).map((option) => option.label),
+  ready: canSubmit.value,
+}));
+
+watch(
+  blueprintSummary,
+  (summary) => {
+    emit("blueprint", summary);
+  },
+  { immediate: true },
 );
 
 watch(
@@ -292,7 +390,13 @@ function submit(): void {
       当前没有启用的课程，请联系管理员先在知识体系中建立课程和考点。
     </p>
 
-    <form v-else class="generation-form" novalidate @submit.prevent="submit">
+    <form
+      v-else
+      id="generation-form"
+      class="generation-form"
+      novalidate
+      @submit.prevent="submit"
+    >
       <label class="knowledge-field" for="generation-subject">
         <span>课程</span>
         <select
@@ -346,8 +450,32 @@ function submit(): void {
               :key="chapter.id"
               class="generation-chapter"
             >
-              <h3>{{ chapter.name }}</h3>
-              <div class="generation-point-grid">
+              <div class="generation-chapter__head">
+                <button
+                  type="button"
+                  :aria-expanded="normalizedPointQuery ? true : expandedChapters.has(chapter.id)"
+                  @click="toggleChapter(chapter.id)"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="m8 10 4 4 4-4" />
+                  </svg>
+                  <strong>{{ chapter.name }}</strong>
+                  <small>{{ chapterPointIds(chapter).length }} 个考点</small>
+                </button>
+                <label>
+                  <input
+                    type="checkbox"
+                    :checked="chapterSelected(chapter)"
+                    :disabled="creating"
+                    @change="toggleChapterSelection(chapter)"
+                  />
+                  <span>全选本章</span>
+                </label>
+              </div>
+              <div
+                v-show="normalizedPointQuery || expandedChapters.has(chapter.id)"
+                class="generation-point-grid"
+              >
                 <label
                   v-for="point in chapter.knowledge_points"
                   :key="point.id"
@@ -413,7 +541,7 @@ function submit(): void {
         <div class="generation-mix-scale" aria-hidden="true">
           <span>0</span>
           <span>5 题起</span>
-          <span>20 题上限</span>
+          <span>合计上限 20 题</span>
         </div>
         <div class="generation-count-grid">
           <div
@@ -424,12 +552,15 @@ function submit(): void {
             :class="`generation-count-row--${type}`"
           >
             <label :for="`generation-count-${type}`">
-              <i aria-hidden="true"></i>
+              <svg class="generation-count-icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  v-for="(path, index) in QUESTION_TYPE_ICONS[type]"
+                  :key="index"
+                  :d="path"
+                />
+              </svg>
               <span>{{ QUESTION_TYPE_LABELS[type] }}</span>
             </label>
-            <span class="generation-count-track" aria-hidden="true">
-              <i :style="{ width: `${(selectedCounts[type] / 20) * 100}%` }"></i>
-            </span>
             <span class="generation-count-stepper">
               <button
                 type="button"
@@ -443,15 +574,15 @@ function submit(): void {
                 type="number"
                 :name="`count-${type}`"
                 min="0"
-                max="20"
+                :max="maxCountFor(type)"
                 step="1"
                 :disabled="creating"
-                @input="countDefaultsTouched = true"
+                @input="normalizeCount(type)"
               />
               <button
                 type="button"
                 :aria-label="`增加${QUESTION_TYPE_LABELS[type]}数量`"
-                :disabled="creating || selectedCounts[type] >= 20"
+                :disabled="creating || selectedCounts[type] >= maxCountFor(type)"
                 @click="adjustCount(type, 1)"
               >+</button>
             </span>
@@ -511,15 +642,11 @@ function submit(): void {
             <span>
               <strong>{{ option.label }}</strong>
               <span
-                class="generation-difficulty-meter"
-                :class="{ 'generation-difficulty-meter--auto': option.value === 'auto' }"
+                v-if="option.level > 0"
+                class="generation-level-ticks"
                 aria-hidden="true"
               >
-                <i
-                  v-for="level in 4"
-                  :key="level"
-                  :class="{ 'is-on': option.level >= level }"
-                ></i>
+                <i v-for="level in 3" :key="level" :class="{ active: option.level >= level }"></i>
               </span>
             </span>
           </label>
@@ -551,23 +678,6 @@ function submit(): void {
 
       <p v-if="localError" class="form-notice" role="alert">{{ localError }}</p>
       <p v-if="serverError" class="form-notice" role="alert">{{ serverError }}</p>
-      <button
-        v-if="conflictTaskId"
-        class="secondary-action generation-conflict-action"
-        type="button"
-        data-testid="view-existing-task"
-        @click="emit('view-existing')"
-      >
-        查看当前任务
-      </button>
-
-      <button
-        class="primary-action generation-submit"
-        type="submit"
-        :disabled="!canSubmit"
-      >
-        {{ creating ? "正在创建…" : "生成练习" }}
-      </button>
     </form>
   </section>
 </template>

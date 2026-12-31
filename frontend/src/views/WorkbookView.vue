@@ -21,6 +21,7 @@ import {
   type PaperStrategy,
 } from "@/api/workbooks";
 import { useOptionalUserSettings } from "@/stores/userSettings";
+import PaperPreviewPanel from "@/components/workbook/PaperPreview.vue";
 
 type ScopeMode = "all" | "chapter" | "point";
 
@@ -33,21 +34,35 @@ const STRATEGY_OPTIONS: {
   value: PaperStrategy;
   label: string;
   description: string;
+  icon: string[];
 }[] = [
   {
     value: "mastery_driven",
     label: "掌握度驱动",
     description: "优先补薄弱考点，并兼顾题目难度",
+    icon: [
+      "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z",
+      "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z",
+      "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z",
+    ],
   },
   {
     value: "difficulty_gradient",
     label: "难度梯度",
     description: "从基础到综合按 50 / 35 / 15 配比",
+    icon: ["M4 19h16", "M5 19v-5h4v5", "M10 19V9h4v10", "M15 19V4h4v15"],
   },
   {
     value: "random",
     label: "随机组卷",
     description: "在所选范围内随机抽题",
+    icon: [
+      "M4 7h3c4 0 6 10 10 10h3",
+      "m17 14 3 3-3 3",
+      "M4 17h3c1.5 0 2.8-1.4 4-3.5",
+      "M13 9.5C14.2 8.4 15.5 7 17 7h3",
+      "m17 4 3 3-3 3",
+    ],
   },
 ];
 
@@ -194,6 +209,32 @@ const currentSubjectName = computed(
     activeSubjects.value.find((subject) => subject.id === selectedSubjectId.value)
       ?.name ?? "未选择课程",
 );
+const previewTypeBreakdown = computed(() => {
+  const counts = new Map<ObjectiveQuestionType, number>();
+  for (const item of preview.value?.items ?? []) {
+    counts.set(item.type, (counts.get(item.type) ?? 0) + 1);
+  }
+  return OBJECTIVE_QUESTION_TYPES.map((type) => ({
+    label: QUESTION_TYPE_LABELS[type] ?? type,
+    count: counts.get(type) ?? 0,
+  }));
+});
+const previewDifficultyBreakdown = computed(() =>
+  DIFFICULTY_ORDER.map((difficulty) => ({
+    label: DIFFICULTY_LABELS[difficulty],
+    count: preview.value?.report.difficulty.actual[difficulty] ?? 0,
+  })),
+);
+const previewStatusLabel = computed(() => {
+  if (previewing.value) return "正在组卷";
+  if (!preview.value) return "当前配置";
+  return preview.value.report.shortfall > 0 ? "存在缺口" : "已生成";
+});
+const previewStatusTone = computed<"neutral" | "success" | "warning">(() => {
+  if (previewing.value) return "warning";
+  if (!preview.value) return "neutral";
+  return preview.value.report.shortfall > 0 ? "warning" : "success";
+});
 const scopeSummary = computed(() => {
   if (scopeMode.value === "chapter") {
     return `已选 ${selectedChapterIds.value.length} 个章节`;
@@ -658,12 +699,6 @@ onMounted(() => {
         <p class="section-label">练习册生成</p>
         <h1 id="workbook-title">自动组卷</h1>
       </div>
-    <div class="title-actions">
-        <span class="workbook-offline-badge">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z" /></svg>
-          不调用模型 · 秒级组卷
-        </span>
-      </div>
     </div>
 
     <p v-if="treeLoading" class="loading-line" role="status">
@@ -853,13 +888,17 @@ onMounted(() => {
                 :value="option.value"
                 :disabled="formDisabled"
               />
-              <span
-                class="workbook-strategy-visual"
-                :class="`workbook-strategy-visual--${option.value}`"
+              <svg
+                class="workbook-strategy-icon"
+                viewBox="0 0 24 24"
                 aria-hidden="true"
               >
-                <i></i><i></i><i></i><i></i>
-              </span>
+                <path
+                  v-for="(path, index) in option.icon"
+                  :key="index"
+                  :d="path"
+                />
+              </svg>
               <span>
                 <strong>{{ option.label }}</strong>
                 <small>{{ option.description }}</small>
@@ -925,6 +964,27 @@ onMounted(() => {
         <p v-if="adjustError" class="form-notice" role="alert">
           {{ adjustError }}
         </p>
+
+        <PaperPreviewPanel
+          :subject-name="
+            preview?.subject.name ?? currentSubjectName
+          "
+          paper-kind="自动组卷"
+          :count="
+            preview?.report.actual_count ?? totalCount ?? 0
+          "
+          :target-count="
+            preview?.report.target_count ?? totalCount
+          "
+          :type-breakdown="previewTypeBreakdown"
+          :difficulty-breakdown="previewDifficultyBreakdown"
+          :strategy-label="
+            STRATEGY_LABELS[preview?.strategy ?? strategy]
+          "
+          :scope-label="scopeSummary"
+          :status-label="previewStatusLabel"
+          :status-tone="previewStatusTone"
+        />
 
         <section
           v-if="preview"
@@ -1407,29 +1467,6 @@ onMounted(() => {
           </div>
         </section>
 
-        <section v-else-if="!previewError" class="kb-card workbook-placeholder">
-          <p v-if="previewing" class="loading-line" role="status">
-            正在组卷…
-          </p>
-          <template v-else>
-            <span class="workbook-config-kicker">当前配置</span>
-            <strong>{{ currentSubjectName }}</strong>
-            <dl class="workbook-config-summary" aria-label="当前组卷配置">
-              <div>
-                <dt>范围</dt>
-                <dd>{{ scopeSummary }}</dd>
-              </div>
-              <div>
-                <dt>策略</dt>
-                <dd>{{ STRATEGY_LABELS[strategy] }}</dd>
-              </div>
-              <div>
-                <dt>目标题量</dt>
-                <dd>{{ totalCount ?? "—" }} 题</dd>
-              </div>
-            </dl>
-          </template>
-        </section>
       </div>
     </div>
   </section>

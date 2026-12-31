@@ -37,7 +37,7 @@ describe("questionStem", () => {
     const stem = "补全程序：\n```python\nx = 1\n```\n请写出 x 的值。";
     expect(parseQuestionStem(stem)).toEqual([
       { kind: "text", content: "补全程序：" },
-      { kind: "code", content: "x = 1" },
+      { kind: "code", content: "x = 1", language: "python" },
       { kind: "text", content: "请写出 x 的值。" },
     ]);
   });

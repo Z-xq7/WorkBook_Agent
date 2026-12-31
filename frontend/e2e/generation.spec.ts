@@ -18,6 +18,21 @@ async function loginStudent(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/$/);
 }
 
+async function selectGenerationPoint(page: Page, pointName: string): Promise<void> {
+  const input = page
+    .locator(".generation-point-option")
+    .filter({ hasText: pointName })
+    .locator('input[type="checkbox"]');
+  if (!(await input.isVisible())) {
+    await page
+      .locator(".generation-chapter")
+      .filter({ hasText: pointName })
+      .locator(".generation-chapter__head > button")
+      .click();
+  }
+  await input.check();
+}
+
 async function createGenerationScope(request: APIRequestContext): Promise<{
   subjectId: string;
   pointName: string;
@@ -80,11 +95,7 @@ test("student creates, watches and reopens a generated exercise", async ({
   await page.goto("/generate");
   await expect(page.getByRole("heading", { name: "智能出题" })).toBeVisible();
   await page.getByLabel("课程").selectOption(subjectId);
-  await page
-    .locator(".generation-point-option")
-    .filter({ hasText: pointName })
-    .locator('input[type="checkbox"]')
-    .check();
+  await selectGenerationPoint(page, pointName);
   await page.locator('input[name="count-single_choice"]').fill("5");
   await expect(page.getByTestId("generation-count-summary")).toContainText("合计 5 题");
 
@@ -93,7 +104,7 @@ test("student creates, watches and reopens a generated exercise", async ({
       response.url().endsWith("/api/v1/generation-tasks") &&
       response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "生成练习" }).click();
+  await page.getByRole("button", { name: "确认配置并生成" }).click();
   const created = await createResponse;
   expect(created.status()).toBe(202);
   const taskId = (await created.json()).task_id as string;
@@ -231,12 +242,8 @@ test("student can cancel a pending generation without leaving a partial exercise
   await page.goto("/generate");
   await expect(page.locator(".generation-point-option")).not.toHaveCount(0);
   await page.getByLabel("课程").selectOption(subjectId);
-  await page
-    .locator(".generation-point-option")
-    .filter({ hasText: pointName })
-    .locator('input[type="checkbox"]')
-    .check();
-  await page.getByRole("button", { name: "生成练习" }).click();
+  await selectGenerationPoint(page, pointName);
+  await page.getByRole("button", { name: "确认配置并生成" }).click();
   await expect(page).toHaveURL(/task=task-pending-e2e/);
   await expect(page.getByRole("heading", { name: "等待 Worker 领取" })).toBeVisible();
   await page.getByTestId("cancel-generation").click();

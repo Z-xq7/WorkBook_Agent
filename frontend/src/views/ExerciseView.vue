@@ -51,6 +51,41 @@ const activeSupplement = computed(
 const shortfall = computed(() => workbookInfo.value?.shortfall ?? 0);
 const mode = computed(() => store.detail?.mode ?? "practice");
 const checkedResult = computed(() => current.value?.check_result ?? null);
+const correctOptionKeys = computed<string[]>(() => {
+  const raw = checkedResult.value?.correct_answer.correct_keys;
+  return Array.isArray(raw)
+    ? raw.filter((key): key is string => typeof key === "string")
+    : [];
+});
+const correctJudgeValue = computed<boolean | null>(() => {
+  const raw = checkedResult.value?.correct_answer.judge_value;
+  return typeof raw === "boolean" ? raw : null;
+});
+function optionState(selected: boolean, correct: boolean): Record<string, boolean> {
+  const judged = Boolean(checkedResult.value);
+  return {
+    selected,
+    "exercise-option--correct": judged && correct,
+    "exercise-option--wrong": judged && selected && !correct,
+  };
+}
+function answerNumberTitle(index: number): string {
+  const item = store.items[index];
+  if (!item) return "";
+  const states = [`第 ${item.seq} 题`];
+  if (index === store.currentIndex) states.push("当前题");
+  const answerValue = store.answers[item.id];
+  if (
+    answerValue?.keys?.length ||
+    answerValue?.judge_value !== null ||
+    answerValue?.blanks?.some(Boolean) ||
+    answerValue?.text?.trim()
+  ) {
+    states.push("已作答");
+  }
+  if (store.marks[item.id]) states.push("已标记疑难");
+  return states.join("，");
+}
 const isSubjective = computed(() => {
   const type = current.value?.type;
   return type === "short_answer" || type === "coding";
@@ -375,13 +410,43 @@ onBeforeUnmount(() => {
             <QuestionStem :stem="current.stem" />
             <fieldset v-if="current.type === 'judge'" class="exercise-options">
               <legend class="visually-hidden">请选择判断结果</legend>
-              <label class="exercise-option" :class="{ selected: answer.judge_value === true }">
+              <label
+                class="exercise-option"
+                :class="
+                  optionState(
+                    answer.judge_value === true,
+                    correctJudgeValue === true,
+                  )
+                "
+              >
                 <input type="radio" name="judge-answer" :checked="answer.judge_value === true" :disabled="Boolean(checkedResult)" @change="setJudge(true)" />
                 <strong>正确</strong>
+                <span
+                  v-if="answer.judge_value === true || (checkedResult && correctJudgeValue === true)"
+                  class="exercise-option__state"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9" /></svg>
+                </span>
               </label>
-              <label class="exercise-option" :class="{ selected: answer.judge_value === false }">
+              <label
+                class="exercise-option"
+                :class="
+                  optionState(
+                    answer.judge_value === false,
+                    correctJudgeValue === false,
+                  )
+                "
+              >
                 <input type="radio" name="judge-answer" :checked="answer.judge_value === false" :disabled="Boolean(checkedResult)" @change="setJudge(false)" />
                 <strong>错误</strong>
+                <span
+                  v-if="answer.judge_value === false || (checkedResult && correctJudgeValue === false)"
+                  class="exercise-option__state"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9" /></svg>
+                </span>
               </label>
             </fieldset>
             <fieldset v-else-if="current.options.length" class="exercise-options">
@@ -390,7 +455,12 @@ onBeforeUnmount(() => {
                 v-for="option in current.options"
                 :key="option.key"
                 class="exercise-option"
-                :class="{ selected: answer.keys.includes(option.key) }"
+                :class="
+                  optionState(
+                    answer.keys.includes(option.key),
+                    correctOptionKeys.includes(option.key),
+                  )
+                "
               >
                 <input
                   :type="current.type === 'multiple_choice' ? 'checkbox' : 'radio'"
@@ -400,6 +470,16 @@ onBeforeUnmount(() => {
                   @change="toggleOption(option.key)"
                 />
                 <span><strong>{{ option.key }}</strong> {{ option.text }}</span>
+                <span
+                  v-if="
+                    answer.keys.includes(option.key) ||
+                    (checkedResult && correctOptionKeys.includes(option.key))
+                  "
+                  class="exercise-option__state"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9" /></svg>
+                </span>
               </label>
             </fieldset>
             <fieldset v-else-if="current.type === 'fill_blank' || current.type === 'code_fill'" class="exercise-blank">
@@ -561,6 +641,7 @@ onBeforeUnmount(() => {
                   ),
                 }"
                 :aria-current="index === store.currentIndex ? 'step' : undefined"
+                :title="answerNumberTitle(index)"
                 @click="store.selectIndex(index)"
               >
                 {{ item.seq }}

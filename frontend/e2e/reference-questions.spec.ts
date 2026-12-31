@@ -22,6 +22,21 @@ async function login(
   await page.waitForLoadState("networkidle");
 }
 
+async function selectGenerationPoint(page: Page, pointName: string): Promise<void> {
+  const input = page
+    .locator(".generation-point-option")
+    .filter({ hasText: pointName })
+    .locator('input[type="checkbox"]');
+  if (!(await input.isVisible())) {
+    await page
+      .locator(".generation-chapter")
+      .filter({ hasText: pointName })
+      .locator(".generation-chapter__head > button")
+      .click();
+  }
+  await input.check();
+}
+
 async function createGenerationScope(request: APIRequestContext): Promise<{
   subjectId: string;
   subjectName: string;
@@ -103,11 +118,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
     page.getByRole("heading", { name: "智能出题" }),
   ).toBeVisible();
   await page.getByLabel("课程").selectOption(subjectId);
-  await page
-    .locator(".generation-point-option")
-    .filter({ hasText: pointName })
-    .locator('input[type="checkbox"]')
-    .check();
+  await selectGenerationPoint(page, pointName);
 
   await page.locator('input[name="count-single_choice"]').fill("3");
   await page.getByRole("button", { name: /更多题型/ }).click();
@@ -124,7 +135,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
       response.url().endsWith("/api/v1/generation-tasks") &&
       response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "生成练习" }).click();
+  await page.getByRole("button", { name: "确认配置并生成" }).click();
   const created = await createResponse;
   expect(created.status()).toBe(202);
   const requestBody = created.request().postDataJSON() as {
@@ -218,7 +229,7 @@ test("student answers reference questions and sees AI grading and wrong book", a
   await expect(wrongCard).toContainText("代码编写题");
   await wrongCard
     .locator("summary")
-    .filter({ hasText: "查看选项、最近作答与解析" })
+    .filter({ hasText: "最近作答、解析与题内提示" })
     .click();
   await expect(wrongCard.locator(".reference-point-list")).toBeVisible();
   await expect(wrongCard.locator("pre.result-code-block")).toContainText(

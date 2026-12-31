@@ -18,6 +18,21 @@ async function loginStudent(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/$/);
 }
 
+async function selectGenerationPoint(page: Page, pointName: string): Promise<void> {
+  const input = page
+    .locator(".generation-point-option")
+    .filter({ hasText: pointName })
+    .locator('input[type="checkbox"]');
+  if (!(await input.isVisible())) {
+    await page
+      .locator(".generation-chapter")
+      .filter({ hasText: pointName })
+      .locator(".generation-chapter__head > button")
+      .click();
+  }
+  await input.check();
+}
+
 async function createGenerationScope(request: APIRequestContext): Promise<{
   subjectId: string;
   pointName: string;
@@ -80,11 +95,7 @@ test("student selects five objective types and answers the mixed exercise", asyn
     page.getByRole("heading", { name: "智能出题" }),
   ).toBeVisible();
   await page.getByLabel("课程").selectOption(subjectId);
-  await page
-    .locator(".generation-point-option")
-    .filter({ hasText: pointName })
-    .locator('input[type="checkbox"]')
-    .check();
+  await selectGenerationPoint(page, pointName);
 
   const counts: Array<[string, string]> = [
     ["single_choice", "1"],
@@ -114,7 +125,7 @@ test("student selects five objective types and answers the mixed exercise", asyn
       response.url().endsWith("/api/v1/generation-tasks") &&
       response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "生成练习" }).click();
+  await page.getByRole("button", { name: "确认配置并生成" }).click();
   const created = await createResponse;
   expect(created.status()).toBe(202);
   const requestBody = created.request().postDataJSON() as {

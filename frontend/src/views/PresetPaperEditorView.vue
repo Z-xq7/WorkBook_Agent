@@ -23,6 +23,7 @@ import {
   PRESET_EST_MAX,
   PRESET_EST_MIN,
   PRESET_INTRO_MAX,
+  PRESET_KIND_LABELS,
   PRESET_KIND_OPTIONS,
   PRESET_MAX_ITEMS,
   PRESET_SORT_MAX,
@@ -45,6 +46,7 @@ import {
   presetAvailabilityReasonLabel,
   presetDuplicateReasonLabel,
 } from "@/utils/presetDisplay";
+import PaperPreview from "@/components/workbook/PaperPreview.vue";
 
 interface SelectedItem {
   question_id: string;
@@ -164,6 +166,7 @@ const candidateTotal = ref(0);
 const candidates = ref<AdminQuestionCandidate[]>([]);
 const candidateLoading = ref(false);
 const candidateError = ref("");
+const draggingIndex = ref<number | null>(null);
 let candidateSerial = 0;
 
 const paperId = computed(() =>
@@ -297,6 +300,60 @@ const hasLocalChanges = computed(() => {
 });
 
 const atItemLimit = computed(() => selectedItems.value.length >= MAX_ITEMS);
+const selectedTypeBreakdown = computed(() =>
+  OBJECTIVE_QUESTION_TYPES.map((type) => ({
+    label: QUESTION_TYPE_LABELS[type] ?? type,
+    count: selectedItems.value.filter((item) => item.type === type).length,
+  })),
+);
+const selectedDifficultyBreakdown = computed(() =>
+  PRESET_DIFFICULTY_ORDER.map((difficulty) => ({
+    label: PRESET_DIFFICULTY_LABELS[difficulty],
+    count: selectedItems.value.filter(
+      (item) => item.difficulty === difficulty,
+    ).length,
+  })),
+);
+const scopePreviewLabel = computed(() => {
+  if (kind.value === "kp_drill") {
+    const point =
+      activePointGroups.value
+        .flatMap((group) => group.points)
+        .find((item) => item.id === knowledgePointId.value) ??
+      detail.value?.knowledge_points.find(
+        (item) => item.id === knowledgePointId.value,
+      );
+    return point ? `${point.name}（${point.code}）` : "尚未选择考点";
+  }
+  if (kind.value === "chapter") {
+    const chapter = activeChapters.value.find(
+      (item) => item.id === chapterId.value,
+    );
+    return chapter?.name ?? "尚未选择章节";
+  }
+  if (kind.value === "type_drill") {
+    return questionType.value
+      ? QUESTION_TYPE_LABELS[questionType.value] ?? questionType.value
+      : "尚未选择题型";
+  }
+  return "全课程";
+});
+const previewStatusLabel = computed(() => {
+  if (validation.value) {
+    return validation.value.passed ? "校验通过" : "需要修正";
+  }
+  return selectedItems.value.length > 0 ? "草稿编排" : "尚未选题";
+});
+const previewStatusTone = computed<"neutral" | "success" | "warning">(() => {
+  if (!validation.value) {
+    return selectedItems.value.length > 0 ? "neutral" : "warning";
+  }
+  return validation.value.passed ? "success" : "warning";
+});
+const actionbarValidation = computed(() => {
+  if (!validation.value) return "尚未校验";
+  return validation.value.passed ? "校验通过" : "校验待修正";
+});
 
 const candidateTypeOptions = computed<ObjectiveQuestionType[]>(() => {
   if (kind.value === "type_drill" && questionType.value) {
@@ -705,6 +762,35 @@ function removeItem(index: number): void {
     (_, position) => position !== index,
   );
   clearSaveFeedback();
+}
+
+function startItemDrag(index: number, event: DragEvent): void {
+  if (isLocked.value) {
+    event.preventDefault();
+    return;
+  }
+  draggingIndex.value = index;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  }
+}
+
+function dropItem(targetIndex: number): void {
+  if (isLocked.value || draggingIndex.value === null) return;
+  const sourceIndex = draggingIndex.value;
+  draggingIndex.value = null;
+  if (sourceIndex === targetIndex) return;
+  const next = [...selectedItems.value];
+  const [moved] = next.splice(sourceIndex, 1);
+  if (!moved) return;
+  next.splice(targetIndex, 0, moved);
+  selectedItems.value = next;
+  clearSaveFeedback();
+}
+
+function endItemDrag(): void {
+  draggingIndex.value = null;
 }
 
 function buildPayload(): PresetPaperSaveRequest | null {
@@ -1241,6 +1327,21 @@ onMounted(() => {
                 已选 {{ selectedItems.length }} / {{ MAX_ITEMS }} 题
               </span>
             </header>
+
+            <PaperPreview
+              :subject-name="currentSubject?.name ?? '尚未选择课程'"
+              :paper-kind="PRESET_KIND_LABELS[kind] ?? kind"
+              :title="title || '未命名预置卷'"
+              :count="selectedItems.length"
+              :target-count="targetCount ?? 0"
+              :type-breakdown="selectedTypeBreakdown"
+              :difficulty-breakdown="selectedDifficultyBreakdown"
+              strategy-label="预置题库编排"
+              :scope-label="scopePreviewLabel"
+              :status-label="previewStatusLabel"
+              :status-tone="previewStatusTone"
+            />
+
             <p v-if="atItemLimit" class="field-error" role="alert">
               最多选 50 道题，请先移除部分题目。
             </p>
@@ -1254,9 +1355,39 @@ onMounted(() => {
                 v-for="(item, index) in selectedItems"
                 :key="`${item.question_id}-${index}`"
                 class="preset-item"
+                :class="{ 'preset-item--dragging': draggingIndex === index }"
+                @dragover.prevent
+                @drop.prevent="dropItem(index)"
               >
                 <header class="preset-item__head">
-                  <span class="preset-item__number">第 {{ index + 1 }} 题</span>
+                  <div class="preset-item__identity">
+                    <button
+                      class="preset-item__drag"
+                      type="button"
+                      draggable="true"
+                      :aria-label="`拖动排序第 ${index + 1} 题`"
+                      :title="`拖动排序第 ${index + 1} 题`"
+                      :disabled="isLocked"
+                      @dragstart="startItemDrag(index, $event)"
+                      @dragend="endItemDrag"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <circle cx="8" cy="7" r="1.4" />
+                        <circle cx="16" cy="7" r="1.4" />
+                        <circle cx="8" cy="12" r="1.4" />
+                        <circle cx="16" cy="12" r="1.4" />
+                        <circle cx="8" cy="17" r="1.4" />
+                        <circle cx="16" cy="17" r="1.4" />
+                      </svg>
+                    </button>
+                    <span class="preset-item__number">第 {{ index + 1 }} 题</span>
+                  </div>
                   <div class="preset-item__tags">
                     <span v-if="item.type" class="tag">
                       {{ QUESTION_TYPE_LABELS[item.type] ?? item.type }}
@@ -1634,6 +1765,27 @@ onMounted(() => {
       </div>
 
       <div class="preset-editor__actionbar">
+        <dl class="preset-editor__status">
+          <div>
+            <dt>题数</dt>
+            <dd>{{ selectedItems.length }} / {{ targetCount ?? "—" }} 题</dd>
+          </div>
+          <div>
+            <dt>预计时长</dt>
+            <dd>{{ estMinutes ?? "—" }} 分钟</dd>
+          </div>
+          <div>
+            <dt>校验</dt>
+            <dd
+              :class="{
+                'is-success': validation?.passed,
+                'is-warning': validation && !validation.passed,
+              }"
+            >
+              {{ actionbarValidation }}
+            </dd>
+          </div>
+        </dl>
         <div class="preset-editor__actions">
           <button
             class="primary-action"

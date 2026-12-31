@@ -143,7 +143,8 @@ describe("预置卷详情与开练", () => {
     expect(text).toContain("覆盖循环基础");
     expect(text).toContain("2 题");
     expect(text).toContain("4 分钟");
-    expect(text).toContain("基础 100% / 提高 0% / 综合 0%");
+    expect(text).toContain("卷面题量2 / 2 题");
+    expect(wrapper.find(".paper-preview").text()).toContain("基础2提高0综合0");
     expect(text).toContain("for 循环（loops.for）");
     expect(text).toContain("本卷为预置题库卷，开练不调用模型，秒开且无生成成本。");
     expect(text).toContain("尚未练习");

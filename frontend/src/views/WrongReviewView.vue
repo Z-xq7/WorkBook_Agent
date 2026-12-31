@@ -974,8 +974,8 @@ onMounted(() => {
             </button>
           </div>
 
-          <details class="wrong-snapshot">
-            <summary>查看选项、最近作答与解析</summary>
+          <details class="wrong-snapshot wrong-card__study">
+            <summary>最近作答、解析与题内提示</summary>
             <div class="wrong-snapshot__body">
               <ol v-if="item.options.length" class="wrong-options">
                 <li v-for="option in item.options" :key="option.key">
@@ -1017,14 +1017,13 @@ onMounted(() => {
                 <p>{{ item.analysis || "暂无解析" }}</p>
               </div>
             </div>
+            <QuestionTutor
+              v-if="item.question_available"
+              :key="`tutor-${item.id}`"
+              :exercise-id="item.exercise_id"
+              :question-id="item.question_id"
+            />
           </details>
-
-          <QuestionTutor
-            v-if="item.question_available"
-            :key="`tutor-${item.id}`"
-            :exercise-id="item.exercise_id"
-            :question-id="item.question_id"
-          />
         </article>
       </div>
 

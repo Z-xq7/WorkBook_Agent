@@ -86,10 +86,15 @@ describe("generation form", () => {
     wrapper: ReturnType<typeof mountForm>,
     type: string,
   ) => wrapper.find(`input[name="count-${type}"]`);
+  const blueprintReady = (wrapper: ReturnType<typeof mountForm>) => {
+    const events = wrapper.emitted("blueprint") ?? [];
+    return Boolean(
+      (events.at(-1)?.[0] as { ready?: boolean } | undefined)?.ready,
+    );
+  };
 
   it("defaults to fifteen single choice questions and requires points", async () => {
     const wrapper = mountForm();
-    const submit = wrapper.find('button[type="submit"]');
 
     expect((countInput(wrapper, "single_choice").element as HTMLInputElement).value).toBe("15");
     for (const type of [
@@ -109,40 +114,37 @@ describe("generation form", () => {
     expect(wrapper.find('[data-testid="generation-count-summary"]').text()).toContain(
       "合计 15 题（需 5–20 题）",
     );
-    expect(submit.attributes("disabled")).toBeDefined();
-    await submit.trigger("submit");
+    expect(blueprintReady(wrapper)).toBe(false);
+    await wrapper.find("form").trigger("submit");
     expect(wrapper.emitted("submit")).toBeUndefined();
 
     await points(wrapper);
-    expect(submit.attributes("disabled")).toBeUndefined();
+    expect(blueprintReady(wrapper)).toBe(true);
   });
 
-  it("disables submit when total is outside five to twenty", async () => {
+  it("enforces the total limit across all question types", async () => {
     const wrapper = mountForm();
     const summary = wrapper.find('[data-testid="generation-count-summary"]');
-    const submit = wrapper.find('button[type="submit"]');
     await points(wrapper);
 
     await countInput(wrapper, "single_choice").setValue("4");
     expect(summary.text()).toContain("合计 4 题（需 5–20 题）");
-    expect(submit.attributes("disabled")).toBeDefined();
+    expect(blueprintReady(wrapper)).toBe(false);
 
     await countInput(wrapper, "single_choice").setValue("5");
     expect(summary.text()).toContain("合计 5 题（需 5–20 题）");
-    expect(submit.attributes("disabled")).toBeUndefined();
+    expect(blueprintReady(wrapper)).toBe(true);
 
     await countInput(wrapper, "single_choice").setValue("20");
     await countInput(wrapper, "judge").setValue("1");
-    expect(summary.text()).toContain("合计 21 题（需 5–20 题）");
-    expect(submit.attributes("disabled")).toBeDefined();
+    expect(summary.text()).toContain("合计 20 题（需 5–20 题）");
+    expect((countInput(wrapper, "judge").element as HTMLInputElement).value).toBe("0");
+    expect(blueprintReady(wrapper)).toBe(true);
 
     await countInput(wrapper, "single_choice").setValue("21");
-    await countInput(wrapper, "judge").setValue("0");
-    expect(submit.attributes("disabled")).toBeDefined();
-    expect(summary.text()).toContain("每种题型数量需为 0 到 20 的整数");
-
-    await countInput(wrapper, "single_choice").setValue("20");
-    expect(submit.attributes("disabled")).toBeUndefined();
+    expect((countInput(wrapper, "single_choice").element as HTMLInputElement).value).toBe("20");
+    expect(summary.text()).toContain("合计 20 题（需 5–20 题）");
+    expect(blueprintReady(wrapper)).toBe(true);
   });
 
   it("adjusts counts through visual steppers and keeps the mix graphic in sync", async () => {
@@ -158,9 +160,16 @@ describe("generation form", () => {
     expect(wrapper.find(".generation-mix-bar").attributes("aria-label")).toContain(
       "多选题 1 题",
     );
+    const plus = wrapper.find('button[aria-label="增加多选题数量"]');
+    for (let index = 0; index < 4; index += 1) {
+      await plus.trigger("click");
+    }
     expect(
-      wrapper.find(".generation-count-row--multiple_choice .generation-count-track > i").attributes("style"),
-    ).toContain("width: 5%");
+      (countInput(wrapper, "multiple_choice").element as HTMLInputElement).value,
+    ).toBe("5");
+    expect(
+      (countInput(wrapper, "single_choice").element as HTMLInputElement).max,
+    ).toBe("15");
   });
 
   it("offers only bloom levels allowed by selected points", async () => {
@@ -244,25 +253,6 @@ describe("generation form", () => {
     expect(emitted.questionCounts).toEqual({ single_choice: 15 });
   });
 
-  it("shows conflict action and preserves existing task entry", async () => {
-    const wrapper = mount(GenerationForm, {
-      props: {
-        subjects,
-        chapters,
-        selectedSubjectId: "subject-1",
-        loading: false,
-        creating: false,
-        serverError: "该考点范围已有进行中的练习",
-        conflictTaskId: "task-current",
-      },
-    });
-
-    expect(wrapper.text()).toContain("已有进行中的练习");
-    const view = wrapper.find('[data-testid="view-existing-task"]');
-    expect(view.exists()).toBe(true);
-    await view.trigger("click");
-    expect(wrapper.emitted("view-existing")).toHaveLength(1);
-  });
 });
 
 describe("generation form preference defaults", () => {

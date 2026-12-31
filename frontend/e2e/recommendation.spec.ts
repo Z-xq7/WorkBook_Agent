@@ -361,14 +361,18 @@ test("student views ranked weak points with three paths and generates a 10-quest
   await expect(cardCurrent.locator(".recommendation-card__head")).toContainText(
     "攻当前",
   );
-  await expect(cardCurrent.locator(".primary-action")).toHaveText("强化攻当前");
+  await expect(cardCurrent.locator(".recommendation-compact__action")).toHaveText(
+    "生成攻当前练习",
+  );
   await expect(cardCurrent).not.toContainText("不适用");
 
   const cardConsolidate = cards.nth(2);
   await expect(
     cardConsolidate.locator(".recommendation-card__head"),
   ).toContainText("巩固");
-  await expect(cardConsolidate.locator(".primary-action")).toHaveText("强化巩固");
+  await expect(
+    cardConsolidate.locator(".recommendation-compact__action"),
+  ).toHaveText("生成巩固练习");
 
   for (const width of [1366, 375, 320]) {
     await page.setViewportSize({ width, height: 812 });

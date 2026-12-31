@@ -42,6 +42,65 @@ const questionPoints = computed<KnowledgePoint[]>(() => {
   );
   return subject?.chapters?.flatMap((chapter) => chapter.knowledge_points ?? []) ?? [];
 });
+const questionTypeLabels: Record<string, string> = {
+  single_choice: "单选题",
+  multiple_choice: "多选题",
+  judge: "判断题",
+  fill_blank: "填空题",
+  code_fill: "代码填空题",
+  short_answer: "简答题",
+  coding: "代码编写题",
+};
+const activeFilterTags = computed(() => {
+  const tags: Array<{ key: string; label: string }> = [];
+  if (store.filters.subject_id) {
+    const subject = tree.value.subjects.find(
+      (item) => item.id === store.filters.subject_id,
+    );
+    if (subject) {
+      tags.push({ key: "subject", label: subject.name });
+    }
+  }
+  if (store.filters.knowledge_point_id) {
+    const point = points.value.find(
+      (item) => item.id === store.filters.knowledge_point_id,
+    );
+    if (point) {
+      tags.push({ key: "point", label: point.name });
+    }
+  }
+  if (store.filters.question_type) {
+    tags.push({
+      key: "type",
+      label:
+        questionTypeLabels[store.filters.question_type] ??
+        store.filters.question_type,
+    });
+  }
+  if (store.filters.model) {
+    tags.push({ key: "model", label: `模型 ${store.filters.model}` });
+  }
+  if (store.filters.task_id) {
+    tags.push({ key: "task", label: `批次 ${store.filters.task_id}` });
+  }
+  return tags;
+});
+
+function removeActiveFilter(key: string): void {
+  if (key === "subject") {
+    store.filters.subject_id = "";
+    store.filters.knowledge_point_id = "";
+  } else if (key === "point") {
+    store.filters.knowledge_point_id = "";
+  } else if (key === "type") {
+    store.filters.question_type = "";
+  } else if (key === "model") {
+    store.filters.model = "";
+  } else if (key === "task") {
+    store.filters.task_id = "";
+  }
+  void store.load(1);
+}
 
 async function changeQueue(queue: ReviewQueueKind): Promise<void> {
   if (queue !== store.queue) {
@@ -277,6 +336,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <button class="secondary-action" type="button" @click="store.filters = { ...store.filters, subject_id: '', knowledge_point_id: '', question_type: '', model: '', task_id: '', page: 1 }; store.load(1)">重置条件</button>
         </div>
       </form>
+      <div
+        v-if="activeFilterTags.length > 0"
+        class="review-active-filters"
+        aria-label="当前生效筛选"
+      >
+        <span>已生效</span>
+        <button
+          v-for="tag in activeFilterTags"
+          :key="tag.key"
+          type="button"
+          :aria-label="`移除筛选：${tag.label}`"
+          @click="removeActiveFilter(tag.key)"
+        >
+          {{ tag.label }}
+          <i aria-hidden="true">×</i>
+        </button>
+      </div>
     </section>
     <section class="review-layout" :class="{ 'review-layout--detail': store.current }">
       <div class="kb-card review-queue-card">

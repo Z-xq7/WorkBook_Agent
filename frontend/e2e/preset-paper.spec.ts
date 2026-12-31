@@ -561,12 +561,14 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await expect(detailCard).toContainText(scope.subjectName);
   await expect(detailCard).toContainText(intro);
   await expect(detailCard).toContainText("开练不调用模型");
+  const detailPreview = detailCard.locator(".paper-preview");
+  await expect(detailPreview).toContainText("5 / 5 题");
+  await expect(detailPreview).toContainText("单选题");
+  await expect(detailPreview).toContainText("基础");
+  await expect(detailPreview).toContainText(scope.point1Name);
+  await expect(detailPreview).toContainText(scope.point2Name);
   const detailMeta = page.locator(".preset-detail__meta");
-  await expect(detailMeta).toContainText("5 题");
   await expect(detailMeta).toContainText("10 分钟");
-  await expect(detailMeta).toContainText("基础 100% / 提高 0% / 综合 0%");
-  await expect(detailMeta).toContainText(scope.point1Name);
-  await expect(detailMeta).toContainText(scope.point2Name);
   await expect(detailMeta).toContainText("尚未练习");
 
   const presetItems = page.locator(

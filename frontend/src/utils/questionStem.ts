@@ -3,9 +3,10 @@ export type StemSegmentKind = "text" | "code";
 export interface StemSegment {
   kind: StemSegmentKind;
   content: string;
+  language?: string;
 }
 
-const FENCE_PATTERN = /```[^\n]*\n?([\s\S]*?)```/g;
+const FENCE_PATTERN = /```([^\n]*)\n?([\s\S]*?)```/g;
 const CHINESE_PATTERN = /[\u3400-\u9fff\uff00-\uffef]/;
 
 /**
@@ -38,21 +39,32 @@ function isCodeLine(line: string): boolean {
   return false;
 }
 
-function splitFenced(stem: string): { fenced: boolean; content: string }[] {
-  const parts: { fenced: boolean; content: string }[] = [];
+function splitFenced(
+  stem: string,
+): { fenced: boolean; content: string; language: string }[] {
+  const parts: { fenced: boolean; content: string; language: string }[] = [];
   let lastIndex = 0;
   FENCE_PATTERN.lastIndex = 0;
   let match = FENCE_PATTERN.exec(stem);
   while (match) {
     if (match.index > lastIndex) {
-      parts.push({ fenced: false, content: stem.slice(lastIndex, match.index) });
+      parts.push({
+        fenced: false,
+        content: stem.slice(lastIndex, match.index),
+        language: "",
+      });
     }
-    parts.push({ fenced: true, content: match[1] ?? "" });
+    const language = (match[1] ?? "").trim().split(/\s+/)[0]?.slice(0, 20) ?? "";
+    parts.push({ fenced: true, content: match[2] ?? "", language });
     lastIndex = match.index + match[0].length;
     match = FENCE_PATTERN.exec(stem);
   }
   if (lastIndex < stem.length || parts.length === 0) {
-    parts.push({ fenced: false, content: stem.slice(lastIndex) });
+    parts.push({
+      fenced: false,
+      content: stem.slice(lastIndex),
+      language: "",
+    });
   }
   return parts;
 }
@@ -121,7 +133,11 @@ export function parseQuestionStem(stem: string): StemSegment[] {
     if (part.fenced) {
       const content = part.content.replace(/^\n+|\n+$/g, "");
       if (content.trim()) {
-        segments.push({ kind: "code", content });
+        segments.push({
+          kind: "code",
+          content,
+          ...(part.language ? { language: part.language } : {}),
+        });
       }
     } else {
       segments.push(...splitPlainSegment(part.content));

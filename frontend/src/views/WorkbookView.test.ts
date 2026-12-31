@@ -1141,7 +1141,8 @@ describe("自动组卷页", () => {
     await nextTick();
 
     expect(wrapper.find(".workbook-preview").exists()).toBe(false);
-    expect(wrapper.find(".workbook-placeholder").exists()).toBe(true);
+    expect(wrapper.find(".paper-preview").exists()).toBe(true);
+    expect(wrapper.find(".paper-preview").text()).toContain("当前配置");
 
     await wrapper.find("form").trigger("submit");
     await flushPromises();

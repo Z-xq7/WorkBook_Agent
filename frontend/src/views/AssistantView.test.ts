@@ -157,14 +157,14 @@ describe("AssistantView", () => {
     });
   });
 
-  it("空态展示能力说明与快捷提问，点击示例只填入输入框，并显示当前助手模型", async () => {
+  it("空态展示快捷提问且不重复显示模型说明，点击示例只填入输入框", async () => {
     vi.mocked(assistantApi.createConversation).mockResolvedValue(
       makeConversation({ id: "conv-new" }),
     );
     const wrapper = mountView();
     await flushPromises();
 
-    expect(wrapper.text()).toContain("助手模型：自定义模型 assistant-model");
+    expect(wrapper.find(".assistant-model-line").exists()).toBe(false);
     expect(wrapper.text()).toContain("可以这样问");
     expect(wrapper.text()).toContain("还没有会话");
     expect(wrapper.text()).not.toMatch(/费用|价格|付费|免费|余额/);
@@ -559,7 +559,8 @@ describe("AssistantView 能力说明与学习计划入口", () => {
     const labels = wrapper.findAll(".assistant-suggestion").map((item) => item.text());
     expect(labels).toContain("查一下我的学情");
     expect(labels).toContain("制定一周学习计划");
-    expect(labels).toContain("帮我组卷导出练习册，6 道，只要 Word");
+    expect(labels).toHaveLength(4);
+    expect(labels).toContain("帮我找一下循环的题");
     const suggestion = wrapper
       .findAll(".assistant-suggestion")
       .find((button) => button.text() === "制定一周学习计划");

@@ -5,7 +5,7 @@ import ReviewQueueTable from "./ReviewQueueTable.vue";
 import { reviewQuestion } from "./reviewFixture";
 
 describe("review queue table", () => {
-  it("renders quality stem primary point model version and status", () => {
+  it("renders audit fields while keeping model and version out of the queue", () => {
     const wrapper = mount(ReviewQueueTable, {
       props: {
         items: [reviewQuestion],
@@ -21,8 +21,12 @@ describe("review queue table", () => {
     expect(wrapper.text()).toContain("4.60");
     expect(wrapper.text()).toContain(reviewQuestion.stem);
     expect(wrapper.text()).toContain("break 语句");
-    expect(wrapper.text()).toContain("deepseek-flash");
-    expect(wrapper.text()).toContain("v1");
+    expect(wrapper.text()).not.toContain("deepseek-flash");
+    expect(wrapper.text()).not.toContain("v1");
+    expect(wrapper.find(".review-score").text()).toBe("4.60");
+    expect(wrapper.find(".review-stem").attributes("title")).toBe(
+      reviewQuestion.stem,
+    );
     expect(wrapper.text()).toContain("待公共化");
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(true);
   });

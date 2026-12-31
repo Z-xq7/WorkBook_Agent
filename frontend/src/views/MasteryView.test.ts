@@ -300,8 +300,16 @@ describe("学情报告页", () => {
     const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
     expect(firstCard).toContain("循环与遍历");
     expect(firstCard).toContain("第 1 章");
-    expect(firstCard).toContain("2 个考点");
+    expect(firstCard).toContain("2/2");
+    expect(firstCard).toContain("已评估考点");
     expect(firstCard).toContain("60%");
+    expect(wrapper.find(".mastery-chapter-card__details").exists()).toBe(false);
+    await wrapper
+      .find(".mastery-chapter-card__toggle")
+      .trigger("click");
+    expect(wrapper.find(".mastery-chapter-card__details").text()).toContain(
+      "理解",
+    );
 
     await wrapper
       .findAll("button")
@@ -358,7 +366,8 @@ describe("学情报告页", () => {
     const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
     expect(firstCard).toContain("循环与遍历");
     expect(firstCard).toContain("第 1 章");
-    expect(firstCard).toContain("2 个考点");
+    expect(firstCard).toContain("2/2");
+    expect(firstCard).toContain("已评估考点");
     expect(firstCard).toContain("60%");
     wrapper.unmount();
   });
@@ -382,7 +391,8 @@ describe("学情报告页", () => {
     const firstCard = wrapper.find(".mastery-chapter-card").text().replace(/\s+/g, " ");
     expect(firstCard).toContain("循环与遍历");
     expect(firstCard).toContain("第 1 章");
-    expect(firstCard).toContain("2 个考点");
+    expect(firstCard).toContain("2/2");
+    expect(firstCard).toContain("已评估考点");
     expect(firstCard).toContain("60%");
     await wrapper
       .findAll("button")

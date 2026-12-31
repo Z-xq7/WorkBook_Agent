@@ -2,7 +2,10 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { QUESTION_TYPE_LABELS } from "@/api/generation";
+import {
+  OBJECTIVE_QUESTION_TYPES,
+  QUESTION_TYPE_LABELS,
+} from "@/api/generation";
 import { ApiError } from "@/api/http";
 import {
   getPresetPaper,
@@ -11,13 +14,15 @@ import {
   PRESET_APPEND_MIN,
   PRESET_BLOOM_LABELS,
   PRESET_DIFFICULTY_LABELS,
+  PRESET_DIFFICULTY_ORDER,
   PRESET_KIND_LABELS,
   startPresetPaper,
   type PresetPaperDetail,
 } from "@/api/presetPapers";
 import type { ExportFormat } from "@/api/workbookExports";
 import { exportPresetPaper } from "@/api/workbookExports";
-import { presetProgressText, presetRatioText } from "@/utils/presetDisplay";
+import { presetProgressText } from "@/utils/presetDisplay";
+import PaperPreview from "@/components/workbook/PaperPreview.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -40,6 +45,32 @@ const exportError = ref("");
 const exportIdempotencyKey = ref("");
 const exportKeyFormats = ref("");
 let loadSerial = 0;
+
+const previewTypeBreakdown = computed(() =>
+  OBJECTIVE_QUESTION_TYPES.map((type) => ({
+    label: QUESTION_TYPE_LABELS[type] ?? type,
+    count:
+      detail.value?.items.filter((item) => item.type === type).length ?? 0,
+  })),
+);
+const previewDifficultyBreakdown = computed(() =>
+  PRESET_DIFFICULTY_ORDER.map((difficulty) => ({
+    label: PRESET_DIFFICULTY_LABELS[difficulty],
+    count:
+      detail.value?.items.filter((item) => item.difficulty === difficulty)
+        .length ?? 0,
+  })),
+);
+const previewScopeLabel = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  const parts: string[] = [];
+  if (current.scope.chapter) parts.push(current.scope.chapter.name);
+  for (const point of current.scope.knowledge_points) {
+    parts.push(`${point.name}（${point.code}）`);
+  }
+  return parts.length > 0 ? parts.join("、") : "全课程";
+});
 
 const appendCount = computed<number | null>(() => {
   if (!appendWeak.value) {
@@ -265,35 +296,21 @@ onMounted(() => {
           本卷为预置题库卷，开练不调用模型，秒开且无生成成本。
         </p>
 
+        <PaperPreview
+          :subject-name="detail.subject.name"
+          :paper-kind="PRESET_KIND_LABELS[detail.kind] ?? detail.kind"
+          :count="detail.items.length"
+          :target-count="detail.target_count"
+          :type-breakdown="previewTypeBreakdown"
+          :difficulty-breakdown="previewDifficultyBreakdown"
+          strategy-label="预置题库"
+          :scope-label="previewScopeLabel"
+        />
+
         <dl class="preset-detail__meta">
-          <div>
-            <dt>题量</dt>
-            <dd>{{ detail.target_count }} 题</dd>
-          </div>
           <div>
             <dt>预估时长</dt>
             <dd>{{ detail.est_minutes }} 分钟</dd>
-          </div>
-          <div>
-            <dt>难度配比</dt>
-            <dd>{{ presetRatioText(detail.difficulty_ratio) }}</dd>
-          </div>
-          <div>
-            <dt>范围</dt>
-            <dd v-if="detail.scope.chapter || detail.scope.knowledge_points.length > 0" class="preset-scope-list">
-              <span v-if="detail.scope.chapter" class="tag" :title="detail.scope.chapter.name">
-                {{ detail.scope.chapter.name }}
-              </span>
-              <span
-                v-for="point in detail.scope.knowledge_points"
-                :key="point.id"
-                class="tag sky"
-                :title="`${point.name}（${point.code}）`"
-              >
-                {{ point.name }}（{{ point.code }}）
-              </span>
-            </dd>
-            <dd v-else>全课程</dd>
           </div>
           <div>
             <dt>练习进度</dt>

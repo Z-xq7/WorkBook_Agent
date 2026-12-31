@@ -44,7 +44,7 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
 
 <template>
   <div class="review-table-wrap" :class="{ 'review-table-wrap--loading': loading }">
-    <table class="review-table">
+    <table class="review-table" :class="`review-table--${queue}`">
       <caption class="visually-hidden">
         {{ queue === "pending" ? "待公共化题目队列" : "复核池题目队列" }}
       </caption>
@@ -56,7 +56,6 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
           <th scope="col">质量分</th>
           <th scope="col">题目</th>
           <th scope="col">主考点</th>
-          <th scope="col">模型 / 版本</th>
           <th scope="col">状态</th>
         </tr>
       </thead>
@@ -87,7 +86,7 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
                 <span class="tag">{{ questionTypeLabels[item.type] ?? item.type }}</span>
                 <span class="tag">{{ difficultyLabels[item.difficulty] ?? item.difficulty }}</span>
               </span>
-              <span class="review-stem">{{ item.stem }}</span>
+              <span class="review-stem" :title="item.stem">{{ item.stem }}</span>
               <span
                 v-if="item.feedback_count > 0"
                 class="tag amber review-feedback-count"
@@ -102,10 +101,6 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
               "未标注"
             }}
           </td>
-          <td data-label="模型 / 版本">
-            <span>{{ item.source_model ?? "—" }}</span>
-            <small>v{{ item.version }}</small>
-          </td>
           <td data-label="状态">
             <span class="tag" :class="item.status === 'auto_passed' ? 'indigo' : item.status === 'suspended' ? 'amber' : item.status === 'active' ? 'green' : ''">
               {{ statusLabel[item.status] }}
@@ -113,7 +108,7 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
           </td>
         </tr>
         <tr v-if="!loading && items.length === 0">
-          <td :colspan="queue === 'pending' ? 6 : 5" class="table-empty">
+          <td :colspan="queue === 'pending' ? 5 : 4" class="table-empty">
             <strong>当前队列没有题目</strong>
             <span>新的生成题或停用题会自动进入对应工作区。</span>
           </td>

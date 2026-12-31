@@ -941,3 +941,65 @@ describe("练习模式单题判定", () => {
     wrapper.unmount();
   });
 });
+
+describe("作答选项判定状态", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+  });
+
+  it("未判分使用钴蓝选中态，判分后正确项变绿、误选项变红", async () => {
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      mode: "practice",
+      total_count: 1,
+      items: [
+        {
+          ...detail.items[1]!,
+          id: "item-choice",
+          type: "single_choice",
+          stem: "下列哪个是循环关键字？",
+          options: [
+            { key: "A", text: "loop" },
+            { key: "B", text: "for" },
+          ],
+          blank_count: 0,
+        },
+      ],
+    });
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+    vi.mocked(exercisesApi.checkExerciseItem).mockResolvedValue({
+      item_id: "item-choice",
+      ...checkResultBase,
+      is_correct: false,
+      score: 0,
+      submitted_answer: {
+        keys: ["A"],
+        judge_value: null,
+        blanks: [],
+        text: null,
+      },
+      correct_answer: { correct_keys: ["B"] },
+    });
+
+    const wrapper = await mountView();
+    const options = () => wrapper.findAll(".exercise-option");
+    await options()[0]!.get("input").setValue(true);
+    expect(options()[0]!.classes()).toContain("selected");
+    expect(options()[0]!.classes()).not.toContain(
+      "exercise-option--wrong",
+    );
+    expect(options()[0]!.find(".exercise-option__state").exists()).toBe(true);
+
+    await wrapper.find('[data-testid="check-current"]').trigger("click");
+    await flushPromises();
+
+    expect(options()[0]!.classes()).toContain("exercise-option--wrong");
+    expect(options()[1]!.classes()).toContain("exercise-option--correct");
+    expect(options()[1]!.find(".exercise-option__state").exists()).toBe(true);
+    expect(wrapper.findAll(".exercise-numbers button")[0]!.attributes("title")).toBe(
+      "第 2 题，当前题，已作答",
+    );
+    wrapper.unmount();
+  });
+});

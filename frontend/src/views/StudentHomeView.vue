@@ -11,10 +11,8 @@ import {
 import { ApiError } from "@/api/http";
 import {
   getLearningReport,
-  getMasteryOverview,
   type LearningReport,
   type LearningTrendPoint,
-  type MasteryOverview,
 } from "@/api/mastery";
 import {
   getRecommendations,
@@ -75,14 +73,12 @@ const markingAll = ref(false);
 
 const todayReviewCount = ref<number | null>(null);
 const recentExercises = ref<ExerciseHistory["items"]>([]);
-const mastery = ref<MasteryOverview | null>(null);
 const recommendationItems = ref<RecommendationItem[]>([]);
 const weeklyReport = ref<LearningReport | null>(null);
 const learningLoading = ref(true);
 const initialLoadDone = ref(false);
 const reviewsFailed = ref(false);
 const recentFailed = ref(false);
-const masteryFailed = ref(false);
 const recommendationFailed = ref(false);
 const reportFailed = ref(false);
 let learningSequence = 0;
@@ -93,85 +89,6 @@ const statusLabels: Record<string, string> = {
   abandoned: "已放弃",
   preparing: "准备中",
 };
-
-const allPoints = computed(() =>
-  (mastery.value?.subjects ?? []).flatMap((subject) => subject.knowledge_points),
-);
-
-const answeredPoints = computed(() =>
-  allPoints.value.filter((point) => point.answered_count > 0),
-);
-
-const masteryAverage = computed<number | null>(() => {
-  const points = answeredPoints.value;
-  if (points.length === 0) return null;
-  return Math.round(
-    (points.reduce((sum, point) => sum + point.overall, 0) / points.length) * 100,
-  );
-});
-
-const masteredCount = computed(
-  () => answeredPoints.value.filter((point) => point.overall >= 0.6).length,
-);
-
-interface ChapterRow {
-  key: string;
-  label: string;
-  code: string;
-  sort: number;
-  overall: number;
-}
-
-const chapterRows = computed<ChapterRow[]>(() => {
-  const rows = new Map<
-    string,
-    {
-      key: string;
-      name: string;
-      subjectName: string;
-      code: string;
-      sort: number;
-      sum: number;
-      count: number;
-    }
-  >();
-  for (const subject of mastery.value?.subjects ?? []) {
-    for (const point of subject.knowledge_points) {
-      const key = point.chapter_id
-        ? `${subject.id}:${point.chapter_id}`
-        : `${subject.id}:point:${point.id}`;
-      const row = rows.get(key) ?? {
-        key,
-        name: point.chapter_name ?? point.name,
-        subjectName: subject.name,
-        code: point.chapter_code ?? point.code,
-        sort: point.chapter_sort_order ?? 0,
-        sum: 0,
-        count: 0,
-      };
-      row.sum += point.overall;
-      row.count += 1;
-      rows.set(key, row);
-    }
-  }
-  const uniqueNames = new Map<string, number>();
-  for (const row of rows.values()) {
-    uniqueNames.set(row.name, (uniqueNames.get(row.name) ?? 0) + 1);
-  }
-  return [...rows.values()]
-    .map((row) => ({
-      key: row.key,
-      label:
-        (uniqueNames.get(row.name) ?? 0) > 1
-          ? `${row.name} · ${row.subjectName}`
-          : row.name,
-      code: row.code,
-      sort: row.sort,
-      overall: row.count ? row.sum / row.count : 0,
-    }))
-    .sort((a, b) => a.sort - b.sort || a.code.localeCompare(b.code))
-    .slice(0, 5);
-});
 
 const ongoingExercise = computed(
   () => recentExercises.value.find((item) => item.status === "ongoing") ?? null,
@@ -342,18 +259,16 @@ async function markAll(): Promise<void> {
 async function loadLearningData(): Promise<void> {
   const sequence = ++learningSequence;
   learningLoading.value = true;
-  const [reviews, exercises, masteryResult, recommendations, reportResult] =
+  const [reviews, exercises, recommendations, reportResult] =
     await Promise.allSettled([
       todayReviews(),
       listExercises("", 1, 50),
-      getMasteryOverview(),
       getRecommendations(),
       getLearningReport(7),
     ]);
   if (sequence !== learningSequence) return;
   reviewsFailed.value = reviews.status === "rejected";
   recentFailed.value = exercises.status === "rejected";
-  masteryFailed.value = masteryResult.status === "rejected";
   recommendationFailed.value = recommendations.status === "rejected";
   reportFailed.value = reportResult.status === "rejected";
   if (reviews.status === "fulfilled") {
@@ -363,9 +278,6 @@ async function loadLearningData(): Promise<void> {
   }
   if (exercises.status === "fulfilled") {
     recentExercises.value = exercises.value.items;
-  }
-  if (masteryResult.status === "fulfilled") {
-    mastery.value = masteryResult.value;
   }
   if (recommendations.status === "fulfilled") {
     recommendationItems.value = recommendations.value.items.slice(0, 3);
@@ -626,48 +538,6 @@ onBeforeUnmount(() => {
 
     <div class="home-board">
       <div class="home-board__main">
-        <section class="home-card home-mastery" aria-labelledby="home-mastery-title">
-          <header class="home-card__head">
-            <div>
-              <h2 id="home-mastery-title">掌握度概览</h2>
-              <p v-if="masteryAverage !== null">
-                平均掌握度 {{ masteryAverage }}% · 已掌握 {{ masteredCount }} 个考点
-              </p>
-            </div>
-            <RouterLink class="home-card__more" to="/mastery">详情 ›</RouterLink>
-          </header>
-          <p
-            v-if="masteryFailed"
-            class="form-notice home-mastery__error"
-            role="alert"
-          >
-            学情概览加载失败，请稍后重试。
-            <button class="text-button" type="button" @click="loadLearningData">
-              重试
-            </button>
-          </p>
-          <p
-            v-else-if="learningLoading && mastery === null"
-            class="helper-copy home-mastery__empty"
-          >
-            正在加载学情概览…
-          </p>
-          <div v-else-if="chapterRows.length > 0" class="home-mastery-rows">
-            <div v-for="row in chapterRows" :key="row.key" class="home-mastery-row">
-              <div class="home-mastery-row__head">
-                <span :title="row.label">{{ row.label }}</span>
-                <strong>{{ percent(row.overall) }}</strong>
-              </div>
-              <div class="home-mastery-row__bar" aria-hidden="true">
-                <i :style="{ width: `${Math.round(row.overall * 100)}%` }"></i>
-              </div>
-            </div>
-          </div>
-          <p v-else class="helper-copy home-mastery__empty">
-            完成练习后，这里会展示各章节的掌握度。
-          </p>
-        </section>
-
         <section class="home-card home-weak" aria-labelledby="home-weak-title">
           <header class="home-card__head">
             <div>

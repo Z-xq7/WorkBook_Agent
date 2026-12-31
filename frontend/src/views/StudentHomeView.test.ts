@@ -870,12 +870,10 @@ describe("学生首页北京时间与数据加载", () => {
     expect(text).toContain("学习数据加载失败");
     expect(text).toContain("薄弱点推荐加载失败，请重试。");
     expect(text).toContain("最近练习加载失败");
-    expect(text).toContain("学情概览加载失败");
     expect(text).toContain("近 7 天数据加载失败，请重试");
     expect(text).not.toContain("还没有练习记录");
-    expect(text).not.toContain("完成练习后，这里会展示你的掌握度");
     expect(text).not.toContain("今日复习数量加载失败");
-    expect(wrapper.findAll('[role="alert"]').length).toBeGreaterThanOrEqual(4);
+    expect(wrapper.findAll('[role="alert"]').length).toBeGreaterThanOrEqual(3);
 
     resetLearningMocks();
     await wrapper
@@ -936,13 +934,12 @@ describe("学生首页北京时间与数据加载", () => {
     await flushPromises();
     const text = wrapper.find(".home-board").text();
     expect(text).toContain("正在加载最近练习…");
-    expect(text).toContain("正在加载学情概览…");
     expect(text).toContain("正在加载薄弱点推荐…");
     expect(text).not.toContain("还没有练习记录");
     wrapper.unmount();
   });
 
-  it("保留掌握度概览、薄弱点推荐与最近练习，移除旧卡片并提供次级文字链接", async () => {
+  it("保留薄弱点推荐与最近练习，并移除掌握度概览", async () => {
     setSettings();
     vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue({
       subjects: [
@@ -974,7 +971,7 @@ describe("学生首页北京时间与数据加载", () => {
     const { wrapper } = await mountHome();
     await flushPromises();
 
-    expect(wrapper.find(".home-mastery").exists()).toBe(true);
+    expect(wrapper.find(".home-mastery").exists()).toBe(false);
     expect(wrapper.find(".home-weak").text()).toContain("break 语句");
     expect(wrapper.find(".home-recent").exists()).toBe(true);
     expect(wrapper.find(".home-today").exists()).toBe(false);

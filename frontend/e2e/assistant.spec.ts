@@ -260,9 +260,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     .getByRole("link", { name: "AI 助手" })
     .click();
   await expect(page).toHaveURL(/\/assistant$/);
-  await expect(
-    page.getByText("助手模型：平台默认模型 deepseek-flash"),
-  ).toBeVisible();
+  await expect(page.locator(".assistant-model-line")).toHaveCount(0);
   await expect(page.getByText("可以这样问")).toBeVisible();
   const chatTextAtStart = await page.locator(".assistant-chat").innerText();
   expect(chatTextAtStart).not.toMatch(/费用|价格|付费|免费|余额/);
@@ -435,16 +433,14 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await expect(assistantCard.locator("#model-key-assistant")).toHaveValue("");
 
   await page.goto("/assistant");
-  await expect(
-    page.getByText("助手模型：自定义模型 e2e-assistant-model"),
-  ).toBeVisible();
+  await expect(page.locator(".assistant-model-line")).toHaveCount(0);
   await expectNoHorizontalOverflow(page, "AI 助手页");
   await page.goto("/generate");
   await expect(
     page.locator(".model-source-notice"),
   ).toContainText("题目生成模型：自定义模型 e2e-gen-model");
   await page.goto("/workbook/new");
-  await expect(page.locator(".workbook-offline-badge")).toContainText("不调用模型");
+  await expect(page.locator(".workbook-offline-badge")).toHaveCount(0);
 
   await page.goto("/settings/model");
   await expect(
@@ -480,9 +476,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     page.getByText("题目生成模型：平台默认模型 deepseek-flash"),
   ).toBeVisible();
   await page.goto("/assistant");
-  await expect(
-    page.getByText("助手模型：平台默认模型 deepseek-flash"),
-  ).toBeVisible();
+  await expect(page.locator(".assistant-model-line")).toHaveCount(0);
 });
 
 
