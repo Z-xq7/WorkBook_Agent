@@ -395,9 +395,11 @@ describe("自动组卷页", () => {
 
     expect(wrapper.find('[role="status"]').exists()).toBe(false);
     expect(wrapper.find("h1").text()).toBe("自动组卷");
+    // 只有一个启用课程时显示静态课程上下文，不再出现无意义的下拉框。
+    expect(wrapper.find("#workbook-subject").exists()).toBe(false);
     expect(
-      (wrapper.find("#workbook-subject").element as HTMLSelectElement).value,
-    ).toBe("subject-1");
+      wrapper.find(".workbook-form .generation-subject-static").text(),
+    ).toContain("Python 程序设计");
     expect(
       (wrapper.find("#workbook-total-count").element as HTMLInputElement).value,
     ).toBe("15");
@@ -844,6 +846,30 @@ describe("自动组卷页", () => {
         .attributes("disabled"),
     ).toBeDefined();
     expect(wrapper.find(".workbook-preview").text()).toContain("缺口 14 题");
+  });
+
+  it("首轮组卷预览加载时展示与最终结构一致的骨架", async () => {
+    let resolvePreview!: (value: PaperPreview) => void;
+    vi.mocked(previewWorkbook).mockImplementationOnce(
+      () =>
+        new Promise<PaperPreview>((resolve) => {
+          resolvePreview = resolve;
+        }),
+    );
+    const wrapper = await mountView();
+    await wrapper.find("form").trigger("submit");
+    await nextTick();
+    const skeleton = wrapper.find(".workbook-preview-skeleton");
+    expect(skeleton.exists()).toBe(true);
+    expect(skeleton.text()).toContain("正在生成组卷预览…");
+    expect(wrapper.find(".paper-preview__skeleton").exists()).toBe(true);
+    expect(wrapper.find(".workbook-preview").exists()).toBe(false);
+
+    resolvePreview(makePreview());
+    await flushPromises();
+    expect(wrapper.find(".workbook-preview-skeleton").exists()).toBe(false);
+    expect(wrapper.find(".paper-preview__skeleton").exists()).toBe(false);
+    expect(wrapper.find(".workbook-preview").exists()).toBe(true);
   });
 
   it("更新预览期间显示状态并禁用操作与确认，失败保留原预览", async () => {

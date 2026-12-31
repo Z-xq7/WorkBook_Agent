@@ -10,6 +10,7 @@ import * as tutorApi from "@/api/tutor";
 import type { TutorState } from "@/api/tutor";
 import * as workbooksApi from "@/api/workbooks";
 import { useExerciseStore } from "@/stores/exercise";
+import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import ExerciseView from "./ExerciseView.vue";
 
 vi.mock("@/api/generation", async (importOriginal) => {
@@ -1008,6 +1009,76 @@ describe("作答选项判定状态", () => {
     expect(wrapper.findAll(".exercise-numbers button")[0]!.attributes("title")).toBe(
       "第 2 题，当前题，已作答",
     );
+    wrapper.unmount();
+  });
+});
+
+
+describe("作答页专注模式与辅助面板页签", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    vi.mocked(generationApi.getExercise).mockResolvedValue(detail);
+    vi.mocked(exercisesApi.saveDraft).mockResolvedValue({} as never);
+    vi.mocked(tutorApi.getQuestionTutor).mockImplementation(
+      async (_exerciseId, questionId) => tutorState(questionId),
+    );
+  });
+
+  it("进入专注后使用紧凑任务栏并隐藏旧标题与进度卡，退出后恢复", async () => {
+    const wrapper = await mountView();
+    const layout = useWorkspaceLayoutStore();
+    expect(wrapper.find(".exercise-focus-bar").exists()).toBe(false);
+    expect(wrapper.find(".exercise-progress-strip").exists()).toBe(true);
+
+    await wrapper.find(".exercise-focus-enter").trigger("click");
+    expect(layout.focusMode).toBe(true);
+    const bar = wrapper.find(".exercise-focus-bar");
+    expect(bar.exists()).toBe(true);
+    expect(bar.text()).toContain("返回练习记录");
+    expect(bar.text()).toContain("Python 程序设计 · 智能生成练习");
+    expect(bar.text()).toContain("第 1 题 / 共 2 题");
+    expect(bar.text()).toContain("用时");
+    expect(bar.find(".exercise-mode-switch").exists()).toBe(true);
+    expect(wrapper.find(".workspace-title-row").exists()).toBe(false);
+    expect(wrapper.find(".exercise-progress-strip").exists()).toBe(false);
+    expect(wrapper.findAll(".exercise-mode-switch")).toHaveLength(1);
+
+    await bar.find(".exercise-focus-exit").trigger("click");
+    expect(layout.focusMode).toBe(false);
+    expect(wrapper.find(".exercise-focus-bar").exists()).toBe(false);
+    expect(wrapper.find(".workspace-title-row").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("右侧面板通过答题卡/提示/反馈页签切换，切换提示自动展开", async () => {
+    const wrapper = await mountView();
+    expect(wrapper.find("#exercise-aux-tab-card").attributes("aria-selected")).toBe("true");
+    expect(wrapper.find("#exercise-aux-panel-card").isVisible()).toBe(true);
+    expect(wrapper.find(".question-tutor__toggle").attributes("aria-expanded")).toBe("false");
+
+    await wrapper.find("#exercise-aux-tab-tutor").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("#exercise-aux-tab-tutor").attributes("aria-selected")).toBe("true");
+    expect(wrapper.find("#exercise-aux-panel-tutor").isVisible()).toBe(true);
+    expect(wrapper.find(".question-tutor__toggle").attributes("aria-expanded")).toBe("true");
+    expect(tutorApi.getQuestionTutor).toHaveBeenCalledWith("exercise-1", "question-code");
+    expect(wrapper.find(".question-tutor__panel").exists()).toBe(true);
+
+    await wrapper.find("#exercise-aux-tab-feedback").trigger("click");
+    expect(wrapper.find("#exercise-aux-panel-feedback").isVisible()).toBe(true);
+    expect(wrapper.find(".question-feedback__toggle").attributes("aria-expanded")).toBe("true");
+    wrapper.unmount();
+  });
+
+  it("底部操作区独立成吸底栏且保留提交本题与整卷按钮", async () => {
+    const wrapper = await mountView();
+    const bar = wrapper.find(".exercise-controls--sticky");
+    expect(bar.exists()).toBe(true);
+    expect(bar.text()).toContain("上一题");
+    expect(bar.text()).toContain("下一题");
+    expect(bar.find('[data-testid="submit-exercise"]').exists()).toBe(true);
+    expect(wrapper.find(".exercise-question__card .exercise-controls").exists()).toBe(false);
     wrapper.unmount();
   });
 });

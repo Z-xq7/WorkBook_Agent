@@ -49,6 +49,7 @@ const quickPrompts: QuickPrompt[] = [
 ];
 
 const conversations = ref<AssistantConversation[]>([]);
+const conversationQuery = ref("");
 const listLoading = ref(true);
 const listError = ref("");
 const creating = ref(false);
@@ -126,6 +127,18 @@ const modelSourceForRequest = computed<ModelSource | undefined>(() => {
     return "official";
   }
   return selectedModelSource.value;
+});
+
+const CONVERSATION_SEARCH_THRESHOLD = 8;
+const showConversationSearch = computed(
+  () => conversations.value.length > CONVERSATION_SEARCH_THRESHOLD,
+);
+const visibleConversations = computed(() => {
+  const keyword = conversationQuery.value.trim().toLowerCase();
+  if (!keyword) return conversations.value;
+  return conversations.value.filter((item) =>
+    item.title.toLowerCase().includes(keyword),
+  );
 });
 
 const messages = computed<AssistantMessage[]>(() => detail.value?.messages ?? []);
@@ -777,29 +790,53 @@ onMounted(() => {
         <p v-else-if="!conversations.length" class="assistant-sidebar__empty">
           还没有会话
         </p>
-        <ul v-else class="assistant-conv-list">
-          <li
-            v-for="item in conversations"
-            :key="item.id"
-            class="assistant-conv-item"
-            :class="{ 'assistant-conv-item--active': item.id === currentId }"
+        <template v-else>
+          <label v-if="showConversationSearch" class="assistant-conv-search">
+            <span class="visually-hidden">搜索历史会话</span>
+            <input
+              v-model.trim="conversationQuery"
+              type="search"
+              aria-label="搜索历史会话"
+              placeholder="搜索历史会话"
+              autocomplete="off"
+            />
+          </label>
+          <p
+            v-if="visibleConversations.length === 0"
+            class="assistant-sidebar__empty"
           >
-            <button
-              class="assistant-conv-open"
-              type="button"
-              :disabled="sending"
-              @click="selectConversation(item.id)"
+            没有匹配的会话
+          </p>
+          <ul v-else class="assistant-conv-list">
+            <li
+              v-for="item in visibleConversations"
+              :key="item.id"
+              class="assistant-conv-item"
+              :class="{ 'assistant-conv-item--active': item.id === currentId }"
             >
-              <span class="assistant-conv-title">{{ item.title }}</span>
-              <span class="assistant-conv-meta">
-                第 {{ item.turn_count }} / {{ item.max_turns }} 轮 · {{ formatTime(item.updated_at) }}
-              </span>
-            </button>
-            <div class="assistant-conv-side">
-              <span class="tag" :class="item.status === 'ended' ? '' : 'green'">
-                {{ item.status === "ended" ? "已结束" : "进行中" }}
-              </span>
-              <template v-if="deleteConfirmId === item.id">
+              <button
+                class="assistant-conv-open"
+                type="button"
+                :disabled="sending"
+                @click="selectConversation(item.id)"
+              >
+                <span class="assistant-conv-title">{{ item.title }}</span>
+                <span class="assistant-conv-meta">
+                  <i
+                    class="assistant-conv-dot"
+                    :class="{ 'assistant-conv-dot--ended': item.status === 'ended' }"
+                    aria-hidden="true"
+                  ></i>
+                  {{ formatTime(item.updated_at) }}
+                  <span class="visually-hidden">
+                    {{ item.status === "ended" ? "已结束" : "进行中" }}
+                  </span>
+                </span>
+              </button>
+              <div
+                v-if="deleteConfirmId === item.id"
+                class="assistant-conv-side assistant-conv-side--confirm"
+              >
                 <button
                   class="text-button"
                   type="button"
@@ -816,19 +853,22 @@ onMounted(() => {
                 >
                   取消
                 </button>
-              </template>
-              <button
-                v-else
-                class="text-button assistant-conv-delete"
-                type="button"
-                :disabled="sending"
-                @click="askDelete(item.id)"
-              >
-                删除
-              </button>
-            </div>
-          </li>
-        </ul>
+              </div>
+              <div v-else class="assistant-conv-side">
+                <button
+                  class="text-button assistant-conv-delete"
+                  type="button"
+                  :disabled="sending"
+                  aria-label="删除会话"
+                  title="删除会话"
+                  @click="askDelete(item.id)"
+                >
+                  删除
+                </button>
+              </div>
+            </li>
+          </ul>
+        </template>
       </aside>
 
       <section class="assistant-chat" aria-label="对话区域">

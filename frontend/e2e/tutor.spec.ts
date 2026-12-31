@@ -101,9 +101,8 @@ test("student uses progressive hints before submit and full explanation with fol
     page.getByRole("heading", { name: "第 1 题", exact: true }),
   ).toBeVisible();
 
-  const toggle = page.locator(".question-tutor__toggle");
+  await page.getByRole("tab", { name: "提示" }).click();
   const panel = page.locator(".question-tutor__panel");
-  await toggle.click();
   await expect(panel).toContainText("渐进提示（未提交）");
   await expect(panel).toContainText(
     "未提交练习仅提供渐进提示，不展示答案与解析。",

@@ -3,7 +3,7 @@ let feedbackInstanceSerial = 0;
 </script>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import {
   FEEDBACK_TYPE_OPTIONS,
@@ -17,6 +17,7 @@ import { ApiError } from "@/api/http";
 const props = defineProps<{
   exerciseId: string;
   questionId: string;
+  autoExpand?: boolean;
 }>();
 
 const expanded = ref(false);
@@ -85,6 +86,14 @@ async function toggle(): Promise<void> {
   expanded.value = true;
   if (!loaded.value && !loading.value) await loadExisting();
 }
+
+watch(
+  () => props.autoExpand,
+  (value) => {
+    if (value && !expanded.value) void toggle();
+  },
+  { immediate: true },
+);
 
 function selectType(value: FeedbackType): void {
   if (submitting.value || submittedByType.value.has(value)) return;

@@ -895,3 +895,65 @@ describe("AssistantView 输入区附件与模型选择", () => {
     expect(wrapper.find(".assistant-bubble__file").text()).toContain("loops.txt");
   });
 });
+
+
+describe("AssistantView 轻量会话列表与搜索", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    window.localStorage.clear();
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(okModelSettings());
+  });
+
+  it("会话超过一屏时才显示搜索框，并按标题过滤", async () => {
+    const many = Array.from({ length: 9 }, (_, index) =>
+      makeConversation({
+        id: `conv-${index}`,
+        title: index === 4 ? "循环结构专题" : `会话 ${index}`,
+      }),
+    );
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: many,
+      total: many.length,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(many[0]!),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    const search = wrapper.find(".assistant-conv-search input");
+    expect(search.exists()).toBe(true);
+    expect(wrapper.findAll(".assistant-conv-item")).toHaveLength(9);
+    await search.setValue("循环");
+    const items = wrapper.findAll(".assistant-conv-item");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.text()).toContain("循环结构专题");
+    await search.setValue("不存在");
+    expect(wrapper.find(".assistant-sidebar__empty").text()).toContain("没有匹配的会话");
+    wrapper.unmount();
+  });
+
+  it("会话少于等于 8 条时不显示搜索框，状态用圆点与读屏文案表达", async () => {
+    const few = [
+      makeConversation({ id: "conv-a", title: "会话 A", status: "active" }),
+      makeConversation({ id: "conv-b", title: "会话 B", status: "ended" }),
+    ];
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: few,
+      total: few.length,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(makeDetail(few[0]!));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-conv-search").exists()).toBe(false);
+    const dots = wrapper.findAll(".assistant-conv-dot");
+    expect(dots).toHaveLength(2);
+    expect(dots[1]!.classes()).toContain("assistant-conv-dot--ended");
+    expect(wrapper.findAll(".assistant-conv-side .tag")).toHaveLength(0);
+    expect(wrapper.text()).toContain("进行中");
+    wrapper.unmount();
+  });
+});

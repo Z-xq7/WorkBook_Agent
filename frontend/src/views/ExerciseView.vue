@@ -10,6 +10,7 @@ import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
+import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import {
   formatCorrect,
   formatSubmitted,
@@ -24,6 +25,9 @@ import {
 const route = useRoute();
 const router = useRouter();
 const store = useExerciseStore();
+const layout = useWorkspaceLayoutStore();
+const focusMode = computed(() => layout.focusMode);
+const auxTab = ref<"card" | "tutor" | "feedback">("card");
 const current = computed(() => store.currentItem);
 const sourceLabel = computed(() => {
   const source = current.value?.paper_source;
@@ -154,6 +158,11 @@ const elapsedLabel = computed(() => {
 const markedCount = computed(
   () => store.items.filter((item) => store.marks[item.id]).length,
 );
+const exerciseTitle = computed(() => {
+  const detail = store.detail;
+  if (!detail) return "练习作答";
+  return `${detail.subject.name} · ${paperKindLabel.value}`;
+});
 const dialog = ref<"submit" | "abandon" | null>(null);
 const unansweredSeqs = computed(() =>
   store.items
@@ -177,6 +186,14 @@ const supplementNoticeText = computed(() => {
   }
   return "";
 });
+
+function enterFocus(): void {
+  layout.enterFocus();
+}
+
+function exitFocus(): void {
+  layout.exitFocus();
+}
 
 function toggleOption(key: string): void {
   if (!current.value || checkedResult.value) return;
@@ -272,24 +289,67 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   if (timer.value) clearInterval(timer.value);
+  layout.reset();
   store.stopSupplementPolling();
   void store.flushPending();
 });
 </script>
 
 <template>
-  <section class="exercise-workspace" aria-labelledby="exercise-title">
-    <div class="workspace-title-row">
+  <section
+    class="exercise-workspace"
+    :class="{ 'exercise-workspace--focus': focusMode }"
+    aria-labelledby="exercise-title"
+  >
+    <header v-if="focusMode && store.detail" class="exercise-focus-bar">
+      <RouterLink class="exercise-focus-back" to="/history">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6" /></svg>
+        <span>返回练习记录</span>
+      </RouterLink>
+      <div class="exercise-focus-title-wrap">
+        <strong id="exercise-title" class="exercise-focus-title" :title="exerciseTitle">{{ exerciseTitle }}</strong>
+        <span class="exercise-focus-sub">{{ paperKindLabel }}</span>
+      </div>
+      <div class="exercise-focus-progress">
+        <span>第 {{ current?.seq ?? 0 }} 题 / 共 {{ store.items.length }} 题</span>
+        <i aria-hidden="true"><b :style="{ width: `${progressPercent}%` }"></b></i>
+      </div>
+      <div class="exercise-focus-tools">
+        <div class="exercise-mode-switch" role="group" aria-label="作答模式">
+          <button type="button" :aria-pressed="mode === 'practice'" :disabled="modeDisabled" @click="store.setMode('practice')">练习模式</button>
+          <button type="button" :aria-pressed="mode === 'exam'" :disabled="modeDisabled" @click="store.setMode('exam')">考试模式</button>
+        </div>
+        <span class="exercise-focus-timer">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+          用时 {{ elapsedLabel }}
+        </span>
+        <button class="secondary-action exercise-focus-exit" type="button" @click="exitFocus">
+          退出专注
+        </button>
+      </div>
+    </header>
+
+    <div v-if="!focusMode" class="workspace-title-row">
       <div>
         <p class="section-label">练习作答</p>
         <h1 id="exercise-title">练习作答</h1>
       </div>
-      <span class="save-state" role="status">{{ store.saveState === "saving" ? "正在保存…" : store.saveState === "saved" ? "草稿已保存" : store.saveState === "error" ? "保存失败" : "" }}</span>
+      <div class="exercise-title-actions">
+        <span class="save-state" role="status">{{ store.saveState === "saving" ? "正在保存…" : store.saveState === "saved" ? "草稿已保存" : store.saveState === "error" ? "保存失败" : "" }}</span>
+        <button
+          class="secondary-action exercise-focus-enter"
+          type="button"
+          :disabled="!store.detail || store.detail.status !== 'ongoing'"
+          @click="enterFocus"
+        >
+          进入专注
+        </button>
+      </div>
     </div>
     <p v-if="store.error" class="form-notice" role="alert">{{ store.error }}</p>
     <p v-if="!store.detail" class="loading-line">正在加载练习…</p>
     <template v-else>
-      <div class="exercise-progress-strip">
+      <div v-if="!focusMode" class="exercise-progress-strip">
         <div class="exercise-progress-strip__meta">
           <span>{{ paperKindLabel }}</span>
         </div>
@@ -608,29 +668,6 @@ onBeforeUnmount(() => {
                 <AttributionPanel :attribution="checkedResult.attribution" />
               </details>
             </section>
-            <footer class="exercise-controls">
-              <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
-              <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>
-              <button
-                v-if="showCheckButton"
-                class="primary-action"
-                type="button"
-                data-testid="check-current"
-                :disabled="checkDisabled"
-                @click="store.checkCurrent()"
-              >
-                {{ store.checking ? "正在判定…" : "提交本题" }}
-              </button>
-              <button
-                :class="showCheckButton ? 'secondary-action' : 'primary-action'"
-                type="button"
-                data-testid="submit-exercise"
-                :disabled="store.saving || Boolean(activeSupplement)"
-                @click="submit"
-              >
-                {{ store.saving ? "正在提交…" : "提交整卷" }}
-              </button>
-            </footer>
             <p v-if="activeSupplement" class="helper-copy workbook-gap-banner__guard">
               补题进行中，完成或取消补题后可提交 / 放弃。
             </p>
@@ -650,58 +687,151 @@ onBeforeUnmount(() => {
             </div>
 
             <aside class="exercise-side">
-          <nav class="kb-card exercise-answer-card" aria-label="题目导航">
-            <div class="exercise-answer-card__head">
-              <h2>答题卡</h2>
-              <span class="kb-count">{{ store.answeredCount }}/{{ store.items.length }}</span>
-            </div>
-            <div class="exercise-numbers">
-              <button
-                v-for="(item, index) in store.items"
-                :key="item.id"
-                type="button"
-                :class="{
-                  active: index === store.currentIndex,
-                  marked: store.marks[item.id],
-                  answered: Boolean(
-                    store.answers[item.id]?.keys?.length ||
-                      store.answers[item.id]?.judge_value !== null ||
-                      store.answers[item.id]?.blanks?.some(Boolean) ||
-                      store.answers[item.id]?.text?.trim(),
-                  ),
-                }"
-                :aria-current="index === store.currentIndex ? 'step' : undefined"
-                :title="answerNumberTitle(index)"
-                @click="store.selectIndex(index)"
-              >
-                {{ item.seq }}
-              </button>
-            </div>
-            <ul class="exercise-legend" aria-label="题号图例">
-              <li><i class="is-current" aria-hidden="true"></i>当前</li>
-              <li><i class="is-answered" aria-hidden="true"></i>已答</li>
-              <li><i class="is-marked" aria-hidden="true"></i>疑难</li>
-            </ul>
-            <p class="exercise-answer-card__status">
-              已答 {{ store.answeredCount }} 题 · 疑难 {{ markedCount }} 题
-            </p>
-          </nav>
+              <div class="exercise-side__tabs" role="tablist" aria-label="作答辅助面板">
+                <button
+                  id="exercise-aux-tab-card"
+                  type="button"
+                  role="tab"
+                  :aria-selected="auxTab === 'card'"
+                  aria-controls="exercise-aux-panel-card"
+                  :class="{ active: auxTab === 'card' }"
+                  @click="auxTab = 'card'"
+                >
+                  答题卡
+                  <span class="exercise-side__count">{{ store.answeredCount }}/{{ store.items.length }}</span>
+                </button>
+                <button
+                  id="exercise-aux-tab-tutor"
+                  type="button"
+                  role="tab"
+                  :aria-selected="auxTab === 'tutor'"
+                  aria-controls="exercise-aux-panel-tutor"
+                  :class="{ active: auxTab === 'tutor' }"
+                  @click="auxTab = 'tutor'"
+                >
+                  提示
+                </button>
+                <button
+                  id="exercise-aux-tab-feedback"
+                  type="button"
+                  role="tab"
+                  :aria-selected="auxTab === 'feedback'"
+                  aria-controls="exercise-aux-panel-feedback"
+                  :class="{ active: auxTab === 'feedback' }"
+                  @click="auxTab = 'feedback'"
+                >
+                  反馈
+                </button>
+              </div>
 
-          <template v-if="current && store.detail.status === 'ongoing'">
-            <QuestionTutor
-              :key="`${current.id}-${checkedResult ? 'checked' : 'pending'}`"
-              :exercise-id="store.detail.id"
-              :question-id="current.question_id"
-            />
-            <QuestionFeedback
-              :key="`feedback-${current.id}`"
-              :exercise-id="store.detail.id"
-              :question-id="current.question_id"
-            />
-          </template>
+              <div
+                v-show="auxTab === 'card'"
+                id="exercise-aux-panel-card"
+                class="kb-card exercise-side__panel"
+                role="tabpanel"
+                aria-labelledby="exercise-aux-tab-card"
+              >
+                <nav class="exercise-answer-card" aria-label="题目导航">
+                  <div class="exercise-answer-card__head">
+                    <h2>答题卡</h2>
+                    <span class="kb-count">{{ store.answeredCount }}/{{ store.items.length }}</span>
+                  </div>
+                  <div class="exercise-numbers">
+                    <button
+                      v-for="(item, index) in store.items"
+                      :key="item.id"
+                      type="button"
+                      :class="{
+                        active: index === store.currentIndex,
+                        marked: store.marks[item.id],
+                        answered: Boolean(
+                          store.answers[item.id]?.keys?.length ||
+                            store.answers[item.id]?.judge_value !== null ||
+                            store.answers[item.id]?.blanks?.some(Boolean) ||
+                            store.answers[item.id]?.text?.trim(),
+                        ),
+                      }"
+                      :aria-current="index === store.currentIndex ? 'step' : undefined"
+                      :title="answerNumberTitle(index)"
+                      @click="store.selectIndex(index)"
+                    >
+                      {{ item.seq }}
+                    </button>
+                  </div>
+                  <ul class="exercise-legend" aria-label="题号图例">
+                    <li><i class="is-current" aria-hidden="true"></i>当前</li>
+                    <li><i class="is-answered" aria-hidden="true"></i>已答</li>
+                    <li><i class="is-marked" aria-hidden="true"></i>疑难</li>
+                  </ul>
+                  <p class="exercise-answer-card__status">
+                    已答 {{ store.answeredCount }} 题 · 疑难 {{ markedCount }} 题
+                  </p>
+                </nav>
+              </div>
+
+              <div
+                v-show="auxTab === 'tutor'"
+                id="exercise-aux-panel-tutor"
+                class="kb-card exercise-side__panel exercise-side__panel--aux"
+                role="tabpanel"
+                aria-labelledby="exercise-aux-tab-tutor"
+              >
+                <QuestionTutor
+                  v-if="current && store.detail.status === 'ongoing'"
+                  :key="`${current.id}-${checkedResult ? 'checked' : 'pending'}`"
+                  :exercise-id="store.detail.id"
+                  :question-id="current.question_id"
+                  :auto-expand="auxTab === 'tutor'"
+                />
+              </div>
+
+              <div
+                v-show="auxTab === 'feedback'"
+                id="exercise-aux-panel-feedback"
+                class="kb-card exercise-side__panel exercise-side__panel--aux"
+                role="tabpanel"
+                aria-labelledby="exercise-aux-tab-feedback"
+              >
+                <QuestionFeedback
+                  v-if="current && store.detail.status === 'ongoing'"
+                  :key="`feedback-${current.id}`"
+                  :exercise-id="store.detail.id"
+                  :question-id="current.question_id"
+                  :auto-expand="auxTab === 'feedback'"
+                />
+              </div>
             </aside>
           </section>
       </div>
+      <footer
+        v-if="current && store.detail.status === 'ongoing'"
+        class="exercise-controls exercise-controls--sticky"
+        aria-label="作答操作"
+      >
+        <div class="exercise-controls__inner">
+          <button class="secondary-action" type="button" :disabled="store.currentIndex === 0" @click="store.selectIndex(store.currentIndex - 1)">上一题</button>
+          <button class="secondary-action" type="button" :disabled="store.currentIndex >= store.items.length - 1" @click="store.selectIndex(store.currentIndex + 1)">下一题</button>
+          <button
+            v-if="showCheckButton"
+            class="primary-action"
+            type="button"
+            data-testid="check-current"
+            :disabled="checkDisabled"
+            @click="store.checkCurrent()"
+          >
+            {{ store.checking ? "正在判定…" : "提交本题" }}
+          </button>
+          <button
+            :class="showCheckButton ? 'secondary-action' : 'primary-action'"
+            type="button"
+            data-testid="submit-exercise"
+            :disabled="store.saving || Boolean(activeSupplement)"
+            @click="submit"
+          >
+            {{ store.saving ? "正在提交…" : "提交整卷" }}
+          </button>
+        </div>
+      </footer>
     </template>
     <ConfirmDialog
       :open="dialog !== null"

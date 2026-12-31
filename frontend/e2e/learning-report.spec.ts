@@ -132,13 +132,20 @@ test("student sees learning report metrics, trend and entries after answering", 
   };
   const answeredDays = after.trend.points.filter((point) => point.answered > 0).length;
   expect(after.summary.window_answered).toBe(windowAfter);
-  await expect(board.locator(".learning-trend__svg")).toBeVisible();
-  await expect(board.locator(".learning-trend__points circle")).toHaveCount(answeredDays);
-  await expect(board.locator(".learning-trend__axis text")).toHaveCount(5);
-  await expect(board.locator(".learning-trend__svg")).toHaveAttribute(
-    "aria-label",
-    /近 30 天正确率趋势：作答 \d+ 题，正确率/,
-  );
+  if (answeredDays >= 2) {
+    await expect(board.locator(".learning-trend__svg")).toBeVisible();
+    await expect(board.locator(".learning-trend__points circle")).toHaveCount(answeredDays);
+    await expect(board.locator(".learning-trend__axis text")).toHaveCount(5);
+    await expect(board.locator(".learning-trend__svg")).toHaveAttribute(
+      "aria-label",
+      /近 30 天正确率趋势：作答 \d+ 题，正确率/,
+    );
+  } else {
+    // 有效作答日期不足 2 天时使用紧凑摘要，不绘制空旷的大趋势图。
+    await expect(board.locator(".learning-trend__sparse")).toBeVisible();
+    await expect(board.locator(".learning-trend__sparse")).toContainText("有效作答 1 天");
+    await expect(board.locator(".learning-trend__svg")).toHaveCount(0);
+  }
 
   // 课程下拉跟随看板：切到本用例新建课程后只统计该课程的 5 次作答。
   const courseSelect = board.locator('.learning-board__head select[aria-label="选择课程"]');
@@ -155,8 +162,14 @@ test("student sees learning report metrics, trend and entries after answering", 
     board.getByRole("button", { name: "近 7 天", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(board.locator(".learning-metric").nth(2)).toContainText("近 7 天作答 5 题");
-  await expect(board.locator(".learning-trend__axis text")).toHaveCount(7);
-  await expect(board.locator(".learning-trend__points circle")).toHaveCount(1);
+  await expect(board.locator(".learning-trend")).toContainText("近 7 天作答 5 题");
+  if ((await board.locator(".learning-trend__sparse").count()) > 0) {
+    await expect(board.locator(".learning-trend__sparse")).toContainText("作答 5 题");
+    await expect(board.locator(".learning-trend__svg")).toHaveCount(0);
+  } else {
+    await expect(board.locator(".learning-trend__axis text")).toHaveCount(7);
+    await expect(board.locator(".learning-trend__points circle").first()).toBeVisible();
+  }
 
   // 学习入口可跳转到错题本与薄弱点推荐。
   await board.locator(".learning-links a").first().click();

@@ -73,7 +73,12 @@ const countState = computed(() => {
       <div class="practice-blueprint__total">
         <div>
           <span>总题量</span>
-          <strong>{{ blueprint.totalCount }}<small> / 20 题</small></strong>
+          <strong>
+            <Transition name="value-swap" mode="out-in">
+              <span :key="blueprint.totalCount" class="value-swap__num">{{ blueprint.totalCount }}</span>
+            </Transition>
+            <small> / 20 题</small>
+          </strong>
         </div>
         <i aria-hidden="true">
           <b :style="{ width: `${Math.min(100, (blueprint.totalCount / 20) * 100)}%` }"></b>

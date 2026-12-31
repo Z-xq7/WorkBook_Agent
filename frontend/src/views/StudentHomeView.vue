@@ -525,7 +525,6 @@ onBeforeUnmount(() => {
           </span>
           <div>
             <h2 id="home-week-title">近 7 天学习</h2>
-            <p>每天一点积累，变化看得见</p>
           </div>
         </div>
         <RouterLink class="home-card__more" to="/mastery">查看学情报告 ›</RouterLink>
@@ -552,10 +551,6 @@ onBeforeUnmount(() => {
           <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
         </div>
         <div v-else class="home-week-chart">
-          <div class="home-week-chart__head">
-            <span>每日作答（题）</span>
-            <span class="home-week-chart__legend"><i aria-hidden="true"></i>今天</span>
-          </div>
           <div
             class="home-week-trend"
             role="img"
@@ -569,10 +564,7 @@ onBeforeUnmount(() => {
               :title="trendPointTitle(point)"
               aria-hidden="true"
             >
-              <span
-                class="home-week-trend__value"
-                :class="{ 'home-week-trend__value--zero': point.answered === 0 }"
-              >{{ point.answered }}</span>
+              <span class="home-week-trend__value" aria-hidden="true">{{ point.answered > 0 ? point.answered : "" }}</span>
               <div class="home-week-trend__track">
                 <i
                   class="home-week-trend__bar"

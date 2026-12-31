@@ -22,6 +22,7 @@ import {
 } from "@/api/workbooks";
 import { useOptionalUserSettings } from "@/stores/userSettings";
 import QuestionStem from "@/components/QuestionStem.vue";
+import CourseContextField from "@/components/CourseContextField.vue";
 import PaperPreviewPanel from "@/components/workbook/PaperPreview.vue";
 
 type ScopeMode = "all" | "chapter" | "point";
@@ -814,24 +815,13 @@ onMounted(() => {
           </div>
         </header>
 
-        <label class="knowledge-field" for="workbook-subject">
-          <span>课程</span>
-          <select
-            id="workbook-subject"
-            v-model="selectedSubjectId"
-            name="subject"
-            :disabled="formDisabled"
-            @change="onSubjectChange"
-          >
-            <option
-              v-for="subject in activeSubjects"
-              :key="subject.id"
-              :value="subject.id"
-            >
-              {{ subject.name }}
-            </option>
-          </select>
-        </label>
+        <CourseContextField
+          id="workbook-subject"
+          v-model="selectedSubjectId"
+          :subjects="activeSubjects"
+          :disabled="formDisabled"
+          @change="onSubjectChange"
+        />
 
         <fieldset class="workbook-fieldset">
           <legend>组卷范围</legend>
@@ -1163,10 +1153,32 @@ onMounted(() => {
           :status-label="previewStatusLabel"
           :status-tone="previewStatusTone"
           context="auto"
+          :loading="previewing"
         />
 
         <section
-          v-if="preview"
+          v-if="previewing"
+          class="kb-card workbook-preview-skeleton"
+          role="status"
+          aria-label="正在生成组卷预览"
+        >
+          <header class="workspace-section-heading">
+            <div>
+              <p class="section-label">组卷结果</p>
+              <h2>正在生成组卷预览…</h2>
+            </div>
+          </header>
+          <div class="workbook-skeleton-line workbook-skeleton-line--summary"></div>
+          <div class="workbook-skeleton-grid">
+            <span v-for="index in 4" :key="index" class="workbook-skeleton-block"></span>
+          </div>
+          <div class="workbook-skeleton-list">
+            <span v-for="index in 3" :key="index" class="workbook-skeleton-line"></span>
+          </div>
+        </section>
+
+        <section
+          v-if="preview && !previewing"
           class="kb-card workbook-preview"
           aria-labelledby="workbook-preview-title"
         >

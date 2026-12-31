@@ -100,3 +100,24 @@ describe("paper preview", () => {
     expect(wrapper.text()).not.toContain("待生成");
   });
 });
+
+
+describe("PaperPreview loading skeleton", () => {
+  it("加载时展示与卷面结构一致的骨架占位", () => {
+    const wrapper = mount(PaperPreview, {
+      props: {
+        subjectName: "Python 程序设计",
+        paperKind: "自动组卷",
+        count: 15,
+        typeBreakdown: [],
+        difficultyBreakdown: [],
+        strategyLabel: "随机组卷",
+        scopeLabel: "全课程",
+        loading: true,
+      },
+    });
+    expect(wrapper.find(".paper-preview__skeleton").exists()).toBe(true);
+    expect(wrapper.find(".paper-preview__count").exists()).toBe(false);
+    expect(wrapper.find(".paper-preview__facts").exists()).toBe(false);
+  });
+});

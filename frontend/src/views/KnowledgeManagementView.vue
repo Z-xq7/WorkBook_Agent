@@ -292,12 +292,21 @@ async function imported(result: { subject_id: string }): Promise<void> {
                   </td>
                   <td data-label="编码"><span class="point-code">{{ point.code }}</span></td>
                   <td data-label="状态">
-                    <span class="tag" :class="point.is_active ? 'green' : ''">
-                      {{ point.is_active ? "启用" : "停用" }}
+                    <span
+                      class="knowledge-status"
+                      :class="{ 'knowledge-status--off': !point.is_active }"
+                    >
+                      <i aria-hidden="true"></i>{{ point.is_active ? "启用" : "停用" }}
                     </span>
                   </td>
                   <td data-label="操作">
-                    <button class="quiet-button" type="button" @click="editPoint(point.id)">编辑</button>
+                    <button
+                      class="quiet-button knowledge-row-action"
+                      type="button"
+                      @click="editPoint(point.id)"
+                    >
+                      编辑
+                    </button>
                   </td>
                 </tr>
               </tbody>

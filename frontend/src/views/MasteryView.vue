@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import {
   getLearningReport,
@@ -49,7 +49,7 @@ interface ChartTick {
 }
 
 const BLOOM_ORDER = ["remember", "understand", "apply", "analyze"];
-const CHART = { width: 640, height: 190, left: 44, right: 16, top: 16, bottom: 30 };
+const CHART = { width: 640, height: 190, left: 44, right: 32, top: 16, bottom: 30 };
 const CHART_PLOT_WIDTH = CHART.width - CHART.left - CHART.right;
 const CHART_PLOT_HEIGHT = CHART.height - CHART.top - CHART.bottom;
 const CHART_GRID_RATES = [0, 0.25, 0.5, 0.75, 1];
@@ -70,6 +70,9 @@ const reportDays = ref<LearningReportDays>(30);
 const reportLoading = ref(true);
 const reportError = ref("");
 const expandedChapterKeys = ref<Set<string>>(new Set());
+const compactViewport = ref(
+  typeof window !== "undefined" ? window.innerWidth <= 640 : false,
+);
 let reportSerial = 0;
 
 const subjectOptions = computed(() => overview.value?.subjects ?? []);
@@ -215,6 +218,8 @@ const trendHasData = computed(() =>
 const trendDataPoints = computed(() =>
   trendPoints.value.filter((point) => point.answered > 0),
 );
+/** 有效作答日期不足 2 天时不画空旷的大折线图，先显示紧凑摘要。 */
+const trendIsSparse = computed(() => trendDataPoints.value.length === 1);
 const trendSummary = computed(() => {
   const current = report.value;
   if (!current || !trendHasData.value) {
@@ -270,10 +275,17 @@ const chartPolyline = computed(() =>
 const chartTicks = computed<ChartTick[]>(() => {
   const points = trendPoints.value;
   if (points.length === 0) return [];
-  const indexes =
-    points.length <= 10
+  let indexes: number[];
+  if (compactViewport.value) {
+    indexes = points.length <= 3
       ? points.map((_, index) => index)
-      : LONG_TREND_TICKS.filter((index) => index < points.length);
+      : [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+  } else {
+    indexes =
+      points.length <= 10
+        ? points.map((_, index) => index)
+        : LONG_TREND_TICKS.filter((index) => index < points.length);
+  }
   return indexes.map((index) => ({
     index,
     x: Number(chartX(index, points.length).toFixed(1)),
@@ -360,9 +372,18 @@ async function openHistory(card: ChapterCard): Promise<void> {
   }
 }
 
+function syncViewport(): void {
+  compactViewport.value = window.innerWidth <= 640;
+}
+
 onMounted(() => {
+  window.addEventListener("resize", syncViewport);
   void load();
   void loadReport();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", syncViewport);
 });
 </script>
 
@@ -425,12 +446,12 @@ onMounted(() => {
       </div>
 
       <div v-else-if="report" class="learning-board__body">
-        <div class="learning-metrics">
-          <article class="kb-card learning-metric">
+        <div class="kb-card learning-metrics learning-metrics--strip">
+          <article class="learning-metric">
             <span class="learning-metric__label">练习天数</span>
             <strong>{{ report.summary.practice_days }}<small> 天</small></strong>
           </article>
-          <article class="kb-card learning-metric">
+          <article class="learning-metric">
             <span class="learning-metric__label">累计作答</span>
             <strong>{{ report.summary.total_answered }}<small> 题</small></strong>
             <p class="helper-copy">
@@ -441,14 +462,14 @@ onMounted(() => {
               }}
             </p>
           </article>
-          <article class="kb-card learning-metric">
+          <article class="learning-metric">
             <span class="learning-metric__label">近 {{ report.scope.days }} 天正确率</span>
             <strong>{{ percentOrDash(report.summary.window_correct_rate) }}</strong>
             <p class="helper-copy">
               近 {{ report.scope.days }} 天作答 {{ report.summary.window_answered }} 题
             </p>
           </article>
-          <article class="kb-card learning-metric">
+          <article class="learning-metric">
             <span class="learning-metric__label">错题消化率</span>
             <strong>{{ percentOrDash(report.wrong_digestion.rate) }}</strong>
             <p v-if="report.wrong_digestion.total > 0" class="helper-copy">
@@ -468,7 +489,17 @@ onMounted(() => {
                 <p class="helper-copy">{{ trendSummary }}</p>
               </div>
             </header>
-            <div v-if="trendHasData" class="learning-trend__chart">
+            <div v-if="trendIsSparse" class="learning-trend__sparse">
+              <p class="learning-trend__sparse-title">有效作答 1 天</p>
+              <ul>
+                <li v-for="point in trendDataPoints" :key="point.date">
+                  <span>{{ point.date.slice(5) }}</span>
+                  <strong>作答 {{ point.answered }} 题</strong>
+                  <small>正确率 {{ percentOrDash(point.correct_rate) }}</small>
+                </li>
+              </ul>
+            </div>
+            <div v-else-if="trendHasData" class="learning-trend__chart">
               <svg
                 class="learning-trend__svg"
                 :viewBox="`0 0 ${CHART.width} ${CHART.height}`"

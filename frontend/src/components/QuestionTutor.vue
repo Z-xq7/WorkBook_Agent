@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { ApiError } from "@/api/http";
 import {
@@ -15,6 +15,7 @@ import {
 const props = defineProps<{
   exerciseId: string;
   questionId: string;
+  autoExpand?: boolean;
 }>();
 
 const expanded = ref(false);
@@ -179,6 +180,14 @@ async function toggle(): Promise<void> {
   expanded.value = true;
   if (!state.value && !loading.value) await loadState();
 }
+
+watch(
+  () => props.autoExpand,
+  (value) => {
+    if (value && !expanded.value) void toggle();
+  },
+  { immediate: true },
+);
 
 function applyHintResult(result: TutorHintResult): void {
   const current = state.value;

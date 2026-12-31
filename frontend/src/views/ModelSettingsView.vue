@@ -238,7 +238,7 @@ onMounted(() => {
         >
           <header class="model-settings-card__header">
             <h2 :id="`model-card-title-${scope}`">
-              {{ scope === "generation" ? "题目生成模型" : "AI 助手模型" }}
+              {{ scope === "generation" ? "题目生成模型" : "学习助手模型" }}
             </h2>
             <p class="model-settings-card__current">
               <span class="model-settings-card__current-label">当前模型</span>

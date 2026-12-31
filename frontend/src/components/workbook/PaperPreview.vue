@@ -20,6 +20,7 @@ const props = withDefaults(
     statusLabel?: string;
     statusTone?: "neutral" | "success" | "warning";
     context?: PaperPreviewContext;
+    loading?: boolean;
   }>(),
   {
     targetCount: null,
@@ -27,6 +28,7 @@ const props = withDefaults(
     statusLabel: "",
     statusTone: "neutral",
     context: "auto",
+    loading: false,
   },
 );
 
@@ -78,6 +80,13 @@ function widthFor(count: number, total: number): string {
         </span>
       </header>
 
+      <div v-if="loading" class="paper-preview__skeleton" role="status" aria-label="正在生成卷面预览">
+        <span class="paper-preview__skeleton-block paper-preview__skeleton-block--count"></span>
+        <span class="paper-preview__skeleton-block"></span>
+        <span class="paper-preview__skeleton-block paper-preview__skeleton-block--short"></span>
+        <span class="paper-preview__skeleton-block paper-preview__skeleton-block--tall"></span>
+      </div>
+      <template v-else>
       <div class="paper-preview__count">
         <span>卷面题量</span>
         <strong>
@@ -151,6 +160,7 @@ function widthFor(count: number, total: number): string {
           <dd :title="scopeLabel">{{ scopeLabel }}</dd>
         </div>
       </dl>
+      </template>
     </div>
   </section>
 </template>

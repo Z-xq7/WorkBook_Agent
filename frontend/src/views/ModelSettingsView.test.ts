@@ -85,11 +85,11 @@ describe("ModelSettingsView", () => {
     const text = wrapper.text();
     expect(text).toContain("模型设置");
     expect(text).toContain("题目生成");
-    expect(text).toContain("AI 助手");
+    expect(text).toContain("学习助手");
     expect(text).toContain("平台默认模型 deepseek-flash");
     expect(text).toContain("自定义模型 assistant-model");
     expect(text).toContain("题目生成模型");
-    expect(text).toContain("AI 助手模型");
+    expect(text).toContain("学习助手模型");
     expect(text).toContain("密钥保存后不再回显");
     expect(text).not.toMatch(/费用|价格|付费|免费|余额/);
     expect(wrapper.findAll(".model-settings-card")).toHaveLength(2);

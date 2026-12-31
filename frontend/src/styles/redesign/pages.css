@@ -1603,3 +1603,201 @@
   padding-left: 8px;
   background: #f0f4fc;
 }
+
+/* 学情报告：KPI 概览数据带、稀疏趋势摘要与章节视觉层级。 */
+.learning-board .learning-metrics--strip {
+  display: grid;
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.learning-board .learning-metrics--strip .learning-metric {
+  display: flex;
+  min-width: 0;
+  padding: 14px 18px;
+  border: 0;
+  border-left: 1px solid #e6e2d9;
+  border-radius: 0;
+  flex-direction: column;
+  gap: 3px;
+  background: transparent;
+  box-shadow: none;
+}
+.learning-board .learning-metrics--strip .learning-metric:first-child { border-left: 0; }
+.learning-board .learning-metrics--strip .learning-metric strong { font-size: 23px; }
+.learning-trend__sparse {
+  display: grid;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px dashed #d8d4c9;
+  border-radius: 12px;
+  gap: 8px;
+  background: #f9f7f2;
+}
+.learning-trend__sparse-title {
+  margin: 0;
+  color: #687386;
+  font-size: 12px;
+  font-weight: 560;
+}
+.learning-trend__sparse ul {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  gap: 8px 18px;
+  list-style: none;
+}
+.learning-trend__sparse li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #26334b;
+  font-size: 13px;
+}
+.learning-trend__sparse li span { color: #788294; font-size: 12px; font-variant-numeric: tabular-nums; }
+.learning-trend__sparse li strong { font-size: 13.5px; font-weight: 650; }
+.learning-trend__sparse li small { color: #687386; font-size: 12px; }
+.mastery-chapter-card--unassessed {
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.7;
+}
+.mastery-chapter-card--unassessed:hover { border-color: #e6e2d9; }
+.mastery-chapter-card--unassessed .mastery-chapter-card__name strong {
+  color: #5c677a;
+  font-weight: 580;
+}
+.mastery-chapter-card:not(.mastery-chapter-card--unassessed) { background: #fffdf8; }
+
+/* 管理端列表：状态与质量分使用轻量文本 + 颜色，低频操作悬停出现。 */
+.review-workspace .review-score {
+  display: inline;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #9a6a22;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+.review-workspace .review-score--high { color: #16745b; }
+.review-workspace .review-score--mid { color: #1946b8; }
+.review-workspace .review-inline-tags {
+  gap: 6px;
+}
+.review-workspace .review-meta {
+  color: #687386;
+  font-size: 11px;
+  font-weight: 560;
+}
+.review-workspace .review-meta + .review-meta::before {
+  margin-right: 6px;
+  color: #b8b2a5;
+  content: "·";
+}
+.review-workspace .review-feedback-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #89520d;
+  font-size: 11px;
+  font-weight: 620;
+}
+.review-workspace .review-feedback-count i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c88743;
+}
+.review-workspace .review-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #687386;
+  font-size: 11.5px;
+  font-weight: 580;
+  white-space: nowrap;
+}
+.review-workspace .review-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9aa2b1;
+}
+.review-workspace .review-status--suspended { color: #89520d; }
+.review-workspace .review-status--suspended i { background: #c88743; }
+.review-workspace .review-status--active { color: #16745b; }
+.review-workspace .review-status--active i { background: #2f806d; }
+.review-workspace .review-status--discarded { color: #8a91a0; }
+
+.knowledge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #687386;
+  font-size: 12px;
+}
+.knowledge-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2f806d;
+}
+.knowledge-status--off { color: #89520d; font-weight: 580; }
+.knowledge-status--off i { background: #c88743; }
+.knowledge-point-table tbody tr .knowledge-row-action {
+  min-height: 30px;
+  padding: 0 8px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.knowledge-point-table tbody tr:hover .knowledge-row-action,
+.knowledge-point-table tbody tr:focus-within .knowledge-row-action {
+  opacity: 1;
+}
+@media (hover: none) {
+  .knowledge-point-table tbody tr .knowledge-row-action { opacity: 1; }
+}
+
+/* 知识库文档表：状态文字 + 圆点，低频操作悬停出现。 */
+.document-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #687386;
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.document-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9aa2b1;
+}
+.document-status--ready { color: #16745b; }
+.document-status--ready i { background: #2f806d; }
+.document-status--failed { color: #b63b4d; }
+.document-status--failed i { background: #b63b4d; }
+.document-status--processing { color: #1946b8; }
+.document-status--processing i { background: #2457d6; }
+.document-status--pending { color: #236b9a; }
+.document-status--pending i { background: #236b9a; }
+.document-table tbody tr .document-actions .quiet-button {
+  min-height: 30px;
+  padding: 0 8px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.document-table tbody tr:hover .document-actions .quiet-button,
+.document-table tbody tr:focus-within .document-actions .quiet-button {
+  opacity: 1;
+}
+@media (hover: none) {
+  .document-table tbody tr .document-actions .quiet-button { opacity: 1; }
+}

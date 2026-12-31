@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import CourseContextField from "@/components/CourseContextField.vue";
 
 import {
   OBJECTIVE_QUESTION_TYPES,
@@ -397,27 +398,13 @@ function submit(): void {
       novalidate
       @submit.prevent="submit"
     >
-      <div
-        v-if="subjects.length === 1"
-        class="knowledge-field generation-subject-static"
-      >
-        <span>课程</span>
-        <strong>{{ subjects[0]!.name }}</strong>
-      </div>
-      <label v-else class="knowledge-field" for="generation-subject">
-        <span>课程</span>
-        <select
-          id="generation-subject"
-          v-model="selectedSubjectId"
-          name="subject"
-          :disabled="creating"
-          @change="changeSubject"
-        >
-          <option v-for="subject in subjects" :key="subject.id" :value="subject.id">
-            {{ subject.name }}
-          </option>
-        </select>
-      </label>
+      <CourseContextField
+        id="generation-subject"
+        v-model="selectedSubjectId"
+        :subjects="subjects"
+        :disabled="creating"
+        @change="changeSubject"
+      />
 
       <fieldset class="generation-points-fieldset">
         <legend>考点范围</legend>

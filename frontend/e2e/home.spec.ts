@@ -178,7 +178,7 @@ test("student home shows task card, three sidebar groups, model settings entry a
   const groups = mainNav.locator(".sidebar-group");
   const learningLinks = groups.nth(0).getByRole("link");
   await expect(learningLinks).toHaveCount(5);
-  for (const name of ["学习首页", "智能出题", "自动组卷", "预置练习册", "AI 助手"]) {
+  for (const name of ["学习首页", "智能出题", "自动组卷", "预置练习册", "学习助手"]) {
     await expect(
       groups.nth(0).getByRole("link", { name, exact: true }),
     ).toBeVisible();

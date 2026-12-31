@@ -81,22 +81,29 @@ function showStatusTag(item: ReviewQuestion): boolean {
             />
           </td>
           <td data-label="质量分">
-            <strong class="review-score">
+            <strong
+              class="review-score"
+              :class="{
+                'review-score--high': (item.quality_score ?? 0) >= 4.3,
+                'review-score--mid':
+                  (item.quality_score ?? 0) >= 4 && (item.quality_score ?? 0) < 4.3,
+              }"
+            >
               {{ item.quality_score?.toFixed(2) ?? "—" }}
             </strong>
           </td>
           <td data-label="题目">
             <div class="review-question-cell">
               <span class="review-inline-tags">
-                <span class="tag">{{ questionTypeLabels[item.type] ?? item.type }}</span>
-                <span class="tag">{{ difficultyLabels[item.difficulty] ?? item.difficulty }}</span>
+                <span class="review-meta">{{ questionTypeLabels[item.type] ?? item.type }}</span>
+                <span class="review-meta">{{ difficultyLabels[item.difficulty] ?? item.difficulty }}</span>
               </span>
               <span class="review-stem" :title="item.stem">{{ item.stem }}</span>
               <span
                 v-if="item.feedback_count > 0"
-                class="tag amber review-feedback-count"
+                class="review-feedback-count"
               >
-                待处理反馈 {{ item.feedback_count }}
+                <i aria-hidden="true"></i>待处理反馈 {{ item.feedback_count }}
               </span>
             </div>
           </td>
@@ -109,10 +116,14 @@ function showStatusTag(item: ReviewQuestion): boolean {
           <td data-label="状态">
             <span
               v-if="showStatusTag(item)"
-              class="tag"
-              :class="item.status === 'auto_passed' ? 'indigo' : item.status === 'suspended' ? 'amber' : item.status === 'active' ? 'green' : ''"
+              class="review-status"
+              :class="{
+                'review-status--suspended': item.status === 'suspended',
+                'review-status--active': item.status === 'active',
+                'review-status--discarded': item.status === 'discarded',
+              }"
             >
-              {{ statusLabel[item.status] }}
+              <i aria-hidden="true"></i>{{ statusLabel[item.status] }}
             </span>
             <span v-else class="visually-hidden">{{ statusLabel[item.status] }}</span>
           </td>

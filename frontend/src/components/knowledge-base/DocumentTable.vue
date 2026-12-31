@@ -137,15 +137,10 @@ function canChangeStatus(status: DocumentStatus): boolean {
             </td>
             <td data-label="状态">
               <span
-                class="tag"
-                :class="{
-                  indigo: document.status === 'processing',
-                  sky: document.status === 'pending',
-                  green: document.status === 'ready',
-                  red: document.status === 'failed',
-                }"
+                class="document-status"
+                :class="`document-status--${document.status}`"
               >
-                {{ statusLabels[document.status] }}
+                <i aria-hidden="true"></i>{{ statusLabels[document.status] }}
               </span>
             </td>
             <td data-label="片段">

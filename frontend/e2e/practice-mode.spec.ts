@@ -125,6 +125,36 @@ test("练习模式逐题判定解析、刷新恢复、考试模式切换与整�
   await expect(page.getByTestId("check-current")).toHaveCount(0);
   await expect(page.getByTestId("submit-exercise")).toHaveClass(/primary-action/);
 
+  // 专注模式：紧凑任务栏、图标栏侧边导航、辅助页签与吸底操作区。
+  await page.getByRole("button", { name: "进入专注" }).click();
+  const focusBar = page.locator(".exercise-focus-bar");
+  await expect(focusBar).toContainText("返回练习记录");
+  await expect(focusBar).toContainText("练习模式课程-");
+  await expect(focusBar).toContainText("第 3 题 / 共 5 题");
+  await expect(focusBar.getByRole("button", { name: "考试模式" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator(".exercise-progress-strip")).toHaveCount(0);
+  await expect(page.locator(".app-shell")).toHaveClass(/app-shell--focus/);
+  const railWidth = await page
+    .locator(".app-sidebar")
+    .evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  expect(railWidth).toBeLessThanOrEqual(70);
+  await expect(page.locator('.app-sidebar a[title="学习首页"]')).toBeVisible();
+  await expect(page.locator("#exercise-aux-panel-card")).toBeVisible();
+  await page.getByRole("tab", { name: "提示" }).click();
+  await expect(page.locator("#exercise-aux-panel-tutor")).toBeVisible();
+  await page.getByRole("tab", { name: "反馈" }).click();
+  await expect(page.locator("#exercise-aux-panel-feedback")).toBeVisible();
+  await page.getByRole("tab", { name: "答题卡" }).click();
+  await expect(page.locator("#exercise-aux-panel-card")).toBeVisible();
+  const stickyBox = await page.locator(".exercise-controls--sticky").boundingBox();
+  expect((stickyBox?.y ?? 0) + (stickyBox?.height ?? 0)).toBeGreaterThan(900 - 90);
+  await page.getByRole("button", { name: "退出专注" }).click();
+  await expect(page.locator(".exercise-focus-bar")).toHaveCount(0);
+  await expect(page.locator(".exercise-progress-strip")).toBeVisible();
+
   // 整卷提交：自定义确认弹窗列出未答题号。
   await page.getByTestId("submit-exercise").click();
   const confirmDialog = page.getByRole("alertdialog", { name: "仍有题目未作答" });

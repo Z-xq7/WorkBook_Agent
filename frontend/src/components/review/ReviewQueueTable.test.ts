@@ -29,6 +29,7 @@ describe("review queue table", () => {
     );
     expect(wrapper.text()).toContain("待公共化");
     expect(wrapper.find('td[data-label="状态"] .tag').exists()).toBe(false);
+    expect(wrapper.find('td[data-label="状态"] .review-status').exists()).toBe(false);
     expect(
       wrapper.find('td[data-label="状态"] .visually-hidden').text(),
     ).toBe("待公共化");
@@ -50,7 +51,8 @@ describe("review queue table", () => {
 
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
     expect(wrapper.text()).toContain("复核池");
-    expect(wrapper.find('td[data-label="状态"] .tag').text()).toBe("已停用");
+    expect(wrapper.find('td[data-label="状态"] .review-status').text()).toBe("已停用");
+    expect(wrapper.find('td[data-label="状态"] .tag').exists()).toBe(false);
   });
 });
 

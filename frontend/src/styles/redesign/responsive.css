@@ -262,25 +262,30 @@
 }
 
 @media (max-width: 640px) {
-  .learning-trend__chart { overflow-x: auto; }
-  .learning-trend__chart .learning-trend__svg { min-width: 520px; }
+  .learning-board .learning-metrics--strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-board .learning-metrics--strip .learning-metric { padding: 12px 14px; }
+  .learning-board .learning-metrics--strip .learning-metric:nth-child(odd) { border-left: 0; }
+  .learning-board .learning-metrics--strip .learning-metric:nth-child(n + 3) { border-top: 1px solid #e6e2d9; }
+  .learning-trend__chart { overflow-x: visible; }
+  .learning-trend__chart .learning-trend__svg { width: 100%; min-width: 0; height: auto; }
+  .learning-trend__axis text,
+  .learning-trend__grid text { font-size: 18px; }
 }
 @media (max-width: 760px) {
   .stats-workspace .stats-trend__charts { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 680px) {
-  .student-home .home-week-card { padding: 16px 14px; }
-  .student-home .home-week-card > .home-week-card__metrics { gap: 8px; }
-  .student-home .home-week-metric { padding: 10px 10px; gap: 3px; }
-  .student-home .home-week-metric__label { font-size: 11px; }
-  .student-home .home-week-metric__value { font-size: 19px; }
-  .student-home .home-week-metric__value strong { font-size: 21px; }
+  .student-home .home-week-card { padding: 14px 14px 12px; }
+  .student-home .home-week-metric { padding: 0 10px; }
+  .student-home .home-week-metric__label { font-size: 10.5px; }
+  .student-home .home-week-metric__value { font-size: 16px; }
+  .student-home .home-week-metric__value strong { font-size: 19px; }
   .student-home .home-week-card > .home-week-trend,
-  .student-home .home-week-trend { height: 118px; gap: 3px; }
-  .student-home .home-week-trend__bar { width: min(26px, 74%); }
+  .student-home .home-week-trend { height: 96px; gap: 3px; }
+  .student-home .home-week-trend__bar { width: min(24px, 68%); }
   .student-home .home-week-trend__tick { font-size: 10px; }
-  .student-home .home-week-trend__value { font-size: 11px; }
+  .student-home .home-week-trend__value { font-size: 10.5px; }
 }
 
 @media (max-width: 680px) {
@@ -291,4 +296,24 @@
   .assistant-attachment__name { max-width: 130px; }
   .assistant-model-btn { max-width: 150px; }
   .assistant-view .assistant-messages { padding: 18px 16px 12px; }
+}
+
+@media (max-width: 900px) {
+  .exercise-focus-bar {
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    gap: 6px 10px;
+  }
+  .exercise-focus-title-wrap { max-width: none; flex: 1 1 120px; }
+  .exercise-focus-progress { order: 5; flex: 1 1 100%; max-width: none; }
+  .exercise-focus-tools { flex-wrap: wrap; gap: 6px 8px; }
+  .exercise-workspace--focus .exercise-layout { padding: 14px 14px 0; }
+  .exercise-workspace--focus .workbook-gap-banner { margin: 12px 14px 0; }
+  .exercise-workspace--focus .exercise-controls--sticky { padding: 0 14px; }
+}
+@media (max-width: 560px) {
+  .exercise-focus-tools { width: 100%; justify-content: space-between; margin-left: 0; }
+  .exercise-focus-back span { font-size: 12px; }
+  .exercise-controls__inner { padding: 8px 10px; }
+  .exercise-side__panel { padding: 12px; }
 }

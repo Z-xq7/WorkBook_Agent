@@ -6,6 +6,7 @@ import UserMenuPanel from "@/components/UserMenuPanel.vue";
 import { ApiError } from "@/api/http";
 import { homeForRole, useAuthStore } from "@/stores/auth";
 import { useUserSettingsStore } from "@/stores/userSettings";
+import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import { formatBeijingDate } from "@/utils/displayLabels";
 
 type NavIconName =
@@ -130,7 +131,7 @@ const studentNavGroups: NavGroup[] = [
       { to: "/generate", label: "智能出题", icon: "spark" },
       { to: "/workbook/new", label: "自动组卷", icon: "layers" },
       { to: "/preset-papers", label: "预置练习册", icon: "book" },
-      { to: "/assistant", label: "AI 助手", icon: "chat" },
+      { to: "/assistant", label: "学习助手", icon: "chat" },
     ],
   },
   {
@@ -158,6 +159,7 @@ const adminUtilityItems: NavItem[] = [
 
 const auth = useAuthStore();
 const settings = useUserSettingsStore();
+const layout = useWorkspaceLayoutStore();
 const route = useRoute();
 const menuOpen = ref(false);
 const mobileNavOpen = ref(false);
@@ -199,6 +201,9 @@ watch(
   () => {
     if (menuOpen.value) closeMenu(false);
     mobileNavOpen.value = false;
+    if (!/^\/exercises\/[^/]+$/.test(route.path)) {
+      layout.reset();
+    }
   },
 );
 
@@ -272,7 +277,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'app-shell--focus': layout.focusMode }">
     <div class="app-frame">
       <aside class="app-sidebar">
         <RouterLink class="wordmark" :to="homePath">
@@ -301,6 +306,7 @@ onBeforeUnmount(() => {
               :to="item.to"
               :active-class="item.exact ? '' : 'router-link-active'"
               :exact-active-class="'router-link-active'"
+              :title="item.label"
             >
               <svg
                 aria-hidden="true"
@@ -326,6 +332,7 @@ onBeforeUnmount(() => {
               :key="item.to"
               :to="item.to"
               class="sidebar-utility"
+              :title="item.label"
             >
               <svg
                 aria-hidden="true"

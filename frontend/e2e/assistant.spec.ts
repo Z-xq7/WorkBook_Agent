@@ -257,7 +257,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await expect(page).toHaveURL(/\/$/);
   await page
     .getByRole("navigation", { name: "主导航" })
-    .getByRole("link", { name: "AI 助手" })
+    .getByRole("link", { name: "学习助手" })
     .click();
   await expect(page).toHaveURL(/\/assistant$/);
   await expect(page.locator(".assistant-model-line")).toHaveCount(0);
@@ -374,6 +374,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   const oldConversation = page
     .locator(".assistant-conv-item")
     .filter({ hasText: "查一下我的学情" });
+  await oldConversation.hover();
   await oldConversation.locator(".assistant-conv-delete").click();
   await oldConversation
     .getByRole("button", { name: "确认删除", exact: true })

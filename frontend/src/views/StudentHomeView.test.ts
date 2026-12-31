@@ -510,6 +510,9 @@ describe("学生首页近 7 天真实趋势卡", () => {
     );
     expect(wrapper.find(".home-week__icon svg").exists()).toBe(true);
     expect(wrapper.find(".home-week-trend__col--today").exists()).toBe(true);
+    expect(wrapper.find(".home-week__heading p").exists()).toBe(false);
+    expect(wrapper.find(".home-week-chart__legend").exists()).toBe(false);
+    expect(wrapper.find(".home-week-trend__value--zero").exists()).toBe(false);
     const heights = wrapper
       .findAll(".home-week-trend__bar")
       .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
@@ -525,7 +528,7 @@ describe("学生首页近 7 天真实趋势卡", () => {
     const values = wrapper
       .findAll(".home-week-trend__value")
       .map((item) => item.text());
-    expect(values).toEqual(["0", "1", "2", "5", "0", "0", "10"]);
+    expect(values).toEqual(["", "1", "2", "5", "", "", "10"]);
     const ticks = wrapper
       .findAll(".home-week-trend__tick")
       .map((item) => item.text());

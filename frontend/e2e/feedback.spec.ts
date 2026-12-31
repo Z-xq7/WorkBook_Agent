@@ -119,8 +119,8 @@ test("student submits feedback, admin resolves it and student reads the result",
   await expect(
     page.getByRole("heading", { name: "第 1 题", exact: true }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "反馈" }).click();
   const exerciseFeedback = page.locator(".exercise-question .question-feedback");
-  await exerciseFeedback.locator(".question-feedback__toggle").click();
   await expect(exerciseFeedback).toContainText("发现题目有问题？");
   await exerciseFeedback
     .locator("label.question-feedback__type")

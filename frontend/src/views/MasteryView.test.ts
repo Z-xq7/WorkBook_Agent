@@ -711,3 +711,73 @@ describe("学情报告页", () => {
     wrapper.unmount();
   });
 });
+
+
+describe("学情看板稀疏趋势与移动端刻度", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue(overviewFixture());
+    vi.mocked(masteryApi.getMasteryHistory).mockResolvedValue(historyFixture());
+  });
+
+  it("仅 1 个有效作答日期时不绘制大趋势图，改为紧凑摘要", async () => {
+    const points = emptyTrend(7);
+    points[6] = { date: points[6]!.date, answered: 3, correct: 2, correct_rate: 2 / 3 };
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        days: 7,
+        trend: points,
+        practiceDays: 1,
+        totalAnswered: 3,
+        overallCorrectRate: 2 / 3,
+        windowCorrectRate: 2 / 3,
+        todayAnswered: 3,
+        streakDays: 1,
+      }),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    const trend = wrapper.find(".learning-trend");
+    expect(trend.find(".learning-trend__svg").exists()).toBe(false);
+    const sparse = trend.find(".learning-trend__sparse");
+    expect(sparse.exists()).toBe(true);
+    expect(sparse.text()).toContain("有效作答 1 天");
+    expect(sparse.text()).toContain("作答 3 题");
+    expect(sparse.text()).toContain("正确率 67%");
+    wrapper.unmount();
+  });
+
+  it("移动端减少横轴刻度数量而不是压缩全部标签", async () => {
+    const original = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
+    const points = emptyTrend(7);
+    points[0] = { date: points[0]!.date, answered: 2, correct: 1, correct_rate: 0.5 };
+    points[3] = { date: points[3]!.date, answered: 2, correct: 2, correct_rate: 1 };
+    points[6] = { date: points[6]!.date, answered: 2, correct: 1, correct_rate: 0.5 };
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({
+        days: 7,
+        trend: points,
+        practiceDays: 3,
+        totalAnswered: 6,
+        overallCorrectRate: 2 / 3,
+        windowCorrectRate: 2 / 3,
+        todayAnswered: 2,
+        streakDays: 1,
+      }),
+    );
+    try {
+      const wrapper = mountView();
+      await flushPromises();
+      const ticks = wrapper
+        .findAll(".learning-trend__axis text")
+        .map((node) => node.text());
+      expect(ticks).toHaveLength(3);
+      expect(ticks[0]).toBe(points[0]!.date.slice(5));
+      expect(ticks[2]).toBe(points[6]!.date.slice(5));
+      wrapper.unmount();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: original, configurable: true });
+    }
+  });
+});

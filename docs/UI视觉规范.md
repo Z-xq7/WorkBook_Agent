@@ -340,11 +340,24 @@
 - 审核列表：待公共化队列默认状态不再显示行内状态标签（仅保留 `visually-hidden` 文案供读屏），停用、公共可用等异常状态仍显示。
 - 题库统计趋势：7 天窗口 `viewBox` 宽 320、30 天按每天 18 单位加宽（30 天为 552），`stats-trend-chart__svg--long` 在窄容器内最小宽度 540px 并可横向滚动；≤760px 两张图单列。学情正确率趋势在 ≤640px 时最小宽度 520px 横向滚动，保证坐标文字可读。
 
+## 2026-12-31 质感优化口径（第四轮）
+
+- 首页近 7 天学习：只保留一个外容器，内部全扁平。三格指标为横向数据条（细竖线分隔、无独立底色/边框），图表直接放在卡片中，无内层背景与边框；不放宣传式副标题与“今天”图例；每日 `0` 不显示数字（柱位留空、以基线与星期表达）；今日列保留浅钴蓝底与“今天”标签；卡片高度约 240–270px（1366 实测 245px）。
+- 学习助手：≥1025px 无外框（`.assistant-layout` 无边框/圆角/背景），历史栏与聊天区之间只有 1px 竖线，聊天区融入页面背景；顶部会话标题栏高 54px。历史会话为轻量列表（标题 + 最近时间，当前会话浅钴蓝底，状态为 6px 圆点：进行中青绿 / 已结束灰色，删除按钮悬停或聚焦显现，触屏常显；超过 8 条显示会话搜索框）。消息列与 Composer 同为 `760px` 居中并左右对齐；消息区底部留白 32px；无附件 Composer 约 95px，有附件时随文件条自然增高。
+- 作答页专注模式：常规标题行右侧“进入专注”；专注时隐藏标题行与进度卡，显示 60px 吸顶任务栏（返回练习记录 / 练习名称 / 第 N 题与进度 / 用时 / 模式切换 / 退出专注）；桌面端全局侧栏收起为 64px 图标栏（导航链接带 `title` 悬停名称，离开作答页或退出专注恢复 224px）；右侧“答题卡 / 提示 / 反馈”页签化，切换到提示或反馈时组件通过 `autoExpand` 自动展开；上一题 / 下一题 / 提交本题 / 提交整卷移出题卡成为吸底操作区，专注模式桌面端整屏 `100vh`（任务栏固定 + 内容区内部滚动 + 操作条贴底）。
+- 学情报告：四个 KPI 合并为一条 `.kb-card.learning-metrics--strip` 数据带；有效作答日期仅 1 天时以 `.learning-trend__sparse` 紧凑摘要替代大折线图；≤640px 横轴只保留首/中/尾 3 个刻度且取消 520px 横向滚动，SVG 等比适配；章节仍为折叠列表，未评估章节降低视觉重量。
+- 课程上下文：智能出题与自动组卷共用 `CourseContextField`；仅 1 门启用课程时显示静态名称（`.generation-subject-static`），多课程时为 `#generation-subject` / `#workbook-subject` 下拉（`name="subject"`）。
+- 智能出题与自动组卷：蓝图总题量数字使用 `value-swap` 过渡，蓝图/卷面进度条宽度过渡 150ms；`PaperPreview` 支持 `loading` 骨架；自动组卷预览请求期间结果列显示 `.workbook-preview-skeleton` 骨架卡。
+- 管理端：审核表题型/难度为 `.review-meta` 纯文本，质量分无胶囊底色并按分数着色（≥4.3 青绿 / 4.0–4.3 钴蓝 / 其余琥珀），状态改为 `.review-status` 圆点 + 文字；知识体系考点与知识库文档状态同样改为圆点 + 文字；考点编辑与文档操作按钮悬停/聚焦显现（触屏常显）。
+- 命名与字号：全局导航、路由标题、模型设置卡片统一称“学习助手”；AI 回复 15px / 1.78，作答与结果解析 15px / 1.75，题干 17px，元数据 12–13px，页面标题字号不再增大。
+- 动效：侧栏折叠 160ms、分段/页签/数字/进度 150ms、骨架 shimmer；`prefers-reduced-motion` 关闭骨架与过渡。
+
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2026-12-31 第二轮）：Vitest 80 个文件 / 609 项、Playwright Chromium E2E 30 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2026-12-31 第四轮）：Vitest 80 个文件 / 626 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。
