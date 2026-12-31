@@ -294,13 +294,13 @@ function mountView() {
 function candidateByStem(wrapper: ReturnType<typeof mount>, stem: string) {
   return wrapper
     .findAll(".preset-candidate")
-    .find((item) => item.find("h3").text() === stem)!;
+    .find((item) => item.find(".preset-candidate__stem").text() === stem)!;
 }
 
 function selectedByStem(wrapper: ReturnType<typeof mount>, stem: string) {
   return wrapper
     .findAll(".preset-selected-list .preset-item")
-    .find((item) => item.find("h3").text() === stem)!;
+    .find((item) => item.find(".preset-item__stem").text() === stem)!;
 }
 
 function buttonByText(
@@ -570,14 +570,14 @@ describe("预置卷编排页", () => {
 
     await buttonByText(selected[1]!, "上移").trigger("click");
     selected = wrapper.findAll(".preset-selected-list .preset-item");
-    expect(selected[0]!.find("h3").text()).toBe(
+    expect(selected[0]!.find(".preset-item__stem").text()).toBe(
       "while 循环条件为真时会持续执行。",
     );
-    expect(selected[1]!.find("h3").text()).toBe("下列哪个是 for 循环关键字？");
+    expect(selected[1]!.find(".preset-item__stem").text()).toBe("下列哪个是 for 循环关键字？");
 
     await buttonByText(selected[0]!, "下移").trigger("click");
     selected = wrapper.findAll(".preset-selected-list .preset-item");
-    expect(selected[1]!.find("h3").text()).toBe(
+    expect(selected[1]!.find(".preset-item__stem").text()).toBe(
       "while 循环条件为真时会持续执行。",
     );
 
@@ -602,7 +602,7 @@ describe("预置卷编排页", () => {
     await items[0]!.trigger("drop");
 
     const reordered = wrapper.findAll(".preset-selected-list .preset-item");
-    expect(reordered[0]!.find("h3").text()).toBe(
+    expect(reordered[0]!.find(".preset-item__stem").text()).toBe(
       "while 循环条件为真时会持续执行。",
     );
     const status = wrapper.find(".preset-editor__status").text();

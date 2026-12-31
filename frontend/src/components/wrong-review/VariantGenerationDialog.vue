@@ -8,6 +8,7 @@ import {
   type ErrorCause,
   type WrongQuestion,
 } from "@/api/wrongReview";
+import QuestionStem from "@/components/QuestionStem.vue";
 
 const props = defineProps<{
   wrong: WrongQuestion;
@@ -143,7 +144,7 @@ async function submit(): Promise<void> {
 
         <div class="variant-source">
           <span>原题</span>
-          <p>{{ wrong.stem }}</p>
+          <QuestionStem class="variant-source__stem" :stem="wrong.stem" />
         </div>
 
         <label class="knowledge-field">

@@ -12,7 +12,7 @@
 
 ## 前端视觉基线
 
-所有前端页面以 `前端概念稿/` 下 19 张设计稿为唯一目标基线与 `docs/UI视觉规范.md` 为开发约束（`prototype/` 仅作历史参考）。整体风格为柔和浅色渐变背景 + 彩色光晕、大圆角（22px）半透明白色画布、232px 分组侧边栏、蓝紫粉渐变主操作（`--grad-primary`）与克制的柔和投影；样式令牌与基础类在 `frontend/src/styles/base.css`，对齐概念稿的覆盖层在 `frontend/src/styles/redesign.css`（晚于 `base.css` 引入）。不得自行引入另一套视觉主题，概念稿中的演示数据不得写入真实页面。
+所有前端页面以 `前端概念稿/` 下 19 张设计稿为信息结构与布局参考、`docs/UI视觉规范.md` 为唯一视觉约束（`prototype/` 仅作历史参考）。当前视觉为“纸感学习工作台”：暖灰纸色画布 `#f4f2ed`、纸白面板 `#fffdf8`、深墨文字 `#172033`、单一钴蓝主操作 `#2457d6` 与低饱和状态色；常规卡片仅用 1px 暖灰边框、不使用悬浮阴影与蓝紫粉渐变。样式令牌在 `frontend/src/styles/base.css` 与 `redesign/tokens.css`，覆盖层由 `frontend/src/styles/redesign.css` 按 `legacy / tokens / shell / components / pages / responsive` 六个文件顺序引入（晚于 `base.css`）。掌握度全站统一三档语义色（<40% 琥珀、40%–59% 钴蓝、≥60% 青绿），题干统一由 `QuestionStem` 渲染（列表预览单行截断，详情与作答显示代码块）。不得自行引入另一套视觉主题，概念稿中的演示数据不得写入真实页面。
 
 ## 首次准备
 

@@ -50,7 +50,8 @@
 - 图标：统一线性 SVG，常规尺寸 `17–18px`，不用装饰 Emoji。
 - 动效：`150–180ms`，只用于选择、展开、按钮反馈和加载切换，不做漂浮或倾斜。
 - 数字：统一 `font-variant-numeric: tabular-nums`，掌握度、题量、质量分不上下跳动。
-- 颜色：钴蓝负责操作、青绿负责掌握和成功、琥珀负责待处理与缺口；不再使用旧紫色页签或选中环。
+- 颜色：钴蓝负责操作、青绿负责掌握和成功、琥珀负责待处理与缺口；不再使用旧紫色页签或选中环。掌握度全站统一三档：低于 40% 琥珀（待加强）、40%–59% 钴蓝（发展中）、60% 及以上青绿（已掌握），由 `utils/masteryTone.ts` 的 `masteryToneClass` 输出 `mastery-tone--low/mid/high`；总掌握度圆环固定钴蓝。作答选项判分后不再保留选中蓝：误选浅红底红边红字母加 ×，正确项浅绿底绿边加 ✓，未选普通项保持中性。
+- 题干：统一使用 `QuestionStem`（段落 + 深色代码块）；列表预览保持单行截断，错题卡片、今日复习、审核详情、练习结果、预置卷详情与组卷题目预览展示完整题干与代码块。
 
 ## 样式分层与设计令牌
 
@@ -301,8 +302,8 @@
 ### 预置卷编排
 
 - 头部：`h1`“预置卷编排”（新建 / 编辑同标题），副标题说明草稿与校验后上架。
-- 主体为“候选题库＋试卷画布”双栏（≥1101px）：左列卷面配置表单与下方的“从共享题库选题”候选库；右列是已选题画布与最近一次校验结果。通过 `.preset-editor__main { display: contents }` 保持既有表单状态逻辑，≤1100px 回落单列。
-- 右侧画布始终显示共享 `PaperPreview`，按已选题目真实统计课程、卷种、题数、题型/难度配比、策略与范围；画布外框去除，避免在“已选题目”卡片里再套一层框。已选题目提供可聚焦的拖柄 `.preset-item__drag` 支持拖放排序，同时保留上移、下移、移除按钮。
+- 主体结构（2026-12-31 调整）：顶部为全宽“卷面信息”卡，`.preset-editor__essentials` 三列网格只放必要设置（标题、课程、卷种、范围、题量、难度配比）；简介、预估时长、排序值收进可折叠的 `.preset-editor__more`“更多卷面设置”（字段非法时自动保持展开）。其下 `.preset-editor__layout` 为左候选、右已选双栏：左列 `.preset-candidates` 吸顶并可内部滚动，右列 `.preset-editor__aside` 依次放“已选题目”（含共享 `PaperPreview`）与校验报告；≤960px 回退单列且候选区在前。
+- 右侧画布始终显示共享 `PaperPreview`（`context="manual"`，未选题时显示“待选题 / 加入题目后显示真实配比”），按已选题目真实统计课程、卷种、题数、题型/难度配比、策略与范围；画布外框去除，避免在“已选题目”卡片里再套一层框。已选题目与候选题干保持单行截断（`title` 显示全文）。已选题目提供可聚焦的拖柄 `.preset-item__drag` 支持拖放排序，同时保留上移、下移、移除按钮。
 - 底部保留吸底 `.preset-editor__actionbar`，并新增 `.preset-editor__status` 显示当前题数/目标题数、预计时长与校验状态；`form="preset-editor-form"`、`.preset-editor__actions button[type=submit]`、“保存草稿 / 校验并更新”等全部按钮与文案不变。
 - 题型选择与候选筛选补齐七种题型；已选题目、候选题、预置卷详情题目列表与自动组卷预览/候选题中，简答题与代码编写题在题型标签后追加 `AI 参考评分` 提示标签（`.tag.amber`）。
 
@@ -320,11 +321,24 @@
 - 键盘焦点清晰可见；弹窗与抽屉保留 `role="dialog"` 与关闭按钮；减少动画偏好下停止过渡动画。
 - 交互目标高度至少 28–36px（桌面主按钮 36–40px，移动端主要按钮可整行）。
 
+## 2026-12-31 问题清单精修口径
+
+- 题目渲染：错题卡片、今日复习、变式弹窗、审核详情、预置卷详情、组卷预览统一用 `QuestionStem`；`ReviewDetailDrawer` 按“题干 / 答案 / 解析 / 元数据”分区（`.review-block`、`.review-block__label`、`.review-answer-row`、`.review-facts`），不再整段粗体。列表型预览（候选题、已选题、组卷候选、反馈列表）保持单行截断。
+- 掌握度语义色：`--mastery-low/mid/high` 与 `--mastery-track` 定义在 `redesign/tokens.css`；首页薄弱点条与百分比、学情章节分与四层 Bloom 条、推荐主攻环与备选条统一按 `masteryToneClass` 着色；学情总掌握度环固定钴蓝。未评估章节不显示百分比、不提供历史入口。
+- 学情章节行：`查看历史` 仅在已评估章节出现，桌面悬停 / 聚焦显现（触屏常显）；展开后移入详情区末尾（`.mastery-chapter-card__history--detail`），行尾不再保留该按钮。
+- 错题页签：`.wrong-review-workspace .review-tabs.wrong-review-tabs` 以更高优先级覆盖 `base.css` 旧蓝色胶囊，统一为浅槽 + 白底选中 + 钴蓝文字，计数角标 18px 弱化。
+- AI 输入区：初始高度约 84–96px，输入框单行 24px 起步并随内容增高（上限 132px），发送按钮 36px 图标；字数默认弱化，≥850 字才转琥珀；消息区底部留白 24px。
+- 薄弱点主攻卡：淡钴蓝底（`#f8faff`），`recommendation-feature` 自适应撑开，按钮区贴底；≤520px 主按钮与备选按钮通栏。
+- 卷面预览语境：`PaperPreview` 新增 `context: "auto" | "manual" | "detail"`（默认 `auto`）。自动组卷未预览显示“待预览 / 预览后显示真实配比”（全卡仅一处提示）；手动编排显示“待选题 / 加入题目后显示真实配比”；预置卷详情只展示真实结果，不出现待生成类占位。已选与难度标题在未配置时同为对应语境占位。
+- 智能出题：仅一个课程时显示静态课程上下文 `.generation-subject-static`，多课程才渲染 `#generation-subject` 下拉；认知层次字段紧跟考点范围；`更多题型（N）` 为带折叠箭头的按钮（`.generation-more-types--open` 旋转箭头）。
+- 审核列表：待公共化队列默认状态不再显示行内状态标签（仅保留 `visually-hidden` 文案供读屏），停用、公共可用等异常状态仍显示。
+- 题库统计趋势：7 天窗口 `viewBox` 宽 320、30 天按每天 18 单位加宽（30 天为 552），`stats-trend-chart__svg--long` 在窄容器内最小宽度 540px 并可横向滚动；≤760px 两张图单列。学情正确率趋势在 ≤640px 时最小宽度 520px 横向滚动，保证坐标文字可读。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线：Vitest 80 个文件 / 600 项、Playwright Chromium E2E 30 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2026-12-31）：Vitest 81 个文件 / 611 项、Playwright Chromium E2E 30 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

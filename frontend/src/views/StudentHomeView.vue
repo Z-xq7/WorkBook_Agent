@@ -29,6 +29,7 @@ import {
   formatBeijingTodayText,
 } from "@/utils/beijingTime";
 import { bloomLabel, exerciseSourceLabel } from "@/utils/displayLabels";
+import { masteryToneClass } from "@/utils/masteryTone";
 
 const auth = useAuthStore();
 const userSettings = useUserSettingsStore();
@@ -564,11 +565,18 @@ onBeforeUnmount(() => {
               <span class="home-weak__body">
                 <strong>{{ item.kp_name }}</strong>
                 <small>{{ item.subject_name }} · {{ item.chapter_name }} · {{ bloomLabel(item.bloom_level) }}层</small>
-                <span class="home-weak__meter" aria-hidden="true">
+                <span
+                  class="home-weak__meter"
+                  :class="masteryToneClass(item.mastery)"
+                  aria-hidden="true"
+                >
                   <i :style="{ width: `${Math.round(item.mastery * 100)}%` }"></i>
                 </span>
               </span>
-              <span class="home-weak__pct">{{ percent(item.mastery) }}</span>
+              <span
+                class="home-weak__pct"
+                :class="masteryToneClass(item.mastery)"
+              >{{ percent(item.mastery) }}</span>
               <span class="tag indigo">{{ PATH_LABELS[item.recommended_path] }}</span>
             </li>
           </ul>

@@ -294,6 +294,55 @@ describe("错题复习页面", () => {
     expect(wrapper.text()).toContain(multipleReview.stem);
   });
 
+  it("判分后误选项使用红色错误态，正确项使用绿色正确态，不再保留选中蓝", async () => {
+    const singleReview: ReviewItem = {
+      ...multipleReview,
+      plan_id: "plan-single",
+      question_id: "question-single",
+      type: "single_choice",
+      stem: "下列哪个是循环关键字？",
+      options: [
+        { key: "A", text: "loop" },
+        { key: "B", text: "for" },
+      ],
+    };
+    vi.mocked(todayReviews).mockResolvedValue({ items: [singleReview] });
+    vi.mocked(finishReview).mockResolvedValue({
+      ...reviewResult,
+      plan_id: "plan-single",
+      is_correct: false,
+      score: 0,
+      correct_answer: { correct_keys: ["B"] },
+    });
+    const { wrapper } = await mountView();
+    await flushPromises();
+    await wrapper.get("#today-review-tab").trigger("click");
+    await flushPromises();
+
+    const radios = wrapper.findAll<HTMLInputElement>('input[type="radio"]');
+    await radios[0]!.setValue(true);
+    const options = () => wrapper.findAll(".exercise-option");
+    expect(options()[0]!.classes()).toContain("selected");
+    expect(options()[0]!.find(".exercise-option__state").exists()).toBe(true);
+
+    const submit = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "提交复习")!;
+    await submit.trigger("click");
+    await flushPromises();
+
+    expect(options()[0]!.classes()).toContain("exercise-option--wrong");
+    expect(options()[0]!.classes()).not.toContain("selected");
+    expect(options()[0]!.find(".exercise-option__state").classes()).toContain(
+      "exercise-option__state--wrong",
+    );
+    expect(options()[1]!.classes()).toContain("exercise-option--correct");
+    expect(options()[1]!.classes()).not.toContain("selected");
+    expect(options()[1]!.find(".exercise-option__state").classes()).toContain(
+      "exercise-option__state--correct",
+    );
+  });
+
   it("判断题与填空题按题型渲染并提交各自答案", async () => {
     const judgeReview: ReviewItem = {
       ...multipleReview,
@@ -398,6 +447,9 @@ describe("错题复习页面", () => {
     await flushPromises();
 
     expect(wrapper.findAll(".wrong-card")[0]!.text()).toContain(wrongItem.stem);
+    expect(
+      wrapper.findAll(".wrong-card")[0]!.find(".question-stem").exists(),
+    ).toBe(true);
     expect(wrapper.get('[role="alert"]').text()).toContain("今日复习数量暂不可用");
   });
 

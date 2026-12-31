@@ -527,7 +527,7 @@ test("student manually adjusts a workbook preview and supplements the gap", asyn
   await expect(preview.locator(".workbook-gap-hint")).toHaveCount(0);
   const items = preview.locator('[aria-label="组卷题目预览"] .workbook-item');
   await expect(items).toHaveCount(3);
-  const beforeStems = await items.locator("h3").allTextContents();
+  const beforeStems = await items.locator(".workbook-item__stem .question-stem").allTextContents();
 
   const moveResponsePromise = page.waitForResponse(
     (response) =>
@@ -541,7 +541,7 @@ test("student manually adjusts a workbook preview and supplements the gap", asyn
     moveResponse.request().postDataJSON() as { question_ids: string[] }
   ).question_ids;
   expect(movedIds).toHaveLength(3);
-  const afterMoveStems = await items.locator("h3").allTextContents();
+  const afterMoveStems = await items.locator(".workbook-item__stem .question-stem").allTextContents();
   expect(afterMoveStems[0]).toBe(beforeStems[1]);
   expect(afterMoveStems[1]).toBe(beforeStems[0]);
   expect(afterMoveStems[2]).toBe(beforeStems[2]);

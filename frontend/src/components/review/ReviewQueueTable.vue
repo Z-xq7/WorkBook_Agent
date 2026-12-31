@@ -40,6 +40,11 @@ const difficultyLabels: Record<string, string> = {
 };
 
 const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
+
+/** 待公共化队列的默认状态即“待公共化”，行内只突出停用、公共可用等异常状态。 */
+function showStatusTag(item: ReviewQuestion): boolean {
+  return !(props.queue === "pending" && item.status === "auto_passed");
+}
 </script>
 
 <template>
@@ -102,9 +107,14 @@ const totalPages = () => Math.max(1, Math.ceil(props.total / props.size));
             }}
           </td>
           <td data-label="状态">
-            <span class="tag" :class="item.status === 'auto_passed' ? 'indigo' : item.status === 'suspended' ? 'amber' : item.status === 'active' ? 'green' : ''">
+            <span
+              v-if="showStatusTag(item)"
+              class="tag"
+              :class="item.status === 'auto_passed' ? 'indigo' : item.status === 'suspended' ? 'amber' : item.status === 'active' ? 'green' : ''"
+            >
               {{ statusLabel[item.status] }}
             </span>
+            <span v-else class="visually-hidden">{{ statusLabel[item.status] }}</span>
           </td>
         </tr>
         <tr v-if="!loading && items.length === 0">

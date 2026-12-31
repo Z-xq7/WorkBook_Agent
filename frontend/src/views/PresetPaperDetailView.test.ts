@@ -157,6 +157,8 @@ describe("预置卷详情与开练", () => {
     expect(items[0]!.text()).toContain("基础");
     expect(items[0]!.text()).toContain("记忆");
     expect(items[0]!.text()).toContain("主考点：loops.for");
+    expect(items[0]!.find(".question-stem").exists()).toBe(true);
+    expect(items[0]!.find("h3").exists()).toBe(false);
     expect(items[1]!.text()).toContain("判断题");
     expect(items[1]!.text()).toContain("理解");
     expect(wrapper.text()).not.toContain("repeat");

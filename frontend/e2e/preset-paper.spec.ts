@@ -311,6 +311,7 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await page.locator("#preset-subject").selectOption(scope.subjectId);
   await page.locator("#preset-kind").selectOption("type_drill");
   await page.locator("#preset-question-type").selectOption("single_choice");
+  await page.locator(".preset-editor__more > summary").click();
   await page.locator("#preset-intro").fill(intro);
   await page.locator("#preset-target-count").fill("5");
   await expect(page.locator("#preset-est-minutes")).toHaveValue("10");
@@ -581,7 +582,7 @@ test("administrator publishes a preset paper and a student finishes it with appe
   await expect(firstPresetItem).toContainText("基础");
   await expect(firstPresetItem).toContainText("理解");
   await expect(firstPresetItem).toContainText("主考点：");
-  await expect(firstPresetItem.locator("h3")).toContainText("单选题（第");
+  await expect(firstPresetItem.locator(".question-stem")).toContainText("单选题（第");
   const detailText = await page.locator(".preset-detail").innerText();
   expect(detailText).not.toContain("正确答案");
   expect(detailText).not.toContain("correct_keys");

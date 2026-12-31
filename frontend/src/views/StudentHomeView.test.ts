@@ -344,6 +344,12 @@ describe("学生首页今日任务卡", () => {
       "先补强薄弱考点「函数参数」",
     );
     expect(wrapper.find(".home-weak").text()).toContain("函数参数");
+    expect(wrapper.find(".home-weak__meter").classes()).toContain(
+      "mastery-tone--low",
+    );
+    expect(wrapper.find(".home-weak__pct").classes()).toContain(
+      "mastery-tone--low",
+    );
     await wrapper.find(".home-task-card__cta").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/recommendations");

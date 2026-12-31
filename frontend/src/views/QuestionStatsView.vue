@@ -42,9 +42,11 @@ interface TrendLabel {
 interface TrendChart {
   bars: TrendBar[];
   labels: TrendLabel[];
+  width: number;
 }
 
-const CHART_WIDTH = 320;
+const CHART_BASE_WIDTH = 320;
+const CHART_WIDTH_PER_DAY = 18;
 const CHART_TOP = 4;
 const CHART_HEIGHT = 84;
 const CHART_VIEW_HEIGHT = 104;
@@ -58,16 +60,23 @@ const FEEDBACK_SERIES: TrendSeries[] = [
   { key: "resolved_feedback", label: "已处理反馈", tone: "trend-resolved" },
 ];
 
+/** 7 天窗口保持紧凑宽度；更长窗口按天加宽，避免柱子与日期挤成一团。 */
+function trendChartWidth(pointCount: number): number {
+  if (pointCount <= 7) return CHART_BASE_WIDTH;
+  return Math.max(CHART_BASE_WIDTH, 12 + pointCount * CHART_WIDTH_PER_DAY);
+}
+
 function buildTrendChart(
   points: StatsTrendPoint[],
   series: TrendSeries[],
 ): TrendChart {
-  if (points.length === 0) return { bars: [], labels: [] };
+  const width = trendChartWidth(points.length);
+  if (points.length === 0) return { bars: [], labels: [], width };
   const maxValue = Math.max(
     1,
     ...points.flatMap((point) => series.map((item) => point[item.key])),
   );
-  const group = (CHART_WIDTH - 12) / points.length;
+  const group = (width - 12) / points.length;
   const innerWidth = group * 0.72;
   const gap = series.length > 1 ? innerWidth * 0.12 : 0;
   const barWidth = Math.max(
@@ -101,7 +110,7 @@ function buildTrendChart(
       });
     }
   });
-  return { bars, labels };
+  return { bars, labels, width };
 }
 
 const subjects = ref<Subject[]>([]);
@@ -471,7 +480,10 @@ onMounted(() => {
               <figcaption>题目与审核</figcaption>
               <svg
                 class="stats-trend-chart__svg"
-                :viewBox="`0 0 ${CHART_WIDTH} ${CHART_VIEW_HEIGHT}`"
+                :class="{
+                  'stats-trend-chart__svg--long': reviewChart.width > CHART_BASE_WIDTH,
+                }"
+                :viewBox="`0 0 ${reviewChart.width} ${CHART_VIEW_HEIGHT}`"
                 role="img"
                 aria-label="题目新增与审核处理趋势"
               >
@@ -507,7 +519,10 @@ onMounted(() => {
               <figcaption>题目反馈</figcaption>
               <svg
                 class="stats-trend-chart__svg"
-                :viewBox="`0 0 ${CHART_WIDTH} ${CHART_VIEW_HEIGHT}`"
+                :class="{
+                  'stats-trend-chart__svg--long': feedbackChart.width > CHART_BASE_WIDTH,
+                }"
+                :viewBox="`0 0 ${feedbackChart.width} ${CHART_VIEW_HEIGHT}`"
                 role="img"
                 aria-label="题目反馈新增与处理趋势"
               >

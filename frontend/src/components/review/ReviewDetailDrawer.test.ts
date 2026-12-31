@@ -18,6 +18,18 @@ describe("review detail drawer", () => {
 
     expect(wrapper.text()).toContain("break 结束整个循环");
     expect(wrapper.text()).toContain("4.6");
+    expect(wrapper.find(".review-block--stem .question-stem").exists()).toBe(
+      true,
+    );
+    expect(wrapper.find(".review-block--stem .review-block__label").text()).toBe(
+      "题干",
+    );
+    expect(wrapper.find(".review-block--answer").text()).toContain("正确答案");
+    expect(wrapper.find(".review-block--analysis").text()).toContain(
+      "break 结束整个循环。",
+    );
+    expect(wrapper.find(".review-facts").text()).toContain("认知层次");
+    expect(wrapper.find(".review-facts").text()).toContain("来源模型");
     expect(wrapper.find('[data-action="publish"]').exists()).toBe(true);
     expect(wrapper.find('[data-action="edit"]').exists()).toBe(true);
     expect(wrapper.find('[data-action="reject"]').exists()).toBe(true);

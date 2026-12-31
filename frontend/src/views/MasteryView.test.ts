@@ -323,6 +323,44 @@ describe("学情报告页", () => {
     wrapper.unmount();
   });
 
+  it("章节掌握度按统一语义色分档，未评估章节不提供历史入口", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    const cards = wrapper.findAll(".mastery-chapter-card");
+    expect(cards).toHaveLength(2);
+    expect(cards[0]!.find(".mastery-chapter-card__score").classes()).toContain(
+      "mastery-tone--high",
+    );
+    expect(
+      cards[0]!
+        .findAll("button")
+        .filter((button) => button.text().startsWith("查看历史")),
+    ).toHaveLength(1);
+    expect(
+      cards[1]!
+        .findAll("button")
+        .some((button) => button.text().startsWith("查看历史")),
+    ).toBe(false);
+
+    await cards[0]!.find(".mastery-chapter-card__toggle").trigger("click");
+    const expanded = wrapper.findAll(".mastery-chapter-card")[0]!;
+    expect(
+      expanded.find(".mastery-chapter-card__details .mastery-bar").classes(),
+    ).toContain("mastery-tone--mid");
+    expect(
+      expanded
+        .find(".mastery-chapter-card__details .mastery-chapter-card__history")
+        .exists(),
+    ).toBe(true);
+    expect(
+      expanded
+        .find(".mastery-chapter-card__summary .mastery-chapter-card__history")
+        .exists(),
+    ).toBe(false);
+    wrapper.unmount();
+  });
+
   it("尚无已作答考点时平均掌握度显示占位符而不是 0%", async () => {
     const fixture = overviewFixture();
     fixture.subjects[0]!.knowledge_points = [

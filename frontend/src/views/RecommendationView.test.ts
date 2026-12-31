@@ -188,6 +188,12 @@ describe("薄弱点推荐页", () => {
     expect(text).not.toContain("不适用");
     expect(cards[1]!.text()).toContain("42%");
     expect(cards[1]!.text()).toContain("前置考点掌握还不够稳");
+
+    const featureRing = cards[0]!.find(".recommendation-mastery-ring");
+    expect(featureRing.classes()).toContain("mastery-tone--low");
+    expect(cards[1]!.find(".recommendation-compact__mastery").classes()).toContain(
+      "mastery-tone--mid",
+    );
     wrapper.unmount();
   });
 

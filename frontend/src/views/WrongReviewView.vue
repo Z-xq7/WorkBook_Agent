@@ -34,6 +34,7 @@ import {
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import VariantGenerationDialog from "@/components/wrong-review/VariantGenerationDialog.vue";
 
@@ -461,6 +462,51 @@ function chooseJudge(item: ReviewItem, value: boolean): void {
   if (submitting.value[item.plan_id] || results.value[item.plan_id]) return;
   answerFor(item).judge_value = value;
   markStarted(item);
+}
+
+function reviewJudged(item: ReviewItem): boolean {
+  return Boolean(results.value[item.plan_id]);
+}
+function reviewCorrectKeys(item: ReviewItem): string[] {
+  const raw = results.value[item.plan_id]?.correct_answer.correct_keys;
+  return Array.isArray(raw)
+    ? raw.filter((key): key is string => typeof key === "string")
+    : [];
+}
+function reviewCorrectJudge(item: ReviewItem): boolean | null {
+  const raw = results.value[item.plan_id]?.correct_answer.judge_value;
+  return typeof raw === "boolean" ? raw : null;
+}
+function reviewOptionClass(
+  item: ReviewItem,
+  selected: boolean,
+  correct: boolean,
+): Record<string, boolean> {
+  if (!reviewJudged(item)) return { selected };
+  // 与作答页一致：判分后只区分正确与误选，不再保留选中蓝。
+  return {
+    "exercise-option--correct": correct,
+    "exercise-option--wrong": selected && !correct,
+  };
+}
+function reviewStateIconClass(
+  item: ReviewItem,
+  selected: boolean,
+  correct: boolean,
+): string {
+  if (!reviewJudged(item)) return "";
+  if (correct) return "exercise-option__state--correct";
+  return selected ? "exercise-option__state--wrong" : "";
+}
+function reviewIconPath(
+  item: ReviewItem,
+  selected: boolean,
+  correct: boolean,
+): string {
+  if (reviewJudged(item) && selected && !correct) {
+    return "M7 7l10 10M17 7 7 17";
+  }
+  return "m6 12 4 4 8-9";
 }
 
 function setBlank(item: ReviewItem, index: number, value: string): void {
@@ -916,7 +962,7 @@ onMounted(() => {
             </time>
           </header>
 
-          <h2>{{ item.stem }}</h2>
+          <QuestionStem class="wrong-card__stem" :stem="item.stem" />
           <div class="wrong-card__meta">
             <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
           </div>
@@ -1090,13 +1136,19 @@ onMounted(() => {
           <time :datetime="item.due_date">到期 {{ formatDate(item.due_date) }}</time>
         </header>
 
-        <h2>{{ item.stem }}</h2>
+        <QuestionStem class="wrong-card__stem" :stem="item.stem" />
 
         <fieldset v-if="item.type === 'judge'" class="exercise-options">
           <legend class="visually-hidden">选择判断结果</legend>
           <label
             class="exercise-option"
-            :class="{ selected: answerFor(item).judge_value === true }"
+            :class="
+              reviewOptionClass(
+                item,
+                answerFor(item).judge_value === true,
+                reviewCorrectJudge(item) === true,
+              )
+            "
           >
             <input
               type="radio"
@@ -1106,10 +1158,43 @@ onMounted(() => {
               @change="chooseJudge(item, true)"
             />
             <span><strong>正确</strong></span>
+            <span
+              v-if="
+                answerFor(item).judge_value === true ||
+                (reviewJudged(item) && reviewCorrectJudge(item) === true)
+              "
+              class="exercise-option__state"
+              :class="
+                reviewStateIconClass(
+                  item,
+                  answerFor(item).judge_value === true,
+                  reviewCorrectJudge(item) === true,
+                )
+              "
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24">
+                <path
+                  :d="
+                    reviewIconPath(
+                      item,
+                      answerFor(item).judge_value === true,
+                      reviewCorrectJudge(item) === true,
+                    )
+                  "
+                />
+              </svg>
+            </span>
           </label>
           <label
             class="exercise-option"
-            :class="{ selected: answerFor(item).judge_value === false }"
+            :class="
+              reviewOptionClass(
+                item,
+                answerFor(item).judge_value === false,
+                reviewCorrectJudge(item) === false,
+              )
+            "
           >
             <input
               type="radio"
@@ -1119,6 +1204,33 @@ onMounted(() => {
               @change="chooseJudge(item, false)"
             />
             <span><strong>错误</strong></span>
+            <span
+              v-if="
+                answerFor(item).judge_value === false ||
+                (reviewJudged(item) && reviewCorrectJudge(item) === false)
+              "
+              class="exercise-option__state"
+              :class="
+                reviewStateIconClass(
+                  item,
+                  answerFor(item).judge_value === false,
+                  reviewCorrectJudge(item) === false,
+                )
+              "
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24">
+                <path
+                  :d="
+                    reviewIconPath(
+                      item,
+                      answerFor(item).judge_value === false,
+                      reviewCorrectJudge(item) === false,
+                    )
+                  "
+                />
+              </svg>
+            </span>
           </label>
         </fieldset>
 
@@ -1128,7 +1240,13 @@ onMounted(() => {
             v-for="option in item.options"
             :key="option.key"
             class="exercise-option"
-            :class="{ selected: answerFor(item).keys.includes(option.key) }"
+            :class="
+              reviewOptionClass(
+                item,
+                answerFor(item).keys.includes(option.key),
+                reviewCorrectKeys(item).includes(option.key),
+              )
+            "
           >
             <input
               :type="item.type === 'multiple_choice' ? 'checkbox' : 'radio'"
@@ -1138,6 +1256,33 @@ onMounted(() => {
               @change="toggleChoice(item, option.key)"
             />
             <span><strong>{{ option.key }}</strong>{{ option.text }}</span>
+            <span
+              v-if="
+                answerFor(item).keys.includes(option.key) ||
+                (reviewJudged(item) && reviewCorrectKeys(item).includes(option.key))
+              "
+              class="exercise-option__state"
+              :class="
+                reviewStateIconClass(
+                  item,
+                  answerFor(item).keys.includes(option.key),
+                  reviewCorrectKeys(item).includes(option.key),
+                )
+              "
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24">
+                <path
+                  :d="
+                    reviewIconPath(
+                      item,
+                      answerFor(item).keys.includes(option.key),
+                      reviewCorrectKeys(item).includes(option.key),
+                    )
+                  "
+                />
+              </svg>
+            </span>
           </label>
         </fieldset>
 

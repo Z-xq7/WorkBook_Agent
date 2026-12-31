@@ -3,6 +3,7 @@ import { reactive } from "vue";
 
 import type { AdminQuestionFeedbacks } from "@/api/feedback";
 import type { ReviewAction, ReviewQuestion, ReviewQueueKind } from "@/api/review";
+import QuestionStem from "@/components/QuestionStem.vue";
 
 withDefaults(
   defineProps<{
@@ -81,40 +82,51 @@ function statusTone(status: string): string {
       }}
     </p>
     <div class="review-detail-body">
-      <h3>{{ question.stem }}</h3>
-      <ol v-if="question.options.length" class="ready-question__options">
-        <li v-for="option in question.options" :key="option.key" class="ready-question__option">
-          <span>{{ option.key }}</span><p>{{ option.text }}</p>
-        </li>
-      </ol>
-      <dl class="review-facts">
+      <section class="review-block review-block--stem" aria-label="题干">
+        <h3 class="review-block__label">题干</h3>
+        <QuestionStem :stem="question.stem" />
+        <ol v-if="question.options.length" class="ready-question__options">
+          <li v-for="option in question.options" :key="option.key" class="ready-question__option">
+            <span>{{ option.key }}</span><p>{{ option.text }}</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="review-block review-block--answer" aria-label="答案">
+        <h3 class="review-block__label">答案</h3>
         <template v-if="isReferenceType(question.type)">
-          <div>
-            <dt>参考要点</dt>
-            <dd>
-              <ol v-if="question.answer.reference_points?.length" class="reference-point-list reference-point-list--plain">
-                <li v-for="(point, index) in question.answer.reference_points" :key="index">
-                  <span>{{ point }}</span>
-                </li>
-              </ol>
-              <span v-else>—</span>
-            </dd>
+          <div class="review-answer-row">
+            <span class="review-answer-row__label">参考要点</span>
+            <ol v-if="question.answer.reference_points?.length" class="reference-point-list reference-point-list--plain">
+              <li v-for="(point, index) in question.answer.reference_points" :key="index">
+                <span>{{ point }}</span>
+              </li>
+            </ol>
+            <span v-else>—</span>
           </div>
-          <div>
-            <dt>{{ question.type === "coding" ? "参考代码" : "参考答案" }}</dt>
-            <dd>
-              <pre v-if="question.type === 'coding'" class="result-code-block">{{ question.answer.reference_answer || "—" }}</pre>
-              <span v-else class="reference-answer-text">{{ question.answer.reference_answer || "—" }}</span>
-            </dd>
+          <div class="review-answer-row">
+            <span class="review-answer-row__label">
+              {{ question.type === "coding" ? "参考代码" : "参考答案" }}
+            </span>
+            <pre v-if="question.type === 'coding'" class="result-code-block">{{ question.answer.reference_answer || "—" }}</pre>
+            <span v-else class="reference-answer-text">{{ question.answer.reference_answer || "—" }}</span>
           </div>
         </template>
-        <div v-else>
-          <dt>正确答案</dt>
-          <dd>{{ (question.answer.correct_keys ?? []).join("、") }}</dd>
+        <div v-else class="review-answer-row">
+          <span class="review-answer-row__label">正确答案</span>
+          <span class="review-answer-keys">{{ (question.answer.correct_keys ?? []).join("、") }}</span>
         </div>
-        <div><dt>解析</dt><dd>{{ question.analysis }}</dd></div>
+      </section>
+
+      <section class="review-block review-block--analysis" aria-label="解析">
+        <h3 class="review-block__label">解析</h3>
+        <p class="review-analysis-text">{{ question.analysis }}</p>
+      </section>
+
+      <dl class="review-facts" aria-label="题目元数据">
         <div><dt>错因提示</dt><dd>{{ question.error_cause_hint || "—" }}</dd></div>
-        <div><dt>难度 / 层次</dt><dd>{{ difficultyLabels[question.difficulty] }} · {{ bloomLabels[question.bloom_level] }}</dd></div>
+        <div><dt>难度</dt><dd>{{ difficultyLabels[question.difficulty] }}</dd></div>
+        <div><dt>认知层次</dt><dd>{{ bloomLabels[question.bloom_level] }}</dd></div>
         <div><dt>质量分</dt><dd>{{ question.quality_score?.toFixed(2) ?? "—" }}</dd></div>
         <div><dt>来源模型</dt><dd>{{ question.source_model ?? "—" }}</dd></div>
       </dl>

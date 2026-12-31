@@ -21,6 +21,7 @@ import {
   type PaperStrategy,
 } from "@/api/workbooks";
 import { useOptionalUserSettings } from "@/stores/userSettings";
+import QuestionStem from "@/components/QuestionStem.vue";
 import PaperPreviewPanel from "@/components/workbook/PaperPreview.vue";
 
 type ScopeMode = "all" | "chapter" | "point";
@@ -984,6 +985,7 @@ onMounted(() => {
           :scope-label="scopeSummary"
           :status-label="previewStatusLabel"
           :status-tone="previewStatusTone"
+          context="auto"
         />
 
         <section
@@ -1245,7 +1247,9 @@ onMounted(() => {
                     item.knowledge_point_code
                   }}）
                 </p>
-                <h3>{{ item.stem }}</h3>
+                <div class="workbook-item__stem">
+                  <QuestionStem :stem="item.stem" />
+                </div>
                 <ol v-if="item.options.length > 0" class="workbook-item__options">
                   <li v-for="option in item.options" :key="option.key">
                     <span>{{ option.key }}</span>
@@ -1390,7 +1394,9 @@ onMounted(() => {
                             item.knowledge_point_code
                           }}）
                         </p>
-                        <h4>{{ item.stem }}</h4>
+                        <p class="workbook-candidate__stem" :title="item.stem">
+                          {{ item.stem }}
+                        </p>
                         <div class="workbook-item__tags">
                           <span class="tag">
                             {{ QUESTION_TYPE_LABELS[item.type] ?? item.type }}

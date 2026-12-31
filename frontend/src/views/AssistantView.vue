@@ -773,7 +773,7 @@ onMounted(() => {
               maxlength="1000"
               rows="1"
               :disabled="sending || isEnded"
-              placeholder="输入课程学习问题，例如：帮我找一下循环的题"
+              placeholder="输入学习问题，例如：找一下循环的题"
               @keydown.enter.exact="handleEnter"
             ></textarea>
             <div class="assistant-composer__foot">

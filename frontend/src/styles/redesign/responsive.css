@@ -164,6 +164,17 @@
   .recommendation-compact__mastery {
     width: min(180px, 100%);
   }
+  .recommendation-workspace .recommendation-card--feature .recommendation-paths {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .recommendation-workspace .recommendation-card--feature .recommendation-paths .primary-action,
+  .recommendation-workspace .recommendation-card--feature .recommendation-paths .recommendation-alternative {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    text-align: center;
+  }
   .preset-editor__status > div {
     min-width: 0;
     padding: 0 9px;
@@ -195,4 +206,46 @@
   .generation-difficulty-option:hover {
     transform: none;
   }
+}
+
+@media (max-width: 960px) {
+  .preset-editor .preset-editor__layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .preset-editor .preset-editor__layout > .preset-candidates {
+    position: static;
+    order: 1;
+    max-height: none;
+    overflow: visible;
+  }
+  .preset-editor .preset-editor__aside { order: 2; }
+}
+@media (max-width: 680px) {
+  .preset-editor__essentials,
+  .preset-editor__more-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .preset-editor__field--title,
+  .preset-editor__field--subject,
+  .preset-editor__field--kind,
+  .preset-editor__field--scope,
+  .preset-editor__field--ratio,
+  .preset-editor__field--target,
+  .preset-editor__more-intro {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .preset-editor .preset-ratio-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .learning-trend__chart { overflow-x: auto; }
+  .learning-trend__chart .learning-trend__svg { min-width: 520px; }
+}
+@media (max-width: 760px) {
+  .stats-workspace .stats-trend__charts { grid-template-columns: minmax(0, 1fr); }
 }

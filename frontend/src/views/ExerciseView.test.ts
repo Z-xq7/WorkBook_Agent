@@ -995,7 +995,15 @@ describe("作答选项判定状态", () => {
     await flushPromises();
 
     expect(options()[0]!.classes()).toContain("exercise-option--wrong");
+    expect(options()[0]!.classes()).not.toContain("selected");
+    expect(options()[0]!.find(".exercise-option__state").classes()).toContain(
+      "exercise-option__state--wrong",
+    );
     expect(options()[1]!.classes()).toContain("exercise-option--correct");
+    expect(options()[1]!.classes()).not.toContain("selected");
+    expect(options()[1]!.find(".exercise-option__state").classes()).toContain(
+      "exercise-option__state--correct",
+    );
     expect(options()[1]!.find(".exercise-option__state").exists()).toBe(true);
     expect(wrapper.findAll(".exercise-numbers button")[0]!.attributes("title")).toBe(
       "第 2 题，当前题，已作答",

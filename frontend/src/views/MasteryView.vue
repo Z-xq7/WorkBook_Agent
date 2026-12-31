@@ -13,6 +13,7 @@ import {
 } from "@/api/mastery";
 import { ApiError } from "@/api/http";
 import { bloomLabel } from "@/utils/displayLabels";
+import { masteryToneClass } from "@/utils/masteryTone";
 
 type Point = MasteryOverview["subjects"][number]["knowledge_points"][number];
 interface LevelSummary {
@@ -680,7 +681,12 @@ onMounted(() => {
               <strong>{{ entry.card.assessed }}/{{ entry.card.points.length }}</strong>
               <small>已评估考点</small>
             </span>
-            <span class="mastery-chapter-card__score">
+            <span
+              class="mastery-chapter-card__score"
+              :class="
+                entry.card.assessed > 0 ? masteryToneClass(entry.card.overall) : ''
+              "
+            >
               <strong>
                 {{
                   entry.card.assessed === 0
@@ -709,6 +715,10 @@ onMounted(() => {
             </svg>
           </button>
           <button
+            v-if="
+              entry.card.assessed > 0 &&
+              !expandedChapterKeys.has(entry.card.key)
+            "
             class="quiet-button mastery-chapter-card__history"
             type="button"
             @click="openHistory(entry.card)"
@@ -734,12 +744,19 @@ onMounted(() => {
               <span>{{ bloomLabel(level.bloom_level) }}</span>
               <small>{{ percent(level.value) }}</small>
             </div>
-            <div class="mastery-bar">
+            <div class="mastery-bar" :class="masteryToneClass(level.value)">
               <span
                 :style="{ width: `${Math.round(level.value * 100)}%` }"
               ></span>
             </div>
           </div>
+          <button
+            class="quiet-button mastery-chapter-card__history mastery-chapter-card__history--detail"
+            type="button"
+            @click="openHistory(entry.card)"
+          >
+            查看历史
+          </button>
         </div>
         <p class="visually-hidden">
           章节考点：{{ entry.card.points.map((point) => point.name).join("、") }}

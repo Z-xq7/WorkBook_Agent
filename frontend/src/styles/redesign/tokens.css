@@ -51,6 +51,17 @@
   --v3-grad-soft: #e7eefc;
   --v3-shadow: 0 1px 2px rgba(23, 32, 51, 0.04);
   --v3-shadow-hover: 0 8px 22px -18px rgba(23, 32, 51, 0.28);
+  /* 掌握度语义色：低于 40% 琥珀、40%–59% 钴蓝、60% 及以上青绿。 */
+  --mastery-low: #b36a0c;
+  --mastery-low-strong: #89520d;
+  --mastery-low-soft: #f8ecd7;
+  --mastery-mid: #2457d6;
+  --mastery-mid-strong: #1946b8;
+  --mastery-mid-soft: #e7eefc;
+  --mastery-high: #16745b;
+  --mastery-high-strong: #11604b;
+  --mastery-high-soft: #e2f2ec;
+  --mastery-track: #e6e2d9;
 }
 
 html { background: var(--c-bg); }

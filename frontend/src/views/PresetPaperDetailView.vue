@@ -22,6 +22,7 @@ import {
 import type { ExportFormat } from "@/api/workbookExports";
 import { exportPresetPaper } from "@/api/workbookExports";
 import { presetProgressText } from "@/utils/presetDisplay";
+import QuestionStem from "@/components/QuestionStem.vue";
 import PaperPreview from "@/components/workbook/PaperPreview.vue";
 
 const route = useRoute();
@@ -305,6 +306,7 @@ onMounted(() => {
           :difficulty-breakdown="previewDifficultyBreakdown"
           strategy-label="预置题库"
           :scope-label="previewScopeLabel"
+          context="detail"
         />
 
         <dl class="preset-detail__meta">
@@ -470,7 +472,7 @@ onMounted(() => {
               </div>
             </header>
             <p class="preset-item__kp">主考点：{{ item.knowledge_point_code }}</p>
-            <h3>{{ item.stem }}</h3>
+            <QuestionStem class="preset-item__stem" :stem="item.stem" />
           </li>
         </ol>
         <p v-else class="helper-copy">本卷暂无题目。</p>

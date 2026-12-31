@@ -62,12 +62,25 @@ const correctJudgeValue = computed<boolean | null>(() => {
   return typeof raw === "boolean" ? raw : null;
 });
 function optionState(selected: boolean, correct: boolean): Record<string, boolean> {
-  const judged = Boolean(checkedResult.value);
+  if (!checkedResult.value) {
+    return { selected };
+  }
+  // 判分后不再保留“选中”蓝色，只区分正确与误选。
   return {
-    selected,
-    "exercise-option--correct": judged && correct,
-    "exercise-option--wrong": judged && selected && !correct,
+    "exercise-option--correct": correct,
+    "exercise-option--wrong": selected && !correct,
   };
+}
+function optionStateIcon(selected: boolean, correct: boolean): string {
+  if (!checkedResult.value) return "";
+  if (correct) return "exercise-option__state--correct";
+  return selected ? "exercise-option__state--wrong" : "";
+}
+function optionIconPath(selected: boolean, correct: boolean): string {
+  if (checkedResult.value && selected && !correct) {
+    return "M7 7l10 10M17 7 7 17";
+  }
+  return "m6 12 4 4 8-9";
 }
 function answerNumberTitle(index: number): string {
   const item = store.items[index];
@@ -424,9 +437,10 @@ onBeforeUnmount(() => {
                 <span
                   v-if="answer.judge_value === true || (checkedResult && correctJudgeValue === true)"
                   class="exercise-option__state"
+                  :class="optionStateIcon(answer.judge_value === true, correctJudgeValue === true)"
                   aria-hidden="true"
                 >
-                  <svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9" /></svg>
+                  <svg viewBox="0 0 24 24"><path :d="optionIconPath(answer.judge_value === true, correctJudgeValue === true)" /></svg>
                 </span>
               </label>
               <label
@@ -443,9 +457,10 @@ onBeforeUnmount(() => {
                 <span
                   v-if="answer.judge_value === false || (checkedResult && correctJudgeValue === false)"
                   class="exercise-option__state"
+                  :class="optionStateIcon(answer.judge_value === false, correctJudgeValue === false)"
                   aria-hidden="true"
                 >
-                  <svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9" /></svg>
+                  <svg viewBox="0 0 24 24"><path :d="optionIconPath(answer.judge_value === false, correctJudgeValue === false)" /></svg>
                 </span>
               </label>
             </fieldset>
@@ -476,9 +491,24 @@ onBeforeUnmount(() => {
                     (checkedResult && correctOptionKeys.includes(option.key))
                   "
                   class="exercise-option__state"
+                  :class="
+                    optionStateIcon(
+                      answer.keys.includes(option.key),
+                      correctOptionKeys.includes(option.key),
+                    )
+                  "
                   aria-hidden="true"
                 >
-                  <svg viewBox="0 0 24 24"><path d="m6 12 4 4 8-9" /></svg>
+                  <svg viewBox="0 0 24 24">
+                    <path
+                      :d="
+                        optionIconPath(
+                          answer.keys.includes(option.key),
+                          correctOptionKeys.includes(option.key),
+                        )
+                      "
+                    />
+                  </svg>
                 </span>
               </label>
             </fieldset>

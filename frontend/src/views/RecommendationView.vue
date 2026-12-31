@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 
 import { ApiError } from "@/api/http";
 import { bloomLabel } from "@/utils/displayLabels";
+import { masteryToneClass } from "@/utils/masteryTone";
 import {
   getRecommendations,
   startRecommendation,
@@ -189,6 +190,7 @@ onMounted(() => {
           <div class="recommendation-feature">
             <div
               class="recommendation-mastery-ring"
+              :class="masteryToneClass(item.mastery)"
               role="img"
               :aria-label="`当前掌握度 ${percent(item.mastery)}`"
             >
@@ -283,7 +285,10 @@ onMounted(() => {
                 {{ bloomLabel(item.bloom_level) }}层
               </p>
             </div>
-            <div class="recommendation-compact__mastery">
+            <div
+              class="recommendation-compact__mastery"
+              :class="masteryToneClass(item.mastery)"
+            >
               <strong>{{ percent(item.mastery) }}</strong>
               <i aria-hidden="true">
                 <b :style="{ width: `${Math.round(item.mastery * 100)}%` }"></b>

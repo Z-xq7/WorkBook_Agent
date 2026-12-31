@@ -35,7 +35,7 @@ describe("paper preview", () => {
     expect(wrapper.text()).toContain("全课程");
   });
 
-  it("未生成时不编造题型和难度配比", () => {
+  it("未生成时不编造题型和难度配比，且占位提示只出现一次", () => {
     const wrapper = mount(PaperPreview, {
       props: {
         subjectName: "Python 程序设计",
@@ -49,7 +49,54 @@ describe("paper preview", () => {
     });
 
     expect(wrapper.findAll(".paper-preview__breakdown li")).toHaveLength(0);
-    expect(wrapper.text()).toContain("组卷后按实际题目统计");
+    expect(wrapper.text()).toContain("待预览");
+    expect(wrapper.findAll(".paper-preview__empty")).toHaveLength(1);
+    expect(wrapper.find(".paper-preview__empty").text()).toBe(
+      "预览后显示真实配比",
+    );
+    expect(wrapper.text()).not.toContain("组卷后按实际统计");
     expect(wrapper.text()).not.toContain("50%");
+  });
+
+  it("手动编排语境使用待选题与加入题目提示", () => {
+    const wrapper = mount(PaperPreview, {
+      props: {
+        subjectName: "Python 程序设计",
+        paperKind: "题型专练",
+        count: 0,
+        typeBreakdown: [],
+        difficultyBreakdown: [],
+        strategyLabel: "预置题库编排",
+        scopeLabel: "单选题",
+        context: "manual",
+      },
+    });
+
+    expect(wrapper.text()).toContain("待选题");
+    expect(wrapper.text()).not.toContain("待预览");
+    expect(wrapper.find(".paper-preview__empty").text()).toBe(
+      "加入题目后显示真实配比",
+    );
+  });
+
+  it("预置卷详情语境只展示真实结果，不出现待生成类占位", () => {
+    const wrapper = mount(PaperPreview, {
+      props: {
+        subjectName: "Python 程序设计",
+        paperKind: "题型专练",
+        count: 0,
+        typeBreakdown: [],
+        difficultyBreakdown: [],
+        strategyLabel: "预置题库",
+        scopeLabel: "单选题",
+        context: "detail",
+      },
+    });
+
+    expect(wrapper.text()).toContain("0 题");
+    expect(wrapper.find(".paper-preview__empty").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("待预览");
+    expect(wrapper.text()).not.toContain("待选题");
+    expect(wrapper.text()).not.toContain("待生成");
   });
 });

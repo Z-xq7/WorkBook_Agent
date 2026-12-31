@@ -587,6 +587,12 @@ describe("题库统计页", () => {
     expect(wrapper.get("#stats-trend-title").text()).toBe("近 7 天趋势");
     const charts = wrapper.findAll(".stats-trend-chart");
     expect(charts).toHaveLength(2);
+    expect(charts[0]!.find(".stats-trend-chart__svg").attributes("viewBox")).toBe(
+      "0 0 320 104",
+    );
+    expect(charts[0]!.find(".stats-trend-chart__svg").classes()).not.toContain(
+      "stats-trend-chart__svg--long",
+    );
     const reviewBars = charts[0]!.findAll("rect.trend-bar");
     expect(reviewBars).toHaveLength(21);
     const lastNewBar = charts[0]!.findAll("rect.trend-new")[6]!;
@@ -642,6 +648,11 @@ describe("题库统计页", () => {
       "true",
     );
     expect(wrapper.findAll(".stats-trend-chart")[0]!.findAll("rect.trend-bar")).toHaveLength(90);
+    const longSvg = wrapper.findAll(".stats-trend-chart__svg")[0]!;
+    expect(longSvg.attributes("viewBox")).toBe("0 0 552 104");
+    expect(longSvg.classes()).toContain("stats-trend-chart__svg--long");
+    const firstBar = wrapper.findAll(".stats-trend-chart rect.trend-bar")[0]!;
+    expect(Number(firstBar.attributes("width"))).toBeGreaterThan(3);
     wrapper.unmount();
   });
 

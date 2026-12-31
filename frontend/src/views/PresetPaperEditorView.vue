@@ -218,6 +218,21 @@ const sortNo = computed<number | null>(() =>
   parseIntegerInRange(sortNoInput.value, 0, PRESET_SORT_MAX),
 );
 
+/** 更多卷面设置默认收起；其中字段非法时保持展开，避免隐藏错误提示。 */
+const moreSettingsOpen = ref(false);
+const moreSettingsInvalid = computed(
+  () => estMinutes.value === null || sortNo.value === null,
+);
+function onMoreToggle(event: Event): void {
+  const target = event.target as HTMLDetailsElement;
+  if (moreSettingsInvalid.value) {
+    target.open = true;
+    moreSettingsOpen.value = true;
+    return;
+  }
+  moreSettingsOpen.value = target.open;
+}
+
 const ratioBasic = computed<number | null>(() =>
   parseIntegerInRange(ratioBasicInput.value, 0, 100),
 );
@@ -1019,25 +1034,24 @@ onMounted(() => {
         </span>
       </p>
 
-      <div class="preset-editor__layout">
-        <div class="preset-editor__main">
-          <form
-            id="preset-editor-form"
-            class="kb-card preset-editor__form"
-            aria-labelledby="preset-editor-form-title"
-            novalidate
-            @submit.prevent="saveDraft"
-          >
-            <header class="workspace-section-heading">
-              <div>
-                <p class="section-label">卷面配置</p>
-                <h2 id="preset-editor-form-title">卷面信息</h2>
-              </div>
-              <span v-if="detail" class="tag indigo">
-                {{ PRESET_STATUS_LABELS[detail.status] ?? detail.status }}
-              </span>
-            </header>
+      <form
+        id="preset-editor-form"
+        class="kb-card preset-editor__form"
+        aria-labelledby="preset-editor-form-title"
+        novalidate
+        @submit.prevent="saveDraft"
+      >
+        <header class="workspace-section-heading">
+          <div>
+            <h2 id="preset-editor-form-title">卷面信息</h2>
+          </div>
+          <span v-if="detail" class="tag indigo">
+            {{ PRESET_STATUS_LABELS[detail.status] ?? detail.status }}
+          </span>
+        </header>
 
+        <div class="preset-editor__essentials">
+          <div class="preset-editor__field preset-editor__field--title">
             <label class="knowledge-field" for="preset-title">
               <span>标题</span>
               <input
@@ -1054,7 +1068,9 @@ onMounted(() => {
             <p v-if="!titleValid && titleTouched" class="field-error" role="alert">
               标题须为 1 到 128 个非空白字符。
             </p>
+          </div>
 
+          <div class="preset-editor__field preset-editor__field--subject">
             <label class="knowledge-field" for="preset-subject">
               <span>课程</span>
               <select
@@ -1077,7 +1093,9 @@ onMounted(() => {
             <p v-if="activeSubjects.length === 0" class="field-error" role="alert">
               当前没有启用课程，请先在知识体系中维护课程。
             </p>
+          </div>
 
+          <div class="preset-editor__field preset-editor__field--kind">
             <label class="knowledge-field" for="preset-kind">
               <span>卷种</span>
               <select
@@ -1096,81 +1114,30 @@ onMounted(() => {
                 </option>
               </select>
             </label>
+          </div>
 
-            <label class="knowledge-field" for="preset-intro">
-              <span>简介</span>
-              <textarea
-                id="preset-intro"
-                v-model="intro"
-                name="intro"
-                :maxlength="PRESET_INTRO_MAX"
+          <div class="preset-editor__field preset-editor__field--target">
+            <label class="knowledge-field" for="preset-target-count">
+              <span>题量</span>
+              <input
+                id="preset-target-count"
+                v-model="targetCountInput"
+                type="number"
+                name="target_count"
+                :min="PRESET_TARGET_MIN"
+                :max="PRESET_TARGET_MAX"
+                step="1"
                 :disabled="isLocked"
-                placeholder="可选，最多 1000 字"
+                :aria-invalid="targetCount === null"
+                @input="onTargetInput"
               />
             </label>
+            <p v-if="targetCount === null" class="field-error" role="alert">
+              题量须为 5 到 30 的整数。
+            </p>
+          </div>
 
-            <div class="preset-editor__grid">
-              <div>
-                <label class="knowledge-field" for="preset-target-count">
-                  <span>题量</span>
-                  <input
-                    id="preset-target-count"
-                    v-model="targetCountInput"
-                    type="number"
-                    name="target_count"
-                    :min="PRESET_TARGET_MIN"
-                    :max="PRESET_TARGET_MAX"
-                    step="1"
-                    :disabled="isLocked"
-                    :aria-invalid="targetCount === null"
-                    @input="onTargetInput"
-                  />
-                </label>
-                <p v-if="targetCount === null" class="field-error" role="alert">
-                  题量须为 5 到 30 的整数。
-                </p>
-              </div>
-              <div>
-                <label class="knowledge-field" for="preset-est-minutes">
-                  <span>预估时长（分钟）</span>
-                  <input
-                    id="preset-est-minutes"
-                    v-model="estMinutesInput"
-                    type="number"
-                    name="est_minutes"
-                    :min="PRESET_EST_MIN"
-                    :max="PRESET_EST_MAX"
-                    step="1"
-                    :disabled="isLocked"
-                    :aria-invalid="estMinutes === null"
-                    @input="onEstInput"
-                  />
-                </label>
-                <p v-if="estMinutes === null" class="field-error" role="alert">
-                  预估时长须为 1 到 600 的整数。
-                </p>
-              </div>
-              <div>
-                <label class="knowledge-field" for="preset-sort-no">
-                  <span>排序值</span>
-                  <input
-                    id="preset-sort-no"
-                    v-model="sortNoInput"
-                    type="number"
-                    name="sort_no"
-                    min="0"
-                    :max="PRESET_SORT_MAX"
-                    step="1"
-                    :disabled="isLocked"
-                    :aria-invalid="sortNo === null"
-                  />
-                </label>
-                <p v-if="sortNo === null" class="field-error" role="alert">
-                  排序值须为 0 到 9999 的整数。
-                </p>
-              </div>
-            </div>
-
+          <div class="preset-editor__field preset-editor__field--scope">
             <div v-if="kind === 'kp_drill'" class="preset-scope-field">
               <label class="knowledge-field" for="preset-knowledge-point">
                 <span>考点</span>
@@ -1247,9 +1214,10 @@ onMounted(() => {
             <p v-else class="field-hint preset-scope-field">
               期末模拟固定基础 50%、提高 35%、综合 15%
             </p>
+          </div>
 
-            <fieldset class="preset-ratio-fieldset">
-              <legend>难度配比</legend>
+          <fieldset class="preset-ratio-fieldset preset-editor__field preset-editor__field--ratio">
+            <legend>难度配比</legend>
               <div class="preset-ratio-grid">
                 <label class="knowledge-field" for="preset-ratio-basic">
                   <span>基础（%）</span>
@@ -1311,9 +1279,73 @@ onMounted(() => {
                 综合 {{ ratio?.advanced ?? 0 }}%
               </span>
             </fieldset>
+        </div>
 
-            </form>
+        <details
+          class="preset-editor__more"
+          :open="moreSettingsOpen || moreSettingsInvalid"
+          @toggle="onMoreToggle"
+        >
+          <summary>更多卷面设置</summary>
+          <div class="preset-editor__more-grid">
+            <div class="preset-editor__field preset-editor__more-intro">
+              <label class="knowledge-field" for="preset-intro">
+                <span>简介</span>
+                <textarea
+                  id="preset-intro"
+                  v-model="intro"
+                  name="intro"
+                  :maxlength="PRESET_INTRO_MAX"
+                  :disabled="isLocked"
+                  placeholder="可选，最多 1000 字"
+                />
+              </label>
+            </div>
+            <div class="preset-editor__field">
+              <label class="knowledge-field" for="preset-est-minutes">
+                <span>预估时长（分钟）</span>
+                <input
+                  id="preset-est-minutes"
+                  v-model="estMinutesInput"
+                  type="number"
+                  name="est_minutes"
+                  :min="PRESET_EST_MIN"
+                  :max="PRESET_EST_MAX"
+                  step="1"
+                  :disabled="isLocked"
+                  :aria-invalid="estMinutes === null"
+                  @input="onEstInput"
+                />
+              </label>
+              <p v-if="estMinutes === null" class="field-error" role="alert">
+                预估时长须为 1 到 600 的整数。
+              </p>
+            </div>
+            <div class="preset-editor__field">
+              <label class="knowledge-field" for="preset-sort-no">
+                <span>排序值</span>
+                <input
+                  id="preset-sort-no"
+                  v-model="sortNoInput"
+                  type="number"
+                  name="sort_no"
+                  min="0"
+                  :max="PRESET_SORT_MAX"
+                  step="1"
+                  :disabled="isLocked"
+                  :aria-invalid="sortNo === null"
+                />
+              </label>
+              <p v-if="sortNo === null" class="field-error" role="alert">
+                排序值须为 0 到 9999 的整数。
+              </p>
+            </div>
+          </div>
+        </details>
+      </form>
 
+      <div class="preset-editor__layout">
+        <div class="preset-editor__aside">
           <section
             class="kb-card preset-selected"
             aria-labelledby="preset-selected-title"
@@ -1340,6 +1372,7 @@ onMounted(() => {
               :scope-label="scopePreviewLabel"
               :status-label="previewStatusLabel"
               :status-tone="previewStatusTone"
+              context="manual"
             />
 
             <p v-if="atItemLimit" class="field-error" role="alert">
@@ -1413,7 +1446,7 @@ onMounted(() => {
                       : "—"
                   }}
                 </p>
-                <h3>{{ item.stem }}</h3>
+                <p class="preset-item__stem" :title="item.stem">{{ item.stem }}</p>
                 <div class="preset-item-actions">
                   <button
                     class="quiet-button"
@@ -1720,7 +1753,9 @@ onMounted(() => {
                     candidate.primary_knowledge_point.code
                   }}）
                 </p>
-                <h3>{{ candidate.stem }}</h3>
+                <p class="preset-candidate__stem" :title="candidate.stem">
+                  {{ candidate.stem }}
+                </p>
                 <button
                   class="secondary-action"
                   type="button"

@@ -397,7 +397,14 @@ function submit(): void {
       novalidate
       @submit.prevent="submit"
     >
-      <label class="knowledge-field" for="generation-subject">
+      <div
+        v-if="subjects.length === 1"
+        class="knowledge-field generation-subject-static"
+      >
+        <span>课程</span>
+        <strong>{{ subjects[0]!.name }}</strong>
+      </div>
+      <label v-else class="knowledge-field" for="generation-subject">
         <span>课程</span>
         <select
           id="generation-subject"
@@ -518,6 +525,29 @@ function submit(): void {
         </template>
       </fieldset>
 
+      <fieldset
+        v-if="allowedBloomLevels.length > 0"
+        class="generation-bloom-fieldset"
+      >
+        <legend>认知层次（可选）</legend>
+        <div class="generation-bloom-options">
+          <label
+            v-for="option in BLOOM_OPTIONS.filter((item) => allowedBloomLevels.includes(item.value))"
+            :key="option.value"
+            class="generation-bloom-option"
+          >
+            <input
+              v-model="selectedBloomLevels"
+              type="checkbox"
+              name="bloom"
+              :value="option.value"
+              :disabled="creating"
+            />
+            <span>{{ option.label }}</span>
+          </label>
+        </div>
+      </fieldset>
+
       <fieldset class="generation-counts-fieldset">
         <legend>题型配比</legend>
         <p class="generation-mix-total" aria-live="polite">
@@ -591,11 +621,15 @@ function submit(): void {
         <button
           v-if="showMoreQuestionTypes || hiddenMoreTypeCount > 0"
           class="generation-more-types"
+          :class="{ 'generation-more-types--open': showMoreQuestionTypes }"
           type="button"
           :aria-expanded="showMoreQuestionTypes"
           @click="showMoreQuestionTypes = !showMoreQuestionTypes"
         >
-          {{ showMoreQuestionTypes ? "收起更多题型" : `更多题型（${hiddenMoreTypeCount}）` }}
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m8 10 4 4 4-4" />
+          </svg>
+          <span>{{ showMoreQuestionTypes ? "收起更多题型" : `更多题型（${hiddenMoreTypeCount}）` }}</span>
         </button>
         <p
           class="visually-hidden generation-count-summary"
@@ -649,29 +683,6 @@ function submit(): void {
                 <i v-for="level in 3" :key="level" :class="{ active: option.level >= level }"></i>
               </span>
             </span>
-          </label>
-        </div>
-      </fieldset>
-
-      <fieldset
-        v-if="allowedBloomLevels.length > 0"
-        class="generation-bloom-fieldset"
-      >
-        <legend>认知层次（可选）</legend>
-        <div class="generation-bloom-options">
-          <label
-            v-for="option in BLOOM_OPTIONS.filter((item) => allowedBloomLevels.includes(item.value))"
-            :key="option.value"
-            class="generation-bloom-option"
-          >
-            <input
-              v-model="selectedBloomLevels"
-              type="checkbox"
-              name="bloom"
-              :value="option.value"
-              :disabled="creating"
-            />
-            <span>{{ option.label }}</span>
           </label>
         </div>
       </fieldset>

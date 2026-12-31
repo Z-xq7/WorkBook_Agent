@@ -3,6 +3,9 @@ import { computed } from "vue";
 
 import type { PaperPreviewCount } from "./paperPreview";
 
+/** 使用语境：自动组卷待预览、手动编排待选题、预置卷详情只展示真实结果。 */
+export type PaperPreviewContext = "auto" | "manual" | "detail";
+
 const props = withDefaults(
   defineProps<{
     subjectName: string;
@@ -16,14 +19,28 @@ const props = withDefaults(
     title?: string;
     statusLabel?: string;
     statusTone?: "neutral" | "success" | "warning";
+    context?: PaperPreviewContext;
   }>(),
   {
     targetCount: null,
     title: "",
     statusLabel: "",
     statusTone: "neutral",
+    context: "auto",
   },
 );
+
+const emptyHeader = computed(() => {
+  if (props.context === "manual") return "待选题";
+  if (props.context === "auto") return "待预览";
+  return "0 题";
+});
+/** 未配置时的占位提示只出现一次，避免题型与难度两处重复。 */
+const emptyHint = computed(() => {
+  if (props.context === "manual") return "加入题目后显示真实配比";
+  if (props.context === "auto") return "预览后显示真实配比";
+  return "";
+});
 
 const totalCount = computed(() => Math.max(0, props.count));
 const typeTotal = computed(() =>
@@ -73,7 +90,7 @@ function widthFor(count: number, total: number): string {
       <div class="paper-preview__section">
         <header>
           <h3>题型配比</h3>
-          <span>{{ typeTotal > 0 ? `${typeTotal} 题` : "待生成" }}</span>
+          <span>{{ typeTotal > 0 ? `${typeTotal} 题` : emptyHeader }}</span>
         </header>
         <template v-if="typeTotal > 0">
           <div class="paper-preview__stack" aria-hidden="true">
@@ -98,13 +115,13 @@ function widthFor(count: number, total: number): string {
             </li>
           </ul>
         </template>
-        <p v-else class="paper-preview__empty">组卷后按实际题目统计</p>
+        <p v-else-if="emptyHint" class="paper-preview__empty">{{ emptyHint }}</p>
       </div>
 
       <div class="paper-preview__section">
         <header>
           <h3>难度配比</h3>
-          <span>{{ difficultyTotal > 0 ? `${difficultyTotal} 题` : "待生成" }}</span>
+          <span>{{ difficultyTotal > 0 ? `${difficultyTotal} 题` : emptyHeader }}</span>
         </header>
         <div
           v-if="difficultyTotal > 0"
@@ -122,7 +139,6 @@ function widthFor(count: number, total: number): string {
             <strong>{{ item.count }}</strong>
           </div>
         </div>
-        <p v-else class="paper-preview__empty">组卷后按实际难度统计</p>
       </div>
 
       <dl class="paper-preview__facts">

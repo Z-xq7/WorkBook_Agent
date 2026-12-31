@@ -391,4 +391,48 @@ describe("generation form preference defaults", () => {
     wrapper.unmount();
   });
 
+  it("只有一个课程时显示静态课程上下文，多课程才启用下拉", () => {
+    const single = mount(GenerationForm, {
+      props: {
+        subjects: [subjects[0]!],
+        chapters,
+        selectedSubjectId: "subject-1",
+        loading: false,
+        creating: false,
+        serverError: "",
+        conflictTaskId: null,
+      },
+    });
+    expect(single.find("select#generation-subject").exists()).toBe(false);
+    expect(single.find(".generation-subject-static").text()).toContain(
+      "Python 程序设计",
+    );
+
+    const multiple = mountForm();
+    expect(multiple.find("select#generation-subject").exists()).toBe(true);
+    expect(multiple.find(".generation-subject-static").exists()).toBe(false);
+  });
+
+  it("认知层次紧跟考点范围，更多题型按钮带展开状态", async () => {
+    const wrapper = mountForm();
+    await points(wrapper);
+
+    const legends = wrapper
+      .findAll("form fieldset > legend")
+      .map((node) => node.text());
+    expect(legends.indexOf("认知层次（可选）")).toBe(
+      legends.indexOf("考点范围") + 1,
+    );
+    expect(legends.indexOf("认知层次（可选）")).toBeLessThan(
+      legends.indexOf("题型配比"),
+    );
+
+    const more = wrapper.find(".generation-more-types");
+    expect(more.exists()).toBe(true);
+    expect(more.find("svg").exists()).toBe(true);
+    expect(more.classes()).not.toContain("generation-more-types--open");
+    await more.trigger("click");
+    expect(more.classes()).toContain("generation-more-types--open");
+  });
+
 });

@@ -796,8 +796,8 @@
 .assistant-bubble--assistant { color: #26334b; border: 1px solid #dedbd2; background: #f7f5ef; }
 .assistant-composer { border-top-color: #e3dfd6; background: #fffdf8; }
 .assistant-input {
-  min-height: 56px;
-  max-height: 144px;
+  min-height: 24px;
+  max-height: 132px;
   border-color: #cbd2dd;
   border-radius: 9px;
   background: #fff;
@@ -821,7 +821,7 @@
   border-bottom-color: #e3dfd6;
 }
 .assistant-view .assistant-messages {
-  padding: 28px 30px;
+  padding: 28px 30px 24px;
   gap: 24px;
 }
 .assistant-view .assistant-msg--user {
@@ -899,7 +899,7 @@
   box-shadow: none;
 }
 .assistant-composer__box {
-  padding: 10px 10px 8px 14px;
+  padding: 8px 8px 8px 14px;
   border: 1px solid #cbd2dd;
   border-radius: 12px;
   background: #fff;
@@ -910,22 +910,25 @@
   box-shadow: 0 0 0 3px rgba(36, 87, 214, 0.1);
 }
 .assistant-view .assistant-input {
-  min-height: 58px;
-  max-height: 160px;
-  padding: 2px 4px 4px 0;
+  min-height: 24px;
+  max-height: 132px;
+  padding: 4px 4px 2px 0;
   border: 0;
   border-radius: 0;
   background: transparent;
+  line-height: 1.6;
   box-shadow: none !important;
 }
 .assistant-view .assistant-composer__foot {
-  margin-top: 3px;
-  padding-top: 6px;
+  margin-top: 2px;
+  padding-top: 4px;
   border-top: 1px solid #f0ede6;
 }
 .assistant-view .assistant-counter {
-  color: #9299a8;
+  color: #9aa1af;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
+  transition: color 0.15s ease;
 }
 .assistant-view .assistant-counter--near-limit {
   color: #89520d;
@@ -933,10 +936,10 @@
 }
 .assistant-view .assistant-send {
   display: grid;
-  width: 38px;
-  min-width: 38px;
-  height: 38px;
-  min-height: 38px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   border-radius: 9px;
   place-items: center;
@@ -965,6 +968,109 @@
 }
 .question-stem__code-wrap .question-stem__code {
   padding-top: 30px;
+}
+
+/* 题干组件复用到错题卡片、变式弹窗、审核详情、预置卷详情与组卷预览。 */
+.wrong-card__stem.question-stem,
+.preset-item__stem.question-stem,
+.variant-source__stem.question-stem {
+  margin: 10px 0 2px;
+  gap: 8px;
+}
+.wrong-card__stem .question-stem__text,
+.preset-item__stem .question-stem__text,
+.variant-source__stem .question-stem__text,
+.workbook-item__stem .question-stem__text {
+  color: #172033;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.68;
+}
+.wrong-card__stem .question-stem__code,
+.preset-item__stem .question-stem__code,
+.variant-source__stem .question-stem__code,
+.workbook-item__stem .question-stem__code,
+.review-detail-body .question-stem__code {
+  padding: 30px 14px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  box-shadow: none;
+}
+.workbook-item__stem .question-stem {
+  margin: 8px 0 2px;
+  gap: 8px;
+}
+.review-detail-body .question-stem {
+  margin: 0;
+  gap: 8px;
+}
+.review-detail-body .question-stem__text {
+  color: #172033;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.72;
+}
+.variant-source__stem.question-stem { margin-top: 4px; }
+
+/* 列表预览保持单行截断，不显示代码块。 */
+.preset-item__stem,
+.preset-candidate__stem,
+.workbook-candidate__stem {
+  display: block;
+  overflow: hidden;
+  margin: 6px 0 0;
+  color: #26334b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 审核详情：题干、答案、解析与元数据分区，避免整段粗体。 */
+.review-block {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e3dfd6;
+}
+.review-detail-body .review-block__label,
+.review-workspace .review-detail-body h3.review-block__label {
+  margin: 0;
+  color: #687386;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.review-workspace .review-detail .review-facts {
+  margin-top: 0;
+  border: 1px solid #e6e2d9;
+  border-radius: 10px;
+  background: #f7f5ef;
+}
+.review-answer-row {
+  display: grid;
+  gap: 4px;
+}
+.review-answer-row__label {
+  color: #536078;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.review-answer-keys {
+  color: #172033;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.review-analysis-text {
+  margin: 0;
+  color: #243047;
+  font-size: 13.5px;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 /* 作答选项：未判分钴蓝，判分后正确为青绿、误选为红色。 */
@@ -1073,49 +1179,54 @@
   stroke-linejoin: round;
 }
 .exercise-option--correct .exercise-option__state { background: #2f806d; }
-.exercise-option--wrong .exercise-option__state { background: #b84556; }
+.exercise-option--wrong .exercise-option__state { background: #b63b4d; }
+.exercise-option__state--correct { background: #2f806d; }
+.exercise-option__state--wrong { background: #b63b4d; }
 
-/* 错题页的页签统一使用全站分段选择器，不再使用蓝色大胶囊。 */
-.wrong-review-tabs {
+/* 错题页页签：覆盖 base.css 的旧蓝色胶囊，沿用全站分段选择器。 */
+.wrong-review-workspace .review-tabs.wrong-review-tabs {
   display: inline-flex;
+  width: fit-content;
   max-width: 100%;
   padding: 3px;
   border: 1px solid #d8d5cc;
   border-radius: 10px;
   background: #ebe8e1;
+  box-shadow: none;
   gap: 2px;
 }
-.wrong-review-tabs button {
+.wrong-review-workspace .review-tabs.wrong-review-tabs button {
   min-height: 34px;
   padding: 0 14px;
   border: 1px solid transparent;
   border-radius: 7px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
   color: #59657a;
   background: transparent;
+  font-size: 13px;
   font-weight: 580;
+  box-shadow: none;
 }
-.wrong-review-tabs button span {
-  display: inline-grid;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 5px;
-  place-items: center;
-  color: #687386;
-  background: #dedbd3;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.wrong-review-tabs button.active {
+.wrong-review-workspace .review-tabs.wrong-review-tabs button.active {
   border-color: #cfd5df;
   color: #1946b8;
   background: #fff;
   box-shadow: none;
 }
-.wrong-review-tabs button.active span {
+.wrong-review-workspace .review-tabs.wrong-review-tabs button span {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 5px;
+  place-items: center;
+  color: #687386;
+  background: #dedbd3;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wrong-review-workspace .review-tabs.wrong-review-tabs button.active span {
   color: #1946b8;
   background: #e7eefc;
 }
