@@ -474,7 +474,8 @@ test("administrator publishes a preset paper and a student finishes it with appe
     adminCard.getByRole("button", { name: "下架", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "退出", exact: true }).click();
+  await page.locator(".sidebar-user__avatar").click();
+  await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   await page.getByLabel("学号 / 邮箱").fill(studentLogin);

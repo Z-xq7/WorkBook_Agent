@@ -181,6 +181,88 @@ const pointGroups = computed(() =>
   })),
 );
 
+const expandedPointChapters = ref<Set<string>>(new Set());
+const pointQuery = ref("");
+const normalizedPointQuery = computed(() => pointQuery.value.trim().toLowerCase());
+
+const filteredPointGroups = computed(() => {
+  const keyword = normalizedPointQuery.value;
+  if (!keyword) return pointGroups.value;
+  return pointGroups.value
+    .map((group) => {
+      const chapterMatches =
+        group.chapter.name.toLowerCase().includes(keyword) ||
+        group.chapter.code.toLowerCase().includes(keyword);
+      const points = chapterMatches
+        ? group.points
+        : group.points.filter(
+            (point) =>
+              point.name.toLowerCase().includes(keyword) ||
+              point.code.toLowerCase().includes(keyword),
+          );
+      return { chapter: group.chapter, points };
+    })
+    .filter((group) => group.points.length > 0);
+});
+
+const filteredPointCount = computed(() =>
+  filteredPointGroups.value.reduce(
+    (total, group) => total + group.points.length,
+    0,
+  ),
+);
+
+/** 默认展开第一个章节；切换课程或章节列表变化时清理已不存在的展开项。 */
+watch(
+  pointGroups,
+  (groups) => {
+    const ids = groups.map((group) => group.chapter.id);
+    const next = new Set(
+      [...expandedPointChapters.value].filter((id) => ids.includes(id)),
+    );
+    if (next.size === 0 && ids[0]) next.add(ids[0]);
+    expandedPointChapters.value = next;
+  },
+  { immediate: true },
+);
+
+function togglePointChapter(chapterId: string): void {
+  const next = new Set(expandedPointChapters.value);
+  if (next.has(chapterId)) next.delete(chapterId);
+  else next.add(chapterId);
+  expandedPointChapters.value = next;
+}
+
+function pointChapterSelected(group: { points: { id: string }[] }): boolean {
+  return (
+    group.points.length > 0 &&
+    group.points.every((point) => selectedPointIds.value.includes(point.id))
+  );
+}
+
+function togglePointChapterSelection(group: {
+  points: { id: string }[];
+}): void {
+  const ids = group.points.map((point) => point.id);
+  if (pointChapterSelected(group)) {
+    selectedPointIds.value = selectedPointIds.value.filter(
+      (id) => !ids.includes(id),
+    );
+  } else {
+    selectedPointIds.value = [...new Set([...selectedPointIds.value, ...ids])];
+  }
+}
+
+const selectedPoints = computed(() =>
+  pointGroups.value
+    .flatMap((group) => group.points)
+    .filter((point) => selectedPointIds.value.includes(point.id)),
+);
+
+function removeSelectedPoint(pointId: string): void {
+  selectedPointIds.value = selectedPointIds.value.filter((id) => id !== pointId);
+}
+
 const totalCount = computed<number | null>(() => {
   const value = totalCountInput.value;
   if (
@@ -381,6 +463,8 @@ function onSubjectChange(): void {
   scopeMode.value = "all";
   selectedChapterIds.value = [];
   selectedPointIds.value = [];
+  pointQuery.value = "";
+  expandedPointChapters.value = new Set();
 }
 
 async function loadTree(): Promise<void> {
@@ -834,36 +918,129 @@ onMounted(() => {
             <p v-if="pointGroups.length === 0" class="generation-empty-note">
               该课程还没有启用的考点。
             </p>
-            <div
-              v-for="group in pointGroups"
-              :key="group.chapter.id"
-              class="workbook-chapter-group"
-            >
-              <h3>{{ group.chapter.name }}</h3>
-              <div class="workbook-check-grid">
-                <label
-                  v-for="point in group.points"
-                  :key="point.id"
-                  class="workbook-check-option"
-                  :class="{
-                    'workbook-check-option--selected':
-                      selectedPointIds.includes(point.id),
-                  }"
-                >
+            <template v-else>
+              <div class="generation-point-search">
+                <label class="generation-point-search__field">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="6.5" />
+                    <path d="m16 16 4 4" />
+                  </svg>
                   <input
-                    v-model="selectedPointIds"
-                    type="checkbox"
-                    name="workbook-point"
-                    :value="point.id"
+                    v-model="pointQuery"
+                    type="search"
+                    name="workbook-point-search"
+                    aria-label="搜索考点"
+                    placeholder="搜索考点名称或编码"
+                    autocomplete="off"
                     :disabled="formDisabled"
+                    @keydown.enter.prevent
                   />
-                  <span>
-                    <strong>{{ point.name }}</strong>
-                    <small>{{ point.code }}</small>
-                  </span>
                 </label>
+                <span
+                  v-if="normalizedPointQuery"
+                  class="generation-point-search__count"
+                >
+                  匹配 {{ filteredPointCount }} 个考点
+                </span>
               </div>
-            </div>
+              <div class="generation-points-scroll" tabindex="-1">
+                <p
+                  v-if="filteredPointGroups.length === 0"
+                  class="generation-empty-note"
+                >
+                  没有匹配的考点，请换个关键词。
+                </p>
+                <div
+                  v-for="group in filteredPointGroups"
+                  :key="group.chapter.id"
+                  class="generation-chapter"
+                >
+                  <div class="generation-chapter__head">
+                    <button
+                      type="button"
+                      :aria-expanded="
+                        normalizedPointQuery
+                          ? true
+                          : expandedPointChapters.has(group.chapter.id)
+                      "
+                      :disabled="formDisabled"
+                      @click="togglePointChapter(group.chapter.id)"
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="m8 10 4 4 4-4" />
+                      </svg>
+                      <strong>{{ group.chapter.name }}</strong>
+                      <small>{{ group.points.length }} 个考点</small>
+                    </button>
+                    <label>
+                      <input
+                        type="checkbox"
+                        :checked="pointChapterSelected(group)"
+                        :disabled="formDisabled"
+                        @change="togglePointChapterSelection(group)"
+                      />
+                      <span>全选本章</span>
+                    </label>
+                  </div>
+                  <div
+                    v-show="
+                      normalizedPointQuery ||
+                      expandedPointChapters.has(group.chapter.id)
+                    "
+                    class="generation-point-grid"
+                  >
+                    <label
+                      v-for="point in group.points"
+                      :key="point.id"
+                      class="workbook-check-option"
+                      :class="{
+                        'workbook-check-option--selected':
+                          selectedPointIds.includes(point.id),
+                      }"
+                    >
+                      <input
+                        v-model="selectedPointIds"
+                        type="checkbox"
+                        name="workbook-point"
+                        :value="point.id"
+                        :disabled="formDisabled"
+                      />
+                      <span>
+                        <strong>{{ point.name }}</strong>
+                        <small>{{ point.code }}</small>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div
+                v-if="selectedPoints.length > 0"
+                class="generation-selected-points"
+                aria-label="已选考点"
+              >
+                <strong>已选 {{ selectedPoints.length }} 个</strong>
+                <button
+                  v-for="point in selectedPoints"
+                  :key="point.id"
+                  type="button"
+                  :aria-label="`移除考点 ${point.name}`"
+                  :disabled="formDisabled"
+                  @click="removeSelectedPoint(point.id)"
+                >
+                  {{ point.name }}
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+            </template>
             <p v-if="scopeHint" class="field-hint workbook-required-hint">
               {{ scopeHint }}
             </p>

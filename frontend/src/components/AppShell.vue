@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 
 import UserMenuPanel from "@/components/UserMenuPanel.vue";
 import { ApiError } from "@/api/http";
@@ -158,9 +158,7 @@ const adminUtilityItems: NavItem[] = [
 
 const auth = useAuthStore();
 const settings = useUserSettingsStore();
-const router = useRouter();
 const route = useRoute();
-const leaving = ref(false);
 const menuOpen = ref(false);
 const mobileNavOpen = ref(false);
 const menuTrigger = ref<HTMLElement | null>(null);
@@ -250,16 +248,6 @@ function toggleMenu(event: MouseEvent): void {
   } else {
     openMenu(event);
   }
-}
-
-async function logout(): Promise<void> {
-  if (leaving.value) {
-    return;
-  }
-  leaving.value = true;
-  await auth.logout();
-  leaving.value = false;
-  await router.replace("/login");
 }
 
 async function undoDeletion(): Promise<void> {
@@ -372,6 +360,7 @@ onBeforeUnmount(() => {
             aria-haspopup="menu"
             :aria-expanded="menuOpen"
             aria-label="打开账号菜单"
+            :title="displayName"
             @click="toggleMenu"
           >
             <span class="avatar" aria-hidden="true">{{ avatarLetter }}</span>
@@ -382,23 +371,11 @@ onBeforeUnmount(() => {
               auth.user.role === "admin" ? "管理员" : "学生"
             }}</span>
           </div>
-          <button
-            class="text-button"
-            type="button"
-            :disabled="leaving"
-            @click="logout"
-          >
-            {{ leaving ? "正在退出…" : "退出" }}
-          </button>
-        </div>
-      </aside>
-      <div class="app-stage">
-        <header v-if="auth.user" class="shell-topbar">
           <RouterLink
-            class="shell-bell"
+            class="sidebar-user__notice"
             to="/feedback"
-            aria-label="我的反馈"
-            title="我的反馈"
+            aria-label="消息提示"
+            title="消息提示"
           >
             <svg
               aria-hidden="true"
@@ -413,19 +390,9 @@ onBeforeUnmount(() => {
               <path d="M10 19.5a2.2 2.2 0 0 0 4 0" />
             </svg>
           </RouterLink>
-          <button
-            class="avatar-shell"
-            type="button"
-            data-user-menu-trigger
-            aria-haspopup="menu"
-            :aria-expanded="menuOpen"
-            aria-label="打开账号菜单"
-            :title="displayName"
-            @click="toggleMenu"
-          >
-            {{ avatarLetter }}
-          </button>
-        </header>
+        </div>
+      </aside>
+      <div class="app-stage">
         <div
           v-if="auth.user && deletion"
           class="account-pending-banner"

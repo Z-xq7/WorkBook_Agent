@@ -545,18 +545,13 @@ onMounted(() => {
 
 <template>
   <section class="workspace-view assistant-view" aria-labelledby="assistant-title">
-    <div class="assistant-head">
-      <div>
-        <h1 id="assistant-title">AI 学习助手</h1>
-      </div>
-    </div>
-
     <div class="assistant-layout">
       <aside
         class="assistant-sidebar"
         :class="{ 'assistant-sidebar--open': historyOpen }"
         aria-label="历史会话"
       >
+        <h1 id="assistant-title" class="assistant-title">学习助手</h1>
         <div class="assistant-sidebar__head">
           <h2>历史会话</h2>
           <button
@@ -645,6 +640,13 @@ onMounted(() => {
             >
               {{ historyOpen ? "收起历史" : "历史会话" }}
             </button>
+            <span
+              class="assistant-mobile-title"
+              role="heading"
+              aria-level="1"
+            >
+              学习助手
+            </span>
             <h2>{{ activeConversation?.title ?? "新会话" }}</h2>
             <template v-if="activeConversation">
               <span class="tag" :class="isEnded ? '' : 'green'">{{ statusLabel }}</span>

@@ -242,6 +242,25 @@
   }
 }
 
+@media (max-width: 760px) {
+  .app-stage > .app-main { padding-top: 16px; }
+  .sidebar-user__notice { width: 28px; height: 28px; }
+  .sidebar-user__notice svg { width: 15px; height: 15px; }
+  .user-menu {
+    top: 64px;
+    right: 10px;
+    bottom: auto;
+    left: auto;
+    width: min(300px, calc(100vw - 20px));
+    max-height: calc(100vh - 80px);
+  }
+  .assistant-view .assistant-layout {
+    height: auto;
+    min-height: 0;
+  }
+  .assistant-mobile-title { display: inline-flex; }
+}
+
 @media (max-width: 640px) {
   .learning-trend__chart { overflow-x: auto; }
   .learning-trend__chart .learning-trend__svg { min-width: 520px; }

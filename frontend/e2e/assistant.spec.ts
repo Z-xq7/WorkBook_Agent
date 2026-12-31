@@ -436,9 +436,10 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await expect(page.locator(".assistant-model-line")).toHaveCount(0);
   await expectNoHorizontalOverflow(page, "AI 助手页");
   await page.goto("/generate");
+  await expect(page.locator(".model-source-notice")).toHaveCount(0);
   await expect(
-    page.locator(".model-source-notice"),
-  ).toContainText("题目生成模型：自定义模型 e2e-gen-model");
+    page.getByRole("heading", { name: "智能出题", exact: true }),
+  ).toBeVisible();
   await page.goto("/workbook/new");
   await expect(page.locator(".workbook-offline-badge")).toHaveCount(0);
 
@@ -472,8 +473,9 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   ).toBeVisible();
 
   await page.goto("/generate");
+  await expect(page.locator(".model-source-notice")).toHaveCount(0);
   await expect(
-    page.getByText("题目生成模型：平台默认模型 deepseek-flash"),
+    page.getByRole("heading", { name: "智能出题", exact: true }),
   ).toBeVisible();
   await page.goto("/assistant");
   await expect(page.locator(".assistant-model-line")).toHaveCount(0);

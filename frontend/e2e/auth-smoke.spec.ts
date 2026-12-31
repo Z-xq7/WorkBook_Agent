@@ -58,7 +58,8 @@ test("student and administrator complete the local authentication journey", asyn
 
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("button", { name: "退出", exact: true }).click();
+  await page.locator(".sidebar-user__avatar").click();
+  await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "个性化练习册" })).toBeVisible();
   await page.reload();

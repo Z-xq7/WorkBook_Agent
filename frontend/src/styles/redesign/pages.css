@@ -1576,3 +1576,30 @@
 .stats-workspace .trend-dot.trend-reject { background: #b63b4d; }
 .stats-workspace .trend-dot.trend-feedback { background: #b36a0c; }
 .stats-workspace .trend-dot.trend-resolved { background: #236b9a; }
+
+/* 自动组卷按考点：复用智能出题的折叠章节 + 平铺考点行。 */
+.workbook-workspace .workbook-scope-panel .generation-point-search { margin-bottom: 8px; }
+.workbook-workspace .workbook-scope-panel .workbook-check-option {
+  display: grid;
+  min-height: 0;
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 1px solid #e3dfd6;
+  border-radius: 0;
+  align-items: center;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 9px;
+  background: transparent;
+  font-size: 13px;
+}
+.workbook-workspace .workbook-scope-panel .workbook-check-option:hover {
+  border-color: #e3dfd6;
+  background: #f5f3ed;
+}
+.workbook-workspace .workbook-scope-panel .workbook-check-option--selected,
+.workbook-workspace .workbook-scope-panel .workbook-check-option:has(input:checked) {
+  border-bottom-color: #8ea6db;
+  border-left: 3px solid #2457d6;
+  padding-left: 8px;
+  background: #f0f4fc;
+}

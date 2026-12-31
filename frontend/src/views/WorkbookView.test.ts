@@ -488,6 +488,56 @@ describe("自动组卷页", () => {
     });
   });
 
+  it("按考点范围以折叠章节展示，支持搜索、全选本章与移除已选", async () => {
+    const wrapper = await mountView();
+    await wrapper
+      .find('input[name="workbook-scope-mode"][value="point"]')
+      .setValue();
+
+    const heads = wrapper.findAll(
+      ".workbook-scope-panel .generation-chapter__head > button",
+    );
+    expect(heads).toHaveLength(2);
+    expect(heads[0]!.attributes("aria-expanded")).toBe("true");
+    expect(heads[1]!.attributes("aria-expanded")).toBe("false");
+
+    await heads[1]!.trigger("click");
+    expect(heads[1]!.attributes("aria-expanded")).toBe("true");
+
+    const firstChapter = wrapper.findAll(
+      ".workbook-scope-panel .generation-chapter",
+    )[0]!;
+    await firstChapter
+      .find('.generation-chapter__head input[type="checkbox"]')
+      .setValue(true);
+    const checked = wrapper
+      .findAll<HTMLInputElement>('input[name="workbook-point"]')
+      .filter((input) => input.element.checked);
+    expect(checked.map((input) => input.attributes("value"))).toEqual([
+      "kp-1",
+      "kp-2",
+    ]);
+    expect(wrapper.find(".generation-selected-points").text()).toContain(
+      "已选 2 个",
+    );
+
+    await wrapper.find('input[name="workbook-point-search"]').setValue("函数定义");
+    expect(wrapper.find(".generation-point-search__count").text()).toContain(
+      "匹配 1 个考点",
+    );
+    expect(
+      wrapper.findAll(".workbook-scope-panel .generation-chapter"),
+    ).toHaveLength(1);
+
+    await wrapper
+      .find('button[aria-label="移除考点 for 循环"]')
+      .trigger("click");
+    expect(wrapper.find(".generation-selected-points").text()).toContain(
+      "已选 1 个",
+    );
+    wrapper.unmount();
+  });
+
   it("按章节范围预览时提交对应章节列表", async () => {
     const wrapper = await mountView();
     await wrapper

@@ -96,14 +96,14 @@
   - **管理主入口**（5 项）：管理（管理首页、知识体系、知识库、题目审核、预置卷管理），底部 `.sidebar-utilities` 保留题库统计 / 模型设置。
   - 主导航项高 38px、圆角 8px、左侧 17px 线性图标；当前项为浅钴蓝底、钴蓝文字与左侧 3px 标记，不使用渐变胶囊和发光阴影。
   - 学生侧栏不渲染底部 `.sidebar-utilities`；薄弱点推荐不占侧栏位（从首页“薄弱点推荐”卡片、学情报告学习入口进入）；模型设置不占侧栏位（从个人设置页入口及题目生成/助手/题内提示的上下文链接进入，`/settings/model` 路由与页面保持可达）。
-  - 内容区顶栏 `.shell-topbar`（仅桌面；≤760px 隐藏）：右上角“我的反馈”线性铃铛入口（`aria-label="我的反馈"`）与头像圆按钮 `.avatar-shell`（显示名/昵称首字，`aria-label="打开账号菜单"`，`aria-haspopup="menu"`、`aria-expanded`）；不实现搜索框与外观切换。
-- 账号菜单 `.user-menu`（`UserMenuPanel.vue`，`role="menu"`）：桌面固定于右上角（top 64px、right 40px、宽 300px，`max-width: calc(100vw - 24px)`）；≤760px 由侧栏头像 `.sidebar-user__avatar` 打开，位置 `top: 60px; right: 10px; width: min(300px, calc(100vw - 20px))`。内容为：头像 + 显示名 + `角色 · 邮箱或登录账号`；三格快捷入口（我的组卷→`/workbooks`、错题本→`/wrong`、学情报告→`/mastery`，36px 淡色圆角图标块）；列表项“个人设置”→`/settings`、管理员额外“管理端”→`/admin`、底部红色“退出登录”。**不放“外观/深色模式”**，不展示演示课程/学期；支持 Esc、点击外部与路由切换关闭，打开聚焦菜单，关闭归还触发按钮，上下方向键/Home/End 在菜单项间移动。
-- 待注销提示条 `.account-pending-banner`：设置加载且存在注销申请时显示在顶栏下方，文案说明清理日期（北京时间 `YYYY-MM-DD`）与“30 天内重新登录可撤销”，含“撤销注销”按钮；文本 `role="status"`，错误 `role="alert"`。
-- 底部用户卡：白色半透明圆角卡、头像圆（可点击打开同一账号菜单，含 `aria-label="打开账号菜单"`）、显示名（默认取登录名 @ 前缀，`title` 展示完整账号）、角色与“退出”文字按钮；≤760px 保留 26px 可见头像与“退出”，身份文字可在窄屏隐藏。
+  - 不设页面顶栏（原 `.shell-topbar` 及右上角铃铛、头像已移除，2026-12-31）。底部用户卡右侧为“消息提示”铃铛入口（`.sidebar-user__notice`，链接 `/feedback`，`aria-label="消息提示"`），原“退出”按钮已移入账号菜单。
+- 账号菜单 `.user-menu`（`UserMenuPanel.vue`，`role="menu"`）：桌面固定于左下角用户卡上方（`left: 14px; bottom: 78px; width: min(300px, calc(100vw - 28px)); max-height: calc(100vh - 96px)` 可滚动），由侧栏头像 `.sidebar-user__avatar` 打开；≤760px 时用户卡位于顶部条右侧，菜单改为 `top: 64px; right: 10px; width: min(300px, calc(100vw - 20px))`。内容为：头像 + 显示名 + `角色 · 邮箱或登录账号`；三格快捷入口（我的组卷→`/workbooks`、错题本→`/wrong`、学情报告→`/mastery`，36px 淡色圆角图标块）；列表项“个人设置”→`/settings`、管理员额外“管理端”→`/admin`、底部红色“退出登录”。**不放“外观/深色模式”**，不展示演示课程/学期；支持 Esc、点击外部与路由切换关闭，打开聚焦菜单，关闭归还触发按钮，上下方向键/Home/End 在菜单项间移动。
+- 待注销提示条 `.account-pending-banner`：设置加载且存在注销申请时显示在页面顶部，文案说明清理日期（北京时间 `YYYY-MM-DD`）与“30 天内重新登录可撤销”，含“撤销注销”按钮；文本 `role="status"`，错误 `role="alert"`。
+- 底部用户卡：白色半透明圆角卡、头像圆（可点击打开同一账号菜单，含 `aria-label="打开账号菜单"` 与 `title=显示名`）、显示名（默认取登录名 @ 前缀，`title` 展示完整账号）、角色标签与右侧“消息提示”铃铛图标（`.sidebar-user__notice`）；≤760px 保留 26px 可见头像与消息提示图标，身份文字在 ≤520px 隐藏。
 - 个人设置页 `/settings`（`UserSettingsView.vue`）：标题“个人设置” + 一行副标题；两栏 `.settings-layout`（左 212px 粘性分区导航、右 `.settings-sections` 五张 `.settings-card`，≤900px 单列且导航变横向滚动胶囊，≤680px 字段单列，题型配比网格 `.settings-type-count-grid` 例外保持 2 列）。五个分区全部可见、导航点击滚动并高亮：个人资料（头像首字预览、昵称、性别、年龄、学号）、账号与安全（登录账号/角色、绑定邮箱与解除绑定、修改密码三字段）、学习偏好（每日目标题量 5–50、默认出题题量 5–20〔文案注明为智能出题与自动组卷初始总题量〕、默认难度、“参考评分题掌握度”开关〔说明按平台折算权重默认 50% 计入、关闭仍入错题/复习/学情、不回溯历史〕、“智能出题默认题型配比”〔启用复选框 + 七题型 0–20 数字输入，合计提示 5–20 题，非法时 `.settings-hint--invalid` 红色文字且输入框 `aria-invalid`，仅预填智能出题不改变自动组卷题量〕）、通知提醒（首页反馈通知开关、“今日有错题到期时在首页提醒”开关、每日练习提醒开关与时间）、数据与隐私（导出 JSON 按钮、注销账号二次确认/当前密码/撤销注销/管理员限制说明）；左侧分区导航末尾与学习偏好卡片底部各提供模型设置入口（`settings-nav__link`「模型设置 →」与 `settings-subsection`「前往模型设置」，说明“配置题目生成与 AI 助手使用的自定义模型；API Key 只写不回显。”）。区间字段网格桌面 2 列（密码 3 列）、≤680px 单列；主保存主渐变按钮，危险操作红色描边或红色字按钮；错误 `role="alert"`、保存成功 `role="status"`。通知提醒文案明确为被动站内提醒：“到达设定时间后，打开首页时在页面顶部显示站内提醒；不发送浏览器推送、短信或邮件。”“开启后，今日有到期待复习的错题时，打开首页会在顶部横幅提示；到达每日提醒时间时也优先提示复习错题。”
 - 首页每日目标与提醒：今日任务卡展示“今日已练 X / N 题”进度条（N 取偏好 `daily_goal`）、达成时“今日目标已达成”徽标与“连续打卡 N 天”（`streak_days`，偏好未加载或报告失败为 `—`）。首屏只渲染一条 `.home-notice` 横幅，优先级互斥：未读反馈 `.home-feedback-notice`（保留“查看全部 / 全部标为已读”）> 到点提醒 `.home-reminder`（淡绿，时钟线性 SVG，北京时间到达 `daily_reminder_time`；开启错题提醒且今日有到期错题时展示错题文案与 `/wrong?tab=today`，否则“开始今天的练习吧”与 `/generate`）> 到期错题 `.home-review-notice`（暖黄，循环箭头线性 SVG，“今日有 N 道错题到期待复习”与 `/wrong?tab=today`）；关闭首页反馈通知仅隐藏反馈横幅（`/feedback` 不受影响），关闭错题到期提醒只影响提醒类横幅，不影响任务卡待复习数与主按钮路由。
 - 主内容区 `.app-main`：内边距 26–32px。页面标题行统一为“左侧 `h1` + 一行副标题，右侧该页唯一主操作或状态胶囊”；`redesign.css` 隐藏页面顶部/卡片标题区装饰性 `.section-label`（仅 `.preset-card .section-label` 作为预置卷种胶囊保留）；作答卡片的“题号 / 题型 / 来源”行与检索证据的分页标签属于功能信息，必须保持可见，新增页面不再依赖顶部小标签。
-- 窄屏（≤ 760px）：取消画布留白与圆角，侧边栏转为顶部两行条（品牌 + 用户名/退出、下方横向可滚动的全部导航与工具入口，账户与“退出”始终可达），主内容单列，不得横向溢出。
+- 窄屏（≤ 760px）：取消画布留白与圆角，侧边栏转为顶部两行条（品牌 + 头像与消息提示、下方横向可滚动的全部导航与工具入口），主内容单列，不得横向溢出。
 
 ## 登录页
 
@@ -154,7 +154,8 @@
 
 ### 智能出题
 
-- 两栏（`.generation-grid`，≥1101px `minmax(0,1.12fr) minmax(320px,.88fr)`，≤1100px 单列）：左侧配置器负责课程、考点、题型、总题量与难度；右侧在未生成时显示共享 `PracticeBlueprint`，创建后切换为 `GenerationProgress` 与 `ReadyQuestionList`。
+- 头部仅保留 `h1`“智能出题”，进行中的任务在右侧提供“返回出题条件”；不显示右上角“模型”入口（`ModelSourceNotice` 已移除），模型配置统一从个人设置进入。
+- 两栏（`.generation-grid`，≥1101px `minmax(0,1.12fr) minmax(320px,.88fr)`，≤1100px 单列）：左侧配置器负责课程、考点、认知层次、题型、总题量与难度；右侧在未生成时显示共享 `PracticeBlueprint`，创建后切换为 `GenerationProgress` 与 `ReadyQuestionList`。
 - 考点范围为“分组多选器”：保留关键词搜索，章节可折叠且可全选本章，已选考点在搜索框下方以可移除标签展示；不再长期展开全部考点。搜索命中时临时展开对应章节，原已选状态不丢失。
 - 保留 `.generation-count-summary` 可见；考点范围支持关键词搜索（`aria-label="搜索考点"`）与限高滚动区，筛选后已勾选不丢失。
 - 题型题量初始预填：用户未手动改过题量（`countDefaultsTouched=false`）时，若已配置“智能出题默认题型配比”（非 `null`）则按七题型配比预填，否则按“默认出题题量”全部预填单选题；用户手动修改任一题型数量后不再被偏好异步加载或变更覆盖。
@@ -165,8 +166,9 @@
 
 ### AI 助手
 
-- 头部：`h1`“AI 学习助手”与“智能出题”等页面使用同一字号；不显示右上模型来源胶囊或“切换模型”入口，模型配置统一从个人设置进入。
-- 主体两栏：左侧 220px 历史会话栏（“历史会话”标题 + “新建会话”按钮 + 会话列表 / 空态提示）；右侧放大聊天区（会话标题、消息流、欢迎建议 2×2 网格与底部一体化 Composer），最小高度为 `max(720px, calc(100vh - 132px))`。
+- 名称：页面 `h1`“学习助手”（原“AI 学习助手”，2026-12-31 改名），与历史会话同处左侧栏；不再在页面顶部另设标题行。
+- 主体两栏：左侧 220px 栏顶部为 `h1.assistant-title`“学习助手”，其下为“历史会话”标题 + “新建会话”按钮 + 会话列表 / 空态提示；右侧整块为聊天区（会话标题、消息流、欢迎建议 2×2 网格与底部一体化 Composer）。桌面布局高度 `calc(100vh - 108px)`（最小 680px），左栏取消旧 `max-height` 限制并与右侧等高。
+- ≤760px 时左侧栏保持折叠抽屉（切换按钮在会话标题行），标题行额外显示 `.assistant-mobile-title`（`role="heading" aria-level="1"`）“学习助手”，保证窄屏仍可见页面名称。
 - 左会话栏与右聊天区等高；欢迎区保留“新建会话”DOM 供测试与空态提示，视觉上不重复出现主按钮；移动端侧栏折叠并提供切换按钮。
 - 普通助手文本回复使用无边框 Markdown 正文，左侧仅保留小型 `AI` 标识；题目、薄弱点、学习计划、确认操作等工具结果继续使用独立结构化卡片，用户消息保留钴蓝气泡。历史会话删除仅在悬停或键盘聚焦时显示，无悬停设备保持可见。
 - Composer 将文本域、字数与发送按钮放在同一个 `.assistant-composer__box` 容器中；发送按钮为简洁线性图标，正常长度下字数保持低对比度，仅接近 1000 字上限时以琥珀色突出。
@@ -179,7 +181,8 @@
 
 - 头部：`h1`“自动组卷”，不再显示“不调用模型 · 秒级组卷”徽章。
 - 两栏（`.workbook-layout`，约 0.9fr : 1.1fr，≤1100px 单列）：左侧组卷策略与范围配置表单；右侧始终先显示共享 `PaperPreview`，组卷成功后在其下继续展示 `.workbook-item` 题目清单、换题/缺口补题等全部既有操作。
-- `PaperPreview` 采用轻微层叠纸张造型：只使用细边框与两层错位纸面，不加厚重阴影。顶部显示课程与卷种，中部按真实 `items` 统计题型和难度配比及题量，底部显示策略与范围；未预览时只显示当前已知配置，题型与难度标注“待生成”，不编造比例。预置卷编排和预置卷详情复用同一组件。
+- `PaperPreview` 采用轻微层叠纸张造型：只使用细边框与两层错位纸面，不加厚重阴影。顶部显示课程与卷种，中部按真实 `items` 统计题型和难度配比及题量，底部显示策略与范围；未配置时按语境显示 `待预览 / 预览后显示真实配比`（自动组卷，全卡仅一处提示）、`待选题 / 加入题目后显示真实配比`（预置卷编排）或仅真实结果（预置卷详情，`context="detail"`），不编造比例。预置卷编排和预置卷详情复用同一组件。
+- 组卷范围“按考点”与智能出题保持一致：关键词搜索、章节可折叠且默认展开第一章、章节头提供“全选本章”，已选考点在下方以可移除标签展示；筛选命中时临时展开对应章节。
 - 保留 `.workbook-gap-banner` 与手动组卷、缺口补题的所有状态与按钮。
 - 三种策略 `.workbook-strategy-option` 使用线性图标：掌握度驱动为靶心、难度梯度为阶梯、随机为洗牌；隐藏原生单选圈，选中态为浅钴蓝底、清晰边框和右上勾选。题库可用、共享、我的与近 30 天已答数量以 `.workbook-pool-metrics` 四格数字展示。
 
@@ -195,7 +198,7 @@
 - 顶部进度条 `.exercise-progress-strip`：左侧“课程 · 真实来源类型”（智能生成练习 / 错题变式 / 错题复习 / 预置练习册 / 薄弱点专项 / 自动组卷）、中间“第 N 题 / 共 M 题”+ 渐变进度条、作答模式分段开关 `.exercise-mode-switch`（`role="group"`、`aria-label="作答模式"`，两按钮“练习模式 / 考试模式”以 `aria-pressed` 表示当前模式，保存中、提交中、判定中或非进行中时禁用；不附加解释文案）、右侧累计计时器（mm:ss，按草稿已记录的各题用时与当前题用时汇总，刷新后保持，非进行中状态不启动，每秒更新，卸载清理）。
 - 桌面两栏：左侧题目卡（题号、题型/考点、`QuestionStem` 题干、选项 2×2 网格 + 圆形字母徽章、填空/代码作答区、上一题/下一题/交卷/放弃练习）；右侧答题卡（题号格与图例、已答/疑难计数）+ “本题提示”（`QuestionTutor`，保留“题内提示与追问”文案，key 随判定状态切换以重新加载为完整讲解）+ “题目反馈”。
 - 练习模式下客观题未判定时底部显示主按钮“提交本题”（未作答、判定中、保存中或补题进行中禁用，进行中显示“正在判定…”，`data-testid="check-current"`），“提交整卷”降为次要按钮（`data-testid="submit-exercise"`）；考试模式、主观题或已判定题仍以“提交整卷”为主按钮。判定后就地展示 `.exercise-check-result`（`role="status"`，正确绿边框 / 错误红边框、“回答正确 / 回答错误”、你的答案与正确答案两列、可折叠“查看解析”默认答错展开，含解析、错因提示与 `AttributionPanel`），该题选项与输入控件锁定、不再显示“提交本题”。
-- 客观题选项未判分时使用钴蓝边框与浅钴蓝底；判分后正确项为青绿、用户误选项为红色。保留字母/判断标识，并在选中或正确答案右侧显示勾选；答题卡题号增加悬停说明，包含题号、当前/已作答/疑难状态。
+- 客观题选项未判分时使用钴蓝边框与浅钴蓝底；判分后正确项为青绿（浅绿底、绿边、✓），用户误选项为红色（浅红底、红边、红字母、×），未选普通项保持中性，不再保留“选中”蓝色。保留字母/判断标识；答题卡题号增加悬停说明，包含题号、当前/已作答/疑难状态。错题页今日复习复用同一判定状态。
 - 已判定题刷新后由后端返回 `check_result` 与记录答案恢复锁定态；已有单题判定记录时“放弃练习”禁用并显示“已有单题判定记录，提交整卷后才能结束本次练习。”。
 - 提交整卷存在未答题时打开站内确认弹窗 `ConfirmDialog`（标题“仍有题目未作答”、正文“第 N、M 题尚未作答，提交后未作答题目按答错计分。”、按钮“继续作答 / 仍要提交”）；全部作答直接提交；“放弃练习”打开危险确认弹窗（“放弃本次练习？”“继续练习 / 放弃练习”）。
 - 窄屏单列时题目卡在前，答题卡/提示/反馈在后；代码题干沿用深色代码块样式，仅在右上角显示语言名，无法识别语言时显示“代码”，不使用装饰性窗口圆点；补题横幅 `.workbook-gap-banner` 保留全部状态与按钮。
@@ -340,5 +343,5 @@
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2026-12-31）：Vitest 81 个文件 / 611 项、Playwright Chromium E2E 30 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2026-12-31 第二轮）：Vitest 80 个文件 / 609 项、Playwright Chromium E2E 30 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

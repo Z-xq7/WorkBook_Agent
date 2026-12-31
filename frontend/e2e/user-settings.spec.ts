@@ -128,11 +128,23 @@ test("student manages menu, profile, preferences, export, password and deletion"
   try {
     await page.setViewportSize({ width: 1366, height: 900 });
     await signIn(page, student.login, student.password);
-    await expect(page.locator(".shell-topbar")).toBeVisible();
+    await expect(page.locator(".shell-topbar")).toHaveCount(0);
+    await expect(page.locator(".sidebar-user__avatar")).toBeVisible();
+    await expect(page.locator(".sidebar-user__notice")).toHaveAttribute(
+      "aria-label",
+      "消息提示",
+    );
 
-    await page.locator(".avatar-shell").click();
+    await page.locator(".sidebar-user__avatar").click();
     const menu = page.locator(".user-menu");
     await expect(menu).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    const avatarBox = await page.locator(".sidebar-user__avatar").boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(avatarBox).not.toBeNull();
+    // 账号菜单改为贴左下角头像上方弹出。
+    expect(menuBox!.x).toBeLessThan(120);
+    expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(avatarBox!.y + 1);
     await expect(menu).toContainText("我的组卷");
     await expect(menu).toContainText("错题本");
     await expect(menu).toContainText("学情报告");
@@ -155,7 +167,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await page.locator("#settings-student-no").fill("2023013419");
     await page.getByRole("button", { name: "保存资料" }).click();
     await expect(page.locator("#settings-profile [role='status']")).toHaveText("资料已保存");
-    await expect(page.locator(".avatar-shell")).toHaveAttribute("title", nickname);
+    await expect(page.locator(".sidebar-user__avatar")).toHaveAttribute("title", nickname);
     await expect(page.locator(".sidebar-user .account__identity span").first()).toHaveText(
       nickname,
     );
@@ -325,7 +337,7 @@ test("administrator sees admin entry in the menu and cannot self-delete", async 
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
-  await page.locator(".avatar-shell").click();
+  await page.locator(".sidebar-user__avatar").click();
   const menu = page.locator(".user-menu");
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "管理端" })).toHaveAttribute("href", "/admin");
@@ -335,7 +347,7 @@ test("administrator sees admin entry in the menu and cannot self-delete", async 
   await expect(page.getByRole("button", { name: "申请注销账号" })).toHaveCount(0);
   await expect(page.locator("#settings-deletion-password")).toHaveCount(0);
 
-  await page.locator(".avatar-shell").click();
+  await page.locator(".sidebar-user__avatar").click();
   await page.locator(".user-menu").getByRole("menuitem", { name: "管理端" }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expectNoHorizontalOverflow(page);
@@ -344,6 +356,7 @@ test("administrator sees admin entry in the menu and cannot self-delete", async 
   await page.goto("/settings");
   await expect(page.locator(".settings-card")).toHaveCount(5);
   await expectNoHorizontalOverflow(page);
-  await page.getByRole("button", { name: "退出", exact: true }).click();
+  await page.locator(".sidebar-user__avatar").click();
+  await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login$/);
 });

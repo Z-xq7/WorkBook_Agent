@@ -127,7 +127,8 @@ test("administrator maintains a knowledge graph and imports a CSV course", async
   await expect(dialog).not.toBeVisible();
   await expect(page.locator(".knowledge-tree-panel h2")).toHaveText(importedName);
 
-  await page.getByRole("button", { name: "退出", exact: true }).click();
+  await page.locator(".sidebar-user__avatar").click();
+  await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel("学号 / 邮箱").fill(student.login);
   await page.getByLabel("密码").fill(student.password);

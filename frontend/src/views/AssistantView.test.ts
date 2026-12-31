@@ -165,6 +165,11 @@ describe("AssistantView", () => {
     await flushPromises();
 
     expect(wrapper.find(".assistant-model-line").exists()).toBe(false);
+    expect(wrapper.find(".assistant-head").exists()).toBe(false);
+    const title = wrapper.find(".assistant-sidebar .assistant-title");
+    expect(title.text()).toBe("学习助手");
+    expect(title.attributes("id")).toBe("assistant-title");
+    expect(wrapper.find(".assistant-mobile-title").text()).toBe("学习助手");
     expect(wrapper.text()).toContain("可以这样问");
     expect(wrapper.text()).toContain("还没有会话");
     expect(wrapper.text()).not.toMatch(/费用|价格|付费|免费|余额/);

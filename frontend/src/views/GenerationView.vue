@@ -3,7 +3,6 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import GenerationForm from "@/components/generation/GenerationForm.vue";
-import ModelSourceNotice from "@/components/ModelSourceNotice.vue";
 import GenerationProgress from "@/components/generation/GenerationProgress.vue";
 import PracticeBlueprint from "@/components/generation/PracticeBlueprint.vue";
 import ReadyQuestionList from "@/components/generation/ReadyQuestionList.vue";
@@ -72,10 +71,8 @@ onBeforeUnmount(() => store.stop());
         <p class="section-label">智能出题</p>
         <h1 id="generation-title">智能出题</h1>
       </div>
-      <div class="title-actions generation-title-actions">
-        <ModelSourceNotice scope="generation" />
+      <div v-if="store.task" class="title-actions generation-title-actions">
         <button
-          v-if="store.task"
           class="secondary-action"
           type="button"
           @click="clearCurrent"

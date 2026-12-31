@@ -167,7 +167,8 @@ test("student submits feedback, admin resolves it and student reads the result",
   await page.setViewportSize({ width: 1366, height: 900 });
 
   // 切换管理员账号，进入复核池处理反馈
-  await page.getByRole("button", { name: "退出" }).click();
+  await page.locator(".sidebar-user__avatar").click();
+  await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.getByLabel("学号 / 邮箱").fill("e2e.admin@example.com");
   await page.getByLabel("密码").fill("E2E admin password 2026");
@@ -226,7 +227,8 @@ test("student submits feedback, admin resolves it and student reads the result",
   await expect(page.locator(".review-layout--detail")).toHaveCount(0);
 
   // 学生首页通知 + 我的反馈页
-  await page.getByRole("button", { name: "退出" }).click();
+  await page.locator(".sidebar-user__avatar").click();
+  await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.getByLabel("学号 / 邮箱").fill("e2e.student@example.com");
   await page.getByLabel("密码").fill("E2E student password 2026");
