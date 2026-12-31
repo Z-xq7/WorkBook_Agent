@@ -146,6 +146,7 @@ const messages = computed<AssistantMessage[]>(() => detail.value?.messages ?? []
 const messagesRef = ref<HTMLElement | null>(null);
 const pinnedToBottom = ref(true);
 const showJumpLatest = ref(false);
+const jumpHasNew = ref(false);
 const SCROLL_FOLLOW_THRESHOLD = 48;
 
 function nearBottom(element: HTMLElement): boolean {
@@ -156,7 +157,9 @@ function onMessagesScroll(): void {
   const element = messagesRef.value;
   if (!element) return;
   pinnedToBottom.value = nearBottom(element);
-  if (pinnedToBottom.value) showJumpLatest.value = false;
+  // 只要离开底部超过阈值就提供“回到最新”，不依赖是否有新消息；新消息另用角标提示。
+  showJumpLatest.value = !pinnedToBottom.value;
+  if (pinnedToBottom.value) jumpHasNew.value = false;
 }
 
 async function scrollToLatest(smooth = true): Promise<void> {
@@ -170,6 +173,7 @@ async function scrollToLatest(smooth = true): Promise<void> {
   }
   pinnedToBottom.value = true;
   showJumpLatest.value = false;
+  jumpHasNew.value = false;
 }
 
 // 发送消息与流式回复时：用户位于底部则自动跟随；正在翻看历史时不强制跳转，只显示“回到最新”。
@@ -180,6 +184,7 @@ watch(
       void scrollToLatest(false);
     } else {
       showJumpLatest.value = true;
+      jumpHasNew.value = true;
     }
   },
 );
@@ -191,6 +196,7 @@ watch(
     if (!id) return;
     pinnedToBottom.value = true;
     showJumpLatest.value = false;
+    jumpHasNew.value = false;
     void scrollToLatest(false);
   },
 );
@@ -1102,6 +1108,10 @@ onMounted(() => {
           @click="scrollToLatest(true)"
         >
           回到最新 ↓
+          <span
+            v-if="jumpHasNew"
+            class="assistant-jump-latest__badge"
+          >新消息</span>
         </button>
         <div class="assistant-composer">
           <p v-if="sendError" class="form-notice" role="alert">{{ sendError }}</p>

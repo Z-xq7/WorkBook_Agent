@@ -178,7 +178,10 @@ describe("练习结果页 AI 参考评分", () => {
     expect(wrapper.text()).toContain("AI 参考评分中");
     // 圆环只保留百分比，答对题数作为环下方说明文字。
     expect(wrapper.find(".result-ring strong").text()).toBe("50%");
-    expect(wrapper.find(".result-summary__title").text()).toContain("答对 1 / 2 题");
+    const summaryTitle = wrapper.find(".result-summary__title").text();
+    expect(summaryTitle).toContain("答对 1 / 3 题");
+    expect(summaryTitle).toContain("已评分 2 题");
+    expect(summaryTitle).not.toContain("共 3 题");
 
     await vi.advanceTimersByTimeAsync(1500);
     await flushPromises();

@@ -333,6 +333,41 @@ describe("练习结果页掌握度标签", () => {
     expect(changes).not.toContain("understand");
     wrapper.unmount();
   });
+
+  it("掌握度增量为 0 时显示灰色持平和 is-neutral，不按负面着色", async () => {
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 1,
+      total: 1,
+      started_at: "2026-12-15T08:00:00Z",
+      submitted_at: "2026-12-15T08:01:00Z",
+      mastery_changes: [
+        {
+          knowledge_point_id: "point-1",
+          knowledge_point_code: "loops.break",
+          knowledge_point_name: "break 语句",
+          bloom_level: "understand",
+          before_value: 0.11,
+          after_value: 0.11,
+          window_rate: 0.5,
+        },
+      ],
+      items: [],
+    } as never);
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const delta = wrapper.find(".mastery-changes__delta");
+    expect(delta.text()).toBe("持平");
+    expect(delta.classes()).toContain("is-neutral");
+    expect(delta.classes()).not.toContain("is-negative");
+    const levelDelta = wrapper.find(".mastery-changes__detail em");
+    expect(levelDelta.text()).toBe("持平");
+    expect(levelDelta.classes()).toContain("is-neutral");
+    wrapper.unmount();
+  });
 });
 
 

@@ -310,9 +310,21 @@ function percentInt(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function deltaPoints(delta: number): number {
+  return Math.round(delta * 100);
+}
+
 function deltaText(delta: number): string {
-  const points = Math.round(delta * 100);
-  return `${points >= 0 ? "+" : ""}${points}%`;
+  const points = deltaPoints(delta);
+  if (points === 0) return "持平";
+  return `${points > 0 ? "+" : ""}${points}%`;
+}
+
+function deltaClass(delta: number): string {
+  const points = deltaPoints(delta);
+  if (points > 0) return "is-positive";
+  if (points < 0) return "is-negative";
+  return "is-neutral";
 }
 
 function stemSummary(stem: string): string {
@@ -439,11 +451,10 @@ onBeforeUnmount(() => {
           </div>
           <div class="result-summary__meta">
             <span class="result-summary__title">
-              答对 {{ result.correct_count }} / {{ gradedTotal }} 题
+              答对 {{ result.correct_count }} / {{ result.total }} 题
               <template v-if="gradedTotal !== result.total">
                 · 已评分 {{ gradedTotal }} 题
               </template>
-              · 共 {{ result.total }} 题
             </span>
             <small>开始 {{ formatTime(result.started_at) }} · 提交 {{ formatTime(result.submitted_at) }}</small>
           </div>
@@ -552,7 +563,7 @@ onBeforeUnmount(() => {
               <li v-for="row in masteryRows" :key="row.key">
                 <div class="mastery-changes__head">
                   <strong>{{ row.name }}</strong>
-                  <span class="mastery-changes__delta" :class="{ 'is-negative': row.delta < 0 }">
+                  <span class="mastery-changes__delta" :class="deltaClass(row.delta)">
                     {{ deltaText(row.delta) }}
                   </span>
                 </div>
@@ -569,7 +580,7 @@ onBeforeUnmount(() => {
                     <li v-for="level in row.levels" :key="level.key">
                       <span class="tag">{{ bloomLabel(level.bloom) }}</span>
                       <span>{{ percentInt(level.before) }} → {{ percentInt(level.after) }}</span>
-                      <em :class="{ 'is-negative': level.after < level.before }">
+                      <em :class="deltaClass(level.after - level.before)">
                         {{ deltaText(level.after - level.before) }}
                       </em>
                     </li>

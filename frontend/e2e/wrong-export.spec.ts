@@ -192,7 +192,7 @@ test("student selects wrong questions and exports markdown, and history export o
 
   await page.goto("/wrong");
   await expect(page.getByRole("heading", { name: "错题复习" })).toBeVisible();
-  const cards = page.locator(".wrong-card");
+  const cards = page.locator(".wrong-list-item");
   await expect(cards).toHaveCount(5);
   await expect(page.locator('input[name="wrong_export_pdf"]')).toBeChecked();
   await expect(page.locator('input[name="wrong_export_docx"]')).not.toBeChecked();

@@ -84,6 +84,11 @@ function showStatusTag(item: ReviewQuestion): boolean {
             <strong
               class="review-score"
               :class="{ 'review-score--low': (item.quality_score ?? 5) < 4 }"
+              :title="
+                (item.quality_score ?? 5) < 4
+                  ? '质量分（满分 5 分，低于 4 分为低分）'
+                  : '质量分（满分 5 分）'
+              "
             >
               {{ item.quality_score?.toFixed(2) ?? "—" }}
             </strong>

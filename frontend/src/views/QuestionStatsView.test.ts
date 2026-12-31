@@ -656,6 +656,30 @@ describe("题库统计页", () => {
     wrapper.unmount();
   });
 
+  it("无反馈数据时只显示一句摘要，不渲染反馈图例和空图", async () => {
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue(
+      tree([subject("subject-a", "课程甲")]),
+    );
+    const points = trendPoints().map((point) => ({
+      ...point,
+      new_feedback: 0,
+      resolved_feedback: 0,
+    }));
+    vi.mocked(statsApi.getQuestionStats).mockResolvedValue(
+      stats("subject-a", { trend: { days: 7, points } }),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.findAll(".stats-trend-chart")).toHaveLength(1);
+    const note = wrapper.get(".stats-trend-empty");
+    expect(note.text()).toBe("近 7 天没有新增反馈或处理记录");
+    expect(note.find(".stats-trend-legend").exists()).toBe(false);
+    expect(wrapper.find(".stats-trend-chart--empty").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("已处理反馈");
+    wrapper.unmount();
+  });
+
   it("反馈 Top 题目提供审核详情链接", async () => {
     vi.mocked(knowledgeApi.listTree).mockResolvedValue(
       tree([subject("subject-a", "课程甲")]),

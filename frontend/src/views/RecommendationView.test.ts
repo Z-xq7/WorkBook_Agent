@@ -187,8 +187,14 @@ describe("薄弱点推荐页", () => {
     expect(first.find(".primary-action").text()).toBe("生成专项练习");
     expect(first.find(".recommendation-alternative").text()).toBe("也可攻当前");
     expect(text).not.toContain("不适用");
+    expect(text).toContain("本层次");
+    expect(text).toContain("全层次汇总");
+    expect(text).not.toContain("当前掌握度");
+    expect(first.find(".recommendation-mastery-ring").text()).toContain("本层次");
     expect(cards[1]!.text()).toContain("42%");
-    expect(cards[1]!.text()).toContain("先补齐前置考点「循环基础」");
+    expect(cards[1]!.text()).toContain("前置考点「循环基础」");
+    expect(cards[1]!.text()).toContain("先补前驱再攻本考点");
+    expect(cards[1]!.find(".recommendation-compact__label").text()).toBe("本层次");
     expect(cards[1]!.find(".recommendation-card__head").text()).not.toContain("攻当前");
 
     const featureRing = cards[0]!.find(".recommendation-mastery-ring");
@@ -196,6 +202,27 @@ describe("薄弱点推荐页", () => {
     expect(cards[1]!.find(".recommendation-compact__mastery").classes()).toContain(
       "mastery-tone--mid",
     );
+    wrapper.unmount();
+  });
+
+  it("缺少近期作答依据时只保留数据行，不渲染空泛理由", async () => {
+    vi.mocked(getRecommendations).mockResolvedValue({
+      generated_at: "2026-12-23T04:00:00+00:00",
+      items: [
+        makeItem({
+          kp_id: "kp-bare",
+          kp_name: "无记录考点",
+          recommended_path: "current",
+          recent_accuracy: null,
+          recent_sample_count: 0,
+        }),
+      ],
+    });
+    const wrapper = await mountView();
+    const card = wrapper.find(".recommendation-card--feature");
+    expect(card.text()).toContain("无记录考点");
+    expect(card.text()).toContain("暂无近期作答");
+    expect(card.find(".recommendation-reason").exists()).toBe(false);
     wrapper.unmount();
   });
 

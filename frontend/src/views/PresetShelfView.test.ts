@@ -234,6 +234,8 @@ describe("预置练习册书架", () => {
     expect(wrapper.text()).toContain("当前条件下暂无可练预置卷。");
     expect(wrapper.find(".preset-filterbar").exists()).toBe(false);
     expect(wrapper.find('a[data-to="/workbook/new"]').exists()).toBe(true);
+    expect(wrapper.get(".preset-empty").classes()).toContain("preset-empty");
+    expect(wrapper.get(".preset-empty .secondary-action").text()).toBe("前往自动组卷");
   });
 
   it("筛选条件变化与搜索提交都会携带查询参数并回到第一页", async () => {

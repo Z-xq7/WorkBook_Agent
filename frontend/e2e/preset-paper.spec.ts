@@ -699,8 +699,8 @@ test("administrator publishes a preset paper and a student finishes it with appe
     new RegExp(`/exercises/${started.exercise_id}/result$`),
   );
   const summary = page.locator(".result-summary");
-  await expect(summary).toContainText(`${total} / ${total}`);
-  await expect(summary).toContainText(`共 ${total} 题`);
+  await expect(summary).toContainText(`答对 ${total} / ${total} 题`);
+  await expect(summary).not.toContainText(`共 ${total} 题`);
   await expect(page.locator(".result-item")).toHaveCount(total);
   await expect(page.locator(".result-item .tag.red")).toHaveCount(0);
   await expect(page.locator(".result-item").first()).toContainText("得分");

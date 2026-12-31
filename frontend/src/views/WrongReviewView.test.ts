@@ -417,7 +417,10 @@ describe("错题复习页面", () => {
     const { wrapper } = await mountView();
     await flushPromises();
 
-    expect(wrapper.get("article").classes()).toContain("wrong-card--unavailable");
+    expect(wrapper.get(".wrong-list-item").classes()).toContain(
+      "wrong-list-item--unavailable",
+    );
+    expect(wrapper.get(".wrong-card").classes()).toContain("wrong-card--unavailable");
     expect(wrapper.text()).toContain("题目已下架");
     await wrapper.findAll("button").find((button) => button.text() === "收藏")!.trigger("click");
     await flushPromises();
@@ -437,6 +440,46 @@ describe("错题复习页面", () => {
     );
     await confirmDialog();
     expect(wrapper.get('[role="alert"]').text()).toContain("移除失败");
+  });
+
+  it("桌面分栏：左侧紧凑列表定位，右侧展示选中错题的完整详情", async () => {
+    vi.mocked(listWrong).mockResolvedValue({
+      items: [
+        wrongItem,
+        {
+          ...wrongItem,
+          id: "wrong-2",
+          question_id: "question-2",
+          stem: "第二道错题的题干",
+          wrong_count: 5,
+          status: "mastered",
+        },
+      ],
+      total: 2,
+      page: 1,
+      size: 20,
+    });
+    const { wrapper } = await mountView();
+    await flushPromises();
+
+    const items = wrapper.findAll(".wrong-list-item");
+    expect(items).toHaveLength(2);
+    expect(items[0]!.classes()).toContain("wrong-list-item--selected");
+    expect(items[1]!.text()).toContain("第二道错题的题干");
+    expect(items[1]!.text()).toContain("错 5 次");
+    expect(items[1]!.text()).toContain("已掌握");
+    expect(wrapper.findAll(".wrong-card")).toHaveLength(1);
+    expect(wrapper.get(".wrong-card__stem").text()).toContain(wrongItem.stem);
+
+    await items[1]!.trigger("click");
+    await flushPromises();
+
+    expect(items[1]!.classes()).toContain("wrong-list-item--selected");
+    expect(items[0]!.classes()).not.toContain("wrong-list-item--selected");
+    expect(wrapper.findAll(".wrong-card")).toHaveLength(1);
+    expect(wrapper.get(".wrong-card__stem").text()).toContain("第二道错题的题干");
+    expect(wrapper.text()).toContain("已连续复习答对 0 / 2 次");
+    wrapper.unmount();
   });
 
   it("今日复习数量加载失败时仍可浏览错题本", async () => {

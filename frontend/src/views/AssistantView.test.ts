@@ -957,3 +957,51 @@ describe("AssistantView 轻量会话列表与搜索", () => {
     wrapper.unmount();
   });
 });
+
+
+describe("学习助手回到最新按钮", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(
+      okModelSettings(),
+    );
+  });
+
+  it("只要滚动离开底部就显示回到最新，回到阈值内后隐藏", async () => {
+    const conversation = makeConversation({ id: "conv-scroll", title: "长会话" });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation, [
+        makeMessage({ id: "m1", seq: 1, role: "user", content: "你好" }),
+        makeMessage({ id: "m2", seq: 2, role: "assistant", content: "你好，请提问" }),
+      ]),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+
+    const log = wrapper.get(".assistant-messages");
+    let scrollTop = 100;
+    Object.defineProperty(log.element, "scrollHeight", { value: 1200, configurable: true });
+    Object.defineProperty(log.element, "clientHeight", { value: 300, configurable: true });
+    Object.defineProperty(log.element, "scrollTop", {
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+      configurable: true,
+    });
+    await log.trigger("scroll");
+    expect(wrapper.find(".assistant-jump-latest").exists()).toBe(true);
+    expect(wrapper.find(".assistant-jump-latest").text()).toBe("回到最新 ↓");
+
+    scrollTop = 895;
+    await log.trigger("scroll");
+    expect(wrapper.find(".assistant-jump-latest").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});

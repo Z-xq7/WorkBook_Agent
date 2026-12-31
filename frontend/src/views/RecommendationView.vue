@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { ApiError } from "@/api/http";
@@ -27,6 +27,8 @@ const error = ref("");
 const submitting = ref<{ kpId: string; path: RecommendationPath } | null>(null);
 const actionError = ref<{ kpId: string; message: string } | null>(null);
 const idempotencyKeys = new Map<string, string>();
+const featureItem = computed(() => overview.value?.items[0] ?? null);
+const alternateItems = computed(() => overview.value?.items.slice(1) ?? []);
 
 function freshIdempotencyKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
@@ -59,24 +61,35 @@ function recentPerformance(item: RecommendationItem): string {
   return `近 14 天正确率 ${percent(item.recent_accuracy)}`;
 }
 
+/**
+ * 推荐理由只解释“为什么是它/为什么排前面”，数据值留在上方指标行里；
+ * 没有任何可用依据（如尚无作答题）时返回空串，只保留数据行。
+ */
 function recommendationReason(item: RecommendationItem): string {
+  const level = `${bloomLabel(item.bloom_level)}层`;
+  const samples = item.recent_sample_count;
+  const accuracy = item.recent_accuracy;
+  const record =
+    samples > 0 && accuracy !== null
+      ? `近 14 天 ${Math.round(accuracy * samples)} / ${samples} 正确`
+      : "";
   if (item.recommended_path === "prerequisite") {
     const prerequisite = item.paths.find((option) => option.path === "prerequisite");
     const scopeName = prerequisite?.scope_kp_name;
-    return scopeName
-      ? `先补齐前置考点「${scopeName}」，再练「${item.kp_name}」。`
-      : `前置考点掌握还不够稳，先补齐基础再练「${item.kp_name}」。`;
-  }
-  if (item.recommended_path === "consolidate") {
-    if (item.recent_accuracy !== null && item.recent_sample_count > 0) {
-      return `近 14 天正确率 ${percent(item.recent_accuracy)}，再练一组巩固当前层次。`;
+    if (scopeName) {
+      return record
+        ? `本层次（${level}）掌握偏低，且前置考点「${scopeName}」更薄弱；${record}，因此先补前驱再攻本考点。`
+        : `本层次（${level}）掌握偏低，且前置考点「${scopeName}」更薄弱，因此先补前驱再攻本考点。`;
     }
-    return "当前层次接近稳定，再练一组巩固。";
+    return record
+      ? `本层次（${level}）掌握偏低且没有更具体的前置证据；${record}，因此先补基础再攻本考点。`
+      : "";
   }
-  if (item.recent_sample_count === 0 || item.recent_accuracy === null) {
-    return `当前层次掌握度 ${percent(item.mastery)}，近期还没有作答记录，建议先练一组确认。`;
+  if (!record) return "";
+  if (item.recommended_path === "consolidate") {
+    return `本层次（${level}）已基本达标，但${record}，稳定性不足，因此优先巩固。`;
   }
-  return `当前层次掌握度 ${percent(item.mastery)}，近 14 天正确率 ${percent(item.recent_accuracy)}，建议集中重练。`;
+  return `本层次（${level}）是当前最薄弱层次，${record}，因此优先安排专项练习。`;
 }
 
 function preferredOption(item: RecommendationItem): RecommendationPathOption | null {
@@ -178,110 +191,120 @@ onMounted(() => {
       class="recommendation-list"
     >
       <article
-        v-for="(item, index) in overview.items"
-        :key="item.kp_id"
-        class="recommendation-card"
-        :class="{
-          'recommendation-card--feature': index === 0,
-          'recommendation-card--compact': index > 0,
-        }"
+        v-if="featureItem"
+        :key="featureItem.kp_id"
+        class="recommendation-card recommendation-card--feature"
       >
         <header class="recommendation-card__head">
-          <span v-if="index === 0" class="tag indigo">优先推荐</span>
-          <span class="recommendation-rank" aria-label="推荐排名">#{{ index + 1 }}</span>
+          <span class="tag indigo">优先推荐</span>
+          <span class="recommendation-rank" aria-label="推荐排名">#1</span>
         </header>
 
-        <template v-if="index === 0">
-          <div class="recommendation-feature">
-            <div
-              class="recommendation-mastery-ring"
-              :class="masteryToneClass(item.mastery)"
-              role="img"
-              :aria-label="`当前掌握度 ${percent(item.mastery)}`"
-            >
-              <svg viewBox="0 0 120 120" aria-hidden="true">
-                <circle class="recommendation-mastery-ring__track" cx="60" cy="60" r="48" />
-                <circle
-                  class="recommendation-mastery-ring__value"
-                  cx="60"
-                  cy="60"
-                  r="48"
-                  pathLength="100"
-                  :stroke-dasharray="`${Math.round(item.mastery * 100)} 100`"
-                />
-              </svg>
-              <strong>{{ percent(item.mastery) }}</strong>
-              <span>当前掌握度</span>
-            </div>
+        <div class="recommendation-feature">
+          <div
+            class="recommendation-mastery-ring"
+            :class="masteryToneClass(featureItem.mastery)"
+            role="img"
+            :aria-label="`本层次掌握度 ${percent(featureItem.mastery)}`"
+          >
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="recommendation-mastery-ring__track" cx="60" cy="60" r="48" />
+              <circle
+                class="recommendation-mastery-ring__value"
+                cx="60"
+                cy="60"
+                r="48"
+                pathLength="100"
+                :stroke-dasharray="`${Math.round(featureItem.mastery * 100)} 100`"
+              />
+            </svg>
+            <strong>{{ percent(featureItem.mastery) }}</strong>
+            <span>本层次</span>
+          </div>
 
-            <div class="recommendation-feature__copy">
-              <div class="recommendation-card__title">
-                <h2>{{ item.kp_name }}</h2>
-                <p>
-                  {{ item.subject_name }} · {{ item.chapter_name }} ·
-                  {{ bloomLabel(item.bloom_level) }}层
-                </p>
-              </div>
-              <dl class="recommendation-metrics">
-                <div>
-                  <dt>汇总掌握度</dt>
-                  <dd>{{ percent(item.overall) }}</dd>
-                </div>
-                <div>
-                  <dt>近期表现</dt>
-                  <dd>{{ recentPerformance(item) }}</dd>
-                </div>
-              </dl>
-              <p class="recommendation-reason">
-                {{ recommendationReason(item) }}
+          <div class="recommendation-feature__copy">
+            <div class="recommendation-card__title">
+              <h2>{{ featureItem.kp_name }}</h2>
+              <p>
+                {{ featureItem.subject_name }} · {{ featureItem.chapter_name }} ·
+                {{ bloomLabel(featureItem.bloom_level) }}层
               </p>
             </div>
-          </div>
-
-          <p
-            v-if="actionError?.kpId === item.kp_id"
-            class="form-notice recommendation-card__error"
-            role="alert"
-          >
-            {{ actionError.message }}
-          </p>
-
-          <div class="recommendation-paths">
-            <template
-              v-for="option in item.paths.filter((path) => path.applicable)"
-              :key="option.path"
+            <dl class="recommendation-metrics">
+              <div>
+                <dt>全层次汇总</dt>
+                <dd>{{ percent(featureItem.overall) }}</dd>
+              </div>
+              <div>
+                <dt>近期表现</dt>
+                <dd>{{ recentPerformance(featureItem) }}</dd>
+              </div>
+            </dl>
+            <p
+              v-if="recommendationReason(featureItem)"
+              class="recommendation-reason"
             >
-              <button
-                v-if="option.path === preferredOption(item)?.path"
-                class="primary-action"
-                type="button"
-                :disabled="submitting !== null"
-                @click="generate(item, option)"
-              >
-                {{
-                  isSubmitting(item.kp_id, option.path)
-                    ? "正在创建…"
-                    : "生成专项练习"
-                }}
-              </button>
-              <button
-                v-else
-                class="recommendation-alternative"
-                type="button"
-                :disabled="submitting !== null"
-                @click="generate(item, option)"
-              >
-                {{
-                  isSubmitting(item.kp_id, option.path)
-                    ? "正在创建…"
-                    : `也可${PATH_LABELS[option.path]}`
-                }}
-              </button>
-            </template>
+              {{ recommendationReason(featureItem) }}
+            </p>
           </div>
-        </template>
+        </div>
 
-        <template v-else>
+        <p
+          v-if="actionError?.kpId === featureItem.kp_id"
+          class="form-notice recommendation-card__error"
+          role="alert"
+        >
+          {{ actionError.message }}
+        </p>
+
+        <div class="recommendation-paths">
+          <template
+            v-for="option in featureItem.paths.filter((path) => path.applicable)"
+            :key="option.path"
+          >
+            <button
+              v-if="option.path === preferredOption(featureItem)?.path"
+              class="primary-action"
+              type="button"
+              :disabled="submitting !== null"
+              @click="generate(featureItem, option)"
+            >
+              {{
+                isSubmitting(featureItem.kp_id, option.path)
+                  ? "正在创建…"
+                  : "生成专项练习"
+              }}
+            </button>
+            <button
+              v-else
+              class="recommendation-alternative"
+              type="button"
+              :disabled="submitting !== null"
+              @click="generate(featureItem, option)"
+            >
+              {{
+                isSubmitting(featureItem.kp_id, option.path)
+                  ? "正在创建…"
+                  : `也可${PATH_LABELS[option.path]}`
+              }}
+            </button>
+          </template>
+        </div>
+      </article>
+
+      <div
+        v-if="alternateItems.length > 0"
+        class="recommendation-alternates"
+      >
+        <article
+          v-for="(item, index) in alternateItems"
+          :key="item.kp_id"
+          class="recommendation-card recommendation-card--compact"
+        >
+          <header class="recommendation-card__head">
+            <span class="recommendation-rank" aria-label="推荐排名">#{{ index + 2 }}</span>
+          </header>
+
           <div class="recommendation-compact__body">
             <div class="recommendation-card__title">
               <h2>{{ item.kp_name }}</h2>
@@ -294,12 +317,16 @@ onMounted(() => {
               class="recommendation-compact__mastery"
               :class="masteryToneClass(item.mastery)"
             >
+              <span class="recommendation-compact__label">本层次</span>
               <i aria-hidden="true">
                 <b :style="{ width: `${Math.round(item.mastery * 100)}%` }"></b>
               </i>
               <strong>{{ percent(item.mastery) }}</strong>
             </div>
-            <p class="recommendation-reason">
+            <p
+              v-if="recommendationReason(item)"
+              class="recommendation-reason"
+            >
               {{ recommendationReason(item) }}
             </p>
           </div>
@@ -325,8 +352,8 @@ onMounted(() => {
                 : "生成专项练习"
             }}
           </button>
-        </template>
-      </article>
+        </article>
+      </div>
     </div>
   </section>
 </template>

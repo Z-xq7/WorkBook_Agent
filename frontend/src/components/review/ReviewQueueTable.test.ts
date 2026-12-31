@@ -24,6 +24,8 @@ describe("review queue table", () => {
     expect(wrapper.text()).not.toContain("deepseek-flash");
     expect(wrapper.text()).not.toContain("v1");
     expect(wrapper.find(".review-score").text()).toBe("4.60");
+    expect(wrapper.find(".review-score").attributes("title")).toContain("质量分");
+    expect(wrapper.find(".review-score").classes()).not.toContain("review-score--low");
     expect(wrapper.find(".review-stem").attributes("title")).toBe(
       reviewQuestion.stem,
     );

@@ -2179,3 +2179,372 @@
 }
 .workbook-workspace .workbook-strategy-option strong { font-size: 12.5px; white-space: nowrap; }
 .workbook-workspace .workbook-strategy-icon { width: 18px; height: 18px; }
+
+/* ===== 第二轮前端复审优化（2026-12-31） ===== */
+
+/* 智能出题：禁用态步进按钮明显弱化，不响应 hover。 */
+.generation-count-stepper button:disabled {
+  opacity: 0.4;
+  background: transparent;
+  cursor: not-allowed;
+}
+.generation-count-stepper button:hover:disabled {
+  color: #43506a;
+  background: transparent;
+}
+
+/* 薄弱点推荐：左右两列，左主攻卡、右备选卡纵向自然堆叠，不再用行号拼接。 */
+.recommendation-workspace .recommendation-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(310px, 0.88fr);
+  align-items: start;
+  gap: 18px;
+}
+.recommendation-workspace .recommendation-card--feature {
+  grid-column: 1;
+  grid-row: auto;
+  min-height: 0;
+}
+.recommendation-workspace .recommendation-alternates {
+  display: grid;
+  min-width: 0;
+  grid-column: 2;
+  align-content: start;
+  gap: 16px;
+}
+.recommendation-workspace .recommendation-alternates .recommendation-card--compact {
+  grid-column: auto;
+  grid-row: auto;
+}
+.recommendation-workspace .recommendation-compact__label {
+  color: #788294;
+  font-size: 11px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.recommendation-workspace .recommendation-compact__body .recommendation-compact__mastery {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+@media (max-width: 900px) {
+  .recommendation-workspace .recommendation-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .recommendation-workspace .recommendation-alternates {
+    grid-column: 1;
+  }
+}
+
+/* 练习报告：零变化显示灰色“持平”，仅正负着色；错因计数列不换行。 */
+.mastery-changes__delta.is-neutral { color: #788294; }
+.mastery-changes__detail em.is-neutral { color: #788294; }
+.result-workspace .result-cause-card__label strong {
+  flex: 0 0 auto;
+  min-width: 48px;
+  text-align: right;
+  white-space: nowrap;
+}
+.result-workspace .result-items__head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-bottom: 8px;
+  padding: 10px 0 8px;
+  border-bottom: 1px solid #ebe7de;
+  background: #fffdf8;
+}
+
+/* 预置练习册空态：内容整体居中，次级按钮保持描边。 */
+.preset-shelf .preset-empty {
+  max-width: 640px;
+  margin: 18px auto 0;
+  padding: 36px 24px;
+  border: 1px solid #dedbd2;
+  border-radius: 14px;
+  justify-items: center;
+  text-align: center;
+  background: #fffdf8;
+}
+.preset-shelf .preset-empty .empty-state__actions { justify-content: center; }
+.preset-shelf .preset-empty .secondary-action {
+  border: 1px solid #cfd5df;
+  color: #2d3a52;
+  background: #fffdf8;
+  box-shadow: none;
+}
+.preset-shelf .preset-empty .secondary-action:hover {
+  border-color: #9bb1de;
+  color: #1946b8;
+  background: #f4f7fd;
+}
+
+/* 错题复习：桌面左右分栏（左紧凑列表、右完整详情），窄屏堆叠。 */
+.wrong-review-workspace .wrong-split {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 344px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.wrong-review-workspace .wrong-list {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  max-height: calc(100vh - 220px);
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  align-content: start;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+.wrong-review-workspace .wrong-list-item {
+  display: grid;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dedbd2;
+  border-left: 3px solid transparent;
+  border-radius: 10px;
+  align-items: start;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  background: #fffdf8;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.wrong-review-workspace .wrong-list-item:hover {
+  border-color: #cbd5e8;
+  background: #f8f6f1;
+}
+.wrong-review-workspace .wrong-list-item--selected {
+  border-color: #9fb2db;
+  border-left-color: #2457d6;
+  background: #f0f4fc;
+}
+.wrong-review-workspace .wrong-list-item--unavailable { opacity: 0.72; }
+.wrong-review-workspace .wrong-list-item .wrong-select { margin-top: 2px; }
+.wrong-review-workspace .wrong-list-item__body {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.wrong-review-workspace .wrong-list-item__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.wrong-review-workspace .wrong-list-item__stem.question-stem {
+  max-height: 44px;
+  overflow: hidden;
+  margin: 0;
+}
+.wrong-review-workspace .wrong-list-item__stem .question-stem__text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: #26334b;
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.wrong-review-workspace .wrong-list-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  color: #788294;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.wrong-review-workspace .wrong-list-item__meta time { white-space: nowrap; }
+.wrong-review-workspace .wrong-detail-panel {
+  min-width: 0;
+  scroll-margin-top: 16px;
+}
+.wrong-review-workspace .wrong-detail-panel > .wrong-card { margin: 0; }
+@media (max-width: 1080px) {
+  .wrong-review-workspace .wrong-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* 窄屏先看当前选中错题的完整详情，下方列表仅用于切换。 */
+  .wrong-review-workspace .wrong-detail-panel { order: -1; }
+  .wrong-review-workspace .wrong-list {
+    position: static;
+    max-height: 46vh;
+    overflow-y: auto;
+    padding-right: 4px;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+/* 错题复习两个折叠区统一为“文字 + 左侧小三角 + 1px 顶边线”，不用填充条。 */
+.wrong-review-workspace .wrong-card__reason,
+.wrong-review-workspace .wrong-card__study {
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid #e1ded6;
+  border-radius: 0;
+  color: #344158;
+  background: transparent;
+}
+.wrong-review-workspace .wrong-card__reason > summary,
+.wrong-review-workspace .wrong-card__study > summary {
+  display: flex;
+  min-height: 0;
+  padding: 0;
+  align-items: center;
+  gap: 8px;
+  color: #43506a;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  cursor: pointer;
+  list-style: none;
+}
+.wrong-review-workspace .wrong-card__reason > summary::-webkit-details-marker,
+.wrong-review-workspace .wrong-card__study > summary::-webkit-details-marker {
+  display: none;
+}
+.wrong-review-workspace .wrong-card__reason > summary::before,
+.wrong-review-workspace .wrong-card__study > summary::before {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 auto;
+  border-right: 1.5px solid #7b8597;
+  border-bottom: 1.5px solid #7b8597;
+  content: "";
+  transform: rotate(-45deg);
+}
+.wrong-review-workspace .wrong-card__reason[open] > summary::before,
+.wrong-review-workspace .wrong-card__study[open] > summary::before {
+  transform: rotate(45deg);
+}
+.wrong-review-workspace .wrong-card__study .question-tutor { margin-top: 12px; padding-top: 12px; }
+
+/* 记录页行内导出：只保留顶部分隔线，去掉卡片套卡片的内框。 */
+.history-export-panel {
+  margin-top: 6px;
+  padding: 12px 0 2px;
+  border: 0;
+  border-top: 1px solid #e6e2d9;
+  border-radius: 0;
+  background: transparent;
+}
+.history-export-panel__actions { justify-content: flex-end; }
+
+/* 学情报告入口块：纸白底 + 1px 边框。 */
+.learning-board .learning-links .learning-link {
+  border: 1px solid #dedbd2;
+  background: #fffdf8;
+}
+.learning-board .learning-links .learning-link:hover {
+  border-color: #9bb1de;
+  background: #f4f7fd;
+}
+
+/* 个人设置：表单列限宽 760px，卡片随内容收窄。 */
+.settings-view .settings-layout {
+  grid-template-columns: 212px minmax(0, 760px);
+}
+@media (max-width: 900px) {
+  .settings-view .settings-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 学习首页最近练习：状态圆点按状态着色，不再统一紫色。 */
+.student-home .home-recent__dot {
+  background: #8a91a0;
+  box-shadow: 0 0 0 4px rgba(138, 145, 160, 0.14);
+}
+.student-home .home-recent__dot--submitted {
+  background: #16745b;
+  box-shadow: 0 0 0 4px rgba(22, 116, 91, 0.14);
+}
+.student-home .home-recent__dot--ongoing {
+  background: #2457d6;
+  box-shadow: 0 0 0 4px rgba(36, 87, 214, 0.14);
+}
+.student-home .home-recent__dot--abandoned {
+  background: #a55b36;
+  box-shadow: 0 0 0 4px rgba(165, 91, 54, 0.14);
+}
+.student-home .home-recent__status--ongoing { color: #1946b8; background: #e7eefc; }
+
+/* 题目审核：质量分默认中性，仅低分标红。 */
+.review-workspace .review-score {
+  color: #43506a;
+  font-weight: 620;
+}
+.review-workspace .review-score--low {
+  color: #b63b4d;
+  font-weight: 720;
+}
+
+/* 题库统计：图表按原始像素渲染，避免 viewBox 放大日期字号；无反馈只留一句摘要。 */
+.stats-workspace .stats-trend-chart__svg {
+  width: 320px;
+  max-width: 100%;
+  height: auto;
+}
+.stats-workspace .stats-trend-chart__svg--long {
+  width: 552px;
+  max-width: none;
+  height: auto;
+}
+.stats-workspace .stats-trend-chart__svg text { font-size: 10px; }
+.stats-workspace .stats-trend-empty {
+  min-height: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  align-self: start;
+  color: #788294;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.stats-workspace .stats-trend-chart--empty { display: none; }
+
+/* 自动组卷：总题量步进器 160px，预览按钮与其同一行右对齐。 */
+.workbook-workspace .workbook-total-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.workbook-workspace .workbook-total-field { min-width: 0; }
+.workbook-workspace .workbook-total-stepper {
+  width: 160px;
+  max-width: 100%;
+}
+.workbook-workspace .workbook-preview-button {
+  width: auto;
+  min-width: 132px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+@media (max-width: 560px) {
+  .workbook-workspace .workbook-total-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .workbook-workspace .workbook-preview-button { width: 100%; margin-left: 0; }
+}
+
+/* 学习助手：回到最新按钮的新消息角标。 */
+.assistant-view .assistant-jump-latest__badge {
+  display: inline-flex;
+  min-height: 18px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  align-items: center;
+  color: #fff;
+  background: #2457d6;
+  font-size: 10px;
+  font-weight: 640;
+}

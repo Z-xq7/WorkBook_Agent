@@ -566,21 +566,9 @@ onMounted(() => {
                 </li>
               </ul>
             </figure>
-            <figure
-              v-else
-              class="stats-trend-chart stats-trend-chart--empty"
-            >
-              <figcaption>题目反馈</figcaption>
-              <p class="stats-trend-empty">
-                近 {{ stats.trend.days }} 天没有新增反馈或处理记录
-              </p>
-              <ul class="stats-trend-legend">
-                <li v-for="item in FEEDBACK_SERIES" :key="item.key">
-                  <i :class="['trend-dot', item.tone]" aria-hidden="true"></i>
-                  {{ item.label }}
-                </li>
-              </ul>
-            </figure>
+            <p v-else class="stats-trend-empty">
+              近 {{ stats.trend.days }} 天没有新增反馈或处理记录
+            </p>
           </div>
 
           <div class="stats-gate">

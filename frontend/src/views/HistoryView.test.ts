@@ -108,6 +108,10 @@ describe("练习历史来源", () => {
     expect(wrapper.find(".history-export-bar").exists()).toBe(false);
     expect(wrapper.find(".history-table-head").exists()).toBe(false);
     expect(wrapper.find('input[name="history_export_pdf"]').exists()).toBe(false);
+    const metrics = wrapper.find(".history-metrics").text();
+    expect(metrics).toContain("共 4 份练习");
+    expect(metrics).toContain("可导出 3 份");
+    expect(metrics).not.toContain("本页可导出");
   });
 
   it("点击行内导出才展开格式面板，默认仅导出 PDF 并跳转", async () => {

@@ -657,7 +657,11 @@ onBeforeUnmount(() => {
           <ul v-else class="home-recent__list">
             <li v-for="item in recentExercises.slice(0, 3)" :key="item.id">
               <RouterLink class="home-recent__item" :to="`/exercises/${item.id}`">
-                <span class="home-recent__dot" aria-hidden="true"></span>
+                <span
+                  class="home-recent__dot"
+                  :class="`home-recent__dot--${item.status}`"
+                  aria-hidden="true"
+                ></span>
                 <span class="home-recent__body">
                   <strong>{{ item.subject.name }} · {{ exerciseSourceLabel(item.source) }}</strong>
                   <small>

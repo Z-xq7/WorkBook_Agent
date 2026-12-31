@@ -148,7 +148,7 @@ onMounted(() => { void load(); });
       <div class="history-metrics">
         <span>共 <strong>{{ history?.total ?? 0 }}</strong> 份练习</span>
         <span v-if="submittedOnPage.length > 0">
-          本页可导出 <strong>{{ submittedOnPage.length }}</strong> 份
+          可导出 <strong>{{ submittedOnPage.length }}</strong> 份
         </span>
       </div>
     </div>

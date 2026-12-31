@@ -1078,46 +1078,50 @@ onMounted(() => {
           <p class="workbook-strategy-note">{{ selectedStrategyOption.description }}</p>
         </fieldset>
 
-        <label class="knowledge-field" for="workbook-total-count">
-          <span>总题量</span>
-          <span class="workbook-count-input workbook-total-stepper">
-            <button
-              type="button"
-              aria-label="减少总题量"
-              :disabled="formDisabled || (totalCount ?? 0) <= TOTAL_COUNT_MIN"
-              @click="adjustTotalCount(-1)"
-            >−</button>
-            <input
-              id="workbook-total-count"
-              v-model.number="totalCountInput"
-              type="number"
-              name="total_count"
-              :min="TOTAL_COUNT_MIN"
-              :max="TOTAL_COUNT_MAX"
-              step="1"
-              :disabled="formDisabled"
-              :aria-invalid="!totalCountValid"
-              @input="totalCountTouched = true"
-            />
-            <button
-              type="button"
-              aria-label="增加总题量"
-              :disabled="formDisabled || (totalCount ?? TOTAL_COUNT_MAX) >= TOTAL_COUNT_MAX"
-              @click="adjustTotalCount(1)"
-            >+</button>
-          </span>
-        </label>
-        <p v-if="!totalCountValid" class="field-error" role="alert">
-          总题量需为 5–30 的整数。
-        </p>
+        <div class="workbook-total-row">
+          <div class="workbook-total-field">
+            <label class="knowledge-field" for="workbook-total-count">
+              <span>总题量</span>
+              <span class="workbook-count-input workbook-total-stepper">
+                <button
+                  type="button"
+                  aria-label="减少总题量"
+                  :disabled="formDisabled || (totalCount ?? 0) <= TOTAL_COUNT_MIN"
+                  @click="adjustTotalCount(-1)"
+                >−</button>
+                <input
+                  id="workbook-total-count"
+                  v-model.number="totalCountInput"
+                  type="number"
+                  name="total_count"
+                  :min="TOTAL_COUNT_MIN"
+                  :max="TOTAL_COUNT_MAX"
+                  step="1"
+                  :disabled="formDisabled"
+                  :aria-invalid="!totalCountValid"
+                  @input="totalCountTouched = true"
+                />
+                <button
+                  type="button"
+                  aria-label="增加总题量"
+                  :disabled="formDisabled || (totalCount ?? TOTAL_COUNT_MAX) >= TOTAL_COUNT_MAX"
+                  @click="adjustTotalCount(1)"
+                >+</button>
+              </span>
+            </label>
+            <p v-if="!totalCountValid" class="field-error" role="alert">
+              总题量需为 5–30 的整数。
+            </p>
+          </div>
+          <button
+            class="primary-action workbook-preview-button"
+            type="submit"
+            :disabled="!canPreview"
+          >
+            {{ previewing ? "正在组卷…" : "预览组卷" }}
+          </button>
+        </div>
 
-        <button
-          class="primary-action workbook-preview-button"
-          type="submit"
-          :disabled="!canPreview"
-        >
-          {{ previewing ? "正在组卷…" : "预览组卷" }}
-        </button>
       </form>
 
       <div class="workbook-result-column">

@@ -963,6 +963,9 @@ describe("学生首页北京时间与数据加载", () => {
     expect(text).toContain("错题变式");
     expect(text).not.toContain("workbook");
     expect(text).not.toContain("variant");
+    const dots = wrapper.findAll(".home-recent__dot");
+    expect(dots[0]!.classes()).toContain("home-recent__dot--submitted");
+    expect(dots[1]!.classes()).toContain("home-recent__dot--ongoing");
     wrapper.unmount();
   });
 

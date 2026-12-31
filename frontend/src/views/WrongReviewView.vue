@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { AttributionResult } from "@/api/attribution";
@@ -56,6 +56,14 @@ const filtersOpen = ref(false);
 const wrong = ref<WrongQuestion[]>([]);
 const wrongTotal = ref<number | null>(null);
 const wrongPage = ref(1);
+const selectedWrongId = ref("");
+const selectedWrong = computed(
+  () =>
+    wrong.value.find((item) => item.id === selectedWrongId.value) ??
+    wrong.value[0] ??
+    null,
+);
+const detailRef = ref<HTMLElement | null>(null);
 const reviews = ref<ReviewItem[]>([]);
 const todayCount = ref<number | null>(null);
 const loading = ref(false);
@@ -357,6 +365,21 @@ async function changePage(next: number): Promise<void> {
   if (next < 1 || next > totalPages.value || next === wrongPage.value) return;
   wrongPage.value = next;
   await load();
+}
+
+watch(wrong, (items) => {
+  if (!items.some((item) => item.id === selectedWrongId.value)) {
+    selectedWrongId.value = items[0]?.id ?? "";
+  }
+});
+
+/** 桌面端左侧定位、右侧处理；窄屏选中后滚动到详情区。 */
+function selectWrong(id: string): void {
+  selectedWrongId.value = id;
+  if (typeof window === "undefined" || window.innerWidth > 1080) return;
+  void nextTick(() => {
+    detailRef.value?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  });
 }
 
 function currentWrong(id: string): WrongQuestion | undefined {
@@ -936,144 +959,178 @@ onMounted(() => {
         </div>
       </section>
 
-      <div v-if="wrong.length" class="wrong-list">
-        <article
-          v-for="item in wrong"
-          :key="item.id"
-          class="kb-card wrong-card"
-          :class="{ 'wrong-card--unavailable': !item.question_available }"
-        >
-          <header class="wrong-card__head">
-            <div class="wrong-card__tags">
-              <label class="wrong-select">
-                <input
-                  type="checkbox"
-                  :checked="isSelected(item.id)"
-                  :disabled="!isSelected(item.id) && !canSelectMore"
-                  :aria-label="`选择错题：${item.stem.slice(0, 30)}`"
-                  @change="toggleSelected(item.id)"
-                />
-                <span>选择</span>
-              </label>
-              <span class="tag red">错 {{ item.wrong_count }} 次</span>
-              <span class="tag indigo">{{ statusLabels[item.status] }}</span>
-              <span v-if="item.is_favorite" class="tag amber">已收藏</span>
-              <span v-if="!item.question_available" class="tag">题目已下架</span>
-            </div>
-            <time :datetime="item.last_wrong_at">
-              最近答错 {{ formatTimestamp(item.last_wrong_at) }}
-            </time>
-          </header>
-
-          <QuestionStem class="wrong-card__stem" :stem="item.stem" />
-          <div class="wrong-card__meta">
-            <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
-          </div>
-
-          <details class="wrong-card__reason">
-            <summary>归因与巩固建议</summary>
-            <AttributionPanel
-              :attribution="item.attribution ?? liveAttributions[item.id] ?? null"
-              :allow-diagnose="true"
-              :diagnosing="Boolean(diagnosing[item.id])"
-              :error="diagnosisErrors[item.id]"
-              @diagnose="diagnoseItem(item)"
-            />
-          </details>
-
-          <details class="wrong-snapshot wrong-card__study">
-            <summary>最近作答、解析与题内提示</summary>
-            <div class="wrong-snapshot__body">
-              <ol v-if="item.options.length" class="wrong-options">
-                <li v-for="option in item.options" :key="option.key">
-                  <strong>{{ option.key }}</strong>
-                  <span>{{ option.text }}</span>
-                </li>
-              </ol>
-              <dl class="wrong-answer-grid">
-                <div>
-                  <dt>最近提交</dt>
-                  <dd>{{ formatSubmittedAnswer(item.last_submitted_answer) }}</dd>
-                </div>
-                <div>
-                  <dt>{{ isReferenceType(item.type) ? "参考答案" : "正确答案" }}</dt>
-                  <dd v-if="isReferenceType(item.type)">
-                    <ol
-                      v-if="referencePointsOf(item.correct_answer).length"
-                      class="reference-point-list"
-                      aria-label="参考要点"
-                    >
-                      <li
-                        v-for="(point, index) in referencePointsOf(item.correct_answer)"
-                        :key="index"
-                      >
-                        <span>{{ point }}</span>
-                      </li>
-                    </ol>
-                    <pre
-                      v-if="item.type === 'coding'"
-                      class="result-code-block"
-                    >{{ referenceAnswerOf(item.correct_answer) || "—" }}</pre>
-                    <span v-else class="reference-answer-text">{{ referenceAnswerOf(item.correct_answer) || "—" }}</span>
-                  </dd>
-                  <dd v-else>{{ formatCorrectAnswer(item.correct_answer) }}</dd>
-                </div>
-              </dl>
-              <div class="wrong-analysis">
-                <span>解析</span>
-                <p>{{ item.analysis || "暂无解析" }}</p>
+      <div v-if="wrong.length" class="wrong-split">
+        <aside class="wrong-list" aria-label="错题列表">
+          <article
+            v-for="item in wrong"
+            :key="item.id"
+            class="wrong-list-item"
+            :class="{
+              'wrong-list-item--selected': item.id === selectedWrong?.id,
+              'wrong-list-item--unavailable': !item.question_available,
+            }"
+            :aria-current="item.id === selectedWrong?.id ? 'true' : undefined"
+            @click="selectWrong(item.id)"
+          >
+            <label class="wrong-select" @click.stop>
+              <input
+                type="checkbox"
+                :checked="isSelected(item.id)"
+                :disabled="!isSelected(item.id) && !canSelectMore"
+                :aria-label="`选择错题：${item.stem.slice(0, 30)}`"
+                @change="toggleSelected(item.id)"
+              />
+              <span>选择</span>
+            </label>
+            <div class="wrong-list-item__body">
+              <div class="wrong-list-item__tags">
+                <span class="tag">{{ typeLabels[item.type] ?? item.type }}</span>
+                <span class="tag red">错 {{ item.wrong_count }} 次</span>
+                <span class="tag indigo">{{ statusLabels[item.status] }}</span>
+                <span v-if="item.is_favorite" class="tag amber">已收藏</span>
+                <span v-if="!item.question_available" class="tag">题目已下架</span>
+              </div>
+              <QuestionStem class="wrong-list-item__stem" :stem="item.stem" />
+              <div class="wrong-list-item__meta">
+                <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
+                <time :datetime="item.last_wrong_at">
+                  最近答错 {{ formatTimestamp(item.last_wrong_at) }}
+                </time>
               </div>
             </div>
-            <QuestionTutor
-              v-if="item.question_available"
-              :key="`tutor-${item.id}`"
-              :exercise-id="item.exercise_id"
-              :question-id="item.question_id"
-            />
-          </details>
+          </article>
+        </aside>
 
-          <div class="wrong-card__actions">
-            <label class="wrong-cause-field">
-              <span>错因标签</span>
-              <select
-                aria-label="修改错因"
-                :value="item.error_cause ?? ''"
+        <div ref="detailRef" class="wrong-detail-panel">
+          <article
+            v-for="item in selectedWrong ? [selectedWrong] : []"
+            :key="item.id"
+            class="kb-card wrong-card"
+            :class="{ 'wrong-card--unavailable': !item.question_available }"
+          >
+            <header class="wrong-card__head">
+              <div class="wrong-card__tags">
+                <span class="tag">{{ typeLabels[item.type] ?? item.type }}</span>
+                <span class="tag red">错 {{ item.wrong_count }} 次</span>
+                <span class="tag indigo">{{ statusLabels[item.status] }}</span>
+                <span v-if="item.is_favorite" class="tag amber">已收藏</span>
+                <span v-if="!item.question_available" class="tag">题目已下架</span>
+              </div>
+              <time :datetime="item.last_wrong_at">
+                最近答错 {{ formatTimestamp(item.last_wrong_at) }}
+              </time>
+            </header>
+
+            <QuestionStem class="wrong-card__stem" :stem="item.stem" />
+            <div class="wrong-card__meta">
+              <span>已连续复习答对 {{ item.consecutive_correct }} / 2 次</span>
+            </div>
+
+            <details class="wrong-card__reason">
+              <summary>归因与巩固建议</summary>
+              <AttributionPanel
+                :attribution="item.attribution ?? liveAttributions[item.id] ?? null"
+                :allow-diagnose="true"
+                :diagnosing="Boolean(diagnosing[item.id])"
+                :error="diagnosisErrors[item.id]"
+                @diagnose="diagnoseItem(item)"
+              />
+            </details>
+
+            <details class="wrong-snapshot wrong-card__study">
+              <summary>最近作答、解析与题内提示</summary>
+              <div class="wrong-snapshot__body">
+                <ol v-if="item.options.length" class="wrong-options">
+                  <li v-for="option in item.options" :key="option.key">
+                    <strong>{{ option.key }}</strong>
+                    <span>{{ option.text }}</span>
+                  </li>
+                </ol>
+                <dl class="wrong-answer-grid">
+                  <div>
+                    <dt>最近提交</dt>
+                    <dd>{{ formatSubmittedAnswer(item.last_submitted_answer) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ isReferenceType(item.type) ? "参考答案" : "正确答案" }}</dt>
+                    <dd v-if="isReferenceType(item.type)">
+                      <ol
+                        v-if="referencePointsOf(item.correct_answer).length"
+                        class="reference-point-list"
+                        aria-label="参考要点"
+                      >
+                        <li
+                          v-for="(point, index) in referencePointsOf(item.correct_answer)"
+                          :key="index"
+                        >
+                          <span>{{ point }}</span>
+                        </li>
+                      </ol>
+                      <pre
+                        v-if="item.type === 'coding'"
+                        class="result-code-block"
+                      >{{ referenceAnswerOf(item.correct_answer) || "—" }}</pre>
+                      <span v-else class="reference-answer-text">{{ referenceAnswerOf(item.correct_answer) || "—" }}</span>
+                    </dd>
+                    <dd v-else>{{ formatCorrectAnswer(item.correct_answer) }}</dd>
+                  </div>
+                </dl>
+                <div class="wrong-analysis">
+                  <span>解析</span>
+                  <p>{{ item.analysis || "暂无解析" }}</p>
+                </div>
+              </div>
+              <QuestionTutor
+                v-if="item.question_available"
+                :key="`tutor-${item.id}`"
+                :exercise-id="item.exercise_id"
+                :question-id="item.question_id"
+              />
+            </details>
+
+            <div class="wrong-card__actions">
+              <label class="wrong-cause-field">
+                <span>错因标签</span>
+                <select
+                  aria-label="修改错因"
+                  :value="item.error_cause ?? ''"
+                  :disabled="Boolean(busy[item.id])"
+                  @change="changeCause(item, $event)"
+                >
+                  <option value="">未标记</option>
+                  <option v-for="(label, value) in causeLabels" :key="value" :value="value">
+                    {{ label }}
+                  </option>
+                </select>
+              </label>
+              <button
+                class="secondary-action"
+                type="button"
                 :disabled="Boolean(busy[item.id])"
-                @change="changeCause(item, $event)"
+                @click="updateFavorite(item)"
               >
-                <option value="">未标记</option>
-                <option v-for="(label, value) in causeLabels" :key="value" :value="value">
-                  {{ label }}
-                </option>
-              </select>
-            </label>
-            <button
-              class="secondary-action"
-              type="button"
-              :disabled="Boolean(busy[item.id])"
-              @click="updateFavorite(item)"
-            >
-              {{ item.is_favorite ? "取消收藏" : "收藏" }}
-            </button>
-            <button
-              v-if="canGenerateVariant(item)"
-              class="secondary-action"
-              type="button"
-              :disabled="Boolean(busy[item.id])"
-              @click="openVariantDialog(item)"
-            >
-              生成变式练习
-            </button>
-            <button
-              class="quiet-button quiet-button--danger"
-              type="button"
-              :disabled="Boolean(busy[item.id])"
-              @click="removeItem(item)"
-            >
-              移出错题本
-            </button>
-          </div>
-        </article>
+                {{ item.is_favorite ? "取消收藏" : "收藏" }}
+              </button>
+              <button
+                v-if="canGenerateVariant(item)"
+                class="secondary-action"
+                type="button"
+                :disabled="Boolean(busy[item.id])"
+                @click="openVariantDialog(item)"
+              >
+                生成变式练习
+              </button>
+              <button
+                class="quiet-button quiet-button--danger"
+                type="button"
+                :disabled="Boolean(busy[item.id])"
+                @click="removeItem(item)"
+              >
+                移出错题本
+              </button>
+            </div>
+          </article>
+        </div>
       </div>
 
       <EmptyState

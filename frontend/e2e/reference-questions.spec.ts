@@ -226,7 +226,13 @@ test("student answers reference questions and sees AI grading and wrong book", a
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.goto("/wrong");
-  const wrongCard = page.locator(".wrong-card").filter({ hasText: pointCode });
+  const wrongListItem = page
+    .locator(".wrong-list-item")
+    .filter({ hasText: "代码编写题" })
+    .first();
+  await expect(wrongListItem).toBeVisible();
+  await wrongListItem.click();
+  const wrongCard = page.locator(".wrong-card").filter({ hasText: "代码编写题" });
   await expect(wrongCard).toHaveCount(1);
   await expect(wrongCard).toContainText("代码编写题");
   await wrongCard

@@ -410,11 +410,21 @@
 - 首页：任务卡按钮按任务类型显示“继续作答 / 开始错题复习 / 生成薄弱点练习 / 开始自主练习”；任务卡已是错题复习时不重复展示到期错题横幅；最近练习显示 3 条；首页两卡按内容自然高度。
 
 
+## 2026-12-31 第二轮前端审查优化口径（第七轮）
+
+- 薄弱点推荐：数据标签区分“本层次”（圆环与备选条，`item.mastery`）与“全层次汇总”（主卡指标行，`item.overall`）；备选条前加“本层次”前缀。推荐理由只解释优先级依据（本层次偏低、前置考点更薄弱、近 14 天 `正确 / 作答`），不再复述掌握度数字；无近期作答且无前置考点依据时不渲染理由段。布局为左主攻卡 + 右 `.recommendation-alternates` 纵向堆叠，间距 16px，不用行号拼接。
+- 错题复习：>1080px 左右分栏，左 344px `.wrong-list-item` 紧凑列表（类型 / 错误次数 / 状态 / 收藏 / 两行题干 / 连续答对 / 最近答错 + 勾选框），列表限高 `calc(100vh - 220px)` 内部滚动并吸顶；右侧为当前选中错题的完整详情与操作（`.wrong-card` 只用于详情），默认选中第一条，窄屏先详情后列表（列表 46vh 内部滚动）。两个折叠区统一为“文字 + 左侧小三角 + 1px 顶边线”，不使用填充底色。
+- 练习报告：掌握度增量 0 显示灰色“持平”（`is-neutral`），仅正负着色；摘要只显示“答对 N / T 题”，待评分时附“已评分 M 题”；逐题工具条吸顶；错因计数列不换行（`min-width: 48px`）。
+- 预置练习册空态：收窄为 640px 居中纸白实线卡，内容整体居中，按钮保持描边。
+- 练习记录：计数文案“可导出 N 份”（0 隐藏）；行内导出面板仅保留 1px 顶部分隔线，无内框/灰底，确认与取消右对齐。
+- 题库统计：趋势 SVG 按原始像素宽度渲染（7 天 320px、30 天 552px，`text` 10px 不再被 `viewBox` 放大）；无反馈数据时只显示一句摘要，不渲染反馈图例与虚线空框。
+- 其他：智能出题禁用步进按钮 40% 不透明度且无 hover；自动组卷总题量步进器 160px 并与“预览组卷”同行右对齐；学情入口纸白底 + 1px 边框；个人设置表单列（含卡片）限宽 760px；首页最近练习圆点按状态着色；审核质量分默认中性仅 <4.0 标红并带 `title="质量分"`；学习助手离开底部超阈值即显示“回到最新”，新消息叠加角标；学生侧栏 logo 下边距 20px、模块间距 14px、组内间距 2px、链接高 35px（矮视口保持紧凑密度）。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2026-12-31 第六轮）：Vitest 80 个文件 / 630 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2026-12-31 第七轮）：Vitest 80 个文件 / 635 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

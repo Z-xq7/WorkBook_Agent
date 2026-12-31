@@ -132,7 +132,7 @@ test("student sees learning report metrics, trend and entries after answering", 
   };
   const answeredDays = after.trend.points.filter((point) => point.answered > 0).length;
   expect(after.summary.window_answered).toBe(windowAfter);
-  if (answeredDays >= 2) {
+  if (answeredDays >= 4) {
     await expect(board.locator(".learning-trend__svg")).toBeVisible();
     await expect(board.locator(".learning-trend__points circle")).toHaveCount(answeredDays);
     await expect(board.locator(".learning-trend__axis text")).toHaveCount(5);
@@ -141,9 +141,11 @@ test("student sees learning report metrics, trend and entries after answering", 
       /近 30 天正确率趋势：作答 \d+ 题，正确率/,
     );
   } else {
-    // 有效作答日期不足 2 天时使用紧凑摘要，不绘制空旷的大趋势图。
+    // 有效作答 ≤2 天，或 30 天窗口内仅 ≤3 个有效日期时使用紧凑摘要，不绘制空旷的大趋势图。
     await expect(board.locator(".learning-trend__sparse")).toBeVisible();
-    await expect(board.locator(".learning-trend__sparse")).toContainText("有效作答 1 天");
+    await expect(board.locator(".learning-trend__sparse")).toContainText(
+      `有效作答 ${answeredDays} 天`,
+    );
     await expect(board.locator(".learning-trend__svg")).toHaveCount(0);
   }
 
