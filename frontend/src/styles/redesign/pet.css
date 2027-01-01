@@ -550,3 +550,368 @@
     align-content: start;
   }
 }
+
+/* ===== 页页学习联动（2027-01-01 第十二轮）：道具、今日挂牌、番茄钟、接纸团、书签册 ===== */
+
+.page-page-pet__prop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.page-page-pet__prop {
+  position: absolute;
+  display: block;
+  height: auto;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.page-page-pet__prop--seasonal {
+  filter: drop-shadow(0 3px 4px rgba(17, 47, 59, 0.14));
+}
+
+/* 连续动作末帧不是 idle 时淡出回待机，避免硬切。 */
+.page-page-pet__sprite-wrap {
+  transition: opacity 0.13s ease;
+}
+
+.page-page-pet--fading .page-page-pet__sprite-wrap {
+  opacity: 0;
+}
+
+.page-page-pet__bubble {
+  z-index: 6;
+}
+
+.page-page-pet__menu {
+  z-index: 8;
+}
+
+/* 今日挂牌：真实今日已答 / 待复习数字，点击进入对应页面。 */
+.page-page-pet__sign {
+  position: absolute;
+  z-index: 4;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 6px 8px rgba(17, 47, 59, 0.18));
+  transition: transform 0.15s ease;
+}
+
+.page-page-pet__sign:hover {
+  transform: translate(-50%, -55%);
+}
+
+.page-page-pet__sign:focus-visible {
+  outline: 2px solid #2457d6;
+  outline-offset: 2px;
+}
+
+.page-page-pet__sign-prop {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.page-page-pet__sign-text {
+  position: absolute;
+  top: 25%;
+  left: 15%;
+  display: flex;
+  width: 70%;
+  height: 45%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: #2d3a52;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 番茄钟计时胶囊。 */
+.page-page-pet__timer {
+  position: absolute;
+  top: 8px;
+  left: -12px;
+  z-index: 4;
+  display: inline-flex;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid #dedbd2;
+  border-radius: 999px;
+  align-items: center;
+  color: #1946b8;
+  background: #fffdf8;
+  box-shadow: 0 8px 18px -14px rgba(17, 47, 59, 0.45);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 接纸团：可点击的小纸团。 */
+.page-page-pet__ball {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  place-items: center;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: pagepage-ball-in 0.28s ease-out both;
+  transition: transform 0.12s ease;
+}
+
+.page-page-pet__ball svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 3px 3px rgba(17, 47, 59, 0.2));
+  pointer-events: none;
+}
+
+.page-page-pet__ball:hover {
+  transform: scale(1.1);
+}
+
+.page-page-pet__ball:focus-visible {
+  outline: 2px solid #2457d6;
+  outline-offset: 2px;
+}
+
+/* 气泡里的行动入口。 */
+.page-page-pet__cta {
+  display: inline-flex;
+  min-height: 28px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid #2457d6;
+  border-radius: 8px;
+  align-items: center;
+  color: #fff;
+  background: #2457d6;
+  font-size: 12px;
+  font-weight: 640;
+  cursor: pointer;
+}
+
+.page-page-pet__cta:hover {
+  background: #1c48b6;
+}
+
+.page-page-pet__cta:focus-visible {
+  outline: 2px solid #2457d6;
+  outline-offset: 2px;
+}
+
+/* 书签收集册：居中弹层。 */
+.page-page-pet__book-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(23, 32, 51, 0.32);
+}
+
+.page-page-pet__book {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 61;
+  display: grid;
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(680px, calc(100vh - 48px));
+  padding: 18px 20px 20px;
+  border: 1px solid #dedbd2;
+  border-radius: 16px;
+  gap: 12px;
+  overflow-y: auto;
+  color: #172033;
+  background: #fffdf8;
+  box-shadow: 0 28px 60px -30px rgba(17, 47, 59, 0.55);
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  animation: pagepage-book-in 0.2s ease-out both;
+}
+
+.page-page-pet__book-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-page-pet__book-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.page-page-pet__book-title strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.page-page-pet__book-title span {
+  color: #5b667a;
+  font-size: 12px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-page-pet__book-close {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  place-items: center;
+  color: #5b667a;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.page-page-pet__book-close:hover {
+  color: #172033;
+  background: #f0eee8;
+}
+
+.page-page-pet__book-close:focus-visible {
+  outline: 2px solid #2457d6;
+  outline-offset: 1px;
+}
+
+.page-page-pet__book-hint {
+  margin: 0;
+  color: #5b667a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.page-page-pet__book-grid {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  list-style: none;
+}
+
+.pet-sticker {
+  display: grid;
+  min-width: 0;
+  padding: 12px 8px 10px;
+  border: 1px solid #e6e2d9;
+  border-radius: 12px;
+  align-content: start;
+  justify-items: center;
+  gap: 4px;
+  background: #fbfaf6;
+  text-align: center;
+}
+
+.pet-sticker__icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  place-items: center;
+  color: #2457d6;
+  background: #e7eefc;
+}
+
+.pet-sticker__icon svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.pet-sticker strong {
+  color: #172033;
+  font-size: 12.5px;
+  font-weight: 680;
+}
+
+.pet-sticker__desc {
+  color: #5b667a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.pet-sticker__date,
+.pet-sticker__locked {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 620;
+}
+
+.pet-sticker__date {
+  color: #16745b;
+}
+
+.pet-sticker__locked {
+  color: #8a91a0;
+}
+
+.pet-sticker--locked {
+  border-color: #e6e2d9;
+  background: #f4f2ed;
+}
+
+.pet-sticker--locked .pet-sticker__icon {
+  color: #a3a9b4;
+  background: #e9e6df;
+}
+
+.pet-sticker--locked strong {
+  color: #5b667a;
+}
+
+@keyframes pagepage-ball-in {
+  from { opacity: 0; transform: translateY(-10px) scale(0.6) rotate(-20deg); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pagepage-book-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@media (max-width: 520px) {
+  .page-page-pet__book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-page-pet__sprite-wrap { transition: none; }
+  .page-page-pet__ball,
+  .page-page-pet__book { animation: none; }
+  .page-page-pet__sign,
+  .page-page-pet__ball { transition: none; }
+}

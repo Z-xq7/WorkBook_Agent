@@ -10,6 +10,7 @@ import * as tutorApi from "@/api/tutor";
 import type { TutorState } from "@/api/tutor";
 import * as workbooksApi from "@/api/workbooks";
 import { useExerciseStore } from "@/stores/exercise";
+import { usePetStore } from "@/stores/pagePet";
 import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import ExerciseView from "./ExerciseView.vue";
 
@@ -725,6 +726,13 @@ describe("作答页提交与放弃确认弹窗", () => {
     await flushPromises();
     expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(exercisesApi.submitExercise).toHaveBeenCalledTimes(1);
+    expect(usePetStore().lastEvent).toEqual({
+      type: "exercise-submitted",
+      correct: 2,
+      total: 2,
+      masteryUps: [],
+    });
+    expect(usePetStore().examQuiet).toBe(false);
     wrapper.unmount();
   });
 
@@ -844,6 +852,7 @@ describe("练习模式单题判定", () => {
       .find((button) => button.text() === "放弃练习")!;
     expect(abandon.attributes("disabled")).toBeDefined();
     expect(wrapper.text()).toContain("已有单题判定记录，提交整卷后才能结束本次练习。");
+    expect(usePetStore().lastEvent).toEqual({ type: "answer", correct: true, streak: 1 });
     wrapper.unmount();
   });
 
@@ -874,6 +883,7 @@ describe("练习模式单题判定", () => {
     expect(result.find("details").attributes("open")).toBeDefined();
     expect(result.text()).toContain("break 会立即结束当前循环。");
     expect(result.text()).toContain("错因提示：概念理解");
+    expect(usePetStore().lastEvent).toEqual({ type: "answer", correct: false, streak: 0 });
     wrapper.unmount();
   });
 
@@ -894,7 +904,10 @@ describe("练习模式单题判定", () => {
     expect(wrapper.find('[data-testid="submit-exercise"]').classes()).toContain(
       "primary-action",
     );
+    // 考试进行中让页页保持安静，离开作答页后恢复。
+    expect(usePetStore().examQuiet).toBe(true);
     wrapper.unmount();
+    expect(usePetStore().examQuiet).toBe(false);
   });
 
   it("主观题在练习模式下也不显示提交本题", async () => {

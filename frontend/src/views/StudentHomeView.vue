@@ -21,6 +21,7 @@ import {
 } from "@/api/recommendations";
 import { todayReviews } from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
+import { useOptionalPetStore } from "@/stores/pagePet";
 import { useUserSettingsStore } from "@/stores/userSettings";
 import {
   beijingDateKey,
@@ -33,6 +34,7 @@ import { masteryToneClass } from "@/utils/masteryTone";
 
 const auth = useAuthStore();
 const userSettings = useUserSettingsStore();
+const pet = useOptionalPetStore();
 const router = useRouter();
 const PATH_LABELS: Record<RecommendationPath, string> = {
   prerequisite: "补前驱",
@@ -303,6 +305,14 @@ async function loadLearningData(): Promise<void> {
   }
   weeklyReport.value =
     reportResult.status === "fulfilled" ? reportResult.value : null;
+  // 把真实今日数据同步给桌宠挂牌（未成功获取的字段传 null，不沿用旧值）。
+  pet?.setTodayStats({
+    answered:
+      reportResult.status === "fulfilled"
+        ? reportResult.value.summary.today_answered
+        : null,
+    reviewDue: todayReviewCount.value,
+  });
   initialLoadDone.value = true;
   loadedDateKey.value = beijingDateKey(new Date());
   learningLoading.value = false;

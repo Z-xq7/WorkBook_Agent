@@ -25,6 +25,7 @@ import {
   type WrongQuestionQuery,
   type WrongStatus,
 } from "@/api/wrongReview";
+import { useOptionalPetStore } from "@/stores/pagePet";
 import { bloomLabel } from "@/utils/displayLabels";
 import {
   REFERENCE_GRADE_HINT_CODING,
@@ -51,6 +52,7 @@ interface WrongFilters {
 const pageSize = 20;
 const router = useRouter();
 const route = useRoute();
+const pet = useOptionalPetStore();
 const tab = ref<Tab>(route.query.tab === "today" ? "today" : "wrong");
 const filtersOpen = ref(false);
 const wrong = ref<WrongQuestion[]>([]);
@@ -606,6 +608,7 @@ async function submitReview(item: ReviewItem): Promise<void> {
       payload,
       Math.max(0, Date.now() - (startedAt.value[item.plan_id] ?? Date.now())),
     );
+    pet?.notifyReviewResult(results.value[item.plan_id]!);
   } catch (reason) {
     cardErrors.value[item.plan_id] = errorMessage(reason, "复习结果提交失败");
   } finally {

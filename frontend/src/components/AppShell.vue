@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import PagePagePet from "@/components/PagePagePet.vue";
 import UserMenuPanel from "@/components/UserMenuPanel.vue";
@@ -157,6 +157,7 @@ const auth = useAuthStore();
 const settings = useUserSettingsStore();
 const layout = useWorkspaceLayoutStore();
 const route = useRoute();
+const router = useRouter();
 const menuOpen = ref(false);
 const mobileNavOpen = ref(false);
 const menuTrigger = ref<HTMLElement | null>(null);
@@ -401,6 +402,7 @@ onBeforeUnmount(() => {
     <PagePagePet
       v-if="auth.user?.role === 'student' && !layout.focusMode"
       :path="route.path"
+      :navigate="(to: string) => { void router.push(to); }"
     />
   </div>
 </template>

@@ -273,6 +273,42 @@ test("student home shows task card, three sidebar groups, model settings entry a
   });
   await expect(page.locator(".page-page-pet__text")).not.toBeEmpty();
 
+  // 今日挂牌来自首页真实数据；右键菜单提供番茄钟、今日任务、书签册与季节挂件。
+  await expect(page.locator(".page-page-pet__sign")).toBeVisible();
+  await expect(page.locator(".page-page-pet__sign")).toContainText("今日");
+  await pet.locator(".page-page-pet__mover").click({ button: "right" });
+  const petMenu = page.locator(".page-page-pet__menu");
+  await expect(petMenu).toBeVisible();
+  await expect(petMenu.getByRole("menuitem", { name: "查看今日任务" })).toBeVisible();
+  await expect(petMenu.getByRole("menuitem", { name: "季节挂件：开" })).toBeVisible();
+  await expect(petMenu.getByRole("menuitem", { name: /书签收集册/ })).toBeVisible();
+
+  // 开始番茄钟后切到阅读动作并显示倒计时，可随时结束。
+  await petMenu.getByRole("menuitem", { name: /开始 25 分钟专注/ }).click();
+  await expect(pet).toHaveAttribute("data-action", "read");
+  await expect(page.locator(".page-page-pet__timer")).toContainText("专注 2");
+  await pet.locator(".page-page-pet__mover").click({ button: "right" });
+  await petMenu.getByRole("menuitem", { name: /结束专注/ }).click();
+  await expect(page.locator(".page-page-pet__timer")).toHaveCount(0);
+
+  // 书签收集册展示 9 枚书签并可关闭。
+  await pet.locator(".page-page-pet__mover").click({ button: "right" });
+  await petMenu.getByRole("menuitem", { name: /书签收集册/ }).click();
+  const petBook = page.locator(".page-page-pet__book");
+  await expect(petBook).toBeVisible();
+  await expect(petBook.locator(".pet-sticker")).toHaveCount(9);
+  await expect(petBook).toContainText("初次答对");
+  await page.keyboard.press("Escape");
+  await expect(petBook).toHaveCount(0);
+
+  // 季节挂件可关闭并写入记忆。
+  await pet.locator(".page-page-pet__mover").click({ button: "right" });
+  await petMenu.getByRole("menuitem", { name: "季节挂件：开" }).click();
+  await expect(page.locator(".page-page-pet__prop--seasonal")).toHaveCount(0);
+  await pet.locator(".page-page-pet__mover").click({ button: "right" });
+  await expect(petMenu.getByRole("menuitem", { name: "季节挂件：关" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
   // 学生侧栏 11 项在常见笔记本可视高度（1366×650）内完整展示，不出现滚动条。
   await page.setViewportSize({ width: 1366, height: 650 });
   await expect

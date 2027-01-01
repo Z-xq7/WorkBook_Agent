@@ -1,19 +1,57 @@
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getLearningReport } from "@/api/mastery";
+import { todayReviews } from "@/api/wrongReview";
+import { usePetStore } from "@/stores/pagePet";
+import { beijingDateKey } from "@/utils/beijingTime";
 import PagePagePet from "./PagePagePet.vue";
 import {
+  PET_AMBIENT_MIN_MS,
   PET_ANGRY_DELAY_MS,
   PET_ANGRY_SPEECHES,
+  PET_BALL_VISIBLE_MS,
+  PET_DIZZY_SPEECHES,
   PET_DRAG_SPEECHES,
   PET_INITIAL_SPEECH_DELAY_MS,
+  PET_POMODORO_BREAK_MS,
+  PET_POMODORO_FOCUS_MS,
   PET_REACTION_VISIBLE_MS,
+  PET_SHY_SPEECHES,
   PET_SPEECH_GAP_MIN_MS,
   PET_SPEECH_VISIBLE_MS,
   PET_STORAGE_CHAT_PAUSED,
   PET_STORAGE_ENABLED,
+  PET_STORAGE_POMODORO,
   PET_STORAGE_POSITION,
+  PET_STORAGE_REVIEW_REMINDER,
+  PET_STORAGE_SEASONAL,
+  PET_STORAGE_STICKERS,
 } from "@/utils/pagePagePet";
+
+vi.mock("@/api/mastery", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/api/mastery")>();
+  return { ...original, getLearningReport: vi.fn() };
+});
+
+vi.mock("@/api/wrongReview", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/api/wrongReview")>();
+  return { ...original, todayReviews: vi.fn() };
+});
+
+function stubTodayStats(answered: number | null = 0, due = 0): void {
+  if (answered === null) {
+    vi.mocked(getLearningReport).mockRejectedValue(new Error("offline"));
+  } else {
+    vi.mocked(getLearningReport).mockResolvedValue({
+      summary: { today_answered: answered },
+    } as never);
+  }
+  vi.mocked(todayReviews).mockResolvedValue({
+    items: Array.from({ length: due }, (_, index) => ({ plan_id: `plan-${index}` })) as never,
+  });
+}
 
 const wrappers: VueWrapper[] = [];
 
@@ -39,8 +77,18 @@ function stubMatchMedia(matches: boolean): void {
   });
 }
 
-function mountPet(random: () => number = () => 0, path?: string): VueWrapper {
-  const wrapper = mount(PagePagePet, { props: { random, path } });
+function mountPet(
+  random: () => number = () => 0,
+  path?: string,
+  options: { navigate?: (to: string) => void; attachTo?: HTMLElement } = {},
+): VueWrapper {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const wrapper = mount(PagePagePet, {
+    props: { random, path, navigate: options.navigate },
+    global: { plugins: [pinia] },
+    ...(options.attachTo ? { attachTo: options.attachTo } : {}),
+  });
   wrappers.push(wrapper);
   return wrapper;
 }
@@ -93,6 +141,7 @@ describe("PagePagePet", () => {
     localStorage.clear();
     setViewport();
     Reflect.deleteProperty(window, "matchMedia");
+    stubTodayStats(0, 0);
   });
 
   afterEach(() => {
@@ -131,16 +180,19 @@ describe("PagePagePet", () => {
     expect(wrapper.find(".page-page-pet__next").exists()).toBe(false);
     expect(wrapper.findAll("button").some((button) => button.text().includes("换一句"))).toBe(false);
     expect(wrapper.text()).not.toContain("换一句");
-    expect(wrapper.find(".page-page-pet__fx--sparkles").exists()).toBe(true);
+    // 新素材的举星动作已内置星星，不再叠加旧版 sparkles 贴图。
+    expect(wrapper.find(".page-page-pet__fx--sparkles").exists()).toBe(false);
 
     const sprite = wrapper.get(".page-page-pet__sprite");
     expect(sprite.attributes("style")).toContain("/assistant/pet/encourage.webp");
-    expect(sprite.attributes("style")).toContain("1000% 100%");
+    expect(sprite.attributes("style")).toContain("3000% 100%");
     expect(sprite.attributes("data-frame")).toBe("0");
 
-    vi.advanceTimersByTime(120);
+    vi.advanceTimersByTime(200);
     await wrapper.vm.$nextTick();
-    expect(sprite.attributes("data-frame")).toBe("1");
+    const advanced = Number(sprite.attributes("data-frame"));
+    expect(advanced).toBeGreaterThan(0);
+    expect(advanced).toBeLessThan(30);
   });
 
   it("点击页页会触发回应与动作，关掉后显示唤回胶囊并恢复问候", async () => {
@@ -325,6 +377,7 @@ describe("PagePagePet hardening", () => {
     localStorage.clear();
     setViewport();
     Reflect.deleteProperty(window, "matchMedia");
+    stubTodayStats(0, 0);
   });
 
   afterEach(() => {
@@ -534,11 +587,7 @@ describe("PagePagePet hardening", () => {
 
   it("关闭后焦点移到唤回按钮，唤回后焦点回到桌宠", async () => {
     vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
-    const wrapper = mount(PagePagePet, {
-      props: { random: () => 0, path: "/" },
-      attachTo: document.body,
-    });
-    wrappers.push(wrapper);
+    const wrapper = mountPet(() => 0, "/", { attachTo: document.body });
     vi.advanceTimersByTime(PET_INITIAL_SPEECH_DELAY_MS);
     await wrapper.vm.$nextTick();
     await wrapper.get(".page-page-pet__close").trigger("click");
@@ -547,5 +596,426 @@ describe("PagePagePet hardening", () => {
     await wrapper.get(".page-page-pet__restore").trigger("click");
     await wrapper.vm.$nextTick();
     expect(document.activeElement).toBe(wrapper.get(".page-page-pet__mover").element);
+  });
+});
+
+
+async function openPetMenu(wrapper: VueWrapper): Promise<void> {
+  await wrapper.get(".page-page-pet__mover").trigger("contextmenu");
+  await wrapper.vm.$nextTick();
+}
+
+function menuButton(wrapper: VueWrapper, text: string) {
+  const button = wrapper
+    .findAll(".page-page-pet__menu button")
+    .find((item) => item.text().includes(text));
+  expect(button, `菜单项：${text}`).toBeTruthy();
+  return button!;
+}
+
+describe("PagePagePet learning features", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    setViewport();
+    Reflect.deleteProperty(window, "matchMedia");
+    stubTodayStats(0, 0);
+  });
+
+  afterEach(() => {
+    while (wrappers.length > 0) {
+      wrappers.pop()?.unmount();
+    }
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    Reflect.deleteProperty(window, "matchMedia");
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  });
+
+  it("单题判定联动：答对点头、连对三题 combo、答错安慰，并解锁书签", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    const pet = usePetStore();
+    await wrapper.vm.$nextTick();
+
+    pet.notifyAnswer(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("nod");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("答对了");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("初次答对");
+    expect(wrapper.get(".page-page-pet__kind").text()).toBe("学习反馈");
+    expect(wrapper.get(".page-page-pet").attributes("data-bubble-source")).toBe("event");
+
+    pet.notifyAnswer(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("nod");
+
+    pet.notifyAnswer(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("combo");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("连对 3 题");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("连对三题");
+
+    pet.notifyAnswer(false);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("comfort");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("错一题没关系");
+
+    const stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(Object.keys(stored).sort()).toEqual(["combo-3", "first-correct"]);
+  });
+
+  it("交卷联动：全对庆祝、掌握度升级送礼、低分安慰并刷新今日数据", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    const pet = usePetStore();
+    await flushPromises();
+    const callsAfterMount = vi.mocked(getLearningReport).mock.calls.length;
+
+    pet.notifyExerciseSubmitted({ correct_count: 5, total: 5, mastery_changes: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("celebrate");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("全对！5 题");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("全对通关");
+
+    pet.notifyExerciseSubmitted({
+      correct_count: 2,
+      total: 4,
+      mastery_changes: [
+        {
+          knowledge_point_id: "kp-1",
+          knowledge_point_name: "循环语句",
+          before_value: 0.52,
+          after_value: 0.64,
+        },
+      ],
+    });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("gift");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain(
+      "「循环语句」掌握度从 52% 升到 64%",
+    );
+    await flushPromises();
+    expect(vi.mocked(getLearningReport).mock.calls.length).toBeGreaterThan(callsAfterMount);
+
+    pet.notifyExerciseSubmitted({ correct_count: 1, total: 5, mastery_changes: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("comfort");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("1 / 5");
+
+    const stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(stored["all-correct"]).toBeTruthy();
+    expect(stored["mastery-up"]).toBeTruthy();
+  });
+
+  it("错题复习联动：出师庆祝并解锁错题书签，答错则安慰", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    const pet = usePetStore();
+    await wrapper.vm.$nextTick();
+
+    pet.notifyReviewResult({ is_correct: true, wrong_status: "mastered", mastery_changes: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("celebrate");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("出师啦");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("错题出师");
+    let stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(stored["wrong-mastered"]).toBeTruthy();
+
+    pet.notifyReviewResult({ is_correct: false, wrong_status: "active", mastery_changes: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("comfort");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("没关系");
+
+    pet.notifyReviewResult({ is_correct: true, wrong_status: "active", mastery_changes: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("nod");
+    stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(stored["first-correct"]).toBeTruthy();
+  });
+
+  it("考试进行中保持安静并显示专注动作，交卷反馈仍可播报", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    const pet = usePetStore();
+    await wrapper.vm.$nextTick();
+    pet.setExamQuiet(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("focus");
+
+    vi.advanceTimersByTime(40_000);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("focus");
+
+    pet.setExamQuiet(false);
+    pet.notifyExerciseSubmitted({ correct_count: 4, total: 5, mastery_changes: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("答对 4 / 5 题");
+  });
+
+  it("番茄钟：开始后阅读待机并显示计时，25 分钟后伸懒腰进入休息", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    await openPetMenu(wrapper);
+    await menuButton(wrapper, "开始 25 分钟专注").trigger("click");
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("read");
+    expect(wrapper.get(".page-page-pet__timer").text()).toBe("专注 25:00");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("开始 25 分钟专注");
+    expect(JSON.parse(localStorage.getItem(PET_STORAGE_POMODORO) ?? "null")).toMatchObject({
+      phase: "focus",
+    });
+
+    vi.advanceTimersByTime(PET_POMODORO_FOCUS_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet__timer").text()).toMatch(/^休息 0[45]:\d{2}$/);
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("25 分钟专注完成");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("专注二十五分钟");
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("stretch");
+    const stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(stored["focus-25"]).toBeTruthy();
+
+    vi.advanceTimersByTime(PET_POMODORO_BREAK_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("休息结束");
+    expect(wrapper.find(".page-page-pet__timer").exists()).toBe(false);
+    expect(localStorage.getItem(PET_STORAGE_POMODORO)).toBeNull();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("greet");
+  });
+
+  it("番茄钟可以中途结束，不发放专注书签", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    await openPetMenu(wrapper);
+    await menuButton(wrapper, "开始 25 分钟专注").trigger("click");
+    await wrapper.vm.$nextTick();
+    await openPetMenu(wrapper);
+    const stop = menuButton(wrapper, "结束专注");
+    expect(stop.text()).toContain("剩 25:00");
+    await stop.trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__timer").exists()).toBe(false);
+    expect(localStorage.getItem(PET_STORAGE_POMODORO)).toBeNull();
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("专注先到这儿");
+    const stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(stored["focus-25"]).toBeUndefined();
+  });
+
+  it("今日挂牌展示真实今日已答与待复习，点击跳转；到期复习时指向提醒并带按钮", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const navigate = vi.fn();
+    const wrapper = mountPet(() => 0, undefined, { navigate });
+    const pet = usePetStore();
+    pet.setTodayStats({ answered: 3, reviewDue: 2 });
+    await wrapper.vm.$nextTick();
+
+    const sign = wrapper.get(".page-page-pet__sign");
+    expect(sign.text()).toContain("今日 3 题");
+    expect(sign.text()).toContain("待复习 2");
+    expect(sign.attributes("aria-label")).toContain("今日已答 3 题");
+    await sign.trigger("click");
+    expect(navigate).toHaveBeenCalledWith("/wrong?tab=today");
+
+    // 初始问候占用气泡时提醒会等待；问候结束后显示指向动作与去复习按钮。
+    vi.advanceTimersByTime(
+      PET_INITIAL_SPEECH_DELAY_MS + PET_SPEECH_VISIBLE_MS + 4_000,
+    );
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("point");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("2 道错题");
+    expect(localStorage.getItem(PET_STORAGE_REVIEW_REMINDER)).toBe(
+      beijingDateKey(new Date()),
+    );
+    await wrapper.get(".page-page-pet__cta").trigger("click");
+    expect(navigate).toHaveBeenLastCalledWith("/wrong?tab=today");
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+  });
+
+  it("今日数据不可用时隐藏挂牌，不显示虚构数字", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    const pet = usePetStore();
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__sign").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("今日 0");
+
+    pet.setTodayStats({ answered: null, reviewDue: null });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__sign").exists()).toBe(false);
+  });
+
+  it("右键菜单提供查看今日任务入口", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const navigate = vi.fn();
+    const wrapper = mountPet(() => 0, undefined, { navigate });
+    await wrapper.vm.$nextTick();
+    await openPetMenu(wrapper);
+    await menuButton(wrapper, "查看今日任务").trigger("click");
+    expect(navigate).toHaveBeenCalledWith("/");
+    expect(wrapper.find(".page-page-pet__menu").exists()).toBe(false);
+  });
+
+  it("书签收集册展示 9 枚书签的解锁状态，可用 Esc 关闭并归还焦点", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    localStorage.setItem(
+      PET_STORAGE_STICKERS,
+      JSON.stringify({ "combo-3": "2027-01-01T01:00:00.000Z" }),
+    );
+    const wrapper = mountPet(() => 0, undefined, { attachTo: document.body });
+    await wrapper.vm.$nextTick();
+    await openPetMenu(wrapper);
+    await menuButton(wrapper, "书签收集册（1/9）").trigger("click");
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find(".page-page-pet__menu").exists()).toBe(false);
+    const dialog = wrapper.get(".page-page-pet__book");
+    expect(dialog.attributes("role")).toBe("dialog");
+    expect(dialog.attributes("aria-modal")).toBe("true");
+    expect(wrapper.findAll(".pet-sticker")).toHaveLength(9);
+    expect(wrapper.findAll(".pet-sticker--locked")).toHaveLength(8);
+    expect(dialog.text()).toContain("连对三题");
+    expect(dialog.text()).toContain("未解锁");
+    expect(dialog.text()).toContain("2027-01-01");
+    expect(document.activeElement).toBe(
+      wrapper.get(".page-page-pet__book-close").element,
+    );
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__book").exists()).toBe(false);
+    expect(document.activeElement).toBe(
+      wrapper.get(".page-page-pet__mover").element,
+    );
+  });
+
+  it("季节挂件：元旦挂灯笼，可关闭并记住选择；夏季不显示", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    const prop = wrapper.get(".page-page-pet__prop--seasonal");
+    expect(prop.attributes("src")).toContain("/assistant/props/lantern.webp");
+
+    await openPetMenu(wrapper);
+    await menuButton(wrapper, "季节挂件：开").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__prop--seasonal").exists()).toBe(false);
+    expect(localStorage.getItem(PET_STORAGE_SEASONAL)).toBe("0");
+    wrapper.unmount();
+    wrappers.pop();
+
+    const remounted = mountPet(() => 0);
+    await remounted.vm.$nextTick();
+    expect(remounted.find(".page-page-pet__prop--seasonal").exists()).toBe(false);
+    remounted.unmount();
+    wrappers.pop();
+
+    vi.setSystemTime(new Date("2027-07-15T02:00:00Z"));
+    const summer = mountPet(() => 0);
+    await summer.vm.$nextTick();
+    expect(summer.find(".page-page-pet__prop--seasonal").exists()).toBe(false);
+  });
+
+  it("自娱自乐抛纸团时可以接住并解锁接球书签", async () => {
+    vi.setSystemTime(new Date("2027-01-01T04:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    vi.advanceTimersByTime(PET_AMBIENT_MIN_MS * 2);
+    await wrapper.vm.$nextTick();
+
+    const ball = wrapper.find(".page-page-pet__ball");
+    expect(ball.exists()).toBe(true);
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("play");
+    await ball.trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__ball").exists()).toBe(false);
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("接住啦");
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("接球高手");
+    const stored = JSON.parse(localStorage.getItem(PET_STORAGE_STICKERS) ?? "{}");
+    expect(stored["ball-catch"]).toBeTruthy();
+    expect(PET_BALL_VISIBLE_MS).toBeGreaterThan(0);
+  });
+
+  it("连续摸头三次会害羞，大幅甩动后落地眩晕", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    const mover = wrapper.get(".page-page-pet__mover");
+    await mover.trigger("click");
+    await mover.trigger("click");
+    await mover.trigger("click");
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("shy");
+    expect(
+      PET_SHY_SPEECHES.some(
+        (entry) => entry.text === wrapper.get(".page-page-pet__text").text(),
+      ),
+    ).toBe(true);
+
+    dispatchPointer(mover.element, "pointerdown", {
+      clientX: 1300,
+      clientY: 850,
+      button: 0,
+      pointerId: 9,
+    });
+    dispatchPointer(window, "pointermove", { clientX: 1000, clientY: 850, pointerId: 9 });
+    dispatchPointer(window, "pointermove", { clientX: 700, clientY: 850, pointerId: 9 });
+    dispatchPointer(window, "pointermove", { clientX: 1000, clientY: 850, pointerId: 9 });
+    dispatchPointer(window, "pointerup", { clientX: 1000, clientY: 850, pointerId: 9 });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("dizzy");
+    expect(
+      PET_DIZZY_SPEECHES.some(
+        (entry) => entry.text === wrapper.get(".page-page-pet__text").text(),
+      ),
+    ).toBe(true);
+  });
+
+  it("末帧不是 idle 的动作用淡出回到待机", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    const pet = usePetStore();
+    await wrapper.vm.$nextTick();
+    pet.notifyAnswer(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("nod");
+
+    vi.advanceTimersByTime(840);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").classes()).toContain(
+      "page-page-pet--fading",
+    );
+
+    vi.advanceTimersByTime(130);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("idle");
+    expect(wrapper.get(".page-page-pet").classes()).not.toContain(
+      "page-page-pet--fading",
+    );
+  });
+
+  it("挂载不额外请求今日数据，只有交卷或复习后才刷新一次", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    const wrapper = mountPet(() => 0);
+    await flushPromises();
+    expect(getLearningReport).not.toHaveBeenCalled();
+    expect(todayReviews).not.toHaveBeenCalled();
+
+    stubTodayStats(4, 1);
+    const pet = usePetStore();
+    pet.notifyExerciseSubmitted({ correct_count: 3, total: 4, mastery_changes: [] });
+    await flushPromises();
+    expect(getLearningReport).toHaveBeenCalledTimes(1);
+    expect(todayReviews).toHaveBeenCalledTimes(1);
+    expect(pet.todayAnswered).toBe(4);
+    expect(pet.todayReviewCount).toBe(1);
+    expect(wrapper.get(".page-page-pet__sign").text()).toContain("今日 4 题");
+    expect(wrapper.get(".page-page-pet__sign").text()).toContain("待复习 1");
   });
 });

@@ -124,6 +124,8 @@ test("练习模式逐题判定解析、刷新恢复、考试模式切换与整�
   await expect(page.getByRole("heading", { name: "第 3 题", exact: true })).toBeVisible();
   await expect(page.getByTestId("check-current")).toHaveCount(0);
   await expect(page.getByTestId("submit-exercise")).toHaveClass(/primary-action/);
+  // 考试进行中页页保持安静，只做专注动作。
+  await expect(page.locator(".page-page-pet")).toHaveAttribute("data-action", "focus");
 
   // 专注模式：紧凑任务栏、图标栏侧边导航、辅助页签与吸底操作区。
   await page.getByRole("button", { name: "进入专注" }).click();

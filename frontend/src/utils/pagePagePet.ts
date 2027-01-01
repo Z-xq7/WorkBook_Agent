@@ -1,60 +1,22 @@
 import { beijingHour } from "./beijingTime";
+import type { PetAction, PetStickerId } from "./petCatalog";
 
-export const PET_ACTIONS = [
-  "idle",
-  "greet",
-  "think",
-  "celebrate",
-  "encourage",
-  "play",
-  "bored",
-  "lonely",
-  "angry",
-  "sleep",
-  "drag",
-] as const;
-
-export type PetAction = (typeof PET_ACTIONS)[number];
-
-export interface PetActionMeta {
-  readonly src: string;
-  readonly frames: number;
-  readonly frameMs: number;
-  readonly durationMs: number;
-  readonly loop: boolean;
-}
+export * from "./petCatalog";
+export * from "./pagePetPomodoro";
 
 const viteEnv = (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env;
 const ASSET_BASE = (viteEnv?.BASE_URL ?? "/").replace(/\/+$/, "");
-const PET_SHEET_ROOT = `${ASSET_BASE}/assistant/pet`;
 
-function sheet(action: string): string {
-  return `${PET_SHEET_ROOT}/${action}.webp`;
-}
-
-/** 11 组动作精灵表元数据：全部与 public/assistant/pet 下素材一一对应。 */
-export const PET_ACTION_META: Record<PetAction, PetActionMeta> = {
-  idle: { src: sheet("idle"), frames: 12, frameMs: 125, durationMs: 1500, loop: true },
-  greet: { src: sheet("greet"), frames: 12, frameMs: 90, durationMs: 1080, loop: false },
-  think: { src: sheet("think"), frames: 10, frameMs: 120, durationMs: 1200, loop: true },
-  celebrate: { src: sheet("celebrate"), frames: 12, frameMs: 80, durationMs: 960, loop: false },
-  encourage: { src: sheet("encourage"), frames: 10, frameMs: 120, durationMs: 1200, loop: true },
-  play: { src: sheet("play"), frames: 15, frameMs: 85, durationMs: 1275, loop: false },
-  bored: { src: sheet("bored"), frames: 14, frameMs: 160, durationMs: 2240, loop: true },
-  lonely: { src: sheet("lonely"), frames: 12, frameMs: 110, durationMs: 1320, loop: true },
-  angry: { src: sheet("angry"), frames: 14, frameMs: 80, durationMs: 1120, loop: false },
-  sleep: { src: sheet("sleep"), frames: 12, frameMs: 240, durationMs: 2880, loop: true },
-  drag: { src: sheet("drag"), frames: 10, frameMs: 90, durationMs: 900, loop: true },
-};
-
-export const PET_ASSET_ROOT = `${ASSET_BASE}/assistant`;
-export const PET_AVATAR_SRC = `${PET_ASSET_ROOT}/avatar.webp`;
-export const PET_FX_SPARKLES = `${PET_ASSET_ROOT}/fx_sparkles.webp`;
-export const PET_FX_CONFETTI = `${PET_ASSET_ROOT}/fx_confetti.webp`;
+export const PET_AVATAR_SRC = `${ASSET_BASE}/assistant/avatar.webp`;
 
 export const PET_STORAGE_ENABLED = "workbook.pagePagePet.enabled";
 export const PET_STORAGE_POSITION = "workbook.pagePagePet.position";
 export const PET_STORAGE_CHAT_PAUSED = "workbook.pagePagePet.chatPaused";
+export const PET_STORAGE_STICKERS = "workbook.pagePagePet.stickers";
+export const PET_STORAGE_POMODORO = "workbook.pagePagePet.pomodoro";
+export const PET_STORAGE_SEASONAL = "workbook.pagePagePet.seasonal";
+export const PET_STORAGE_REVIEW_REMINDER = "workbook.pagePagePet.reviewReminderDate";
+export const PET_STORAGE_VISIT = "workbook.pagePagePet.visit";
 
 /** 桌宠尺寸（CSS 像素），与精灵表 340×425 保持 4:5。 */
 export const PET_WIDTH = 152;
@@ -74,13 +36,26 @@ export const PET_IGNORED_ANGRY_THRESHOLD = 2;
 export const PET_ANGRY_DELAY_MS = 650;
 export const PET_ANGRY_VISIBLE_MS = 8_000;
 export const PET_REACTION_VISIBLE_MS = 5_200;
+export const PET_EVENT_VISIBLE_MS = 5_800;
+export const PET_POMODORO_BUBBLE_MS = 6_000;
+export const PET_BALL_VISIBLE_MS = 3_500;
+export const PET_BALL_COOLDOWN_MS = 120_000;
+export const PET_TODAY_REFRESH_MS = 300_000;
+export const PET_REVIEW_REMINDER_DELAY_MS = 3_000;
 
-export type PetSpeechKind = "care" | "tip" | "fact" | "chat";
+export type PetSpeechKind = "care" | "tip" | "fact" | "chat" | "reaction";
+
+export interface PetSpeechAction {
+  readonly label: string;
+  readonly to: string;
+}
 
 export interface PetSpeech {
   readonly text: string;
   readonly kind: PetSpeechKind;
   readonly action: PetAction;
+  /** 可选跳转按钮（例如到期复习提醒里的“去复习”）。 */
+  readonly cta?: PetSpeechAction;
 }
 
 export const PET_SPEECH_KIND_LABELS: Record<PetSpeechKind, string> = {
@@ -88,6 +63,7 @@ export const PET_SPEECH_KIND_LABELS: Record<PetSpeechKind, string> = {
   tip: "学习小技巧",
   fact: "冷知识",
   chat: "页页日常",
+  reaction: "学习反馈",
 };
 
 /**
@@ -199,6 +175,12 @@ export const PET_CLICK_SPEECHES: readonly PetSpeech[] = [
   makeEntry("要不要伸个懒腰？页页陪你歇十秒。", "chat", "encourage"),
 ];
 
+/** 连续摸摸头第三次起的害羞回应。 */
+export const PET_SHY_SPEECHES: readonly PetSpeech[] = [
+  makeEntry("别、别一直摸啦……耳朵要红了。", "chat", "shy"),
+  makeEntry("再摸下去，页页要躲进书签里了。", "chat", "shy"),
+];
+
 /** 拖动落地后的俏皮回应。 */
 export const PET_DRAG_SPEECHES: readonly PetSpeech[] = entriesByAction(
   [
@@ -207,6 +189,12 @@ export const PET_DRAG_SPEECHES: readonly PetSpeech[] = entriesByAction(
     "好啦好啦，站在这儿陪你。",
   ],
   "greet",
+);
+
+/** 被大幅度甩动后的眩晕回应。 */
+export const PET_DIZZY_SPEECHES: readonly PetSpeech[] = entriesByAction(
+  ["转、转晕了……先让我扶着书签缓一缓。", "眼前的字都在打转了……"],
+  "dizzy",
 );
 
 /** 按当前北京时间生成完整页页话语池，首条一定是当前时段的彩蛋。 */
@@ -261,6 +249,7 @@ export function pickPetSpeech(
   return pickFrom(candidates.length > 0 ? candidates : pool, random);
 }
 
+/** 气泡展示期间保持对应动作的循环动作（不短暂播放后回到待机）。 */
 export function isSpeechHoldAction(action: PetAction): boolean {
   return (
     action === "think" ||
@@ -268,10 +257,181 @@ export function isSpeechHoldAction(action: PetAction): boolean {
     action === "sleep" ||
     action === "bored" ||
     action === "lonely" ||
-    action === "angry"
+    action === "angry" ||
+    action === "read" ||
+    action === "point"
   );
 }
 
+export interface PetMasteryUp {
+  readonly name: string;
+  readonly before: number;
+  readonly after: number;
+}
+
+export interface MasteryChangeLike {
+  readonly knowledge_point_id: string;
+  readonly knowledge_point_name: string;
+  readonly before_value: number;
+  readonly after_value: number;
+}
+
+function crossedThreshold(before: number, after: number): number | null {
+  for (const threshold of [0.6, 0.4]) {
+    if (before < threshold - 1e-9 && after >= threshold - 1e-9) return threshold;
+  }
+  return null;
+}
+
+/**
+ * 从掌握度变化记录中找出跨过 40% / 60% 阈值的考点（真实数据，不做任何估算）；
+ * 同一考点只保留跨过最高阈值的一条，按阈值与提升幅度排序。
+ */
+export function extractMasteryUps(
+  changes: readonly MasteryChangeLike[] | null | undefined,
+): PetMasteryUp[] {
+  const best = new Map<
+    string,
+    { name: string; before: number; after: number; threshold: number }
+  >();
+  for (const change of changes ?? []) {
+    const threshold = crossedThreshold(change.before_value, change.after_value);
+    if (threshold === null) continue;
+    const previous = best.get(change.knowledge_point_id);
+    if (
+      !previous ||
+      threshold > previous.threshold ||
+      (threshold === previous.threshold && change.after_value > previous.after)
+    ) {
+      best.set(change.knowledge_point_id, {
+        name: change.knowledge_point_name,
+        before: change.before_value,
+        after: change.after_value,
+        threshold,
+      });
+    }
+  }
+  return [...best.values()]
+    .sort(
+      (left, right) =>
+        right.threshold - left.threshold || right.after - left.after,
+    )
+    .map(({ name, before, after }) => ({ name, before, after }));
+}
+
+function pct(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function masteryUpSentence(ups: readonly PetMasteryUp[]): string {
+  const top = ups[0]!;
+  const extra = ups.length > 1 ? `，另外 ${ups.length - 1} 个考点也进步了` : "";
+  return `「${top.name}」掌握度从 ${pct(top.before)} 升到 ${pct(top.after)}${extra}`;
+}
+
+/** 单题判定反馈：答对点头、连对 3 的倍数播放 combo、答错安慰。 */
+export function buildAnswerReaction(correct: boolean, streak: number): PetSpeech {
+  if (!correct) {
+    return makeEntry("错一题没关系，先看懂解析再走。", "reaction", "comfort");
+  }
+  if (streak >= 3 && streak % 3 === 0) {
+    return makeEntry(`连对 ${streak} 题！节奏正好，保持住。`, "reaction", "combo");
+  }
+  return makeEntry("答对了，稳稳拿下。", "reaction", "nod");
+}
+
+/** 整卷提交反馈：优先提示掌握度升级，其次全对，再按正确率给不同动作。 */
+export function buildSubmitReaction(
+  correct: number,
+  total: number,
+  masteryUps: readonly PetMasteryUp[],
+): PetSpeech {
+  if (masteryUps.length > 0) {
+    return makeEntry(
+      `${masteryUpSentence(masteryUps)}，又扎实了一点。`,
+      "reaction",
+      "gift",
+    );
+  }
+  if (total > 0 && correct === total) {
+    return makeEntry(`全对！${total} 题都答对了，太漂亮了。`, "reaction", "celebrate");
+  }
+  const ratio = total > 0 ? correct / total : 0;
+  if (ratio >= 0.6) {
+    return makeEntry(`答对 ${correct} / ${total} 题，节奏不错。`, "reaction", "nod");
+  }
+  return makeEntry(
+    `这卷答对 ${correct} / ${total} 题，错题已经收进错题本，晚点一起过一遍。`,
+    "reaction",
+    "comfort",
+  );
+}
+
+/** 错题复习单题反馈：出师庆祝、掌握度升级、答对点头、答错安慰。 */
+export function buildReviewReaction(
+  correct: boolean,
+  mastered: boolean,
+  masteryUps: readonly PetMasteryUp[],
+): PetSpeech {
+  if (mastered) {
+    return makeEntry("又一道错题出师啦，复习没白费。", "reaction", "celebrate");
+  }
+  if (masteryUps.length > 0) {
+    return makeEntry(`${masteryUpSentence(masteryUps)}。`, "reaction", "gift");
+  }
+  if (correct) {
+    return makeEntry("复习答对！这一轮稳稳拿下。", "reaction", "nod");
+  }
+  return makeEntry("没关系，这道题下次再遇到就不怕了。", "reaction", "comfort");
+}
+
+/** 到期复习提醒：指向右方并用真实数量，附带跳转按钮。 */
+export function buildReviewReminderSpeech(dueCount: number): PetSpeech {
+  return {
+    text: `今天有 ${dueCount} 道错题到期待复习，要我带你去吗？`,
+    kind: "reaction",
+    action: "point",
+    cta: { label: "去复习", to: "/wrong?tab=today" },
+  };
+}
+
+/** 单题 / 整卷 / 复习反馈可尝试发放的书签（已拥有时由发放函数忽略）。 */
+export function stickersForAnswer(correct: boolean, streak: number): PetStickerId[] {
+  if (!correct) return [];
+  const ids: PetStickerId[] = ["first-correct"];
+  if (streak >= 3) ids.push("combo-3");
+  return ids;
+}
+
+export function stickersForSubmit(
+  correct: number,
+  total: number,
+  masteryUps: readonly PetMasteryUp[],
+): PetStickerId[] {
+  const ids: PetStickerId[] = [];
+  if (correct > 0) ids.push("first-correct");
+  if (total > 0 && correct === total) ids.push("all-correct");
+  if (masteryUps.length > 0) ids.push("mastery-up");
+  return ids;
+}
+
+export function stickersForReview(
+  correct: boolean,
+  mastered: boolean,
+  masteryUps: readonly PetMasteryUp[],
+): PetStickerId[] {
+  const ids: PetStickerId[] = [];
+  if (correct) ids.push("first-correct");
+  if (mastered) ids.push("wrong-mastered");
+  if (masteryUps.length > 0) ids.push("mastery-up");
+  return ids;
+}
+
+/** 把新解锁的书签标题拼到气泡文案后面，没有新书签时原样返回。 */
+export function appendStickerNote(text: string, titles: readonly string[]): string {
+  if (titles.length === 0) return text;
+  return `${text} 新书签：${titles.map((title) => `「${title}」`).join("")}。`;
+}
 
 export interface PetViewport {
   readonly width: number;
@@ -340,4 +500,30 @@ export function computeBubblePlacement(options: {
     alignLeft = x < viewportWidth - PET_WIDTH - x;
   } else alignLeft = x < 200;
   return { below, alignLeft };
+}
+
+/** 纸团落点（相对桌宠容器左上角），限制在视口内，避免飞出去点不到。 */
+export function computeBallPlacement(options: {
+  readonly x: number;
+  readonly y: number;
+  readonly side: -1 | 1;
+  readonly reach: number;
+  readonly lift: number;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly ballSize?: number;
+}): { left: number; top: number } {
+  const { x, y, side, reach, lift, viewportWidth, viewportHeight } = options;
+  const size = options.ballSize ?? 22;
+  const rawLeft = side < 0 ? -reach : PET_WIDTH + reach * 0.55 - size;
+  const rawTop = 48 + lift;
+  const worldLeft = Math.min(
+    Math.max(x + rawLeft, 8),
+    Math.max(8, viewportWidth - size - 8),
+  );
+  const worldTop = Math.min(
+    Math.max(y + rawTop, 8),
+    Math.max(8, viewportHeight - size - 8),
+  );
+  return { left: Math.round(worldLeft - x), top: Math.round(worldTop - y) };
 }

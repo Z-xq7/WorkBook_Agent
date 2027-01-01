@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
@@ -10,6 +10,7 @@ import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
+import { useOptionalPetStore } from "@/stores/pagePet";
 import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import {
   formatCorrect,
@@ -26,6 +27,7 @@ const route = useRoute();
 const router = useRouter();
 const store = useExerciseStore();
 const layout = useWorkspaceLayoutStore();
+const pet = useOptionalPetStore();
 const focusMode = computed(() => layout.focusMode);
 const auxTab = ref<"card" | "tutor" | "feedback">("card");
 const current = computed(() => store.currentItem);
@@ -238,7 +240,21 @@ function submit(): void {
 async function confirmSubmit(): Promise<void> {
   const result = await store.submit();
   dialog.value = null;
-  if (result) await router.replace(`/exercises/${result.exercise_id}/result`);
+  if (result) {
+    // 交卷后考试状态结束：先解除安静，再让页页按真实对错与掌握度变化给出反应。
+    pet?.setExamQuiet(false);
+    pet?.notifyExerciseSubmitted(result);
+    await router.replace(`/exercises/${result.exercise_id}/result`);
+  }
+}
+
+/** 单题判定：判定成功后把真实对错交给桌宠（连对计数由桌宠事件总线维护）。 */
+async function checkCurrent(): Promise<void> {
+  const item = current.value;
+  if (!item || item.check_result) return;
+  await store.checkCurrent();
+  const result = store.items.find((entry) => entry.id === item.id)?.check_result;
+  if (result) pet?.notifyAnswer(Boolean(result.is_correct));
 }
 
 function abandon(): void {
@@ -263,6 +279,14 @@ function confirmDialog(): void {
     void confirmAbandon();
   }
 }
+
+watch(
+  () => mode.value === "exam" && store.detail?.status === "ongoing",
+  (examOngoing) => {
+    pet?.setExamQuiet(examOngoing);
+  },
+  { immediate: true },
+);
 
 function syncElapsed(): void {
   const total = store.items.reduce(
@@ -289,6 +313,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   if (timer.value) clearInterval(timer.value);
+  pet?.setExamQuiet(false);
   layout.reset();
   store.stopSupplementPolling();
   void store.flushPending();
@@ -817,7 +842,7 @@ onBeforeUnmount(() => {
             type="button"
             data-testid="check-current"
             :disabled="checkDisabled"
-            @click="store.checkCurrent()"
+            @click="checkCurrent"
           >
             {{ store.checking ? "正在判定…" : "提交本题" }}
           </button>

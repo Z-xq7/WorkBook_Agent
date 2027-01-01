@@ -12,6 +12,7 @@ import type { LearningReport, LearningTrendPoint } from "@/api/mastery";
 import * as recommendationsApi from "@/api/recommendations";
 import * as wrongReviewApi from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
+import { usePetStore } from "@/stores/pagePet";
 import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import StudentHomeView from "./StudentHomeView.vue";
 
@@ -487,6 +488,22 @@ describe("学生首页今日任务卡", () => {
 
 describe("学生首页近 7 天真实趋势卡", () => {
   beforeEach(baseBeforeEach);
+
+  it("把今日已答与待复习数量发布给桌宠挂牌", async () => {
+    setSettings();
+    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
+      makeReport({ daily: [0, 0, 0, 0, 0, 0, 6] }),
+    );
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
+      items: [{ plan_id: "plan-1" }, { plan_id: "plan-2" }],
+    } as never);
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    const pet = usePetStore();
+    expect(pet.todayAnswered).toBe(6);
+    expect(pet.todayReviewCount).toBe(2);
+    wrapper.unmount();
+  });
 
   it("指标与柱高来自学情报告且随数据变化", async () => {
     setSettings();

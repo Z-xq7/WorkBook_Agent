@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { beijingHour } from "@/utils/beijingTime";
+import { getLearningReport } from "@/api/mastery";
+import { todayReviews } from "@/api/wrongReview";
+import { useOptionalPetStore, type PetEvent } from "@/stores/pagePet";
+import { useOptionalUserSettings } from "@/stores/userSettings";
+import { beijingDateKey, beijingHour } from "@/utils/beijingTime";
 import {
   PET_ACTION_META,
   PET_AMBIENT_MAX_MS,
@@ -10,42 +14,93 @@ import {
   PET_ANGRY_SPEECHES,
   PET_ANGRY_VISIBLE_MS,
   PET_AVATAR_SRC,
+  PET_BALL_COOLDOWN_MS,
+  PET_BALL_VISIBLE_MS,
   PET_BUBBLE_WIDTH,
   PET_CLICK_SPEECHES,
+  PET_DIZZY_SPEECHES,
   PET_DRAG_SPEECHES,
-  PET_FX_CONFETTI,
-  PET_FX_SPARKLES,
+  PET_EVENT_VISIBLE_MS,
+  PET_FRAME_HEIGHT,
+  PET_FRAME_WIDTH,
   PET_HEIGHT,
   PET_IGNORED_ANGRY_THRESHOLD,
   PET_INITIAL_SPEECH_DELAY_MS,
   PET_LONELY_LINES,
+  PET_POMODORO_BREAK_MS,
+  PET_POMODORO_BUBBLE_MS,
+  PET_POMODORO_FOCUS_MS,
+  PET_PROP_META,
   PET_REACTION_VISIBLE_MS,
+  PET_REVIEW_REMINDER_DELAY_MS,
+  PET_SHY_SPEECHES,
   PET_SPEECH_GAP_MAX_MS,
   PET_SPEECH_GAP_MIN_MS,
   PET_SPEECH_KIND_LABELS,
   PET_SPEECH_VISIBLE_MS,
+  PET_STICKERS,
   PET_STORAGE_CHAT_PAUSED,
   PET_STORAGE_ENABLED,
+  PET_STORAGE_POMODORO,
   PET_STORAGE_POSITION,
+  PET_STORAGE_REVIEW_REMINDER,
+  PET_STORAGE_SEASONAL,
+  PET_STORAGE_STICKERS,
+  PET_STORAGE_VISIT,
   PET_WIDTH,
+  advancePetVisit,
+  appendStickerNote,
+  buildAnswerReaction,
   buildPetSpeechPool,
+  buildReviewReaction,
+  buildReviewReminderSpeech,
+  buildSubmitReaction,
   clampPetPosition,
+  computeBallPlacement,
   computeBubblePlacement,
+  earnPetSticker,
+  formatPomodoroClock,
   isPetSuppressedAt,
   isSpeechHoldAction,
+  needsFadeOut,
   pickFrom,
   pickPetSpeech,
+  pomodoroPillText,
+  readPetPomodoro,
+  readPetStickers,
+  readPetVisit,
+  remainingPomodoroMs,
+  seasonalPropFor,
+  stickersForAnswer,
+  stickersForReview,
+  stickersForSubmit,
   type PetAction,
+  type PetPomodoroPhase,
+  type PetPomodoroState,
+  type PetPropId,
+  type PetPropMeta,
   type PetSpeech,
+  type PetStickerId,
+  type PetStickerState,
 } from "@/utils/pagePagePet";
 
-const props = defineProps<{ random?: () => number; path?: string }>();
+const props = defineProps<{
+  random?: () => number;
+  path?: string;
+  navigate?: (to: string) => void;
+}>();
 
-type SpeechSource = "auto" | "restore" | "click" | "drag" | "angry";
+type SpeechSource = "auto" | "restore" | "click" | "drag" | "angry" | "event";
+
+const petStore = useOptionalPetStore();
+const userSettings = useOptionalUserSettings();
 
 const MARGIN = 12;
 const DRAG_THRESHOLD = 4;
 const CLICK_SUPPRESS_MS = 400;
+const DIZZY_DRAG_DISTANCE = 720;
+const PAT_CHAIN_MS = 1_800;
+const FADE_OUT_MS = 130;
 
 function rand(): number {
   const value = (props.random ?? Math.random)();
@@ -189,6 +244,13 @@ const suppressed = ref(initialSuppressed());
 const reducedMotion = ref(prefersReducedMotion());
 const chatPaused = ref(storageGet(PET_STORAGE_CHAT_PAUSED) === "1");
 
+const persistedPomodoro = readPetPomodoro(storageGet(PET_STORAGE_POMODORO));
+const initialPomodoro =
+  persistedPomodoro && remainingPomodoroMs(persistedPomodoro, Date.now()) > 0
+    ? persistedPomodoro
+    : null;
+if (persistedPomodoro && !initialPomodoro) storageRemove(PET_STORAGE_POMODORO);
+
 const hasCustomPosition = ref(false);
 const storedPosition = readStoredPosition();
 const initialPosition = storedPosition
@@ -199,6 +261,7 @@ const x = ref(initialPosition.x);
 const y = ref(initialPosition.y);
 
 const transientAction = ref<PetAction | null>(null);
+const fading = ref(false);
 const dragging = ref(false);
 const bubble = ref<PetSpeech | null>(null);
 const bubbleSource = ref<SpeechSource | null>(null);
@@ -209,15 +272,87 @@ const moverRef = ref<HTMLButtonElement | null>(null);
 const restoreRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
 
+const stickers = ref<PetStickerState>(readPetStickers(storageGet(PET_STORAGE_STICKERS)));
+const visitStreak = ref<number>(readPetVisit(storageGet(PET_STORAGE_VISIT))?.streak ?? 0);
+const bookOpen = ref(false);
+const bookCloseRef = ref<HTMLButtonElement | null>(null);
+const earnedStickerCount = computed(() => Object.keys(stickers.value).length);
+
+const seasonalOn = ref(storageGet(PET_STORAGE_SEASONAL) !== "0");
+const seasonalPropId = ref<PetPropId | null>(seasonalPropFor(new Date()));
+const seasonalMeta = computed<PetPropMeta | null>(() =>
+  seasonalOn.value && seasonalPropId.value ? PET_PROP_META[seasonalPropId.value] : null,
+);
+
+const pomodoro = ref<PetPomodoroState | null>(initialPomodoro);
+const pomodoroNow = ref(Date.now());
+const pomodoroPhase = computed<PetPomodoroPhase | null>(() => pomodoro.value?.phase ?? null);
+const pomodoroActive = computed(() => pomodoro.value !== null);
+const pomodoroRemaining = computed(() =>
+  pomodoro.value ? remainingPomodoroMs(pomodoro.value, pomodoroNow.value) : 0,
+);
+const pomodoroPill = computed(() =>
+  pomodoro.value ? pomodoroPillText(pomodoro.value, pomodoroNow.value) : "",
+);
+const pomodoroMenuLabel = computed(() => {
+  if (!pomodoro.value) return `开始 ${PET_POMODORO_FOCUS_MS / 60_000} 分钟专注`;
+  const clock = formatPomodoroClock(pomodoroRemaining.value);
+  return pomodoro.value.phase === "focus" ? `结束专注（剩 ${clock}）` : `结束休息（剩 ${clock}）`;
+});
+
+const todayAnswered = computed<number | null>(() => petStore?.todayAnswered ?? null);
+const todayReviewCount = computed<number | null>(() => petStore?.todayReviewCount ?? null);
+const dailyGoal = computed(() =>
+  userSettings?.loaded ? userSettings.preferences.daily_goal : null,
+);
+const signLineOne = computed(() => {
+  if (todayAnswered.value === null) return "";
+  const goal = dailyGoal.value;
+  return goal && goal > 0 ? `今日 ${todayAnswered.value}/${goal}` : `今日 ${todayAnswered.value} 题`;
+});
+const signLineTwo = computed(() => {
+  const due = todayReviewCount.value;
+  return due !== null && due > 0 ? `待复习 ${due}` : "";
+});
+const signVisible = computed(() => signLineOne.value !== "" || signLineTwo.value !== "");
+const signLabel = computed(() => {
+  const parts: string[] = [];
+  if (todayAnswered.value !== null) parts.push(`今日已答 ${todayAnswered.value} 题`);
+  if (todayReviewCount.value !== null && todayReviewCount.value > 0) {
+    parts.push(`待复习 ${todayReviewCount.value} 道`);
+  }
+  return `${parts.join("，") || "暂未记录"}；点击打开今日任务`;
+});
+const signStyle = computed<Record<string, string>>(() => {
+  const meta = PET_PROP_META.blank_sign;
+  // 牌面略宽于美术建议宽度以便读清数字，并下移到角色下半身，避免挡住点击摸头的中心点。
+  return {
+    left: `${(meta.anchor.x / PET_FRAME_WIDTH) * 100}%`,
+    top: `${(308 / PET_FRAME_HEIGHT) * 100}%`,
+    width: `${(160 / PET_FRAME_WIDTH) * 100}%`,
+  };
+});
+
+const ball = ref<{ left: number; top: number; id: number } | null>(null);
+
+const examQuiet = computed(() => petStore?.examQuiet ?? false);
+
 const speechMood = computed<PetAction | null>(() => {
   if (!bubble.value) return null;
   return isSpeechHoldAction(bubble.value.action) ? bubble.value.action : null;
+});
+
+const restingAction = computed<PetAction | null>(() => {
+  if (pomodoroPhase.value === "focus") return "read";
+  if (examQuiet.value) return "focus";
+  return null;
 });
 
 const displayAction = computed<PetAction>(() => {
   if (dragging.value) return "drag";
   if (transientAction.value) return transientAction.value;
   if (speechMood.value) return speechMood.value;
+  if (restingAction.value) return restingAction.value;
   return "idle";
 });
 
@@ -226,6 +361,11 @@ const bubbleKindLabel = computed(() =>
   bubble.value ? PET_SPEECH_KIND_LABELS[bubble.value.kind] : "",
 );
 const spriteFailed = computed(() => failedActions.value.has(displayAction.value));
+
+/** 自动闲聊与随机小动作的静默条件：手动暂停、考试进行中、番茄钟专注阶段。 */
+const quietChat = computed(
+  () => chatPaused.value || examQuiet.value || pomodoroPhase.value === "focus",
+);
 
 const frameIndex = ref(0);
 const currentFrame = computed(() =>
@@ -242,10 +382,6 @@ const spriteStyle = computed(() => {
   };
 });
 
-const showSparkles = computed(
-  () => displayAction.value === "think" || displayAction.value === "encourage",
-);
-const showConfetti = computed(() => displayAction.value === "celebrate");
 const showSleepFx = computed(() => displayAction.value === "sleep");
 const showAngerFx = computed(() => displayAction.value === "angry");
 const showBoredFx = computed(() => displayAction.value === "bored");
@@ -275,8 +411,11 @@ const bubbleAlignLeft = computed(() => placement.value.alignLeft);
 const menuBelow = computed(() => y.value < 200);
 
 // 计时器与交互内部状态。
-let frameTimer: number | undefined;
+let rafId: number | undefined;
+let frameAcc = 0;
+let lastFrameTs = 0;
 let transientTimer: number | undefined;
+let fadeTimer: number | undefined;
 let speechHideTimer: number | undefined;
 let speechNextTimer: number | undefined;
 let angryTimer: number | undefined;
@@ -284,6 +423,11 @@ let ambientTimer: number | undefined;
 let motionQuery: MediaQueryList | undefined;
 let defaultAnchorObserver: MutationObserver | null = null;
 let defaultAnchorStopTimer: number | undefined;
+let pomodoroTimer: number | undefined;
+let reminderTimer: number | undefined;
+let ballTimer: number | undefined;
+let ballCooldownUntil = 0;
+let ballSeq = 0;
 
 let bubbleAwaiting = false;
 let interactedSinceShow = true;
@@ -294,11 +438,17 @@ let bubbleDurationMs = PET_SPEECH_VISIBLE_MS;
 let bubbleHovered = false;
 let bubbleFocused = false;
 let pageHidden = false;
+let patCount = 0;
+let lastPatAt = 0;
 
 let dragCandidate = false;
 let dragPointerId: number | null = null;
 let dragStart = { x: 0, y: 0, originX: 0, originY: 0 };
 let dragCaptureTarget: Element | null = null;
+let dragDistance = 0;
+let lastDragPoint = { x: 0, y: 0 };
+
+let handledEventSeq = petStore?.eventSeq ?? 0;
 
 const requestedPreloads = new Set<PetAction>();
 
@@ -311,33 +461,79 @@ function focusElement(element: HTMLElement | null): void {
   }
 }
 
-function stopFrameTimer(): void {
-  if (frameTimer !== undefined) {
-    window.clearTimeout(frameTimer);
-    frameTimer = undefined;
+function navigateTo(to: string): void {
+  props.navigate?.(to);
+}
+
+function propStyle(meta: PetPropMeta): Record<string, string> {
+  return {
+    left: `${(meta.anchor.x / PET_FRAME_WIDTH) * 100}%`,
+    top: `${(meta.anchor.y / PET_FRAME_HEIGHT) * 100}%`,
+    width: `${(meta.displayWidth / PET_FRAME_WIDTH) * 100}%`,
+  };
+}
+
+/* ---------- 帧动画：requestAnimationFrame 累加 dt 按 frameMs 切帧 ---------- */
+
+function stopFrameLoop(): void {
+  if (rafId !== undefined && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(rafId);
+  }
+  rafId = undefined;
+  frameAcc = 0;
+  lastFrameTs = 0;
+}
+
+function canAnimate(): boolean {
+  if (typeof window === "undefined" || typeof requestAnimationFrame !== "function") {
+    return false;
+  }
+  if (!enabled.value || suppressed.value || pageHidden || reducedMotion.value) {
+    return false;
+  }
+  const meta = actionMeta.value;
+  if (meta.frames <= 1) return false;
+  if (!meta.loop && frameIndex.value >= meta.frames - 1) return false;
+  return true;
+}
+
+function stepFrame(timestamp: number): void {
+  rafId = undefined;
+  if (!canAnimate()) return;
+  const meta = actionMeta.value;
+  const ts = typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : lastFrameTs;
+  if (lastFrameTs === 0) lastFrameTs = ts;
+  const delta = Math.min(Math.max(ts - lastFrameTs, 0), 120);
+  lastFrameTs = ts;
+  frameAcc += delta;
+  let next = frameIndex.value;
+  let advanced = 0;
+  while (frameAcc >= meta.frameMs && advanced < 5) {
+    frameAcc -= meta.frameMs;
+    advanced += 1;
+    next = meta.loop ? (next + 1) % meta.frames : Math.min(next + 1, meta.frames - 1);
+  }
+  if (next !== frameIndex.value) frameIndex.value = next;
+  // 循环动作持续排帧；单次动作播到末帧后停住，由 transient 计时结束并淡出。
+  if (meta.loop || frameIndex.value < meta.frames - 1) {
+    rafId = requestAnimationFrame(stepFrame);
   }
 }
 
 function scheduleFrame(): void {
-  stopFrameTimer();
-  if (
-    typeof window === "undefined" ||
-    !enabled.value ||
-    suppressed.value ||
-    pageHidden ||
-    reducedMotion.value
-  ) {
-    return;
+  stopFrameLoop();
+  if (!canAnimate()) return;
+  rafId = requestAnimationFrame(stepFrame);
+}
+
+/* ---------- 短暂动作与淡出 ---------- */
+
+function clearFadeTimer(): void {
+  if (fadeTimer !== undefined) {
+    window.clearTimeout(fadeTimer);
+    fadeTimer = undefined;
   }
-  const meta = actionMeta.value;
-  if (meta.frames <= 1) return;
-  frameTimer = window.setTimeout(() => {
-    frameTimer = undefined;
-    const activeMeta = PET_ACTION_META[displayAction.value];
-    if (!activeMeta.loop && frameIndex.value >= activeMeta.frames - 1) return;
-    frameIndex.value = (frameIndex.value + 1) % activeMeta.frames;
-    scheduleFrame();
-  }, meta.frameMs);
+  fading.value = false;
 }
 
 function clearTransientTimer(): void {
@@ -345,6 +541,7 @@ function clearTransientTimer(): void {
     window.clearTimeout(transientTimer);
     transientTimer = undefined;
   }
+  clearFadeTimer();
 }
 
 function stopTransient(): void {
@@ -356,12 +553,27 @@ function playTransient(action: PetAction, durationMs?: number): void {
   stopTransient();
   if (!enabled.value || suppressed.value || pageHidden) return;
   const meta = PET_ACTION_META[action];
+  const total = durationMs ?? meta.durationMs;
   transientAction.value = action;
+  if (needsFadeOut(action)) {
+    const fadeIn = Math.max(0, total - FADE_OUT_MS);
+    if (fadeIn > 0) {
+      fadeTimer = window.setTimeout(() => {
+        fadeTimer = undefined;
+        if (transientAction.value === action) fading.value = true;
+      }, fadeIn);
+    } else {
+      fading.value = true;
+    }
+  }
   transientTimer = window.setTimeout(() => {
     transientTimer = undefined;
     if (transientAction.value === action) transientAction.value = null;
-  }, durationMs ?? meta.durationMs);
+    clearFadeTimer();
+  }, total);
 }
+
+/* ---------- 气泡与自动话语 ---------- */
 
 function clearSpeechHideTimer(): void {
   if (speechHideTimer !== undefined) {
@@ -496,13 +708,31 @@ function onSpeechTimeout(): void {
   scheduleNextSpeech();
 }
 
+function dismissBubble(): void {
+  clearSpeechHideTimer();
+  stopTransient();
+  bubble.value = null;
+  bubbleSource.value = null;
+  bubbleAwaiting = false;
+  bubbleHovered = false;
+  bubbleFocused = false;
+}
+
+function onBubbleCta(): void {
+  const cta = bubble.value?.cta;
+  if (!cta) return;
+  dismissBubble();
+  navigateTo(cta.to);
+  scheduleNextSpeech(1_500);
+}
+
 function scheduleNextSpeech(delayMs?: number): void {
   clearSpeechNextTimer();
   if (
     !enabled.value ||
     suppressed.value ||
     pageHidden ||
-    chatPaused.value ||
+    quietChat.value ||
     reducedMotion.value
   ) {
     return;
@@ -521,7 +751,7 @@ function scheduleNextSpeech(delayMs?: number): void {
 }
 
 function showAutoSpeech(initial = false, source: "auto" | "restore" = "auto"): void {
-  if (!enabled.value || suppressed.value || pageHidden || chatPaused.value) return;
+  if (!enabled.value || suppressed.value || pageHidden || quietChat.value) return;
   const pool = buildPetSpeechPool(new Date());
   if (pool.length === 0) return;
   const entry = initial
@@ -546,7 +776,7 @@ function scheduleInitialSpeech(
     !enabled.value ||
     suppressed.value ||
     pageHidden ||
-    chatPaused.value
+    quietChat.value
   ) {
     return;
   }
@@ -567,7 +797,7 @@ function scheduleAngry(): void {
     !enabled.value ||
     suppressed.value ||
     pageHidden ||
-    chatPaused.value ||
+    quietChat.value ||
     reducedMotion.value
   ) {
     return;
@@ -612,7 +842,7 @@ function runAmbient(): void {
     !enabled.value ||
     suppressed.value ||
     pageHidden ||
-    chatPaused.value ||
+    quietChat.value ||
     typeof window === "undefined"
   ) {
     return;
@@ -627,11 +857,14 @@ function runAmbient(): void {
     const roll = rand();
     if ((hour < 5 || hour >= 22) && roll < 0.45) {
       playTransient("sleep", 5_600);
-    } else if (roll < 0.3) {
+    } else if (roll < 0.28) {
       playTransient("play", PET_ACTION_META.play.durationMs + 250);
-    } else if (roll < 0.58) {
+      maybeSpawnBall();
+    } else if (roll < 0.42) {
+      playTransient("sip", PET_ACTION_META.sip.durationMs + 200);
+    } else if (roll < 0.62) {
       playTransient("bored", 4_200);
-    } else if (roll < 0.78) {
+    } else if (roll < 0.82) {
       runLonelyMoment();
     } else {
       playTransient("encourage", 2_800);
@@ -648,7 +881,7 @@ function scheduleAmbient(delayMs?: number): void {
     suppressed.value ||
     pageHidden ||
     reducedMotion.value ||
-    chatPaused.value
+    quietChat.value
   ) {
     return;
   }
@@ -659,12 +892,30 @@ function scheduleAmbient(delayMs?: number): void {
   }, delay);
 }
 
+/* ---------- 点击、拖动、害羞与眩晕 ---------- */
+
 function pat(): void {
   if (!enabled.value || suppressed.value || pageHidden) return;
   if (Date.now() < suppressClickUntil) return;
   interactedSinceShow = true;
   ignoredStreak = 0;
   clearAngryTimer();
+  const now = Date.now();
+  patCount = now - lastPatAt <= PAT_CHAIN_MS ? patCount + 1 : 1;
+  lastPatAt = now;
+  if (patCount >= 3) {
+    patCount = 0;
+    const shy = pickFrom(PET_SHY_SPEECHES, rand);
+    if (shy) {
+      showSpeech(shy, {
+        source: "click",
+        awaiting: false,
+        durationMs: PET_REACTION_VISIBLE_MS,
+        announce: true,
+      });
+      return;
+    }
+  }
   const entry = pickFrom(PET_CLICK_SPEECHES, rand);
   if (!entry) return;
   showSpeech(entry, {
@@ -681,6 +932,8 @@ function persistPosition(): void {
     JSON.stringify({ x: Math.round(x.value), y: Math.round(y.value) }),
   );
 }
+
+/* ---------- 默认落位 ---------- */
 
 function clearDefaultAnchorWatch(): void {
   if (defaultAnchorObserver) {
@@ -755,6 +1008,8 @@ function hideBrokenImage(event: Event): void {
   }
 }
 
+/* ---------- 右键菜单 ---------- */
+
 function removeMenuListeners(): void {
   if (typeof document === "undefined") return;
   document.removeEventListener("pointerdown", onMenuPointerDown, true);
@@ -772,7 +1027,7 @@ function closeMenu(options: { resume?: boolean } = {}): void {
     !suppressed.value &&
     !pageHidden &&
     !bubble.value &&
-    !chatPaused.value
+    !quietChat.value
   ) {
     scheduleNextSpeech();
   }
@@ -847,16 +1102,376 @@ function toggleChatPause(): void {
     bubbleHovered = false;
     bubbleFocused = false;
     liveAnnouncement.value = "";
-  } else if (enabled.value && !suppressed.value && !pageHidden) {
+  } else if (enabled.value && !suppressed.value && !pageHidden && !quietChat.value) {
     scheduleInitialSpeech(500);
     scheduleAmbient();
+    maybeScheduleReviewReminder();
   }
 }
 
-function closePetFromMenu(): void {
-  dismissMenu();
-  closePet();
+function goToday(): void {
+  closeMenu({ resume: false });
+  navigateTo("/");
+  scheduleNextSpeech(1_500);
 }
+
+function toggleSeasonal(): void {
+  seasonalOn.value = !seasonalOn.value;
+  storageSet(PET_STORAGE_SEASONAL, seasonalOn.value ? "1" : "0");
+  seasonalPropId.value = seasonalPropFor(new Date());
+  closeMenu();
+}
+
+/* ---------- 书签收集册 ---------- */
+
+function grantStickers(ids: readonly PetStickerId[]): string[] {
+  const titles: string[] = [];
+  let state = stickers.value;
+  let changed = false;
+  for (const id of ids) {
+    const result = earnPetSticker(state, id, new Date());
+    if (result.earned && result.sticker) {
+      state = result.state;
+      changed = true;
+      titles.push(result.sticker.title);
+    }
+  }
+  if (changed) {
+    stickers.value = state;
+    storageSet(PET_STORAGE_STICKERS, JSON.stringify(state));
+  }
+  return titles;
+}
+
+function formatStickerDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return beijingDateKey(date);
+}
+
+function onBookKeyDown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeBook();
+  }
+}
+
+function openBook(): void {
+  if (!enabled.value || suppressed.value || pageHidden) return;
+  closeMenu({ resume: false });
+  clearSpeechHideTimer();
+  clearSpeechNextTimer();
+  bookOpen.value = true;
+  if (typeof document !== "undefined") {
+    document.addEventListener("keydown", onBookKeyDown);
+  }
+  void nextTick(() => focusElement(bookCloseRef.value));
+}
+
+function closeBook(): void {
+  if (!bookOpen.value) return;
+  bookOpen.value = false;
+  if (typeof document !== "undefined") {
+    document.removeEventListener("keydown", onBookKeyDown);
+  }
+  focusElement(moverRef.value);
+  scheduleNextSpeech(800);
+}
+
+/* ---------- 番茄钟 ---------- */
+
+function stopPomodoroTimer(): void {
+  if (pomodoroTimer !== undefined) {
+    window.clearInterval(pomodoroTimer);
+    pomodoroTimer = undefined;
+  }
+}
+
+function persistPomodoro(): void {
+  if (pomodoro.value) {
+    storageSet(PET_STORAGE_POMODORO, JSON.stringify(pomodoro.value));
+  } else {
+    storageRemove(PET_STORAGE_POMODORO);
+  }
+}
+
+function startPomodoroTimer(): void {
+  stopPomodoroTimer();
+  if (typeof window === "undefined" || !pomodoro.value || !enabled.value || pageHidden) {
+    return;
+  }
+  pomodoroTimer = window.setInterval(syncPomodoroTick, 1_000);
+}
+
+function beginPomodoroPhase(
+  phase: PetPomodoroPhase,
+  options: { announce?: boolean; durationMs?: number } = {},
+): void {
+  const duration =
+    options.durationMs ??
+    (phase === "focus" ? PET_POMODORO_FOCUS_MS : PET_POMODORO_BREAK_MS);
+  pomodoroNow.value = Date.now();
+  pomodoro.value = { phase, endsAt: pomodoroNow.value + duration };
+  persistPomodoro();
+  startPomodoroTimer();
+  if (options.announce) {
+    const entry: PetSpeech =
+      phase === "focus"
+        ? {
+            text: `开始 ${Math.round(PET_POMODORO_FOCUS_MS / 60_000)} 分钟专注，我会安静陪着你。`,
+            kind: "care",
+            action: "read",
+          }
+        : {
+            text: `休息 ${Math.round(PET_POMODORO_BREAK_MS / 60_000)} 分钟，起来走两步吧。`,
+            kind: "care",
+            action: "stretch",
+          };
+    showSpeech(entry, {
+      source: "event",
+      awaiting: false,
+      durationMs: PET_POMODORO_BUBBLE_MS,
+      announce: true,
+    });
+  }
+}
+
+function endPomodoro(): void {
+  stopPomodoroTimer();
+  pomodoro.value = null;
+  persistPomodoro();
+}
+
+function completePomodoroPhase(): void {
+  const phase = pomodoro.value?.phase;
+  if (!phase) return;
+  if (phase === "focus") {
+    const titles = grantStickers(["focus-25"]);
+    const text = appendStickerNote(
+      `${Math.round(PET_POMODORO_FOCUS_MS / 60_000)} 分钟专注完成，起来歇 ${Math.round(PET_POMODORO_BREAK_MS / 60_000)} 分钟吧。`,
+      titles,
+    );
+    beginPomodoroPhase("break");
+    showSpeech(
+      { text, kind: "care", action: "stretch" },
+      { source: "event", awaiting: false, durationMs: PET_POMODORO_BUBBLE_MS, announce: true },
+    );
+    return;
+  }
+  endPomodoro();
+  showSpeech(
+    { text: "休息结束，准备好就再来一轮。", kind: "care", action: "greet" },
+    { source: "event", awaiting: false, durationMs: PET_POMODORO_BUBBLE_MS, announce: true },
+  );
+}
+
+function syncPomodoroTick(): void {
+  const state = pomodoro.value;
+  if (!state) {
+    stopPomodoroTimer();
+    return;
+  }
+  pomodoroNow.value = Date.now();
+  if (remainingPomodoroMs(state, pomodoroNow.value) <= 0) {
+    completePomodoroPhase();
+  }
+}
+
+function resumePomodoroRuntime(): void {
+  if (!pomodoro.value || !enabled.value || pageHidden) return;
+  pomodoroNow.value = Date.now();
+  if (remainingPomodoroMs(pomodoro.value, pomodoroNow.value) <= 0) {
+    completePomodoroPhase();
+    if (pomodoro.value) startPomodoroTimer();
+    return;
+  }
+  startPomodoroTimer();
+}
+
+function togglePomodoro(): void {
+  closeMenu({ resume: false });
+  if (pomodoro.value) {
+    const phase = pomodoro.value.phase;
+    endPomodoro();
+    showSpeech(
+      {
+        text: phase === "focus" ? "好，专注先到这儿。" : "好，休息先到这儿。",
+        kind: "chat",
+        action: "nod",
+      },
+      { source: "click", awaiting: false, durationMs: PET_REACTION_VISIBLE_MS, announce: true },
+    );
+    return;
+  }
+  beginPomodoroPhase("focus", { announce: true });
+}
+
+/* ---------- 接纸团 ---------- */
+
+function clearBall(): void {
+  if (ballTimer !== undefined) {
+    window.clearTimeout(ballTimer);
+    ballTimer = undefined;
+  }
+  ball.value = null;
+}
+
+function maybeSpawnBall(): void {
+  if (quietChat.value || pageHidden || ball.value) return;
+  if (Date.now() < ballCooldownUntil) return;
+  const side: -1 | 1 = rand() < 0.5 ? -1 : 1;
+  const reach = 44 + Math.round(rand() * 40);
+  const lift = Math.round(rand() * 40);
+  const position = computeBallPlacement({
+    x: x.value,
+    y: y.value,
+    side,
+    reach,
+    lift,
+    viewportWidth: viewportWidth.value,
+    viewportHeight: viewportHeight.value,
+  });
+  ballSeq += 1;
+  ball.value = { ...position, id: ballSeq };
+  ballTimer = window.setTimeout(() => {
+    ballTimer = undefined;
+    ball.value = null;
+    ballCooldownUntil = Date.now() + PET_BALL_COOLDOWN_MS / 2;
+  }, PET_BALL_VISIBLE_MS);
+}
+
+function catchBall(): void {
+  if (!ball.value) return;
+  clearBall();
+  ballCooldownUntil = Date.now() + PET_BALL_COOLDOWN_MS;
+  interactedSinceShow = true;
+  const titles = grantStickers(["ball-catch"]);
+  showSpeech(
+    { text: appendStickerNote("接住啦！身手不错。", titles), kind: "chat", action: "nod" },
+    { source: "click", awaiting: false, durationMs: PET_REACTION_VISIBLE_MS, announce: true },
+  );
+}
+
+/* ---------- 今日数据（真实接口）与到期复习提醒 ---------- */
+
+/**
+ * 今日数据平时由首页加载后写入共享状态；只有在交卷 / 复习等改变数据的动作后，
+ * 桌宠才主动刷新一次，避免每个页面挂载都重复请求。
+ */
+async function refreshTodayStats(): Promise<void> {
+  if (!petStore) return;
+  const [reportResult, reviewResult] = await Promise.allSettled([
+    getLearningReport(7),
+    todayReviews(),
+  ]);
+  const payload: { answered?: number | null; reviewDue?: number | null } = {};
+  if (reportResult.status === "fulfilled") {
+    payload.answered = reportResult.value.summary.today_answered;
+  }
+  if (reviewResult.status === "fulfilled") {
+    payload.reviewDue = reviewResult.value.items.length;
+  }
+  if (Object.keys(payload).length > 0) petStore.setTodayStats(payload);
+}
+
+function clearReminderTimer(): void {
+  if (reminderTimer !== undefined) {
+    window.clearTimeout(reminderTimer);
+    reminderTimer = undefined;
+  }
+}
+
+function maybeScheduleReviewReminder(): void {
+  clearReminderTimer();
+  const due = todayReviewCount.value;
+  if (due === null || due <= 0) return;
+  if (!enabled.value || suppressed.value || pageHidden || quietChat.value || reducedMotion.value) {
+    return;
+  }
+  const today = beijingDateKey(new Date());
+  if (storageGet(PET_STORAGE_REVIEW_REMINDER) === today) return;
+  const schedule = (delay: number): void => {
+    clearReminderTimer();
+    reminderTimer = window.setTimeout(() => {
+      reminderTimer = undefined;
+      if (!enabled.value || suppressed.value || pageHidden || quietChat.value) return;
+      const count = todayReviewCount.value;
+      if (count === null || count <= 0) return;
+      if (bubble.value) {
+        schedule(2_500);
+        return;
+      }
+      storageSet(PET_STORAGE_REVIEW_REMINDER, today);
+      showSpeech(buildReviewReminderSpeech(count), {
+        source: "event",
+        awaiting: false,
+        durationMs: PET_SPEECH_VISIBLE_MS,
+        announce: true,
+      });
+    }, delay);
+  };
+  schedule(PET_REVIEW_REMINDER_DELAY_MS);
+}
+
+function onSignClick(): void {
+  const due = todayReviewCount.value;
+  navigateTo(due !== null && due > 0 ? "/wrong?tab=today" : "/");
+  scheduleNextSpeech(1_500);
+}
+
+/* ---------- 学习事件反应 ---------- */
+
+function showEventSpeech(speech: PetSpeech, titles: readonly string[]): void {
+  const entry = titles.length
+    ? { ...speech, text: appendStickerNote(speech.text, titles) }
+    : speech;
+  showSpeech(entry, {
+    source: "event",
+    awaiting: false,
+    durationMs: PET_EVENT_VISIBLE_MS,
+    announce: true,
+  });
+}
+
+function reactToEvent(event: PetEvent): void {
+  if (!enabled.value || suppressed.value || pageHidden) return;
+  if (event.type === "answer") {
+    const speech = buildAnswerReaction(event.correct, event.streak);
+    const titles = event.correct
+      ? grantStickers(stickersForAnswer(event.correct, event.streak))
+      : [];
+    showEventSpeech(speech, titles);
+    return;
+  }
+  if (event.type === "exercise-submitted") {
+    const speech = buildSubmitReaction(event.correct, event.total, event.masteryUps);
+    const titles = grantStickers(
+      stickersForSubmit(event.correct, event.total, event.masteryUps),
+    );
+    showEventSpeech(speech, titles);
+    void refreshTodayStats();
+    return;
+  }
+  const speech = buildReviewReaction(event.correct, event.mastered, event.masteryUps);
+  const titles = grantStickers(
+    stickersForReview(event.correct, event.mastered, event.masteryUps),
+  );
+  showEventSpeech(speech, titles);
+  void refreshTodayStats();
+}
+
+function recordVisit(): void {
+  const previous = readPetVisit(storageGet(PET_STORAGE_VISIT));
+  const result = advancePetVisit(previous, new Date());
+  if (result.changed) {
+    storageSet(PET_STORAGE_VISIT, JSON.stringify(result.record));
+  }
+  visitStreak.value = result.streak;
+  if (result.streak >= 3) grantStickers(["visit-3"]);
+  if (beijingHour(new Date()) < 5) grantStickers(["night-owl"]);
+}
+
+/* ---------- 拖动与指针 ---------- */
 
 function captureDragPointer(event: PointerEvent): void {
   const target = event.currentTarget;
@@ -903,6 +1518,7 @@ function matchesDragPointer(event: PointerEvent): boolean {
 
 function onResize(): void {
   updateViewport();
+  clearBall();
   syncSuppression();
   if (suppressed.value) return;
   const next = hasCustomPosition.value
@@ -925,12 +1541,11 @@ function onPointerDown(event: PointerEvent): void {
   if (menuOpen.value) closeMenu();
   dragCandidate = true;
   dragPointerId = typeof event.pointerId === "number" ? event.pointerId : null;
-  dragStart = {
-    x: Number.isFinite(event.clientX) ? event.clientX : 0,
-    y: Number.isFinite(event.clientY) ? event.clientY : 0,
-    originX: x.value,
-    originY: y.value,
-  };
+  const startX = Number.isFinite(event.clientX) ? event.clientX : 0;
+  const startY = Number.isFinite(event.clientY) ? event.clientY : 0;
+  dragStart = { x: startX, y: startY, originX: x.value, originY: y.value };
+  lastDragPoint = { x: startX, y: startY };
+  dragDistance = 0;
   captureDragPointer(event);
   window.addEventListener("pointermove", onPointerMove, { passive: false });
   window.addEventListener("pointerup", onPointerUp);
@@ -942,6 +1557,8 @@ function onPointerMove(event: PointerEvent): void {
   if (!matchesDragPointer(event)) return;
   const clientX = Number.isFinite(event.clientX) ? event.clientX : 0;
   const clientY = Number.isFinite(event.clientY) ? event.clientY : 0;
+  dragDistance += Math.hypot(clientX - lastDragPoint.x, clientY - lastDragPoint.y);
+  lastDragPoint = { x: clientX, y: clientY };
   const dx = clientX - dragStart.x;
   const dy = clientY - dragStart.y;
   if (!dragging.value) {
@@ -971,8 +1588,10 @@ function endDrag(cancelled: boolean): void {
   removeDragListeners();
   releaseDragPointer();
   const wasDragging = dragging.value;
+  const travelled = dragDistance;
   dragCandidate = false;
   dragPointerId = null;
+  dragDistance = 0;
   if (!wasDragging) return;
   dragging.value = false;
   persistPosition();
@@ -981,7 +1600,10 @@ function endDrag(cancelled: boolean): void {
     scheduleNextSpeech(PET_SPEECH_GAP_MIN_MS);
     return;
   }
-  const entry = pickFrom(PET_DRAG_SPEECHES, rand);
+  const dizzy = travelled >= DIZZY_DRAG_DISTANCE;
+  const entry = dizzy
+    ? pickFrom(PET_DIZZY_SPEECHES, rand)
+    : pickFrom(PET_DRAG_SPEECHES, rand);
   if (!entry) return;
   showSpeech(entry, {
     source: "drag",
@@ -1001,8 +1623,13 @@ function onPointerCancel(event: PointerEvent): void {
   endDrag(true);
 }
 
+/* ---------- 可见性、抑制与关闭/唤回 ---------- */
+
 function pauseForVisibility(): void {
-  stopFrameTimer();
+  stopFrameLoop();
+  stopPomodoroTimer();
+  clearBall();
+  clearReminderTimer();
   clearSpeechHideTimer();
   clearSpeechNextTimer();
   clearAngryTimer();
@@ -1015,13 +1642,22 @@ function pauseForVisibility(): void {
 
 function resumeFromVisibility(): void {
   if (!enabled.value || suppressed.value || pageHidden) return;
+  seasonRefresh();
   scheduleFrame();
-  scheduleAmbient();
+  resumePomodoroRuntime();
+  maybeScheduleReviewReminder();
+  if (!quietChat.value) {
+    scheduleAmbient();
+  }
   if (bubble.value) {
     resumeSpeechHide();
     return;
   }
-  scheduleNextSpeech(1_200);
+  if (!quietChat.value) scheduleNextSpeech(1_200);
+}
+
+function seasonRefresh(): void {
+  seasonalPropId.value = seasonalPropFor(new Date());
 }
 
 function onVisibilityChange(): void {
@@ -1037,7 +1673,10 @@ function onVisibilityChange(): void {
 }
 
 function haltPetRuntime(): void {
-  stopFrameTimer();
+  stopFrameLoop();
+  stopPomodoroTimer();
+  clearBall();
+  clearReminderTimer();
   clearSpeechHideTimer();
   clearSpeechNextTimer();
   clearAngryTimer();
@@ -1047,8 +1686,10 @@ function haltPetRuntime(): void {
   releaseDragPointer();
   dragCandidate = false;
   dragPointerId = null;
+  dragDistance = 0;
   dragging.value = false;
   closeMenu({ resume: false });
+  if (bookOpen.value) closeBook();
   bubble.value = null;
   bubbleSource.value = null;
   bubbleAwaiting = false;
@@ -1068,15 +1709,26 @@ function syncSuppression(): void {
   }
   if (enabled.value && !pageHidden) {
     syncDefaultPosition();
+    resumePomodoroRuntime();
     scheduleInitialSpeech(600);
     scheduleAmbient();
     preloadAction(displayAction.value);
+    maybeScheduleReviewReminder();
   }
 }
 
 function closePet(): void {
   enabled.value = false;
   storageSet(PET_STORAGE_ENABLED, "0");
+  endPomodoro();
+  clearBall();
+  clearReminderTimer();
+  if (bookOpen.value) {
+    bookOpen.value = false;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("keydown", onBookKeyDown);
+    }
+  }
   clearDefaultAnchorWatch();
   clearSpeechHideTimer();
   clearSpeechNextTimer();
@@ -1089,6 +1741,7 @@ function closePet(): void {
   dragging.value = false;
   dragCandidate = false;
   dragPointerId = null;
+  dragDistance = 0;
   bubble.value = null;
   bubbleSource.value = null;
   bubbleAwaiting = false;
@@ -1105,6 +1758,7 @@ function restorePet(): void {
   if (enabled.value || suppressed.value) return;
   enabled.value = true;
   storageSet(PET_STORAGE_ENABLED, "1");
+  seasonRefresh();
   const next = hasCustomPosition.value
     ? clampPosition(x.value, y.value)
     : defaultPosition();
@@ -1114,14 +1768,22 @@ function restorePet(): void {
   if (!pageHidden) {
     scheduleInitialSpeech(380, "restore");
     scheduleAmbient();
+    maybeScheduleReviewReminder();
   }
   preloadAction(displayAction.value);
   void nextTick(() => focusElement(moverRef.value));
 }
 
+function closePetFromMenu(): void {
+  dismissMenu();
+  closePet();
+}
+
 function onMotionPreferenceChange(event: MediaQueryListEvent): void {
   reducedMotion.value = event.matches;
 }
+
+/* ---------- 侦听与生命周期 ---------- */
 
 watch(
   [displayAction, reducedMotion, enabled],
@@ -1138,6 +1800,7 @@ watch(
 watch(
   () => props.path,
   () => {
+    clearBall();
     syncSuppression();
     if (!enabled.value || suppressed.value || hasCustomPosition.value) return;
     syncDefaultPosition();
@@ -1150,15 +1813,65 @@ watch(reducedMotion, (reduced) => {
     clearAmbientTimer();
     clearSpeechNextTimer();
     clearAngryTimer();
-  } else if (enabled.value && !suppressed.value && !pageHidden && !chatPaused.value) {
+  } else if (enabled.value && !suppressed.value && !pageHidden && !quietChat.value) {
     scheduleAmbient();
     scheduleNextSpeech(1_200);
   }
 });
 
+watch(quietChat, (quiet) => {
+  if (quiet) {
+    clearSpeechNextTimer();
+    clearAmbientTimer();
+    clearAngryTimer();
+    clearReminderTimer();
+    return;
+  }
+  if (enabled.value && !suppressed.value && !pageHidden && !reducedMotion.value) {
+    // 由“继续搭话”等方法自行排定气泡时，不覆盖更早的定时器。
+    if (speechNextTimer === undefined) scheduleNextSpeech(1_200);
+    if (ambientTimer === undefined) scheduleAmbient();
+    maybeScheduleReviewReminder();
+  }
+});
+
+watch(examQuiet, (quiet) => {
+  if (!quiet) return;
+  clearSpeechHideTimer();
+  clearSpeechNextTimer();
+  clearAmbientTimer();
+  clearAngryTimer();
+  clearReminderTimer();
+  stopTransient();
+  bubble.value = null;
+  bubbleSource.value = null;
+  bubbleAwaiting = false;
+  bubbleHovered = false;
+  bubbleFocused = false;
+});
+
+watch(todayReviewCount, (due) => {
+  if (due !== null && due > 0) {
+    maybeScheduleReviewReminder();
+  } else {
+    clearReminderTimer();
+  }
+});
+
+watch(
+  () => petStore?.eventSeq ?? 0,
+  (seq) => {
+    if (!petStore || seq === handledEventSeq) return;
+    handledEventSeq = seq;
+    const event = petStore.lastEvent;
+    if (event) reactToEvent(event);
+  },
+);
+
 onMounted(() => {
   if (typeof window === "undefined") return;
   updateViewport();
+  handledEventSeq = petStore?.eventSeq ?? 0;
   const nextSuppressed = isPetSuppressedAt(viewportWidth.value, currentPath());
   if (nextSuppressed !== suppressed.value) {
     suppressed.value = nextSuppressed;
@@ -1176,10 +1889,13 @@ onMounted(() => {
     reducedMotion.value = motionQuery.matches;
     motionQuery.addEventListener?.("change", onMotionPreferenceChange);
   }
+  if (enabled.value) recordVisit();
   if (enabled.value && !suppressed.value && !pageHidden) {
+    startPomodoroTimer();
     scheduleInitialSpeech();
     scheduleAmbient();
     preloadAction(displayAction.value);
+    maybeScheduleReviewReminder();
   }
 });
 
@@ -1188,12 +1904,16 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", onResize);
   if (typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", onVisibilityChange);
+    document.removeEventListener("keydown", onBookKeyDown);
   }
   removeMenuListeners();
   clearDefaultAnchorWatch();
   removeDragListeners();
   releaseDragPointer();
-  stopFrameTimer();
+  stopFrameLoop();
+  stopPomodoroTimer();
+  clearBall();
+  clearReminderTimer();
   clearSpeechHideTimer();
   clearSpeechNextTimer();
   clearAngryTimer();
@@ -1209,6 +1929,7 @@ onBeforeUnmount(() => {
     class="page-page-pet"
     :class="{
       'page-page-pet--dragging': dragging,
+      'page-page-pet--fading': fading,
       'page-page-pet--bubble-below': bubbleBelow,
       'page-page-pet--bubble-left': bubbleAlignLeft,
       'page-page-pet--menu-below': menuBelow,
@@ -1219,6 +1940,19 @@ onBeforeUnmount(() => {
     aria-label="桌面宠物页页"
   >
     <div class="page-page-pet__shadow" aria-hidden="true"></div>
+
+    <span class="page-page-pet__prop-layer" aria-hidden="true">
+      <img
+        v-if="seasonalMeta"
+        class="page-page-pet__prop page-page-pet__prop--seasonal"
+        :src="seasonalMeta.src"
+        :alt="seasonalMeta.label"
+        :style="propStyle(seasonalMeta)"
+        draggable="false"
+        @error="hideBrokenImage"
+      />
+    </span>
+
     <button
       ref="moverRef"
       class="page-page-pet__mover"
@@ -1230,28 +1964,8 @@ onBeforeUnmount(() => {
       @dragstart.prevent
     >
       <span class="page-page-pet__sprite-wrap" aria-hidden="true">
-        <img
-          v-if="showConfetti"
-          class="page-page-pet__fx page-page-pet__fx--confetti"
-          :src="PET_FX_CONFETTI"
-          alt=""
-          width="512"
-          height="512"
-          draggable="false"
-          @error="hideBrokenImage"
-        />
-        <img
-          v-else-if="showSparkles"
-          class="page-page-pet__fx page-page-pet__fx--sparkles"
-          :src="PET_FX_SPARKLES"
-          alt=""
-          width="512"
-          height="512"
-          draggable="false"
-          @error="hideBrokenImage"
-        />
         <span
-          v-else-if="showSleepFx"
+          v-if="showSleepFx"
           class="page-page-pet__fx page-page-pet__fx--zzz"
         >
           <i>z</i><i>z</i><i>Z</i>
@@ -1303,6 +2017,65 @@ onBeforeUnmount(() => {
       </span>
     </button>
 
+    <button
+      v-if="ball"
+      :key="ball.id"
+      class="page-page-pet__ball"
+      type="button"
+      :style="{ left: `${ball.left}px`, top: `${ball.top}px` }"
+      aria-label="接住页页抛出的纸团"
+      title="接住纸团"
+      @click.stop="catchBall"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M4.6 8.4l4-3 3.2 2.3 3.4-2.1 4.2 3.1-2.1 3.4 2 3.1-3.2 4-3.5-1.9-3.2 2.3-4-3.2 1.9-3.3z"
+          fill="#fffdf8"
+          stroke="#2d3a52"
+          stroke-width="1.4"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M8.6 5.4l2.8 5.2m1.6-2.9.4 5.6m2.8-4.6-1.4 5.4"
+          fill="none"
+          stroke="#8a91a0"
+          stroke-width="1.1"
+          stroke-linecap="round"
+        />
+      </svg>
+    </button>
+
+    <button
+      v-if="signVisible"
+      class="page-page-pet__sign"
+      type="button"
+      :style="signStyle"
+      :aria-label="signLabel"
+      :title="signLabel"
+      @click.stop="onSignClick"
+    >
+      <img
+        class="page-page-pet__sign-prop"
+        :src="PET_PROP_META.blank_sign.src"
+        alt=""
+        draggable="false"
+        @error="hideBrokenImage"
+      />
+      <span class="page-page-pet__sign-text" aria-hidden="true">
+        <span v-if="signLineOne">{{ signLineOne }}</span>
+        <span v-if="signLineTwo">{{ signLineTwo }}</span>
+      </span>
+    </button>
+
+    <div
+      v-if="pomodoroActive"
+      class="page-page-pet__timer"
+      role="timer"
+      :aria-label="pomodoroPill"
+    >
+      {{ pomodoroPill }}
+    </div>
+
     <div
       v-if="bubble"
       class="page-page-pet__bubble"
@@ -1341,6 +2114,14 @@ onBeforeUnmount(() => {
       <p :key="bubble.text" class="page-page-pet__text">
         {{ bubble.text }}
       </p>
+      <button
+        v-if="bubble.cta"
+        class="page-page-pet__cta"
+        type="button"
+        @click="onBubbleCta"
+      >
+        {{ bubble.cta.label }} →
+      </button>
     </div>
 
     <div
@@ -1360,6 +2141,28 @@ onBeforeUnmount(() => {
       </button>
       <button type="button" role="menuitem" @click="toggleChatPause">
         {{ chatPaused ? "继续搭话" : "暂停搭话" }}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        :data-pomodoro="pomodoroPhase ?? undefined"
+        @click="togglePomodoro"
+      >
+        {{ pomodoroMenuLabel }}
+      </button>
+      <button type="button" role="menuitem" @click="goToday">
+        查看今日任务
+      </button>
+      <button type="button" role="menuitem" @click="openBook">
+        书签收集册（{{ earnedStickerCount }}/{{ PET_STICKERS.length }}）
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        :aria-pressed="seasonalOn"
+        @click="toggleSeasonal"
+      >
+        季节挂件：{{ seasonalOn ? "开" : "关" }}
       </button>
       <button
         class="page-page-pet__menu-danger"
@@ -1396,4 +2199,60 @@ onBeforeUnmount(() => {
     />
     <span>页页</span>
   </button>
+
+  <template v-if="bookOpen && enabled && !suppressed">
+    <div class="page-page-pet__book-backdrop" aria-hidden="true" @click="closeBook"></div>
+    <section
+      class="page-page-pet__book"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="page-pet-book-title"
+    >
+      <header class="page-page-pet__book-head">
+        <div class="page-page-pet__book-title">
+          <strong id="page-pet-book-title">书签收集册</strong>
+          <span>{{ earnedStickerCount }} / {{ PET_STICKERS.length }}</span>
+        </div>
+        <button
+          ref="bookCloseRef"
+          class="page-page-pet__book-close"
+          type="button"
+          aria-label="关闭书签收集册"
+          @click="closeBook"
+        >
+          ×
+        </button>
+      </header>
+      <p class="page-page-pet__book-hint">
+        书签只在真实的学习与互动里解锁，不设积分和抽奖。<template v-if="visitStreak > 1">已连续陪伴 {{ visitStreak }} 天。</template>
+      </p>
+      <ul class="page-page-pet__book-grid">
+        <li
+          v-for="sticker in PET_STICKERS"
+          :key="sticker.id"
+          class="pet-sticker"
+          :class="{ 'pet-sticker--locked': !stickers[sticker.id] }"
+        >
+          <span class="pet-sticker__icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path v-for="(d, index) in sticker.iconPaths" :key="index" :d="d" />
+            </svg>
+          </span>
+          <strong>{{ sticker.title }}</strong>
+          <span class="pet-sticker__desc">{{ sticker.description }}</span>
+          <time v-if="stickers[sticker.id]" class="pet-sticker__date">
+            {{ formatStickerDate(stickers[sticker.id]!) }}
+          </time>
+          <span v-else class="pet-sticker__locked">未解锁</span>
+        </li>
+      </ul>
+    </section>
+  </template>
 </template>
