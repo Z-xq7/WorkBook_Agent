@@ -475,7 +475,7 @@ npm run type-check
 npm run build
 ```
 
-浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 35 项 Chromium E2E（约 6 分钟），覆盖登录与角色隔离、生成、作答（含进度轴：练习模式无计时、考试模式计时位于题目进度与模式切换之间、模式胶囊不拉伸、顶栏上下间距 ≤12px）、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板（含图形化周报对比卡、始终绘制的正确率折线图、过去一年 365 天作答热力图与右侧学习入口）、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链、新手三步引导与今日计划口径、近 20 周学习热力）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染、常显图标操作与模型/时间、发送即清空输入、复制与重新生成、学情摘要图形卡与卡片位于操作条之上）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情、只读「用量与运行参数」页）、题内提示、题目反馈、审核（挂起确认弹窗）、题库统计、参考评分、用户设置与桌宠体验：
+浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 35 项 Chromium E2E（约 6 分钟），覆盖登录与角色隔离、生成、作答（含进度轴：练习模式无计时、考试模式计时位于题目进度与模式切换之间、模式胶囊不拉伸、顶栏上下间距 ≤12px）、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板（含图形化周报对比卡、始终绘制的正确率折线图、每日作答热力在指标上方且填满卡片、热力图悬停 tooltip / 方向键 / 点击下钻练习记录日期筛选）、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链、单行紧凑新手三步引导与今日计划口径、两栏自适应周数的学习热力）、练习记录按日期筛选与清除、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染、常显图标操作与模型/时间、发送即清空输入、复制与重新生成、学情摘要图形卡与卡片位于操作条之上）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情、只读「用量与运行参数」页）、题内提示、题目反馈、审核（挂起确认弹窗）、题库统计、参考评分、用户设置与桌宠体验：
 
 ```powershell
 Set-Location frontend
@@ -562,7 +562,7 @@ npm run e2e -- --project=chromium
 - `POST /api/v1/assistant/tool-calls/{工具调用ID}/confirm` 确认或取消写工具调用
 - `POST /api/v1/assistant/conversations/{会话ID}/messages/{消息ID}/regenerate` 重新生成最后一条助手回答
 - `GET /api/v1/me/today-plan` 查询今日学习计划（主导行动、今日已答、目标、打卡、到期复习、新手引导）
-- `GET /api/v1/mastery/activity` 查询过去一年每日作答热力（365 天补零、作答总量、作答天数、连续打卡；可带 `subject_id`）
+- `GET /api/v1/mastery/activity` 查询过去一年每日作答热力（365 天补零，每日 `answered` 与 `correct_rate`（无作答为 `null`），作答总量、作答天数、连续打卡；可带 `subject_id`）
 - `GET /api/v1/admin/usage?days=30|90` 管理员查看月度用量与只读运行参数
 - `GET /api/v1/me/model-settings` 查看两作用域模型设置
 - `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
@@ -579,6 +579,7 @@ npm run e2e -- --project=chromium
 - `POST /api/v1/questions/{题目ID}/hint` 请求渐进提示或已提交练习的完整讲解
 - `POST /api/v1/questions/{题目ID}/ask` 提交题内追问
 - `GET /api/v1/exercises/{练习ID}` 查看本人的只读练习预览
+- `GET /api/v1/exercises?status=&date=YYYY-MM-DD&page=&size=` 查看本人练习记录；`date` 按北京时间自然日筛选当日有作答记录的练习（热力图点击下钻使用）
 - `GET /api/v1/admin/review-queue` 查询题目待公共化与复核池
 - `POST /api/v1/admin/review/{题目ID}/resolve` 单题审核与复核
 - `POST /api/v1/admin/review/resolve` 批量公共化与驳回
@@ -702,3 +703,12 @@ npm run e2e -- --project=chromium
 - 每日作答热力：新增 `GET /api/v1/mastery/activity`（过去 365 天按北京时间补零，返回每日作答数、总量、作答天数、连续打卡，支持 `subject_id`）；新建共享组件 `ActivityHeatmap.vue`（周一为首行、5 档蓝色色阶、月份标签、图例、内部横向滚动）；学情报告新增「每日作答」卡（过去一年 365 天），学习首页「学习热力」卡改为近 20 周热力图（原近 7 天柱状图移除）。
 - 助手回复条：模型名与回复时间移到「重新生成」按钮右侧并收进同一按钮组，去掉 `·` 分隔符，统一 8px 间距；按钮 34px、图标 18px、元信息 13px；工具结果卡片移到 AI 回复之后、回复操作条之前；学情摘要卡改为 KPI 数字块（今日待复习、今日已练、连续打卡、正确率等带进度条）+ 薄弱考点掌握度条 + 紧凑错题 / 今日复习条目，不再堆叠整段文字。
 - 验证：见《开发交接文档》§16 / §17 第十六轮基线（后端全量 pytest、Vitest 91 文件 793 项、Chromium E2E 35 项、`ruff`/`mypy`/`type-check`/`build`）；独立审查 `docs/reviews/2027-01-01-heatmap-layout-review.md`。
+
+## 2027-01-02 热力图交互、学情与首页布局优化（第十七轮）
+
+- 学习首页学习热力卡：两栏布局（左列 220px 竖排三格近 7 天指标，右列热力图）；右列宽度经 `ResizeObserver` 测量后按 `clamp(20, floor((宽度 − 24) / 15), 52)` 自适应周数并按整周列裁剪（最多 52 列），不再固定 20 周留出大片空白。
+- 学情报告：页头「学习总览」改为不加粗、字号略大的「过去一年作答 N 题」；「每日作答」卡移到学习总览指标卡上方，格子随容器放大到 13/15/16/18px 填满卡片（1536 宽占卡片宽度 95% 以上）；正确率趋势卡收窄至 700px 贴合折线图，右侧错题本与薄弱点推荐占满剩余宽度（宽屏并排、≤1400px 竖排、≤1220px 单栏）。
+- 热力图交互：`GET /api/v1/mastery/activity` 每日项新增 `correct_rate`；格子改为可聚焦按钮，悬停/聚焦显示纸感 tooltip「M 月 D 日 · 作答 N 题 · 正确率 X%」（无作答显示「未作答」），方向键左右按周（±7 天）/ 上下按日（±1 天）移动焦点，点击跳转 `/history?date=YYYY-MM-DD`。
+- 练习记录日期筛选：`GET /api/v1/exercises?date=YYYY-MM-DD` 按北京时间匹配当日有作答记录的练习；`/history?date=` 展示可清除的日期胶囊，无记录时提示当日无练习记录并可一键清除筛选；非法日期参数忽略。
+- 新手三步卡：改为紧凑单行步骤条，每步「序号/✓ + 标题 + 状态小标签」，状态标签紧跟标题，三步不再撑满整行，整卡高度约 90px（1366/1536 实测 ≤96px），三步完成自动消失与关闭记忆保持不变。
+- 验证：见《开发交接文档》§16 / §17 第十七轮基线；独立审查 `docs/reviews/2027-01-02-heatmap-interaction-layout-review.md`。
