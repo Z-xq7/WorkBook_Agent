@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -162,4 +162,124 @@ def compute_calibration(counts: Mapping[str, tuple[int, int]]) -> DifficultyCali
         sample_count=sample_count,
         mean_abs_deviation=mean_abs_deviation,
         tiers=tuple(tiers),
+    )
+
+
+WEAK_POINT_THRESHOLD = Decimal("0.6")
+WEAK_MOVE_LIMIT = 5
+DELTA_DECIMALS = Decimal("0.001")
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodStats:
+    start: date
+    end: date
+    answered: int
+    correct: int
+    correct_rate: float | None
+    active_days: int
+
+
+@dataclass(frozen=True, slots=True)
+class WeakPointMove:
+    kp_code: str
+    kp_name: str
+    before: float
+    after: float
+
+
+@dataclass(frozen=True, slots=True)
+class WeakPointUnit:
+    kp_code: str
+    kp_name: str
+    before: float
+    after: float
+
+
+@dataclass(frozen=True, slots=True)
+class WeakPointMoves:
+    entered: tuple[WeakPointMove, ...]
+    exited: tuple[WeakPointMove, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodComparison:
+    current: PeriodStats
+    previous: PeriodStats
+    mastery_delta: float | None
+    weak_points: WeakPointMoves
+
+
+def build_period_stats(
+    start: date,
+    end: date,
+    daily_counts: Mapping[date, tuple[int, int]],
+) -> PeriodStats:
+    """汇总一个自然日窗口：作答数、正确数、正确率与有作答的天数。"""
+
+    answered = 0
+    correct = 0
+    active_days = 0
+    for answered_day, correct_day in daily_counts.values():
+        answered += answered_day
+        correct += correct_day
+        if answered_day > 0:
+            active_days += 1
+    return PeriodStats(
+        start=start,
+        end=end,
+        answered=answered,
+        correct=correct,
+        correct_rate=ratio(correct, answered),
+        active_days=active_days,
+    )
+
+
+def compute_mastery_delta(pairs: Sequence[tuple[float, float]]) -> float | None:
+    """掌握度净变化：同一批 (窗口前, 当前) 单元的平均差值；无基线返回 None。"""
+
+    if not pairs:
+        return None
+    total = sum(Decimal(str(after)) - Decimal(str(before)) for before, after in pairs)
+    delta = (total / Decimal(len(pairs))).quantize(
+        DELTA_DECIMALS, rounding=ROUND_HALF_UP
+    )
+    return float(delta)
+
+
+def classify_weak_point_moves(
+    units: Sequence[WeakPointUnit],
+) -> WeakPointMoves:
+    """按 0.6 阈值判定薄弱点迁入（≥0.6→<0.6）与迁出（<0.6→≥0.6）。"""
+
+    entered: list[WeakPointMove] = []
+    exited: list[WeakPointMove] = []
+    for unit in units:
+        before = Decimal(str(unit.before))
+        after = Decimal(str(unit.after))
+        if before >= WEAK_POINT_THRESHOLD > after:
+            entered.append(
+                WeakPointMove(
+                    kp_code=unit.kp_code,
+                    kp_name=unit.kp_name,
+                    before=float(before),
+                    after=float(after),
+                )
+            )
+        elif before < WEAK_POINT_THRESHOLD <= after:
+            exited.append(
+                WeakPointMove(
+                    kp_code=unit.kp_code,
+                    kp_name=unit.kp_name,
+                    before=float(before),
+                    after=float(after),
+                )
+            )
+
+    def order(item: WeakPointMove) -> tuple[float, str]:
+        return (-abs(item.after - item.before), item.kp_code)
+
+    return WeakPointMoves(
+        entered=tuple(sorted(entered, key=order)[:WEAK_MOVE_LIMIT]),
+        exited=tuple(sorted(exited, key=order)[:WEAK_MOVE_LIMIT]),
     )

@@ -161,3 +161,62 @@ def test_compute_streak_counts_backwards_without_cap() -> None:
     assert compute_streak(long_run, today) == 45
     # 仅更早的连续记录不构成当前打卡。
     assert compute_streak([today - timedelta(days=2), today - timedelta(days=3)], today) == 0
+
+
+def test_build_period_stats_and_mastery_delta() -> None:
+    from datetime import date
+
+    from app.domain.learning_report import (
+        build_period_stats,
+        compute_mastery_delta,
+    )
+
+    start = date(2027, 1, 1)
+    end = date(2027, 1, 7)
+    stats = build_period_stats(
+        start,
+        end,
+        {date(2027, 1, 1): (2, 1), date(2027, 1, 3): (0, 0), date(2027, 1, 5): (4, 3)},
+    )
+    assert stats.start == start and stats.end == end
+    assert stats.answered == 6
+    assert stats.correct == 4
+    assert stats.correct_rate == 0.667
+    assert stats.active_days == 2
+
+    preview = build_period_stats(start, end, {date(2027, 1, 1): (1, 1)})
+    assert preview.active_days == 1
+    assert preview.correct_rate == 1.0
+
+    assert compute_mastery_delta([]) is None
+    assert compute_mastery_delta([(0.7, 0.5), (0.5, 0.8)]) == 0.05
+    assert compute_mastery_delta([(0.5, 0.4)]) == -0.1
+
+
+def test_classify_weak_point_moves_threshold_and_limit() -> None:
+    from app.domain.learning_report import (
+        WeakPointUnit,
+        classify_weak_point_moves,
+    )
+
+    moves = classify_weak_point_moves(
+        [
+            WeakPointUnit("kp.a", "A", 0.7, 0.5),
+            WeakPointUnit("kp.b", "B", 0.5, 0.8),
+            WeakPointUnit("kp.c", "C", 0.8, 0.7),
+            WeakPointUnit("kp.d", "D", 0.59, 0.6),
+            WeakPointUnit("kp.e", "E", 0.6, 0.59),
+        ]
+    )
+    assert [item.kp_code for item in moves.entered] == ["kp.a", "kp.e"]
+    assert moves.entered[1].before == 0.6 and moves.entered[1].after == 0.59
+    assert [item.kp_code for item in moves.exited] == ["kp.b", "kp.d"]
+
+    many = [
+        WeakPointUnit(f"kp.{index}", str(index), 0.5, 0.6 + 0.01 * (index + 1))
+        for index in range(8)
+    ]
+    limited = classify_weak_point_moves(many)
+    assert len(limited.exited) == 5
+    assert limited.exited[0].kp_code == "kp.7"
+    assert limited.entered == ()

@@ -22,7 +22,15 @@ from app.core.config import Settings
 from app.core.security import PasswordHasher
 from app.infrastructure.attempt_models import AnswerRecord
 from app.infrastructure.db import UserRecord
-from app.infrastructure.knowledge_models import SubjectRecord
+from app.infrastructure.knowledge_models import (
+    ChapterRecord,
+    KnowledgePointRecord,
+    SubjectRecord,
+)
+from app.infrastructure.mastery_models import (
+    MasteryHistoryRecord,
+    MasteryRecord,
+)
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
@@ -387,6 +395,133 @@ async def report_api(
                 status=status,
                 at=beijing_datetime(_date_at(today, 1), 8),
             )
+        # 周报对比：主用户两个考点的掌握度历史（窗口前基线 + 窗口内变化）。
+        chapter_id = uuid4()
+        kp_for = uuid4()
+        kp_fn = uuid4()
+        session.add(
+            ChapterRecord(
+                id=chapter_id,
+                subject_id=subject_a,
+                code="report-chapter",
+                name="周报章节",
+                description=None,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        await session.flush()
+        session.add_all(
+            [
+                KnowledgePointRecord(
+                    id=kp_for,
+                    subject_id=subject_a,
+                    chapter_id=chapter_id,
+                    code="report.loops",
+                    name="for 循环",
+                    description=None,
+                    reference_difficulty="basic",
+                    bloom_levels=["understand"],
+                    sort_order=0,
+                    is_active=True,
+                ),
+                KnowledgePointRecord(
+                    id=kp_fn,
+                    subject_id=subject_a,
+                    chapter_id=chapter_id,
+                    code="report.func",
+                    name="函数定义",
+                    description=None,
+                    reference_difficulty="basic",
+                    bloom_levels=["understand"],
+                    sort_order=1,
+                    is_active=True,
+                ),
+            ]
+        )
+        await session.flush()
+
+        def history_row(
+            *,
+            answer_id: UUID,
+            kp_id: UUID,
+            before: str,
+            after: str,
+            at: str,
+        ) -> MasteryHistoryRecord:
+            return MasteryHistoryRecord(
+                id=uuid4(),
+                user_id=main,
+                knowledge_point_id=kp_id,
+                bloom_level="understand",
+                answer_record_id=answer_id,
+                before_value=Decimal(before),
+                after_value=Decimal(after),
+                window_rate=Decimal(after),
+                params_snapshot={},
+                created_at=beijing_datetime(
+                    today - timedelta(days=int(at)), 12
+                ),
+            )
+
+        session.add_all(
+            [
+                history_row(
+                    answer_id=chains["a1"][2],
+                    kp_id=kp_for,
+                    before="0.6",
+                    after="0.7",
+                    at="20",
+                ),
+                history_row(
+                    answer_id=chains["a2"][2],
+                    kp_id=kp_for,
+                    before="0.7",
+                    after="0.5",
+                    at="2",
+                ),
+                history_row(
+                    answer_id=chains["a4"][2],
+                    kp_id=kp_fn,
+                    before="0.4",
+                    after="0.5",
+                    at="20",
+                ),
+                history_row(
+                    answer_id=chains["a3"][2],
+                    kp_id=kp_fn,
+                    before="0.5",
+                    after="0.8",
+                    at="0",
+                ),
+            ]
+        )
+        session.add_all(
+            [
+                MasteryRecord(
+                    id=uuid4(),
+                    user_id=main,
+                    knowledge_point_id=kp_for,
+                    bloom_level="understand",
+                    value=Decimal("0.5"),
+                    window_rate=Decimal("0.5"),
+                    version=1,
+                    updated_at=beijing_datetime(today, 9),
+                ),
+                MasteryRecord(
+                    id=uuid4(),
+                    user_id=main,
+                    knowledge_point_id=kp_fn,
+                    bloom_level="understand",
+                    value=Decimal("0.8"),
+                    window_rate=Decimal("0.8"),
+                    version=1,
+                    updated_at=beijing_datetime(today, 9),
+                ),
+            ]
+        )
+        await session.flush()
+
         # 其他用户：5 条课程 A 的作答与待复习错题，用于数据隔离。
         for _ in range(5):
             other_chain = await add_answer_chain(
@@ -908,3 +1043,85 @@ async def test_report_streak_starts_from_yesterday_when_today_not_answered(
     )
     assert subject_b["summary"]["today_answered"] == 0
     assert subject_b["summary"]["streak_days"] == 0
+
+
+@pytest.mark.asyncio
+async def test_report_weekly_comparison_and_mastery_moves(
+    report_api: ReportHarness,
+) -> None:
+    today = report_api.scope.today
+    payload = await _report(
+        report_api.client, report_api.auth["main"], days=7
+    )
+    comparison = payload["comparison"]
+    assert comparison["current"] == {
+        "start": (today - timedelta(days=6)).isoformat(),
+        "end": today.isoformat(),
+        "answered": 6,
+        "correct": 3,
+        "correct_rate": 0.5,
+        "active_days": 4,
+    }
+    assert comparison["previous"] == {
+        "start": (today - timedelta(days=13)).isoformat(),
+        "end": (today - timedelta(days=7)).isoformat(),
+        "answered": 1,
+        "correct": 1,
+        "correct_rate": 1.0,
+        "active_days": 1,
+    }
+    assert comparison["mastery_delta"] == 0.05
+    assert comparison["weak_points"]["entered"] == [
+        {
+            "kp_code": "report.loops",
+            "kp_name": "for 循环",
+            "before": 0.7,
+            "after": 0.5,
+        }
+    ]
+    assert comparison["weak_points"]["exited"] == [
+        {
+            "kp_code": "report.func",
+            "kp_name": "函数定义",
+            "before": 0.5,
+            "after": 0.8,
+        }
+    ]
+
+    subject_b = await _report(
+        report_api.client,
+        report_api.auth["main"],
+        days=7,
+        subject_id=report_api.scope.subject_b,
+    )
+    scoped = subject_b["comparison"]
+    assert scoped["current"]["answered"] == 1
+    assert scoped["current"]["correct"] == 1
+    assert scoped["current"]["active_days"] == 1
+    assert scoped["previous"]["answered"] == 0
+    assert scoped["previous"]["correct_rate"] is None
+    assert scoped["mastery_delta"] is None
+    assert scoped["weak_points"] == {"entered": [], "exited": []}
+
+
+@pytest.mark.asyncio
+async def test_report_empty_user_comparison_defaults(
+    report_api: ReportHarness,
+) -> None:
+    payload = await _report(
+        report_api.client, report_api.auth["empty"], days=7
+    )
+    comparison = payload["comparison"]
+    today = report_api.scope.today
+    assert comparison["current"] == {
+        "start": (today - timedelta(days=6)).isoformat(),
+        "end": today.isoformat(),
+        "answered": 0,
+        "correct": 0,
+        "correct_rate": None,
+        "active_days": 0,
+    }
+    assert comparison["previous"]["answered"] == 0
+    assert comparison["previous"]["correct_rate"] is None
+    assert comparison["mastery_delta"] is None
+    assert comparison["weak_points"] == {"entered": [], "exited": []}

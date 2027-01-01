@@ -16,7 +16,11 @@ from app.application.learning_report_ports import (
 from app.domain.learning_report import (
     CalibrationTier,
     DifficultyCalibration,
+    PeriodComparison,
+    PeriodStats,
     TrendPoint,
+    WeakPointMove,
+    WeakPointMoves,
     WrongDigestion,
 )
 
@@ -150,12 +154,85 @@ class DifficultyCalibrationResponse(BaseModel):
         )
 
 
+class PeriodStatsResponse(BaseModel):
+    start: date
+    end: date
+    answered: int
+    correct: int
+    correct_rate: float | None
+    active_days: int
+
+    @classmethod
+    def from_view(cls, value: PeriodStats) -> PeriodStatsResponse:
+        return cls(
+            start=value.start,
+            end=value.end,
+            answered=value.answered,
+            correct=value.correct,
+            correct_rate=value.correct_rate,
+            active_days=value.active_days,
+        )
+
+
+class WeakPointMoveResponse(BaseModel):
+    kp_code: str
+    kp_name: str
+    before: float
+    after: float
+
+    @classmethod
+    def from_view(cls, value: WeakPointMove) -> WeakPointMoveResponse:
+        return cls(
+            kp_code=value.kp_code,
+            kp_name=value.kp_name,
+            before=value.before,
+            after=value.after,
+        )
+
+
+class WeakPointsComparisonResponse(BaseModel):
+    entered: list[WeakPointMoveResponse]
+    exited: list[WeakPointMoveResponse]
+
+    @classmethod
+    def from_view(
+        cls, value: WeakPointMoves
+    ) -> WeakPointsComparisonResponse:
+        return cls(
+            entered=[
+                WeakPointMoveResponse.from_view(item) for item in value.entered
+            ],
+            exited=[
+                WeakPointMoveResponse.from_view(item) for item in value.exited
+            ],
+        )
+
+
+class PeriodComparisonResponse(BaseModel):
+    current: PeriodStatsResponse
+    previous: PeriodStatsResponse
+    mastery_delta: float | None
+    weak_points: WeakPointsComparisonResponse
+
+    @classmethod
+    def from_view(cls, value: PeriodComparison) -> PeriodComparisonResponse:
+        return cls(
+            current=PeriodStatsResponse.from_view(value.current),
+            previous=PeriodStatsResponse.from_view(value.previous),
+            mastery_delta=value.mastery_delta,
+            weak_points=WeakPointsComparisonResponse.from_view(
+                value.weak_points
+            ),
+        )
+
+
 class LearningReportResponse(BaseModel):
     scope: LearningReportScopeResponse
     summary: LearningReportSummaryResponse
     trend: LearningTrendResponse
     wrong_digestion: WrongDigestionResponse
     difficulty_calibration: DifficultyCalibrationResponse
+    comparison: PeriodComparisonResponse
 
     @classmethod
     def from_view(cls, value: LearningReportView) -> LearningReportResponse:
@@ -167,4 +244,5 @@ class LearningReportResponse(BaseModel):
             difficulty_calibration=DifficultyCalibrationResponse.from_view(
                 value.difficulty_calibration
             ),
+            comparison=PeriodComparisonResponse.from_view(value.comparison),
         )

@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, select
+from sqlalchemy import ColumnElement, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.learning_report_ports import (
@@ -21,14 +21,26 @@ from app.application.learning_report_ports import (
 from app.core.beijing_time import BEIJING
 from app.domain.learning_report import (
     DIFFICULTY_ORDER,
+    PeriodComparison,
+    WeakPointUnit,
+    build_period_stats,
     build_trend,
+    classify_weak_point_moves,
     compute_calibration,
     compute_digestion,
+    compute_mastery_delta,
     compute_streak,
     ratio,
 )
 from app.infrastructure.attempt_models import AnswerRecord, ReferenceGradeRecord
-from app.infrastructure.knowledge_models import SubjectRecord
+from app.infrastructure.knowledge_models import (
+    KnowledgePointRecord,
+    SubjectRecord,
+)
+from app.infrastructure.mastery_models import (
+    MasteryHistoryRecord,
+    MasteryRecord,
+)
 from app.infrastructure.question_models import ExerciseItemRecord, QuestionRecord
 from app.infrastructure.scored_answers import scored_answer_filter
 from app.infrastructure.wrong_review_models import WrongQuestionRecord
@@ -81,6 +93,28 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
 
         wrong_counts = await self._wrong_counts(user_id, subject_filter)
         calibration_counts = await self._calibration_counts(user_id, subject_filter)
+        previous_end = window_start - timedelta(days=1)
+        previous_start = previous_end - timedelta(days=days - 1)
+        previous_start_at = datetime.combine(
+            previous_start, time.min, tzinfo=BEIJING
+        )
+        previous_counts = await self._daily_counts(
+            user_id, subject_filter, previous_start_at, window_start_at
+        )
+        mastery_pairs = await self._mastery_pairs(
+            user_id, subject_id, window_start_at
+        )
+        weak_units = await self._weak_point_units(
+            user_id, subject_id, window_start_at, window_end_at
+        )
+        comparison = PeriodComparison(
+            current=build_period_stats(window_start, today, daily_counts),
+            previous=build_period_stats(
+                previous_start, previous_end, previous_counts
+            ),
+            mastery_delta=compute_mastery_delta(mastery_pairs),
+            weak_points=classify_weak_point_moves(weak_units),
+        )
         return LearningReportView(
             scope=LearningReportScope(
                 days=days,
@@ -100,7 +134,132 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
             trend=tuple(trend),
             wrong_digestion=compute_digestion(wrong_counts),
             difficulty_calibration=compute_calibration(calibration_counts),
+            comparison=comparison,
         )
+
+    async def _mastery_pairs(
+        self,
+        user_id: UUID,
+        subject_id: UUID | None,
+        window_start_at: datetime,
+    ) -> list[tuple[float, float]]:
+        """返回窗口开始前有历史基线的同一批 (基线, 当前) 掌握度单元。"""
+
+        params: dict[str, object] = {
+            "user_id": user_id,
+            "start_at": window_start_at,
+        }
+        subject_clause = ""
+        if subject_id is not None:
+            params["subject_id"] = subject_id
+            subject_clause = " AND kp.subject_id = :subject_id"
+        baseline_rows = (
+            await self._session.execute(
+                text(
+                    "SELECT DISTINCT ON (mh.knowledge_point_id, mh.bloom_level) "
+                    "mh.knowledge_point_id, mh.bloom_level, mh.after_value "
+                    "FROM mastery_history mh "
+                    "JOIN knowledge_points kp ON kp.id = mh.knowledge_point_id "
+                    "WHERE mh.user_id = :user_id "
+                    "AND mh.created_at < :start_at"
+                    + subject_clause
+                    + " ORDER BY mh.knowledge_point_id, mh.bloom_level, "
+                    "mh.created_at DESC, mh.id DESC"
+                ),
+                params,
+            )
+        ).all()
+        if not baseline_rows:
+            return []
+        baselines = {
+            (row[0], str(row[1])): float(row[2]) for row in baseline_rows
+        }
+        current_query = select(
+            MasteryRecord.knowledge_point_id,
+            MasteryRecord.bloom_level,
+            MasteryRecord.value,
+        ).where(MasteryRecord.user_id == user_id)
+        if subject_id is not None:
+            current_query = current_query.join(
+                KnowledgePointRecord,
+                KnowledgePointRecord.id == MasteryRecord.knowledge_point_id,
+            ).where(KnowledgePointRecord.subject_id == subject_id)
+        current_rows = (await self._session.execute(current_query)).all()
+        pairs: list[tuple[float, float]] = []
+        for kp_id, bloom_level, value in current_rows:
+            key = (kp_id, str(bloom_level))
+            baseline = baselines.get(key)
+            if baseline is None:
+                continue
+            pairs.append((baseline, float(value)))
+        return pairs
+
+    async def _weak_point_units(
+        self,
+        user_id: UUID,
+        subject_id: UUID | None,
+        window_start_at: datetime,
+        window_end_at: datetime,
+    ) -> list[WeakPointUnit]:
+        """按知识点聚合窗口内掌握度历史：首条 before 与末条 after 的均值。"""
+
+        conditions = [
+            MasteryHistoryRecord.user_id == user_id,
+            MasteryHistoryRecord.created_at >= window_start_at,
+            MasteryHistoryRecord.created_at < window_end_at,
+        ]
+        if subject_id is not None:
+            conditions.append(KnowledgePointRecord.subject_id == subject_id)
+        rows = (
+            await self._session.execute(
+                select(
+                    MasteryHistoryRecord.knowledge_point_id,
+                    KnowledgePointRecord.code,
+                    KnowledgePointRecord.name,
+                    MasteryHistoryRecord.bloom_level,
+                    MasteryHistoryRecord.before_value,
+                    MasteryHistoryRecord.after_value,
+                )
+                .select_from(MasteryHistoryRecord)
+                .join(
+                    KnowledgePointRecord,
+                    KnowledgePointRecord.id
+                    == MasteryHistoryRecord.knowledge_point_id,
+                )
+                .where(*conditions)
+                .order_by(
+                    MasteryHistoryRecord.knowledge_point_id,
+                    MasteryHistoryRecord.bloom_level,
+                    MasteryHistoryRecord.created_at,
+                    MasteryHistoryRecord.id,
+                )
+            )
+        ).all()
+        units: dict[tuple[UUID, str], list[object]] = {}
+        for kp_id, _code, _name, bloom_level, before, after in rows:
+            key = (kp_id, str(bloom_level))
+            entry = units.get(key)
+            if entry is None:
+                units[key] = [before, after, _code, _name]
+            else:
+                entry[1] = after
+        by_kp: dict[UUID, list[list[object]]] = {}
+        for (kp_id, _bloom), entry in units.items():
+            by_kp.setdefault(kp_id, []).append(entry)
+        result: list[WeakPointUnit] = []
+        for _kp_id, entries in by_kp.items():
+            before_mean = sum(float(str(item[0])) for item in entries) / len(entries)
+            after_mean = sum(float(str(item[1])) for item in entries) / len(entries)
+            first = entries[0]
+            result.append(
+                WeakPointUnit(
+                    kp_code=str(first[2]),
+                    kp_name=str(first[3]),
+                    before=round(before_mean, 3),
+                    after=round(after_mean, 3),
+                )
+            )
+        return result
 
     async def _subject(self, subject_id: UUID | None) -> LearningReportSubjectView | None:
         if subject_id is None:

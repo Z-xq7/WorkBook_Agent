@@ -7,7 +7,12 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.learning_report import DifficultyCalibration, TrendPoint, WrongDigestion
+from app.domain.learning_report import (
+    DifficultyCalibration,
+    PeriodComparison,
+    TrendPoint,
+    WrongDigestion,
+)
 
 
 class LearningReportSubjectNotFound(Exception):
@@ -50,6 +55,7 @@ class LearningReportView:
     trend: tuple[TrendPoint, ...]
     wrong_digestion: WrongDigestion
     difficulty_calibration: DifficultyCalibration
+    comparison: PeriodComparison
 
 
 class LearningReportStore(Protocol):
