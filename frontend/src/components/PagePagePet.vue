@@ -176,6 +176,10 @@ function isExerciseRoute(path: string): boolean {
   return /^\/exercises\/[^/]+$/.test(path);
 }
 
+function isGenerateRoute(path: string): boolean {
+  return /^\/generate(?:\/|$)/.test(path);
+}
+
 function domRect(selector: string): DOMRect | null {
   if (typeof document === "undefined") return null;
   const element = document.querySelector<HTMLElement>(selector);
@@ -225,6 +229,13 @@ function defaultPosition(): { x: number; y: number } {
     }
   }
 
+  if (isGenerateRoute(path)) {
+    const actionBar = domRect(".result-action-bar");
+    if (actionBar) {
+      return clampPosition(width - PET_WIDTH - 30, actionBar.top - PET_HEIGHT - 8);
+    }
+  }
+
   return clampPosition(width - PET_WIDTH - 30, height - PET_HEIGHT - 26);
 }
 
@@ -232,6 +243,7 @@ function defaultAnchorReady(): boolean {
   const path = currentPath();
   if (isAssistantRoute(path)) return domRect(".assistant-sidebar") !== null;
   if (isExerciseRoute(path)) return domRect(".exercise-controls--sticky") !== null;
+  if (isGenerateRoute(path)) return domRect(".result-action-bar") !== null;
   return true;
 }
 
@@ -974,7 +986,11 @@ function syncDefaultPosition(): void {
     applyDefaultPosition();
   });
   defaultAnchorObserver.observe(anchorRoot, { childList: true, subtree: true });
-  defaultAnchorStopTimer = window.setTimeout(clearDefaultAnchorWatch, 6_000);
+  // 智能出题任务可能生成几十秒，结果区吸底操作条出现的时间晚于 6 秒。
+  defaultAnchorStopTimer = window.setTimeout(
+    clearDefaultAnchorWatch,
+    isGenerateRoute(currentPath()) ? 120_000 : 6_000,
+  );
 }
 
 function updateViewport(): void {

@@ -117,9 +117,14 @@ test("student sees learning report metrics, trend and entries after answering", 
   await expect(board.locator(".learning-metric").nth(2)).toContainText(
     `近 30 天作答 ${windowAfter} 题`,
   );
-  await expect(board.locator(".learning-calibration")).toContainText("难度校准");
-  await expect(board.locator(".learning-calibration")).toContainText("高级数据");
-  await expect(board.locator(".learning-calibration__tiers li")).toHaveCount(3);
+  // 难度标定偏差只在管理端观测；学生端周报展示本期与上期对比。
+  await expect(board.locator(".learning-calibration")).toHaveCount(0);
+  await expect(board.locator(".learning-weekly__metric")).toHaveCount(4);
+  await expect(board.locator("#learning-weekly-title")).toHaveText("近 30 天与前 30 天对比");
+  await expect(board.locator(".learning-weekly__metric").nth(0)).toContainText("上期");
+  await expect(board.locator(".learning-weekly__metric").nth(3)).toContainText("掌握度净变化");
+  await expect(board.locator(".learning-weekly__moves")).toContainText("新迁入薄弱点");
+  await expect(board.locator(".learning-weekly__moves")).toContainText("已脱离薄弱点");
 
   // 默认近 30 天趋势：数据点数量与接口返回的有作答日期数一致。
   const afterResponse = await request.get("/api/v1/mastery/report?days=30", {
@@ -164,6 +169,7 @@ test("student sees learning report metrics, trend and entries after answering", 
     board.getByRole("button", { name: "近 7 天", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(board.locator(".learning-metric").nth(2)).toContainText("近 7 天作答 5 题");
+  await expect(board.locator("#learning-weekly-title")).toHaveText("本周与上周对比");
   await expect(board.locator(".learning-trend")).toContainText("近 7 天作答 5 题");
   if ((await board.locator(".learning-trend__sparse").count()) > 0) {
     await expect(board.locator(".learning-trend__sparse")).toContainText("作答 5 题");

@@ -88,8 +88,12 @@ test("administrator edits, publishes, suspends and restores a generated question
   await page.waitForTimeout(100);
   await expect(page.locator(".form-notice")).toHaveCount(0);
 
-  page.once("dialog", (value) => value.accept());
   await page.locator('[data-action="suspend"]').click();
+  const suspendDialog = page.getByRole("alertdialog", {
+    name: "确定停用这道题并送入复核池吗？",
+  });
+  await suspendDialog.getByRole("button", { name: "停用并送入复核池" }).click();
+  await expect(suspendDialog).toHaveCount(0);
   await page.getByRole("tab", { name: /复核池/ }).click();
   const suspendedRow = page.locator(".review-table tbody tr").filter({ hasText: revisedStem });
   await expect(suspendedRow).toBeVisible();

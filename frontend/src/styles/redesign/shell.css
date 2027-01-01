@@ -14,7 +14,7 @@
   top: 0;
   width: 224px;
   height: 100vh;
-  padding: 16px 14px 8px;
+  padding: 14px 14px 6px;
   border-right: 1px solid #d8d5cc;
   border-radius: 0;
   background: #fbfaf6;
@@ -63,7 +63,7 @@
   letter-spacing: 0.1em;
 }
 .app-sidebar .topnav.sidebar-nav a {
-  height: 36px;
+  height: 35px;
   padding: 0 11px;
   border-radius: 8px;
   color: #455168;

@@ -605,3 +605,50 @@ test("AI 学习助手整屏布局、附件上传与模型选择", async ({ page 
 
   await expectNoHorizontalOverflow(page, "学习助手");
 });
+
+test("AI 学习助手复制与重新生成回答", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const studentLogin = `e2e-regen-${suffix}@example.com`;
+  const studentPassword = "E2E regen password 2026";
+  createStudentAccount(studentLogin, studentPassword);
+
+  await page.goto("/login");
+  await page.locator("#login").fill(studentLogin);
+  await page.locator("#password").fill(studentPassword);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/assistant");
+
+  await page.locator("#assistant-input").fill("你可以帮我做什么");
+  await page.locator(".assistant-send").click();
+  await expect(
+    page.locator(".assistant-bubble--assistant .assistant-md h2"),
+  ).toHaveText("我可以帮你", { timeout: 15_000 });
+  await waitIdle(page);
+
+  // 复制回答：异步剪贴板被拒时退回隐藏文本框，按钮切换为已复制。
+  const actions = page.locator(".assistant-msg-actions").last();
+  await expect(actions).toBeVisible();
+  await actions.getByRole("button", { name: "复制回答", exact: true }).click();
+  await expect(
+    actions.getByRole("button", { name: "已复制回答", exact: true }),
+  ).toContainText("已复制");
+
+  // 重新生成：替换最后一条助手消息，不新增用户消息。
+  await actions.getByRole("button", { name: "重新生成回答", exact: true }).click();
+  await waitIdle(page);
+  await expect(page.locator(".assistant-bubble--user")).toHaveCount(1);
+  await expect(page.locator(".assistant-bubble--assistant")).toHaveCount(1);
+  await expect(
+    page.locator(".assistant-bubble--assistant .assistant-md h2"),
+  ).toHaveText("我可以帮你");
+  await page.reload();
+  await expect(page.locator(".assistant-bubble--user")).toHaveCount(1);
+  await expect(page.locator(".assistant-bubble--assistant")).toHaveCount(1);
+  await expect(
+    page.locator(".assistant-bubble--assistant .assistant-md h2"),
+  ).toHaveText("我可以帮你");
+  await expect(
+    page.locator(".assistant-msg-note--interrupted, .assistant-msg-note--stopped"),
+  ).toHaveCount(0);
+});

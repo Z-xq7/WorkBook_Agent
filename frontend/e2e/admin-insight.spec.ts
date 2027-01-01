@@ -18,11 +18,19 @@ test("管理首页三张待办卡与深链筛选", async ({ page }) => {
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
-  // 管理端侧栏：六个入口全部在“管理”分组，不再有底部工具栏与模型设置。
+  // 管理端侧栏：七个入口全部在“管理”分组，不再有底部工具栏与模型设置。
   const adminNav = page.getByRole("navigation", { name: "主导航" });
   await expect(adminNav.locator(".sidebar-group__label")).toHaveText(["管理"]);
-  await expect(adminNav.locator(".sidebar-group a")).toHaveCount(6);
-  for (const name of ["管理首页", "知识体系", "知识库", "题目审核", "题库统计", "预置卷管理"]) {
+  await expect(adminNav.locator(".sidebar-group a")).toHaveCount(7);
+  for (const name of [
+    "管理首页",
+    "知识体系",
+    "知识库",
+    "题目审核",
+    "题库统计",
+    "预置卷管理",
+    "用量与参数",
+  ]) {
     await expect(adminNav.getByRole("link", { name, exact: true })).toBeVisible();
   }
   await expect(page.locator(".sidebar-utilities")).toHaveCount(0);

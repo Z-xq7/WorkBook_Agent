@@ -148,7 +148,7 @@ describe("PagePagePet", () => {
     while (wrappers.length > 0) {
       wrappers.pop()?.unmount();
     }
-    document.querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky").forEach((node) => node.remove());
+    document.querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky, .result-action-bar").forEach((node) => node.remove());
     vi.useRealTimers();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
@@ -345,6 +345,22 @@ describe("PagePagePet", () => {
     expect(root.attributes("style")).toContain("top: 624px");
   });
 
+  it("智能出题结果区的吸底操作条出现后，桌宠自动移到操作条上方", async () => {
+    vi.setSystemTime(new Date("2026-12-31T00:30:00Z"));
+    const wrapper = mountPet(() => 0, "/generate");
+    await wrapper.vm.$nextTick();
+    let root = wrapper.get(".page-page-pet");
+    expect(root.attributes("style")).toContain("left: 1184px");
+    expect(root.attributes("style")).toContain("top: 684px");
+
+    appendAnchor(".result-action-bar", { left: 264, top: 846, right: 1334, bottom: 900 });
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+    root = wrapper.get(".page-page-pet");
+    expect(root.attributes("style")).toContain("left: 1184px");
+    expect(root.attributes("style")).toContain("top: 648px");
+  });
+
   it("开启减少动态效果时停留在静态首帧", async () => {
     vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
     stubMatchMedia(true);
@@ -384,7 +400,7 @@ describe("PagePagePet hardening", () => {
     while (wrappers.length > 0) {
       wrappers.pop()?.unmount();
     }
-    document.querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky").forEach((node) => node.remove());
+    document.querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky, .result-action-bar").forEach((node) => node.remove());
     vi.useRealTimers();
     vi.clearAllMocks();
     vi.unstubAllGlobals();

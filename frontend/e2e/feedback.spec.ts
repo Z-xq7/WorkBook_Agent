@@ -223,8 +223,13 @@ test("student submits feedback, admin resolves it and student reads the result",
   await answerItem
     .locator('input[aria-label="反馈处理说明 答案错误"]')
     .fill("题干已明确无需修改");
-  page.once("dialog", (dialog) => dialog.accept());
   await answerItem.getByRole("button", { name: "不采纳" }).click();
+  const rejectDialog = page.getByRole("alertdialog", {
+    name: "确定不采纳这条反馈吗？",
+  });
+  await expect(rejectDialog).toContainText("不采纳后该反馈标记为未采纳");
+  await rejectDialog.getByRole("button", { name: "不采纳" }).click();
+  await expect(rejectDialog).toHaveCount(0);
   await expect(page.locator(".review-layout--detail")).toHaveCount(0);
 
   // 学生首页通知 + 我的反馈页
