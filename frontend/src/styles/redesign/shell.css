@@ -57,8 +57,8 @@
 .app-sidebar .sidebar-group { gap: 2px; }
 .app-sidebar .sidebar-group__label {
   margin: 0 10px 3px;
-  color: #8a91a0;
-  font-size: 10.5px;
+  color: #5f6a7d;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.1em;
 }
@@ -276,7 +276,7 @@
   border-radius: 5px;
   color: var(--c-text-2);
   background: #efede7;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .tag.indigo { color: #1946b8; border-color: #c7d5f5; background: #e7eefc; }
@@ -381,7 +381,7 @@
   color: #7894ce;
 }
 .auth-flow__step strong { padding-right: 28px; color: #f5f7fb; font-size: 14px; font-weight: 620; }
-.auth-flow__step small { padding-right: 28px; color: #b4bfd0; font-size: 11.5px; }
+.auth-flow__step small { padding-right: 28px; color: #b4bfd0; font-size: 12px; }
 .auth-hero-foot { color: #aeb9ca; letter-spacing: 0.04em; }
 .auth-card .auth-hero h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
 .auth-card .auth-hero p { color: #667187; }
@@ -395,4 +395,4 @@
 }
 .auth-card .login-submit:hover { box-shadow: none; }
 .auth-password-toggle:hover { color: #2457d6; }
-.auth-foot { color: #788294; }
+.auth-foot { color: #5f6a7d; }

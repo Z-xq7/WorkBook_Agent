@@ -128,3 +128,78 @@ describe("ready question list", () => {
     expect(wrapper.text()).not.toContain("correct_keys");
   });
 });
+
+describe("ReadyQuestionList 摘要折叠与吸底操作条", () => {
+  it("展示题型摘要，可收起与展开题目，并保留吸底开始作答", async () => {
+    const { mount } = await import("@vue/test-utils");
+    const { RouterLinkStub } = await import("@vue/test-utils");
+    const exercise = {
+      id: "exercise-1",
+      subject: { id: "s1", code: "python", name: "Python 程序设计" },
+      source: "generation",
+      status: "ongoing",
+      total_count: 2,
+      started_at: "2026-12-30T00:00:00Z",
+      submitted_at: null,
+      correct_count: null,
+      mode: "practice",
+      items: [
+        {
+          id: "item-1",
+          seq: 1,
+          type: "single_choice",
+          stem: "第一题",
+          options: [],
+          blank_count: null,
+          difficulty: "basic",
+          bloom_level: "remember",
+          disclaimer: "AI 生成",
+        },
+        {
+          id: "item-2",
+          seq: 2,
+          type: "judge",
+          stem: "第二题",
+          options: [],
+          blank_count: null,
+          difficulty: "basic",
+          bloom_level: "understand",
+          disclaimer: "AI 生成",
+        },
+      ],
+    } as never;
+    const wrapper = mount(ReadyQuestionList, {
+      props: { exercise },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    });
+
+    const summary = wrapper.get(".ready-question-summary");
+    expect(summary.text()).toContain("单选题 1 · 判断题 1");
+    const toggle = wrapper.get(".ready-question-toggle");
+    expect(toggle.text()).toBe("收起题目");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(wrapper.findAll(".ready-question")).toHaveLength(2);
+
+    await toggle.trigger("click");
+    expect(wrapper.get(".ready-question-toggle").text()).toBe("展开全部 2 题");
+    expect(wrapper.get(".ready-question-toggle").attributes("aria-expanded")).toBe("false");
+    expect(wrapper.get(".ready-question-list").attributes("style")).toContain(
+      "display: none",
+    );
+    expect(wrapper.findAll(".ready-question")).toHaveLength(2);
+
+    await wrapper.get(".ready-question-toggle").trigger("click");
+    expect(wrapper.get(".ready-question-list").attributes("style") ?? "").not.toContain(
+      "display: none",
+    );
+
+    const actionBar = wrapper.get(".result-action-bar");
+    expect(actionBar.text()).toContain("共 2 题");
+    const link = actionBar.findComponent(RouterLinkStub);
+    expect(link.props("to")).toBe("/exercises/exercise-1");
+    expect(link.text()).toBe("开始作答");
+    // 页面只保留一个“开始作答”入口
+    expect(wrapper.findAllComponents(RouterLinkStub).filter((item) => item.text() === "开始作答")).toHaveLength(1);
+    wrapper.unmount();
+  });
+});

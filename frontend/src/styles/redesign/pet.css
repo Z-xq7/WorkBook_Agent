@@ -301,7 +301,7 @@
   border: 0;
   border-radius: 6px;
   place-items: center;
-  color: #788294;
+  color: #5f6a7d;
   background: transparent;
   font-size: 16px;
   line-height: 1;
@@ -659,7 +659,7 @@
   color: #1946b8;
   background: #fffdf8;
   box-shadow: 0 8px 18px -14px rgba(17, 47, 59, 0.45);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -859,14 +859,14 @@
 
 .pet-sticker__desc {
   color: #5b667a;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
 .pet-sticker__date,
 .pet-sticker__locked {
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 620;
 }
 
@@ -875,7 +875,7 @@
 }
 
 .pet-sticker__locked {
-  color: #8a91a0;
+  color: #5f6a7d;
 }
 
 .pet-sticker--locked {

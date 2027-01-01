@@ -58,7 +58,7 @@
   font-weight: 650;
   cursor: pointer;
 }
-.learning-calibration > summary small { color: #687386; font-size: 11px; font-weight: 500; }
+.learning-calibration > summary small { color: #687386; font-size: 12px; font-weight: 500; }
 .learning-calibration__body { padding: 0 16px 16px; border-top: 1px solid #e3dfd6; }
 .learning-calibration__body > p { margin-top: 12px; }
 .learning-calibration-empty {
@@ -66,7 +66,7 @@
   margin: 0;
   padding: 12px 14px;
   color: #687386;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .mastery-chapter-card__unassessed {
   display: grid;
@@ -194,7 +194,7 @@
   justify-items: center;
   gap: 3px;
   color: #687386;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 .wrong-review-timeline > li:not(:last-child)::after {
   position: absolute;
@@ -214,7 +214,7 @@
   place-items: center;
   color: #1946b8;
   background: #edf2fc;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wrong-filter-toggle { justify-self: start; margin-bottom: 10px; }
 .wrong-export-panel:not(.wrong-export-panel--active) { display: none; }
@@ -372,7 +372,7 @@
 }
 .model-settings-view .model-settings-card__current-label {
   color: #687386;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .model-settings-view .model-settings-form { margin-top: 18px; }
 .model-settings-form__actions {
@@ -471,8 +471,8 @@
   font-weight: 650;
 }
 .workbook-workspace .workbook-strategy-option > span small {
-  color: #788294;
-  font-size: 10.5px;
+  color: #5f6a7d;
+  font-size: 12px;
   line-height: 1.45;
 }
 .workbook-workspace .workbook-strategy-option--selected > span strong {
@@ -497,7 +497,7 @@
 }
 .workbook-pool-metrics dt {
   color: #687386;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 .workbook-pool-metrics dd {
   margin: 1px 0 0;
@@ -520,7 +520,7 @@
   align-items: center;
   color: #536078;
   background: #f0eee8;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .workbook-item__answer-shape > i {
   display: block;
@@ -580,7 +580,7 @@
 .workbook-count-scale > i > b { display: block; height: 100%; background: #2457d6; }
 .workbook-config-kicker {
   color: #687386;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
 }
@@ -594,7 +594,7 @@
   padding: 6px 16px;
   border-left: 1px solid #dcd8cf;
 }
-.workbook-config-summary dt { color: #687386; font-size: 11px; }
+.workbook-config-summary dt { color: #687386; font-size: 12px; }
 .workbook-config-summary dd {
   margin: 4px 0 0;
   color: #26334b;
@@ -650,7 +650,7 @@
   align-items: baseline;
   gap: 4px;
   color: #687386;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .generation-mix-total strong {
   color: #172033;
@@ -815,7 +815,7 @@
 .generation-selected-points > strong {
   margin-right: 4px;
   color: #536078;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .generation-selected-points > button {
@@ -828,7 +828,7 @@
   gap: 6px;
   color: #1946b8;
   background: #edf2fc;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .generation-selected-points > button:hover:not(:disabled) {
   border-color: #8da5db;
@@ -1050,7 +1050,7 @@
 .mastery-chapter-card__coverage small {
   overflow: hidden;
   color: #7b8596;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1108,7 +1108,7 @@
   min-height: 32px;
   padding: 0 4px;
   color: #2457d6;
-  font-size: 11.5px;
+  font-size: 12px;
   opacity: 0;
   transition: opacity 0.15s ease, color 0.15s ease;
 }
@@ -1141,7 +1141,7 @@
   justify-content: space-between;
   gap: 12px;
   color: #536078;
-  font-size: 11px;
+  font-size: 12px;
 }
 .mastery-chapter-card__details .mastery-level small {
   color: #26334b;
@@ -1244,7 +1244,7 @@
 }
 .recommendation-mastery-ring span {
   color: #748095;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 560;
 }
 .recommendation-feature__copy {
@@ -1340,7 +1340,7 @@
   padding: 0;
   border: 0;
   color: #59657a;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.6;
   grid-column: 1 / -1;
 }
@@ -1351,7 +1351,7 @@
   border-radius: 8px;
   align-self: flex-start;
   color: #1946b8;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .wrong-cause-field {
@@ -1412,7 +1412,7 @@
   justify-content: center;
   color: #1946b8;
   background: #edf2fc;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -1428,7 +1428,7 @@
 .review-active-filters > span {
   margin-right: 2px;
   color: #748095;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 .review-active-filters button {
   display: inline-flex;
@@ -1440,7 +1440,7 @@
   gap: 7px;
   color: #1946b8;
   background: #edf2fc;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 580;
 }
 .review-active-filters button:hover {
@@ -1656,7 +1656,7 @@
   color: #26334b;
   font-size: 13px;
 }
-.learning-trend__sparse li span { color: #788294; font-size: 12px; font-variant-numeric: tabular-nums; }
+.learning-trend__sparse li span { color: #5f6a7d; font-size: 12px; font-variant-numeric: tabular-nums; }
 .learning-trend__sparse li strong { font-size: 13.5px; font-weight: 650; }
 .learning-trend__sparse li small { color: #687386; font-size: 12px; }
 .mastery-chapter-card--unassessed {
@@ -1692,7 +1692,7 @@
 }
 .review-workspace .review-meta {
   color: #687386;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 560;
 }
 .review-workspace .review-meta + .review-meta::before {
@@ -1705,7 +1705,7 @@
   align-items: center;
   gap: 5px;
   color: #89520d;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 620;
 }
 .review-workspace .review-feedback-count i {
@@ -1719,7 +1719,7 @@
   align-items: center;
   gap: 5px;
   color: #687386;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 580;
   white-space: nowrap;
 }
@@ -1733,7 +1733,7 @@
 .review-workspace .review-status--suspended i { background: #c88743; }
 .review-workspace .review-status--active { color: #16745b; }
 .review-workspace .review-status--active i { background: #2f806d; }
-.review-workspace .review-status--discarded { color: #8a91a0; }
+.review-workspace .review-status--discarded { color: #5f6a7d; }
 
 .knowledge-status {
   display: inline-flex;
@@ -1842,8 +1842,8 @@
   background: #e6e2d9;
 }
 .history-rate__bar i { display: block; height: 100%; border-radius: inherit; background: #2457d6; }
-.history-rate small { color: #788294; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.history-item__time { color: #8a91a0; font-size: 11px; }
+.history-rate small { color: #5f6a7d; font-size: 12px; font-variant-numeric: tabular-nums; }
+.history-item__time { color: #5f6a7d; font-size: 12px; }
 .history-item--exporting { border-color: #b9c6e2; }
 .history-export-panel {
   display: grid;
@@ -1943,13 +1943,13 @@
   background: transparent;
 }
 .learning-board .learning-links { padding: 12px; }
-.learning-board .learning-links .learning-link span { color: #687386; font-size: 11.5px; }
+.learning-board .learning-links .learning-link span { color: #687386; font-size: 12px; }
 .learning-trend__chart { max-height: 196px; }
 .learning-trend__svg { max-height: 196px; }
 .learning-board .mastery-overview-card { grid-template-columns: auto minmax(150px, 0.72fr) minmax(0, 1fr); }
 .learning-board .mastery-summary { justify-content: flex-end; }
 .learning-board .mastery-summary__item { display: grid; min-width: 0; gap: 2px; }
-.learning-board .mastery-summary__item dt { color: #687386; font-size: 11.5px; font-weight: 560; }
+.learning-board .mastery-summary__item dt { color: #687386; font-size: 12px; font-weight: 560; }
 .learning-board .mastery-summary__item dd { margin: 0; color: #172033; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mastery-workspace .mastery-filters {
   display: flex;
@@ -1964,7 +1964,7 @@
   box-shadow: none;
 }
 .mastery-workspace .mastery-search { flex: 1 1 280px; max-width: 360px; }
-.mastery-total-count { color: #788294; font-size: 12px; }
+.mastery-total-count { color: #5f6a7d; font-size: 12px; }
 .mastery-expand-all { min-height: 32px; margin-left: auto; padding: 0 10px; font-size: 12px; }
 @media (max-width: 900px) {
   .learning-board .mastery-overview-card { grid-template-columns: auto minmax(0, 1fr); }
@@ -1993,12 +1993,12 @@
 .result-workspace .result-item__body { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ebe7de; }
 .result-items__empty { margin: 12px 0 0; }
 .mastery-changes__detail { margin-top: 8px; }
-.mastery-changes__detail > summary { color: #687386; font-size: 11.5px; cursor: pointer; }
+.mastery-changes__detail > summary { color: #687386; font-size: 12px; cursor: pointer; }
 .mastery-changes__detail ul { display: grid; margin: 8px 0 0; padding: 0; list-style: none; gap: 6px; }
 .mastery-changes__detail li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #4c586b; font-size: 12px; }
 .mastery-changes__detail em { font-style: normal; font-weight: 640; color: #16745b; }
 .mastery-changes__detail em.is-negative { color: #b84556; }
-.result-cause-card__summary { margin: -4px 0 10px; color: #687386; font-size: 11.5px; }
+.result-cause-card__summary { margin: -4px 0 10px; color: #687386; font-size: 12px; }
 .result-cause-card__label span {
   display: -webkit-box;
   overflow: hidden;
@@ -2009,7 +2009,7 @@
 .result-cause-more { margin-top: 10px; padding-top: 8px; border-top: 1px solid #ebe7de; }
 .result-cause-more > summary { color: #2457d6; font-size: 12px; cursor: pointer; }
 .result-cause-rest { display: grid; margin: 8px 0 0; padding: 0; list-style: none; gap: 6px; }
-.result-cause-rest li { display: flex; justify-content: space-between; gap: 10px; color: #59657a; font-size: 11.5px; line-height: 1.5; }
+.result-cause-rest li { display: flex; justify-content: space-between; gap: 10px; color: #59657a; font-size: 12px; line-height: 1.5; }
 .result-cause-rest strong { flex: 0 0 auto; color: #344158; font-weight: 620; }
 
 /* 错题页：页签 + 计数 + 筛选合并为一行工具栏；操作行沉到底部，两个折叠区相邻。 */
@@ -2033,7 +2033,7 @@
   font-weight: 400;
   line-height: 1.7;
 }
-.wrong-review-workspace .wrong-card__meta { margin: 0; color: #788294; font-size: 11.5px; }
+.wrong-review-workspace .wrong-card__meta { margin: 0; color: #5f6a7d; font-size: 12px; }
 .wrong-review-workspace .wrong-card__reason,
 .wrong-review-workspace .wrong-card__study { margin-top: 8px; }
 .wrong-review-workspace .wrong-card__actions {
@@ -2058,7 +2058,7 @@
   gap: 10px 12px;
 }
 .review-workspace .review-filters .knowledge-field { min-width: 120px; gap: 4px; }
-.review-workspace .review-filters .knowledge-field > span { font-size: 11.5px; color: #687386; }
+.review-workspace .review-filters .knowledge-field > span { font-size: 12px; color: #687386; }
 .review-workspace .review-filters select,
 .review-workspace .review-filters input { height: 36px; min-height: 36px; font-size: 12.5px; }
 .review-workspace .review-point-picker { display: flex; min-width: 0; gap: 6px; }
@@ -2217,8 +2217,8 @@
   grid-row: auto;
 }
 .recommendation-workspace .recommendation-compact__label {
-  color: #788294;
-  font-size: 11px;
+  color: #5f6a7d;
+  font-size: 12px;
   font-weight: 560;
   white-space: nowrap;
 }
@@ -2236,8 +2236,8 @@
 }
 
 /* 练习报告：零变化显示灰色“持平”，仅正负着色；错因计数列不换行。 */
-.mastery-changes__delta.is-neutral { color: #788294; }
-.mastery-changes__detail em.is-neutral { color: #788294; }
+.mastery-changes__delta.is-neutral { color: #5f6a7d; }
+.mastery-changes__detail em.is-neutral { color: #5f6a7d; }
 .result-workspace .result-cause-card__label strong {
   flex: 0 0 auto;
   min-width: 48px;
@@ -2355,8 +2355,8 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px 8px;
-  color: #788294;
-  font-size: 11px;
+  color: #5f6a7d;
+  font-size: 12px;
   line-height: 1.5;
 }
 .wrong-review-workspace .wrong-list-item__meta time { white-space: nowrap; }
@@ -2502,7 +2502,7 @@
   border: 0;
   border-radius: 0;
   align-self: start;
-  color: #788294;
+  color: #5f6a7d;
   background: transparent;
   font-size: 12px;
   line-height: 1.6;

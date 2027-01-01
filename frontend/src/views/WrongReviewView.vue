@@ -32,6 +32,7 @@ import {
   REFERENCE_GRADE_HINT_TEXT,
   REFERENCE_GRADE_RULE,
 } from "@/utils/referenceGradeCopy";
+import AppDateInput from "@/components/AppDateInput.vue";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -874,11 +875,11 @@ onMounted(() => {
         </label>
         <label class="knowledge-field">
           <span>开始日期</span>
-          <input v-model="filters.from" type="date" aria-label="开始日期" />
+          <AppDateInput v-model="filters.from" label="开始日期" />
         </label>
         <label class="knowledge-field">
           <span>结束日期</span>
-          <input v-model="filters.to" type="date" aria-label="结束日期" />
+          <AppDateInput v-model="filters.to" label="结束日期" />
         </label>
         <div class="wrong-filter-actions">
           <button class="primary-action" type="submit" :disabled="loading">筛选错题</button>

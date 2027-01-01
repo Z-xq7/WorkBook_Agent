@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -897,18 +898,10 @@ async function saveDraft(): Promise<void> {
   }
 }
 
-async function validatePaper(): Promise<void> {
-  if (!canValidate.value) {
-    return;
-  }
-  if (hasLocalChanges.value) {
-    const confirmed = window.confirm(
-      "当前有未保存的改动，校验并更新会用服务端结果覆盖本地内容，是否继续？",
-    );
-    if (!confirmed) {
-      return;
-    }
-  }
+const pendingValidateOverride = ref(false);
+const validateConfirmBusy = ref(false);
+
+async function runValidatePaper(): Promise<void> {
   clearSaveFeedback();
   validating.value = true;
   try {
@@ -922,6 +915,34 @@ async function validatePaper(): Promise<void> {
     handleActionError(reason, "校验失败，请稍后重试");
   } finally {
     validating.value = false;
+  }
+}
+
+function validatePaper(): void {
+  if (!canValidate.value) {
+    return;
+  }
+  if (hasLocalChanges.value) {
+    pendingValidateOverride.value = true;
+    return;
+  }
+  void runValidatePaper();
+}
+
+async function confirmValidateOverride(): Promise<void> {
+  if (validateConfirmBusy.value) return;
+  validateConfirmBusy.value = true;
+  pendingValidateOverride.value = false;
+  try {
+    await runValidatePaper();
+  } finally {
+    validateConfirmBusy.value = false;
+  }
+}
+
+function cancelValidateOverride(): void {
+  if (!validateConfirmBusy.value) {
+    pendingValidateOverride.value = false;
   }
 }
 
@@ -1843,6 +1864,18 @@ onMounted(() => {
         </div>
       </div>
     </template>
+    <ConfirmDialog
+      :open="pendingValidateOverride"
+      title="覆盖未保存的改动？"
+      confirm-text="继续校验"
+      cancel-text="返回编辑"
+      danger
+      :busy="validateConfirmBusy"
+      @confirm="confirmValidateOverride"
+      @cancel="cancelValidateOverride"
+    >
+      <p>当前有未保存的改动，校验并更新会用服务端结果覆盖本地内容。</p>
+    </ConfirmDialog>
   </section>
 </template>
 

@@ -251,6 +251,18 @@ onMounted(() => {
             进入预置卷管理 <span aria-hidden="true">→</span>
           </RouterLink>
         </article>
+
+        <article class="admin-module-card admin-module-card--amber">
+          <div class="admin-module-card__head">
+            <span class="admin-module-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5h16" /><path d="M7.5 16V9.5" /><path d="M12 16V5.5" /><path d="M16.5 16v-3.5" /></svg>
+            </span>
+          </div>
+          <h3>用量与运行参数</h3>
+          <RouterLink class="admin-module-card__link" to="/admin/usage">
+            查看用量与参数 <span aria-hidden="true">→</span>
+          </RouterLink>
+        </article>
       </div>
     </section>
   </section>

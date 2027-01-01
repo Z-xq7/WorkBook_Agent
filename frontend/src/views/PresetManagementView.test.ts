@@ -452,20 +452,31 @@ describe("预置练习册管理", () => {
     expect(pushMock).toHaveBeenCalledWith("/admin/preset-papers/paper-copy");
   });
 
-  it("删除需确认，取消不请求，确认后删除刷新，占用时提示错误", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("删除需站内确认，取消不请求，确认后删除刷新，占用时提示错误", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const dialog = () => document.body.querySelector<HTMLElement>(".confirm-dialog");
+    const dialogButton = (name: string) =>
+      Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+        (button) => button.textContent?.trim() === name,
+      );
     const wrapper = mountView();
     await flushPromises();
 
     await buttonByText(cardByTitle(wrapper, "循环结构专项"), "删除").trigger("click");
-    expect(confirmSpy).toHaveBeenCalledWith(
-      "确定删除这份预置卷吗？删除后不可恢复。",
-    );
+    await flushPromises();
+    expect(dialog()?.textContent).toContain("确定删除这份预置卷吗？");
+    expect(dialog()?.textContent).toContain("删除后不可恢复");
+    expect(confirmSpy).not.toHaveBeenCalled();
+    dialogButton("取消")?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
     expect(deleteAdminPresetPaper).not.toHaveBeenCalled();
 
-    confirmSpy.mockReturnValue(true);
     await buttonByText(cardByTitle(wrapper, "循环结构专项"), "删除").trigger("click");
     await flushPromises();
+    dialogButton("删除")?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
     expect(deleteAdminPresetPaper).toHaveBeenCalledWith("paper-draft");
     expect(wrapper.find('[role="status"]').text()).toContain("已删除");
     expect(listAdminPresetPapers).toHaveBeenCalledTimes(2);
@@ -479,10 +490,13 @@ describe("预置练习册管理", () => {
     );
     await buttonByText(cardByTitle(wrapper, "循环结构专项"), "删除").trigger("click");
     await flushPromises();
+    dialogButton("删除")?.click();
+    await flushPromises();
     expect(wrapper.find('[role="alert"]').text()).toContain(
       "已上架或已有练习记录的预置卷不能删除",
     );
     confirmSpy.mockRestore();
+    wrapper.unmount();
   });
 
   it("分页按钮请求对应页码", async () => {

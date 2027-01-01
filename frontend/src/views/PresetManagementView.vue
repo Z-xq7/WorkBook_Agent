@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import EmptyState from "@/components/EmptyState.vue";
 
 import { ApiError } from "@/api/http";
@@ -306,13 +307,28 @@ async function offlinePaper(paper: PresetPaperAdminSummary): Promise<void> {
   }
 }
 
-async function deletePaper(paper: PresetPaperAdminSummary): Promise<void> {
+const pendingDelete = ref<PresetPaperAdminSummary | null>(null);
+const deleteBusy = ref(false);
+
+function deletePaper(paper: PresetPaperAdminSummary): void {
   if (busy.value) {
     return;
   }
-  if (!window.confirm("确定删除这份预置卷吗？删除后不可恢复。")) {
+  pendingDelete.value = paper;
+}
+
+function cancelDeletePaper(): void {
+  if (!deleteBusy.value) {
+    pendingDelete.value = null;
+  }
+}
+
+async function confirmDeletePaper(): Promise<void> {
+  const paper = pendingDelete.value;
+  if (!paper || deleteBusy.value) {
     return;
   }
+  deleteBusy.value = true;
   clearFeedback();
   busy.value = { id: paper.id, action: "delete" };
   try {
@@ -324,6 +340,8 @@ async function deletePaper(paper: PresetPaperAdminSummary): Promise<void> {
       reason instanceof ApiError ? reason.message : "删除失败，请稍后重试";
   } finally {
     busy.value = null;
+    deleteBusy.value = false;
+    pendingDelete.value = null;
   }
 }
 
@@ -620,5 +638,17 @@ onMounted(() => {
         </div>
       </div>
     </template>
+    <ConfirmDialog
+      :open="pendingDelete !== null"
+      title="确定删除这份预置卷吗？"
+      confirm-text="删除"
+      cancel-text="取消"
+      danger
+      :busy="deleteBusy"
+      @confirm="confirmDeletePaper"
+      @cancel="cancelDeletePaper"
+    >
+      <p>删除后不可恢复，学生端将不再展示这份预置卷。</p>
+    </ConfirmDialog>
   </section>
 </template>

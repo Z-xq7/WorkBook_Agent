@@ -953,9 +953,14 @@ describe("预置卷编排页", () => {
     );
   });
 
-  it("本地有未保存改动时校验并更新需确认覆盖", async () => {
+  it("本地有未保存改动时校验并更新需站内确认覆盖", async () => {
     routeState.params = { id: "paper-1" };
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const dialog = () => document.body.querySelector<HTMLElement>(".confirm-dialog");
+    const dialogButton = (name: string) =>
+      Array.from(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+        (button) => button.textContent?.trim() === name,
+      );
     const wrapper = mountView();
     await flushPromises();
 
@@ -964,10 +969,9 @@ describe("预置卷编排页", () => {
       "校验并更新",
     ).trigger("click");
     await flushPromises();
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
     expect(validateAdminPresetPaper).toHaveBeenCalledTimes(1);
 
-    confirmSpy.mockClear();
     vi.mocked(validateAdminPresetPaper).mockClear();
     await wrapper.find("#preset-title").setValue("改过的标题");
     await buttonByText(
@@ -975,17 +979,26 @@ describe("预置卷编排页", () => {
       "校验并更新",
     ).trigger("click");
     await flushPromises();
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(dialog()?.textContent).toContain("覆盖未保存的改动？");
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(validateAdminPresetPaper).not.toHaveBeenCalled();
 
-    confirmSpy.mockReturnValue(true);
+    dialogButton("返回编辑")?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
+    expect(validateAdminPresetPaper).not.toHaveBeenCalled();
+
     await buttonByText(
       wrapper.find(".preset-editor__actions"),
       "校验并更新",
     ).trigger("click");
     await flushPromises();
+    dialogButton("继续校验")?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
     expect(validateAdminPresetPaper).toHaveBeenCalledWith("paper-1");
     confirmSpy.mockRestore();
+    wrapper.unmount();
   });
 
   it("校验并更新刷新条目顺序、替换结果与校验报告", async () => {

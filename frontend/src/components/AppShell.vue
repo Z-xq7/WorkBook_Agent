@@ -227,6 +227,7 @@ const navGroups = computed<NavGroup[]>(() => {
           { to: "/admin/review", label: "题目审核", icon: "clipboard" },
           { to: "/admin/question-stats", label: "题库统计", icon: "pie" },
           { to: "/admin/preset-papers", label: "预置卷管理", icon: "stack" },
+          { to: "/admin/usage", label: "用量与参数", icon: "pie" },
         ],
       },
     ];

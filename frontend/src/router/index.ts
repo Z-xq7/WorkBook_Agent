@@ -5,6 +5,7 @@ import type { RouteRecordRaw, Router, RouterHistory } from "vue-router";
 import AppShell from "@/components/AppShell.vue";
 import { useAuthStore, homeForRole } from "@/stores/auth";
 import AdminHomeView from "@/views/AdminHomeView.vue";
+import AdminUsageView from "@/views/AdminUsageView.vue";
 import AssistantView from "@/views/AssistantView.vue";
 import KnowledgeBaseView from "@/views/KnowledgeBaseView.vue";
 import KnowledgeManagementView from "@/views/KnowledgeManagementView.vue";
@@ -127,6 +128,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { roles: ["admin"] },
       },
       {
+        path: "admin/usage",
+        name: "admin-usage",
+        component: AdminUsageView,
+        meta: { roles: ["admin"] },
+      },
+      {
         path: "admin/preset-papers/new",
         name: "admin-preset-paper-new",
         component: PresetPaperEditorView,
@@ -171,6 +178,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "admin-knowledge-base": "课程知识库",
   "admin-review": "题目审核",
   "admin-question-stats": "题库统计",
+  "admin-usage": "用量与参数",
   "admin-preset-papers": "预置卷管理",
   "admin-preset-paper-new": "新建预置卷",
   "admin-preset-paper-edit": "编排预置卷",

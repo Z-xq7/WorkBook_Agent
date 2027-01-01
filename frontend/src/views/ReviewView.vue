@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import { listTree } from "@/api/knowledge";
 import type { KnowledgePoint, KnowledgeTree } from "@/api/knowledge";
 import type { ReviewAction, ReviewPatch, ReviewQueueKind } from "@/api/review";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import KnowledgeEditDialog from "@/components/review/KnowledgeEditDialog.vue";
 import ReviewDetailDrawer from "@/components/review/ReviewDetailDrawer.vue";
 import ReviewEditDialog from "@/components/review/ReviewEditDialog.vue";
@@ -24,6 +25,37 @@ const editingKnowledge = ref<{ id: string; note: string } | null>(null);
 const feedbackEdit = ref<{ id: string; note: string } | null>(null);
 const editError = ref("");
 const moreFiltersOpen = ref(false);
+interface PendingConfirm {
+  title: string;
+  message: string;
+  confirmText: string;
+  danger?: boolean;
+  run: () => void | Promise<void>;
+}
+const pendingConfirm = ref<PendingConfirm | null>(null);
+const confirmBusy = ref(false);
+
+function askConfirm(config: PendingConfirm): void {
+  pendingConfirm.value = config;
+}
+
+async function runConfirm(): Promise<void> {
+  const target = pendingConfirm.value;
+  if (!target || confirmBusy.value) return;
+  confirmBusy.value = true;
+  try {
+    await target.run();
+  } finally {
+    confirmBusy.value = false;
+    pendingConfirm.value = null;
+  }
+}
+
+function cancelConfirm(): void {
+  if (!confirmBusy.value) {
+    pendingConfirm.value = null;
+  }
+}
 const pointKeyword = ref("");
 const selectedSubjectId = computed({
   get: () => store.filters.subject_id ?? "",
@@ -163,15 +195,26 @@ function adoptKnowledge(feedbackId: string, note: string): void {
   editingKnowledge.value = { id: feedbackId, note };
 }
 
-async function rejectFeedback(feedbackId: string, note: string): Promise<void> {
-  if (!window.confirm("确定不采纳这条反馈吗？")) {
-    return;
-  }
+async function submitRejectFeedback(
+  feedbackId: string,
+  note: string,
+): Promise<void> {
   editError.value = "";
   await store.resolveFeedback(feedbackId, {
     action: "reject",
     ...(note ? { note } : {}),
   });
+}
+
+function rejectFeedback(feedbackId: string, note: string): Promise<void> {
+  askConfirm({
+    title: "确定不采纳这条反馈吗？",
+    message: "不采纳后该反馈标记为未采纳，题目保持当前状态。",
+    confirmText: "不采纳",
+    danger: true,
+    run: () => submitRejectFeedback(feedbackId, note),
+  });
+  return Promise.resolve();
 }
 
 function retryFeedbacks(): void {
@@ -180,29 +223,43 @@ function retryFeedbacks(): void {
   }
 }
 
-async function runAction(action: ReviewAction): Promise<void> {
-  if (!store.current) {
-    return;
-  }
-  if (
-    (action === "reject" || action === "discard") &&
-    !window.confirm(
-      action === "reject"
-        ? "确定驳回这道题吗？驳回后不能恢复为公共题。"
-        : "确定废弃这道题吗？",
-    )
-  ) {
-    return;
-  }
+async function resolveCurrent(action: ReviewAction): Promise<void> {
   editError.value = "";
   await store.resolve(action);
 }
 
-async function suspendCurrent(): Promise<void> {
-  if (!store.current || !window.confirm("确定停用这道题并送入复核池吗？")) {
+async function runAction(action: ReviewAction): Promise<void> {
+  if (!store.current) {
     return;
   }
-  await store.suspend("管理员主动停用");
+  if (action === "reject" || action === "discard") {
+    askConfirm({
+      title:
+        action === "reject" ? "确定驳回这道题吗？" : "确定废弃这道题吗？",
+      message:
+        action === "reject"
+          ? "驳回后不能恢复为公共题。"
+          : "废弃后该题不再进入审核队列，且不可恢复。",
+      confirmText: action === "reject" ? "驳回" : "废弃",
+      danger: true,
+      run: () => resolveCurrent(action),
+    });
+    return;
+  }
+  await resolveCurrent(action);
+}
+
+async function suspendCurrent(): Promise<void> {
+  if (!store.current) {
+    return;
+  }
+  askConfirm({
+    title: "确定停用这道题并送入复核池吗？",
+    message: "停用后进入复核池，学生端不再可见，需复核后重新公共化。",
+    confirmText: "停用并送入复核池",
+    danger: true,
+    run: () => store.suspend("管理员主动停用"),
+  });
 }
 
 async function submitEdit(patch: ReviewPatch): Promise<void> {
@@ -256,14 +313,22 @@ async function submitKnowledge(patch: {
   }
 }
 
+async function runBatch(action: "publish" | "reject"): Promise<void> {
+  await store.batch(action, action === "reject" ? "批量驳回" : "批量公共化");
+}
+
 async function batch(action: "publish" | "reject"): Promise<void> {
-  if (
-    action === "reject" &&
-    !window.confirm(`确定驳回选中的 ${store.selected.length} 道题吗？`)
-  ) {
+  if (action === "reject") {
+    askConfirm({
+      title: `确定驳回选中的 ${store.selected.length} 道题吗？`,
+      message: "驳回后不能恢复为公共题，请确认已逐题查看。",
+      confirmText: "批量驳回",
+      danger: true,
+      run: () => runBatch("reject"),
+    });
     return;
   }
-  await store.batch(action, action === "reject" ? "批量驳回" : "批量公共化");
+  await runBatch("publish");
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -477,5 +542,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       @retry-points="loadTree"
       @submit="submitKnowledge"
     />
+    <ConfirmDialog
+      :open="pendingConfirm !== null"
+      :title="pendingConfirm?.title ?? ''"
+      :confirm-text="pendingConfirm?.confirmText ?? '确定'"
+      cancel-text="取消"
+      :danger="pendingConfirm?.danger ?? false"
+      :busy="confirmBusy"
+      @confirm="runConfirm"
+      @cancel="cancelConfirm"
+    >
+      <p>{{ pendingConfirm?.message }}</p>
+    </ConfirmDialog>
   </section>
 </template>

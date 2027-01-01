@@ -279,14 +279,14 @@
 @media (max-width: 680px) {
   .student-home .home-week-card { padding: 14px 14px 12px; }
   .student-home .home-week-metric { padding: 0 10px; }
-  .student-home .home-week-metric__label { font-size: 10.5px; }
+  .student-home .home-week-metric__label { font-size: 12px; }
   .student-home .home-week-metric__value { font-size: 16px; }
   .student-home .home-week-metric__value strong { font-size: 19px; }
   .student-home .home-week-card > .home-week-trend,
   .student-home .home-week-trend { height: 96px; gap: 3px; }
   .student-home .home-week-trend__bar { width: min(24px, 68%); }
   .student-home .home-week-trend__tick { font-size: 10px; }
-  .student-home .home-week-trend__value { font-size: 10.5px; }
+  .student-home .home-week-trend__value { font-size: 12px; }
 }
 
 @media (max-width: 680px) {
