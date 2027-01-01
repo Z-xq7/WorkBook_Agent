@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import ActivityHeatmap from "@/components/ActivityHeatmap.vue";
 import {
   getLearningActivity,
@@ -58,6 +58,7 @@ const CHART_PLOT_HEIGHT = CHART.height - CHART.top - CHART.bottom;
 const CHART_GRID_RATES = [0, 0.25, 0.5, 0.75, 1];
 const LONG_TREND_TICKS = [0, 7, 14, 21, 29];
 
+const router = useRouter();
 const overview = ref<MasteryOverview | null>(null);
 const selectedSubject = ref("");
 const onlyCandidates = ref(false);
@@ -434,6 +435,16 @@ function onSubjectChange(): void {
   void loadActivity();
 }
 
+const activityTotalText = computed(() => {
+  if (activity.value) return `过去一年作答 ${activity.value.total_answered} 题`;
+  if (activityError.value) return "过去一年作答 — 题";
+  return "过去一年作答 … 题";
+});
+
+function openHistoryDate(date: string): void {
+  void router.push({ path: "/history", query: { date } });
+}
+
 const assessedChapterKeys = computed(() =>
   visibleChapters.value
     .filter((entry) => entry.card.assessed > 0)
@@ -519,8 +530,8 @@ onBeforeUnmount(() => {
 
     <section class="learning-board" aria-labelledby="learning-board-title">
       <header class="learning-board__head">
-        <div>
-          <h2 id="learning-board-title">学习总览</h2>
+        <div class="learning-board__summary">
+          <h2 id="learning-board-title" class="learning-board__total">{{ activityTotalText }}</h2>
         </div>
         <div class="learning-board__controls">
           <label class="learning-course">
@@ -568,6 +579,26 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="report" class="learning-board__body">
+        <article
+          v-if="activity || activityError"
+          class="kb-card learning-activity"
+          aria-labelledby="learning-activity-title"
+        >
+          <header class="learning-card__head learning-activity__head">
+            <h3 id="learning-activity-title">每日作答</h3>
+            <p v-if="activity" class="learning-activity__meta">
+              作答 {{ activity.active_days }} 天 · 连续打卡 {{ activity.streak_days }} 天
+            </p>
+          </header>
+          <p v-if="activityError" class="helper-copy learning-activity__error">{{ activityError }}</p>
+          <ActivityHeatmap
+            v-else-if="activity"
+            :days="activity.days"
+            label="过去一年每日作答热力图"
+            @select="openHistoryDate"
+          />
+        </article>
+
         <div class="kb-card learning-metrics learning-metrics--strip">
           <article class="learning-metric">
             <span class="learning-metric__label">练习天数</span>
@@ -586,28 +617,6 @@ onBeforeUnmount(() => {
             <strong>{{ percentOrDash(report.wrong_digestion.rate) }}</strong>
           </article>
         </div>
-
-        <article
-          v-if="activity || activityError"
-          class="kb-card learning-activity"
-          aria-labelledby="learning-activity-title"
-        >
-          <header class="learning-card__head">
-            <div>
-              <h3 id="learning-activity-title">每日作答</h3>
-              <p v-if="activity" class="learning-activity__summary">
-                过去一年作答 {{ activity.total_answered }} 题 · 作答 {{ activity.active_days }} 天 ·
-                连续打卡 {{ activity.streak_days }} 天
-              </p>
-            </div>
-          </header>
-          <p v-if="activityError" class="helper-copy learning-activity__error">{{ activityError }}</p>
-          <ActivityHeatmap
-            v-else-if="activity"
-            :days="activity.days"
-            label="过去一年每日作答热力图"
-          />
-        </article>
 
         <article
           v-if="comparison"

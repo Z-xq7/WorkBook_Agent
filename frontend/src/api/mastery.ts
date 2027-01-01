@@ -486,6 +486,7 @@ export async function getLearningReport(
 export interface LearningActivityDay {
   date: string;
   answered: number;
+  correct_rate: number | null;
 }
 
 export interface LearningActivity {
@@ -540,10 +541,22 @@ export function parseLearningActivity(raw: unknown): LearningActivity {
   if (start > end) throw invalidActivity();
   const days = raw.days.map((item): LearningActivityDay => {
     if (!isRecord(item)) throw invalidActivity();
-    return {
-      date: activityDate(item.date),
-      answered: activityCount(item.answered),
-    };
+    const date = activityDate(item.date);
+    const answered = activityCount(item.answered);
+    const correctRate = item.correct_rate;
+    if (answered === 0) {
+      if (correctRate !== null) throw invalidActivity();
+      return { date, answered, correct_rate: null };
+    }
+    if (
+      typeof correctRate !== "number" ||
+      !Number.isFinite(correctRate) ||
+      correctRate < 0 ||
+      correctRate > 1
+    ) {
+      throw invalidActivity();
+    }
+    return { date, answered, correct_rate: correctRate };
   });
   if (days[0]?.date !== start || days[days.length - 1]?.date !== end) {
     throw invalidActivity();

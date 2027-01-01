@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
@@ -252,6 +252,40 @@ const hasActivity = computed(() =>
   activityDays.value.some((day) => day.answered > 0),
 );
 
+// 学习热力卡两栏布局：右列可用宽度决定显示周数（每格 12px + 间距 3px，另留 24px 周标签列）。
+const HEATMAP_WEEK_PX = 15;
+const HEATMAP_WEEKDAY_PX = 24;
+const HEATMAP_MIN_WEEKS = 20;
+const HEATMAP_MAX_WEEKS = 52;
+const heatmapEl = ref<HTMLElement | null>(null);
+const heatmapWidth = ref(0);
+let heatmapObserver: ResizeObserver | undefined;
+const heatmapWeeks = computed(() => {
+  const usable = Math.max(0, heatmapWidth.value - HEATMAP_WEEKDAY_PX);
+  const fit = Math.floor(usable / HEATMAP_WEEK_PX);
+  return Math.min(HEATMAP_MAX_WEEKS, Math.max(HEATMAP_MIN_WEEKS, fit));
+});
+
+watch(heatmapEl, (element, _previous) => {
+  heatmapObserver?.disconnect();
+  heatmapObserver = undefined;
+  if (!element) {
+    heatmapWidth.value = 0;
+    return;
+  }
+  heatmapWidth.value = element.clientWidth;
+  if (typeof ResizeObserver === "undefined") return;
+  heatmapObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width ?? 0;
+    if (width > 0) heatmapWidth.value = width;
+  });
+  heatmapObserver.observe(element);
+});
+
+function openHistoryDate(date: string): void {
+  void router.push({ path: "/history", query: { date } });
+}
+
 const weeklyCorrectRate = computed(() => {
   const summary = reportSummary.value;
   if (!summary) return null;
@@ -379,6 +413,8 @@ onBeforeUnmount(() => {
   if (clockTimer !== undefined) {
     window.clearInterval(clockTimer);
   }
+  heatmapObserver?.disconnect();
+  heatmapObserver = undefined;
 });
 </script>
 
@@ -535,7 +571,7 @@ onBeforeUnmount(() => {
       aria-labelledby="home-onboarding-title"
     >
       <header class="home-onboarding__head">
-        <div>
+        <div class="home-onboarding__title">
           <h2 id="home-onboarding-title">新手三步</h2>
           <p class="home-onboarding__hint">
             {{
@@ -605,32 +641,36 @@ onBeforeUnmount(() => {
         正在加载近 7 天数据…
       </p>
       <template v-else-if="weeklyReport && reportSummary">
-        <div
-          class="home-week-card__metrics home-week-metrics"
-          role="group"
-          aria-label="近 7 天学习概览"
-        >
-          <span class="home-week-metric"><span class="home-week-metric__label">近 7 天作答</span> <span class="home-week-metric__value"><strong>{{ reportSummary.window_answered }}</strong><small> 题</small></span></span>
-          <span class="home-week-metric"><span class="home-week-metric__label">正确率</span> <span class="home-week-metric__value"><strong>{{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}</strong></span></span>
-          <span class="home-week-metric"><span class="home-week-metric__label">练习天数</span> <span class="home-week-metric__value"><strong>{{ reportSummary.practice_days }}</strong><small> / 7 天</small></span></span>
-        </div>
-        <p v-if="activityFailed" class="helper-copy home-week-card__empty home-week-card__activity-error">
-          每日作答热力加载失败
-          <button class="text-button" type="button" @click="loadLearningData">重试</button>
-        </p>
-        <p v-else-if="!activity" class="helper-copy home-week-card__empty">
-          正在加载每日作答…
-        </p>
-        <div v-else-if="!hasActivity" class="home-week-empty">
-          <p class="helper-copy home-week-card__empty">还没有作答记录</p>
-          <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
-        </div>
-        <div v-else class="home-week-heatmap">
-          <ActivityHeatmap
-            :days="activity.days"
-            :weeks="20"
-            label="近 20 周每日作答热力图"
-          />
+        <div class="home-week__body">
+          <div
+            class="home-week-card__metrics home-week-metrics"
+            role="group"
+            aria-label="近 7 天学习概览"
+          >
+            <span class="home-week-metric"><span class="home-week-metric__label">近 7 天作答</span> <span class="home-week-metric__value"><strong>{{ reportSummary.window_answered }}</strong><small> 题</small></span></span>
+            <span class="home-week-metric"><span class="home-week-metric__label">正确率</span> <span class="home-week-metric__value"><strong>{{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}</strong></span></span>
+            <span class="home-week-metric"><span class="home-week-metric__label">练习天数</span> <span class="home-week-metric__value"><strong>{{ reportSummary.practice_days }}</strong><small> / 7 天</small></span></span>
+          </div>
+          <div ref="heatmapEl" class="home-week-heatmap">
+            <p v-if="activityFailed" class="helper-copy home-week-card__empty home-week-card__activity-error">
+              每日作答热力加载失败
+              <button class="text-button" type="button" @click="loadLearningData">重试</button>
+            </p>
+            <p v-else-if="!activity" class="helper-copy home-week-card__empty">
+              正在加载每日作答…
+            </p>
+            <div v-else-if="!hasActivity" class="home-week-empty">
+              <p class="helper-copy home-week-card__empty">还没有作答记录</p>
+              <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
+            </div>
+            <ActivityHeatmap
+              v-else
+              :days="activity.days"
+              :weeks="heatmapWeeks"
+              :label="`近 ${heatmapWeeks} 周每日作答热力图`"
+              @select="openHistoryDate"
+            />
+          </div>
         </div>
       </template>
     </section>

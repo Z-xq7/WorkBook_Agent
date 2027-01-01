@@ -90,9 +90,15 @@ export interface ExerciseResult {
   }[];
 }
 
-export function listExercises(status = "", page = 1, size = 20): Promise<ExerciseHistory> {
+export function listExercises(
+  status = "",
+  page = 1,
+  size = 20,
+  date = "",
+): Promise<ExerciseHistory> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (status) params.set("status", status);
+  if (date) params.set("date", date);
   return apiClient.request(`/exercises?${params}`);
 }
 

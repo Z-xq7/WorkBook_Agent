@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from app.application.exercise_ports import (
@@ -42,12 +42,14 @@ class ExerciseQueryService:
         status: str | None,
         page: int,
         size: int,
+        day: date | None = None,
     ) -> ExerciseHistoryPage:
         return await self._store.list_history(
             user_id=user_id,
             status=status,
             page=page,
             size=size,
+            day=day,
         )
 
     async def submit(

@@ -104,6 +104,25 @@ test("新生首页展示三步引导与今日任务卡，关闭引导后记住�
     await expect(onboarding.locator(".home-onboarding__link", { hasText: title })).toBeVisible();
   }
   await expect(onboarding.locator(".home-onboarding__step.is-done")).toHaveCount(0);
+  // 紧凑单行：三步同一行、步宽随内容不撑满，状态小标签紧跟标题，整卡高度控制在 96px 左右。
+  const onboardingBox = await onboarding.boundingBox();
+  expect(onboardingBox).not.toBeNull();
+  expect(onboardingBox!.height).toBeLessThanOrEqual(104);
+  const stepBoxes = await onboarding.locator(".home-onboarding__step").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width };
+    }),
+  );
+  expect(stepBoxes).toHaveLength(3);
+  expect(new Set(stepBoxes.map((box) => Math.round(box.y))).size).toBe(1);
+  for (const box of stepBoxes) {
+    expect(box.width).toBeLessThan(onboardingBox!.width * 0.4);
+  }
+  const stepsRight = Math.max(...stepBoxes.map((box) => box.x + box.width));
+  expect(stepsRight).toBeLessThanOrEqual(onboardingBox!.x + onboardingBox!.width - 20);
+  const stepsTotalWidth = stepsRight - Math.min(...stepBoxes.map((box) => box.x));
+  expect(stepsTotalWidth).toBeLessThanOrEqual(820);
   await onboarding.getByRole("button", { name: "关闭引导", exact: true }).click();
   await expect(onboarding).toHaveCount(0);
   await page.reload();

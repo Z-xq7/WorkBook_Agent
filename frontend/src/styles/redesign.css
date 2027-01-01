@@ -99,22 +99,24 @@
 }
 .md-code-copy:hover { opacity: 1; border-color: #c9d1f5; }
 
-/* ---------- 首页新手三步 ---------- */
-.home-onboarding { display: grid; gap: 10px; }
-.home-onboarding__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+/* ---------- 首页新手三步：紧凑单行，每步「序号/✓ + 标题 + 状态小标签」不撑满 ---------- */
+.home-onboarding { display: grid; gap: 8px; }
+.student-home .home-onboarding { padding: 10px 16px; }
+.home-onboarding__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.home-onboarding__title { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .home-onboarding__head h2 { margin: 0; font-size: 15px; font-weight: 680; color: var(--v3-ink); }
-.home-onboarding__hint { margin: 4px 0 0; font-size: 12.5px; color: var(--c-text-3); }
-.home-onboarding__dismiss { flex: none; min-height: 32px; font-size: 12.5px; color: var(--c-text-3); }
-.home-onboarding__steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.home-onboarding__step { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: #fffdf8; }
-.home-onboarding__mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--c-border-2); font-size: 12px; font-weight: 650; color: var(--c-text-2); }
+.home-onboarding__hint { margin: 0; font-size: 12.5px; color: var(--c-text-3); }
+.home-onboarding__dismiss { flex: none; min-height: 28px; padding: 0 4px; font-size: 12.5px; color: var(--c-text-3); }
+.home-onboarding__steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.home-onboarding__step { display: inline-flex; align-items: center; gap: 6px; width: auto; min-width: 0; padding: 5px 10px; border: 1px solid var(--c-border); border-radius: 10px; background: #fffdf8; }
+.home-onboarding__mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 999px; border: 1px solid var(--c-border-2); font-size: 11.5px; font-weight: 650; color: var(--c-text-2); }
 .home-onboarding__step.is-done .home-onboarding__mark { border-color: #b7dccf; background: #e6f4ee; color: var(--c-success); }
-.home-onboarding__link { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--c-ink); text-decoration: none; overflow-wrap: anywhere; }
+.home-onboarding__link { flex: none; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--c-ink); text-decoration: none; overflow-wrap: anywhere; }
 .home-onboarding__link:hover { color: var(--c-primary); text-decoration: underline; }
-.home-onboarding__state { flex: none; font-size: 12px; color: var(--c-text-3); }
-.home-onboarding__step.is-done .home-onboarding__state { color: var(--c-success); }
+.home-onboarding__state { flex: none; padding: 1px 7px; border-radius: 999px; background: #f1efe9; font-size: 11.5px; line-height: 1.5; color: var(--c-text-3); white-space: nowrap; }
+.home-onboarding__step.is-done .home-onboarding__state { background: #e6f4ee; color: var(--c-success); }
 @media (max-width: 780px) {
-  .home-onboarding__steps { grid-template-columns: 1fr; }
+  .home-onboarding__steps { flex-direction: column; align-items: flex-start; }
 }
 
 /* ---------- 学情报告：周报对比卡（图形化） ---------- */
@@ -223,26 +225,66 @@
 
 /* ---------- 学情报告：每日作答热力卡与右侧学习入口 ---------- */
 .learning-activity { display: grid; min-width: 0; gap: 10px; padding: 14px 18px 12px; }
-.learning-activity__summary {
+.learning-board__summary {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+}
+.learning-board__total {
+  margin: 0;
+  color: #344158;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.learning-activity__meta {
   margin: 0;
   color: var(--c-text-3);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
-.learning-activity .activity-heatmap { padding-top: 2px; }
+.learning-activity .activity-heatmap { padding-top: 2px; --hm-cell: 13px; --hm-gap: 3px; }
+@media (min-width: 1360px) {
+  .learning-activity .activity-heatmap { --hm-cell: 15px; --hm-gap: 4px; }
+}
+@media (min-width: 1410px) {
+  .learning-activity .activity-heatmap { --hm-cell: 16px; --hm-gap: 4px; }
+}
+@media (min-width: 1520px) {
+  .learning-activity .activity-heatmap { --hm-cell: 18px; --hm-gap: 4px; }
+}
+.learning-activity__head { align-items: baseline; }
+.learning-activity__head h3 { margin-bottom: 0; }
+/* 正确率趋势卡按折线图宽度收窄（700px），其余宽度交给右侧学习入口，避免图两侧大片留白。 */
+.learning-board .learning-board__grid {
+  grid-template-columns: minmax(0, 700px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
 .learning-side { min-width: 0; }
+.learning-board .learning-trend { width: 100%; max-width: 700px; }
 .learning-board .learning-links {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   padding: 12px;
 }
 .learning-board .learning-links .learning-link {
+  min-width: 0;
   padding: 12px 14px;
   border: 1px solid #dedbd2;
   background: #fffdf8;
 }
 .learning-board .learning-links .learning-link:hover { border-color: #9bb1de; background: #f4f7fd; }
+@media (max-width: 1400px) {
+  .learning-board .learning-links { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1220px) {
+  .learning-board .learning-board__grid { grid-template-columns: minmax(0, 1fr); }
+  .learning-board .learning-side { max-width: 700px; }
+  .learning-board .learning-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 960px) {
   .learning-weekly__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .learning-weekly__moves { grid-template-columns: 1fr; }
@@ -250,6 +292,7 @@
 @media (max-width: 560px) {
   .learning-weekly__grid { grid-template-columns: 1fr; }
   .learning-weekly__metric--mastery .learning-weekly__diverging { margin-top: 0; }
+  .learning-board .learning-links { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------- 概念首次说明与入口定位句 ---------- */
@@ -395,6 +438,7 @@
 .activity-heatmap {
   --hm-cell: 13px;
   --hm-gap: 3px;
+  position: relative;
   display: grid;
   min-width: 0;
   gap: 6px;
@@ -446,18 +490,43 @@
   display: block;
   width: var(--hm-cell);
   height: var(--hm-cell);
+  padding: 0;
+  border: 0;
   border-radius: 3px;
+  appearance: none;
   background: #ebebe4;
+  font: inherit;
 }
+button.activity-heatmap__cell { cursor: pointer; }
 .activity-heatmap__cell--blank { background: transparent; }
 .activity-heatmap__cell--level-0 { background: #ebebe4; }
 .activity-heatmap__cell--level-1 { background: #d7e2fb; }
 .activity-heatmap__cell--level-2 { background: #a9c1f2; }
 .activity-heatmap__cell--level-3 { background: #6f93df; }
 .activity-heatmap__cell--level-4 { background: #2457d6; }
-span.activity-heatmap__cell:not(.activity-heatmap__cell--blank):hover {
+button.activity-heatmap__cell:hover {
   outline: 1.5px solid #172033;
   outline-offset: 1px;
+}
+button.activity-heatmap__cell:focus-visible {
+  outline: 2px solid #172033;
+  outline-offset: 1px;
+}
+.activity-heatmap__tooltip {
+  position: absolute;
+  z-index: 6;
+  padding: 6px 10px;
+  border: 1px solid #d8d2c4;
+  border-radius: 8px;
+  background: #fffdf8;
+  box-shadow: 0 8px 20px rgba(23, 32, 51, 0.16);
+  color: #172033;
+  font-size: 12px;
+  font-weight: 520;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
 }
 .activity-heatmap__foot {
   display: flex;
@@ -477,10 +546,43 @@ span.activity-heatmap__cell:not(.activity-heatmap__cell--blank):hover {
 .activity-heatmap__legend i { display: inline-block; }
 .activity-heatmap__legend .activity-heatmap__cell { width: 11px; height: 11px; }
 
-/* 学习首页热力卡：压缩格子尺寸，使近 20 周热力图在卡片宽度内完整呈现。 */
-.student-home .home-week-heatmap { margin-top: 12px; min-width: 0; }
+/* 学习首页热力卡：左列 220px 三格指标，右列按容器宽度自适应的热力图（20—52 周）。 */
+.student-home .home-week__body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px 18px;
+  align-items: stretch;
+}
+.student-home .home-week__body .home-week-card__metrics {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.student-home .home-week__body .home-week-metric {
+  padding: 9px 12px;
+  border: 1px solid #e6e2d9;
+  border-radius: 10px;
+  background: #f9f7f2;
+}
+.student-home .home-week__body .home-week-metric:first-child {
+  padding-left: 12px;
+  border-left: 1px solid #e6e2d9;
+}
+.student-home .home-week-heatmap { min-width: 0; }
 .student-home .home-week-heatmap .activity-heatmap { --hm-cell: 12px; --hm-gap: 3px; }
 .student-home .home-week-card__activity-error { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 900px) {
+  .student-home .home-week__body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .student-home .home-week__body .home-week-card__metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .student-home .home-week__body .home-week-card__metrics { gap: 6px; }
+  .student-home .home-week__body .home-week-metric { padding: 8px 9px; }
+}
 
 /* ---------- 助手学情摘要卡：KPI 数字块 + 进度条 ---------- */
 .assistant-card--learning { gap: 10px; }

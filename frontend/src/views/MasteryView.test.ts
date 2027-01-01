@@ -13,6 +13,13 @@ import type {
 } from "@/api/mastery";
 import MasteryView from "./MasteryView.vue";
 
+const pushMock = vi.hoisted(() => vi.fn());
+
+vi.mock("vue-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("vue-router")>();
+  return { ...actual, useRouter: () => ({ push: pushMock }) };
+});
+
 vi.mock("@/api/mastery", () => ({
   getMasteryOverview: vi.fn(),
   getMasteryHistory: vi.fn(),
@@ -331,6 +338,7 @@ function activityFixture(overrides: Partial<LearningActivity> = {}): LearningAct
     return {
       date: `2026-12-${String(day).padStart(2, "0")}`,
       answered: day === 12 ? 6 : day === 13 ? 0 : day === 14 ? 2 : 0,
+      correct_rate: day === 12 ? 0.5 : day === 14 ? 1 : null,
     };
   });
   return {
@@ -548,19 +556,38 @@ describe("学情报告页", () => {
     expect(metrics[3].text()).toContain("57%");
     expect(metrics[3].text()).not.toContain("已掌握");
 
-    // 每日作答热力卡：展示过去一年汇总与热力格子。
+    // 看板头部小标签改为「过去一年作答 N 题」，不再显示「学习总览」。
+    const boardHead = wrapper.find(".learning-board__head");
+    expect(boardHead.find(".learning-board__total").text()).toBe("过去一年作答 8 题");
+    expect(boardHead.text()).not.toContain("学习总览");
+
+    // 每日作答热力卡位于学习总览指标卡上方，点击格子下钻到练习记录日期筛选。
     const activityCard = wrapper.find(".learning-activity");
     expect(activityCard.exists()).toBe(true);
-    expect(activityCard.text()).toContain("过去一年作答 8 题");
+    expect(activityCard.text()).toContain("每日作答");
     expect(activityCard.text()).toContain("作答 2 天");
     expect(activityCard.text()).toContain("连续打卡 1 天");
+    const metricsStrip = wrapper.find(".learning-metrics");
+    expect(
+      activityCard.element.compareDocumentPosition(metricsStrip.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(activityCard.findAll(".activity-heatmap__cell[data-date]")).toHaveLength(14);
-    expect(
-      activityCard.find('.activity-heatmap__cell[data-date="2026-12-12"]').attributes("data-answered"),
-    ).toBe("6");
-    expect(
-      activityCard.find('.activity-heatmap__cell[data-date="2026-12-12"]').classes(),
-    ).toContain("activity-heatmap__cell--level-2");
+    const activeCell = activityCard.find(
+      '.activity-heatmap__cell[data-date="2026-12-12"]',
+    );
+    expect(activeCell.attributes("data-answered")).toBe("6");
+    expect(activeCell.attributes("data-correct-rate")).toBe("0.5");
+    expect(activeCell.classes()).toContain("activity-heatmap__cell--level-2");
+    await activeCell.trigger("mouseenter");
+    expect(activityCard.find(".activity-heatmap__tooltip").text()).toBe(
+      "12 月 12 日 · 作答 6 题 · 正确率 50%",
+    );
+    await activeCell.trigger("click");
+    expect(pushMock).toHaveBeenCalledWith({
+      path: "/history",
+      query: { date: "2026-12-12" },
+    });
     expect(
       activityCard.find('.activity-heatmap__cell[data-date="2026-12-13"]').classes(),
     ).toContain("activity-heatmap__cell--level-0");

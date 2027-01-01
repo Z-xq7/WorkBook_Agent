@@ -549,9 +549,9 @@ describe("作答热力接口", () => {
       start: "2026-12-28",
       end: "2026-12-30",
       days: [
-        { date: "2026-12-28", answered: 2 },
-        { date: "2026-12-29", answered: 0 },
-        { date: "2026-12-30", answered: 5 },
+        { date: "2026-12-28", answered: 2, correct_rate: 0.5 },
+        { date: "2026-12-29", answered: 0, correct_rate: null },
+        { date: "2026-12-30", answered: 5, correct_rate: 0.8 },
       ],
       total_answered: 7,
       active_days: 2,
@@ -564,9 +564,9 @@ describe("作答热力接口", () => {
     expect(parsed.start).toBe("2026-12-28");
     expect(parsed.end).toBe("2026-12-30");
     expect(parsed.days).toEqual([
-      { date: "2026-12-28", answered: 2 },
-      { date: "2026-12-29", answered: 0 },
-      { date: "2026-12-30", answered: 5 },
+      { date: "2026-12-28", answered: 2, correct_rate: 0.5 },
+      { date: "2026-12-29", answered: 0, correct_rate: null },
+      { date: "2026-12-30", answered: 5, correct_rate: 0.8 },
     ]);
     expect(parsed.total_answered).toBe(7);
     expect(parsed.active_days).toBe(2);
@@ -585,6 +585,22 @@ describe("作答热力接口", () => {
     const wrongStreak = activityFixture();
     wrongStreak.streak_days = 3;
     expect(() => parseLearningActivity(wrongStreak)).toThrowError(/作答热力响应格式异常/);
+
+    const missingRate = activityFixture();
+    delete (missingRate.days as Record<string, unknown>[])[0]!.correct_rate;
+    expect(() => parseLearningActivity(missingRate)).toThrowError(/作答热力响应格式异常/);
+
+    const outOfRange = activityFixture();
+    (outOfRange.days as Record<string, unknown>[])[0]!.correct_rate = 1.5;
+    expect(() => parseLearningActivity(outOfRange)).toThrowError(/作答热力响应格式异常/);
+
+    const idleRate = activityFixture();
+    (idleRate.days as Record<string, unknown>[])[1]!.correct_rate = 0;
+    expect(() => parseLearningActivity(idleRate)).toThrowError(/作答热力响应格式异常/);
+
+    const activeNull = activityFixture();
+    (activeNull.days as Record<string, unknown>[])[0]!.correct_rate = null;
+    expect(() => parseLearningActivity(activeNull)).toThrowError(/作答热力响应格式异常/);
   });
 
   it("按课程请求并附带 subject_id 查询参数", async () => {

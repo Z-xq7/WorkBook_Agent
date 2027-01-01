@@ -376,14 +376,33 @@ test("student home shows task card, three sidebar groups, model settings entry a
   );
   const heatmap = page.locator(".home-week-heatmap .activity-heatmap");
   await expect(heatmap).toBeVisible();
+  // 学习热力卡两栏：左列三格指标竖排，右列热力图按容器自适应周数（20—52 周）填满宽度。
+  const metricsBox = await page.locator(".home-week-card__metrics").boundingBox();
+  const heatmapBox = await page.locator(".home-week-heatmap").boundingBox();
+  expect(metricsBox).not.toBeNull();
+  expect(heatmapBox).not.toBeNull();
+  expect(heatmapBox!.x).toBeGreaterThanOrEqual(metricsBox!.x + metricsBox!.width - 1);
+  expect(heatmapBox!.width).toBeGreaterThan(500);
+  await expect(heatmap).toHaveAttribute("aria-label", /近 (?:2\d|[345]\d) 周每日作答热力图/);
   const heatCells = heatmap.locator(".activity-heatmap__cell[data-date]");
   await expect(heatCells.last()).toBeVisible();
+  // 1280/1366 宽下自适应超过 20 周（上限 52 周），不再只有固定 20 周留出大片空白。
+  expect(await heatCells.count()).toBeGreaterThan(140);
+  expect(
+    await page.locator(".home-week-heatmap").evaluate((element) => {
+      const body = element.querySelector(".activity-heatmap__body");
+      return body ? body.getBoundingClientRect().width / element.getBoundingClientRect().width : 0;
+    }),
+  ).toBeGreaterThan(0.85);
   await expect
     .poll(async () =>
       Number(await heatCells.last().getAttribute("data-answered")),
     )
     .toBeGreaterThan(0);
   await expect(heatmap.locator(".activity-heatmap__legend")).toBeVisible();
+  await heatCells.last().hover();
+  await expect(page.locator(".activity-heatmap__tooltip")).toBeVisible();
+  await expect(page.locator(".activity-heatmap__tooltip")).toContainText(/作答 \d+ 题 · 正确率 \d+%/);
   await expect(
     page.locator(".home-today, .home-quick, .home-assistant, .home-kpi-card"),
   ).toHaveCount(0);

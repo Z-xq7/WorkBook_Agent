@@ -150,10 +150,14 @@ function makeReport(options: ReportOptions = {}): LearningReport {
 }
 
 function activityFixture(daily: number[] = [0, 0, 0, 0, 0, 0, 0]): LearningActivity {
-  const days = TREND_DATES.map((date, index) => ({
-    date,
-    answered: daily[index] ?? 0,
-  }));
+  const days = TREND_DATES.map((date, index) => {
+    const answered = daily[index] ?? 0;
+    return {
+      date,
+      answered,
+      correct_rate: answered > 0 ? 1 : null,
+    };
+  });
   const total = days.reduce((sum, day) => sum + day.answered, 0);
   return {
     start: days[0]!.date,
@@ -565,7 +569,7 @@ describe("学生首页学习热力卡", () => {
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
       activityFixture([0, 1, 2, 5, 0, 0, 10]),
     );
-    const { wrapper } = await mountHome();
+    const { wrapper, router } = await mountHome();
     await flushPromises();
     expect(masteryApi.getLearningReport).toHaveBeenCalledWith(7);
     expect(wrapper.find(".home-week-card__metrics").text()).toContain(
@@ -595,8 +599,20 @@ describe("学生首页学习热力卡", () => {
     expect(cells[0]!.classes()).toContain("activity-heatmap__cell--level-0");
     expect(cells[1]!.classes()).toContain("activity-heatmap__cell--level-1");
     expect(cells[3]!.classes()).toContain("activity-heatmap__cell--level-2");
-    expect(heatmap.attributes("role")).toBe("img");
+    expect(heatmap.attributes("role")).toBe("group");
     expect(heatmap.attributes("aria-label")).toContain("共作答 18 题");
+    expect(heatmap.attributes("aria-label")).toContain("近 20 周每日作答热力图");
+    const lastCell = wrapper.find(
+      '.home-week-heatmap .activity-heatmap__cell[data-date="2026-12-30"]',
+    );
+    await lastCell.trigger("mouseenter");
+    expect(wrapper.find(".activity-heatmap__tooltip").text()).toBe(
+      "12 月 30 日 · 作答 10 题 · 正确率 100%",
+    );
+    await lastCell.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/history");
+    expect(router.currentRoute.value.query.date).toBe("2026-12-30");
     wrapper.unmount();
 
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
@@ -623,9 +639,11 @@ describe("学生首页学习热力卡", () => {
     setSettings();
     const days = Array.from({ length: 160 }, (_, index) => {
       const date = new Date(Date.UTC(2026, 6, 1) + index * 86400000);
+      const answered = index === 159 ? 12 : 0;
       return {
         date: date.toISOString().slice(0, 10),
-        answered: index === 159 ? 12 : 0,
+        answered,
+        correct_rate: answered > 0 ? 1 : null,
       };
     });
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue({
@@ -652,6 +670,97 @@ describe("学生首页学习热力卡", () => {
     wrapper.unmount();
   });
 
+  it("右列宽度自适应决定热力图周数（20—52 周）", async () => {
+    setSettings();
+    const days = Array.from({ length: 365 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 0, 1) + index * 86400000);
+      const answered = index === 364 ? 8 : 0;
+      return {
+        date: date.toISOString().slice(0, 10),
+        answered,
+        correct_rate: answered > 0 ? 0.75 : null,
+      };
+    });
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue({
+      start: days[0]!.date,
+      end: days[days.length - 1]!.date,
+      days,
+      total_answered: 8,
+      active_days: 1,
+      streak_days: 1,
+    });
+    const originalWidth = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientWidth",
+    );
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("home-week-heatmap") ? 966 : 0;
+      },
+    });
+    try {
+      let observed: HTMLElement | null = null;
+      const OriginalObserver = globalThis.ResizeObserver;
+      class FakeResizeObserver {
+        private readonly callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+          observers.push(this);
+        }
+        observe(target: Element): void {
+          observed = target as HTMLElement;
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+        emit(width: number): void {
+          this.callback(
+            [{ target: observed, contentRect: { width } } as unknown as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+        }
+      }
+      const observers: FakeResizeObserver[] = [];
+      globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+      try {
+        const { wrapper } = await mountHome();
+        await flushPromises();
+        // 966 - 24 = 942，942 / 15 = 62 周，封顶 52 列（2026-01-05 至 12-31，共 361 天）。
+        expect(
+          wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]"),
+        ).toHaveLength(361);
+        expect(wrapper.find(".home-week-heatmap .activity-heatmap").attributes("aria-label")).toContain(
+          "近 52 周每日作答热力图",
+        );
+        observers[0]!.emit(480);
+        await flushPromises();
+        // 480 - 24 = 456，456 / 15 = 30 列（2026-06-08 至 12-31，共 207 天）。
+        expect(
+          wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]"),
+        ).toHaveLength(207);
+        expect(wrapper.find(".home-week-heatmap .activity-heatmap").attributes("aria-label")).toContain(
+          "近 30 周每日作答热力图",
+        );
+        observers[0]!.emit(260);
+        await flushPromises();
+        // 260 - 24 = 236，236 / 15 = 15 周，取下限 20 列（2026-08-17 至 12-31，共 137 天）。
+        expect(
+          wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]"),
+        ).toHaveLength(137);
+        wrapper.unmount();
+      } finally {
+        if (OriginalObserver) globalThis.ResizeObserver = OriginalObserver;
+        else delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+      }
+    } finally {
+      if (originalWidth) {
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", originalWidth);
+      } else {
+        delete (HTMLElement.prototype as unknown as { clientWidth?: number }).clientWidth;
+      }
+    }
+  });
+
   it("没有任何作答时显示空态说明与去出题入口", async () => {
     setSettings();
     const { wrapper } = await mountHome();
@@ -659,7 +768,8 @@ describe("学生首页学习热力卡", () => {
     expect(wrapper.find(".home-week-card__empty").text()).toBe(
       "还没有作答记录",
     );
-    expect(wrapper.find(".home-week-heatmap").exists()).toBe(false);
+    expect(wrapper.find(".home-week-heatmap .activity-heatmap").exists()).toBe(false);
+    expect(wrapper.find(".home-week-empty").exists()).toBe(true);
     expect(wrapper.find(".home-week-card__metrics").text()).toContain(
       "正确率 —",
     );

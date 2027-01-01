@@ -43,6 +43,7 @@ class TrendPoint:
 class ActivityDay:
     date: date
     answered: int
+    correct_rate: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +129,12 @@ def build_activity(
 
     trend = build_trend(start, days, daily_counts)
     activity_days = tuple(
-        ActivityDay(date=point.date, answered=point.answered) for point in trend
+        ActivityDay(
+            date=point.date,
+            answered=point.answered,
+            correct_rate=point.correct_rate,
+        )
+        for point in trend
     )
     active_days = {point.date for point in trend if point.answered > 0}
     end = start + timedelta(days=days - 1)

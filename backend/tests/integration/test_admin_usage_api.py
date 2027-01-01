@@ -532,11 +532,13 @@ async def test_admin_usage_aggregates_window_month_generation_and_config(
         "cancelled": 1,
         "success_rate": 0.667,
     }
+    # 昨天（today - 1）那笔助手失败记录仅当它仍在同一自然月时才计入本月 token。
+    yesterday_in_month = (harness.today - timedelta(days=1)).month == harness.today.month
     assert body["month"] == {
         "label": harness.today.strftime("%Y-%m"),
         "cost_yuan": 0.24,
-        "tokens_in": 390,
-        "tokens_out": 100,
+        "tokens_in": 390 + (50 if yesterday_in_month else 0),
+        "tokens_out": 100 + (20 if yesterday_in_month else 0),
     }
 
     calibration = body["calibration"]

@@ -110,6 +110,9 @@ test("student sees learning report metrics, trend and entries after answering", 
   const board = page.locator(".learning-board");
   await expect(board.locator(".learning-metrics")).toBeVisible();
   await expect(board.locator(".learning-metric")).toHaveCount(4);
+  // 看板头部小标签改为「过去一年作答 N 题」，不再显示「学习总览」。
+  await expect(board.locator(".learning-board__total")).toHaveText(/^过去一年作答 \d+ 题$/);
+  await expect(board.locator(".learning-board__head")).not.toContainText("学习总览");
 
   const totalAfter = before.summary.total_answered + 5;
   const windowAfter = before.summary.window_answered + 5;
@@ -130,11 +133,24 @@ test("student sees learning report metrics, trend and entries after answering", 
   await expect(board.locator(".learning-weekly__moves")).toContainText("新迁入薄弱点");
   await expect(board.locator(".learning-weekly__moves")).toContainText("已脱离薄弱点");
 
-  // 每日作答热力：过去一年 365 天格子，今天有作答且颜色分级高于 0。
+  // 每日作答热力：位于学习总览指标上方，过去一年 365 天格子，今天有作答且颜色分级高于 0。
   const activity = board.locator(".learning-activity");
   await expect(activity).toBeVisible();
-  await expect(activity).toContainText("过去一年作答");
+  await expect(activity).toContainText("每日作答");
+  await expect(activity).toContainText(/作答 \d+ 天 · 连续打卡 \d+ 天/);
+  const activityBox = await activity.boundingBox();
+  const metricsBox = await board.locator(".learning-metrics").boundingBox();
+  expect(activityBox).not.toBeNull();
+  expect(metricsBox).not.toBeNull();
+  expect(activityBox!.y).toBeLessThan(metricsBox!.y);
   await expect(activity.locator(".activity-heatmap__cell[data-date]")).toHaveCount(365);
+  // 格子随容器放大，热力图主体占卡片宽度八成以上（不再留 400px 空白）。
+  expect(
+    await activity.evaluate((element) => {
+      const body = element.querySelector(".activity-heatmap__body");
+      return body ? body.getBoundingClientRect().width / element.getBoundingClientRect().width : 0;
+    }),
+  ).toBeGreaterThan(0.8);
   const todayCell = activity.locator(
     `.activity-heatmap__cell[data-date="${(await page.evaluate(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" })))}"]`,
   );
@@ -160,11 +176,15 @@ test("student sees learning report metrics, trend and entries after answering", 
     /近 30 天正确率趋势：作答 \d+ 题，正确率/,
   );
 
-  // 错题本与薄弱点推荐位于正确率趋势右侧。
+  // 错题本与薄弱点推荐位于正确率趋势右侧；趋势卡收窄到折线图宽度（约 700px）。
   const trendBox = await board.locator(".learning-trend").boundingBox();
   const sideBox = await board.locator(".learning-side").boundingBox();
+  const chartBox = await board.locator(".learning-trend__svg").boundingBox();
   expect(trendBox).not.toBeNull();
   expect(sideBox).not.toBeNull();
+  expect(chartBox).not.toBeNull();
+  expect(trendBox!.width).toBeLessThanOrEqual(701);
+  expect(chartBox!.width).toBeGreaterThan(trendBox!.width * 0.85);
   expect(sideBox!.x).toBeGreaterThanOrEqual(trendBox!.x + trendBox!.width - 1);
   expect(Math.abs(sideBox!.y - trendBox!.y)).toBeLessThanOrEqual(2);
 
@@ -209,4 +229,41 @@ test("student sees learning report metrics, trend and entries after answering", 
     await expect(page.locator(".learning-board .learning-metrics")).toBeVisible();
     await expectNoHorizontalOverflow(page);
   }
+
+  // 热力图交互：悬停显示「月 日 · 作答 N 题 · 正确率 X%」，方向键按周移动，点击下钻练习记录日期筛选。
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/mastery");
+  await expect(page.locator(".learning-board .learning-activity")).toBeVisible();
+  const boardAgain = page.locator(".learning-board");
+  const today = await page.evaluate(() =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" }),
+  );
+  const todayCellAgain = boardAgain.locator(
+    `.learning-activity .activity-heatmap__cell[data-date="${today}"]`,
+  );
+  await todayCellAgain.hover();
+  const tooltip = boardAgain.locator(".activity-heatmap__tooltip");
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText(/月\s?\d+ 日 · 作答 \d+ 题 · 正确率 \d+%/);
+  await todayCellAgain.focus();
+  await page.keyboard.press("ArrowLeft");
+  const expectedWeekBack = await page.evaluate((todayDate) => {
+    const day = new Date(`${todayDate}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() - 7);
+    return day.toISOString().slice(0, 10);
+  }, today);
+  expect(
+    await page.evaluate(() => document.activeElement?.getAttribute("data-date")),
+  ).toBe(expectedWeekBack);
+  await page.keyboard.press("ArrowRight");
+  expect(
+    await page.evaluate(() => document.activeElement?.getAttribute("data-date")),
+  ).toBe(today);
+  await todayCellAgain.click();
+  await expect(page).toHaveURL(new RegExp(`/history\\?date=${today}`));
+  await expect(page.locator(".history-date-filter")).toContainText(today);
+  await expect(page.locator(".history-item").first()).toBeVisible();
+  await page.locator(".history-date-filter button").click();
+  await expect(page).toHaveURL(/\/history$/);
+  await expect(page.locator(".history-date-filter")).toHaveCount(0);
 });

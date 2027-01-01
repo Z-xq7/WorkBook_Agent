@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
 import { ApiError } from "@/api/http";
 import { createWorkbookExport, type ExportFormat } from "@/api/workbookExports";
 import EmptyState from "@/components/EmptyState.vue";
 
 const router = useRouter();
+const route = useRoute();
 const history = ref<ExerciseHistory | null>(null);
 const status = ref("");
 const exportingId = ref("");
@@ -26,6 +27,17 @@ const exportFormats = computed<ExportFormat[]>(() => {
 });
 const page = ref(1);
 const error = ref("");
+
+function normalizeDateQuery(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    return "";
+  }
+  return value;
+}
+
+const dateFilter = ref(normalizeDateQuery(route.query.date));
 const totalPages = computed(() => Math.max(1, Math.ceil((history.value?.total ?? 0) / 20)));
 const statusLabels: Record<string, string> = {
   preparing: "准备中", ongoing: "作答中", submitted: "已提交", abandoned: "已放弃",
@@ -40,10 +52,30 @@ const sourceLabels: Record<string, string> = {
 };
 async function load(): Promise<void> {
   error.value = "";
-  try { history.value = await listExercises(status.value, page.value); }
+  try {
+    history.value = await listExercises(status.value, page.value, 20, dateFilter.value);
+  }
   catch (reason) { error.value = reason instanceof ApiError ? reason.message : "练习记录加载失败"; }
 }
 function changeStatus(): void { page.value = 1; void load(); }
+
+function clearDate(): void {
+  dateFilter.value = "";
+  page.value = 1;
+  void router.replace({ path: "/history" });
+  void load();
+}
+
+watch(
+  () => route.query.date,
+  (value) => {
+    const next = normalizeDateQuery(value);
+    if (next === dateFilter.value) return;
+    dateFilter.value = next;
+    page.value = 1;
+    void load();
+  },
+);
 
 function selectStatus(next: string): void {
   if (status.value === next) return;
@@ -144,6 +176,11 @@ onMounted(() => { void load(); });
         >
           {{ tab.label }}
         </button>
+      </div>
+      <div v-if="dateFilter" class="history-date-filter">
+        <span class="history-date-filter__label">日期</span>
+        <strong>{{ dateFilter }}</strong>
+        <button class="text-button" type="button" @click="clearDate">清除日期</button>
       </div>
       <div class="history-metrics">
         <span>共 <strong>{{ history?.total ?? 0 }}</strong> 份练习</span>
@@ -258,6 +295,16 @@ onMounted(() => { void load(); });
       </article>
       <div v-if="history.items.length === 0" class="history-empty">
         <EmptyState
+          v-if="dateFilter"
+          :title="`${dateFilter} 没有练习记录`"
+          description="换一天看看，或清除日期筛选查看全部练习记录。"
+        >
+          <button class="secondary-action" type="button" @click="clearDate">
+            清除日期筛选
+          </button>
+        </EmptyState>
+        <EmptyState
+          v-else
           title="还没有练习记录"
           description="生成一份个性化练习，完成后结果会保存在这里。"
         >

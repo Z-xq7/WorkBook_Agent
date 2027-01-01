@@ -1774,19 +1774,12 @@
 .workbook-preview-placeholder p { margin: 0; color: #687386; font-size: 12px; }
 .workbook-preview-placeholder__plan { color: #344158; font-size: 12.5px; font-weight: 600; }
 
-/* 学情报告：趋势卡独占整行，难度校准并入趋势卡底部，学习入口压到趋势卡下方；筛选栏去卡片单行排列。 */
+/* 学情报告：趋势卡按折线图宽度收窄到 700px，学习入口并排占满右侧；窄屏单栏。 */
 .learning-board .learning-board__grid {
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  grid-template-columns: minmax(0, 700px) minmax(0, 1fr);
   align-items: start;
 }
 .learning-board .learning-side { display: block; }
-@media (max-width: 960px) {
-  .learning-board .learning-board__grid { grid-template-columns: minmax(0, 1fr); }
-  .learning-board .learning-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 560px) {
-  .learning-board .learning-links { grid-template-columns: minmax(0, 1fr); }
-}
 .learning-trend .learning-calibration {
   margin-top: 12px;
   padding: 12px 0 0;
@@ -2458,3 +2451,18 @@
 .exercise-workspace:not(.exercise-workspace--focus) { gap: 10px; }
 .exercise-workspace > .workspace-title-row { margin-bottom: 0; }
 .exercise-workspace .exercise-progress-strip { margin-bottom: 0; }
+
+/* 练习记录页：从热力图日期下钻后的日期筛选胶囊。 */
+.history-date-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid #c9d7f3;
+  border-radius: 999px;
+  background: #f4f7fd;
+  color: #344158;
+  font-size: 12px;
+}
+.history-date-filter strong { font-weight: 650; font-variant-numeric: tabular-nums; }
+.history-date-filter .text-button { min-height: 26px; padding: 0 6px; font-size: 12px; color: #2457d6; }

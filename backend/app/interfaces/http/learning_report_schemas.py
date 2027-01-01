@@ -253,10 +253,15 @@ class LearningReportResponse(BaseModel):
 class ActivityDayResponse(BaseModel):
     date: date
     answered: int
+    correct_rate: float | None
 
     @classmethod
     def from_view(cls, value: ActivityDay) -> ActivityDayResponse:
-        return cls(date=value.date, answered=value.answered)
+        return cls(
+            date=value.date,
+            answered=value.answered,
+            correct_rate=value.correct_rate,
+        )
 
 
 class LearningActivityResponse(BaseModel):

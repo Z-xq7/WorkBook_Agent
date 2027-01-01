@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 
 import type { LearningActivityDay } from "@/api/mastery";
 
@@ -12,9 +12,14 @@ const props = withDefaults(
   { weeks: 0, label: "每日作答热力图" },
 );
 
+const emit = defineEmits<{
+  (event: "select", date: string): void;
+}>();
+
 interface HeatCell {
   date: string;
   answered: number;
+  correctRate: number | null;
 }
 
 interface MonthLabel {
@@ -23,7 +28,20 @@ interface MonthLabel {
   text: string;
 }
 
+interface TooltipState {
+  text: string;
+  left: number;
+  top: number;
+}
+
 const WEEKDAY_LABELS = ["一", "", "三", "", "五", "", ""];
+const TOOLTIP_HALF_WIDTH = 110;
+const KEY_STEP: Record<string, number> = {
+  ArrowLeft: -7,
+  ArrowRight: 7,
+  ArrowUp: -1,
+  ArrowDown: 1,
+};
 
 function jsDayOf(date: string): number {
   const [year, month, day] = date.split("-").map(Number);
@@ -36,11 +54,40 @@ function mondayIndex(date: string): number {
   return (jsDayOf(date) + 6) % 7;
 }
 
+function shiftDate(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(
+    Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) + days),
+  );
+  return value.toISOString().slice(0, 10);
+}
+
+function weekStart(date: string): string {
+  return shiftDate(date, -mondayIndex(date));
+}
+
+function monthDayText(date: string): string {
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+  return `${month} 月 ${day} 日`;
+}
+
+function rateText(rate: number | null): string {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`;
+}
+
+const rootRef = ref<HTMLElement | null>(null);
+const activeDate = ref("");
+const tooltip = ref<TooltipState | null>(null);
+
 const visibleDays = computed<LearningActivityDay[]>(() => {
   const all = props.days;
-  if (props.weeks <= 0) return all;
-  const limit = props.weeks * 7;
-  return all.length > limit ? all.slice(all.length - limit) : all;
+  if (props.weeks <= 0 || all.length === 0) return all;
+  // 以最后一天所在周的周一为末列、向前取整 weeks 列，保证列数不超过 weeks 且末列不被裁掉。
+  const last = all[all.length - 1]!;
+  const firstDate = shiftDate(weekStart(last.date), -(props.weeks - 1) * 7);
+  const days = all.filter((day) => day.date >= firstDate);
+  return days.length > 0 ? days : all.slice(-1);
 });
 
 const columns = computed<(HeatCell | null)[][]>(() => {
@@ -49,6 +96,7 @@ const columns = computed<(HeatCell | null)[][]>(() => {
   const cells: (HeatCell | null)[] = days.map((day) => ({
     date: day.date,
     answered: day.answered,
+    correctRate: day.correct_rate,
   }));
   const lead = mondayIndex(days[0]!.date);
   for (let index = 0; index < lead; index += 1) cells.unshift(null);
@@ -85,6 +133,16 @@ const totalAnswered = computed(() =>
   visibleDays.value.reduce((sum, day) => sum + day.answered, 0),
 );
 
+watch(
+  visibleDays,
+  (days) => {
+    if (!days.some((day) => day.date === activeDate.value)) {
+      activeDate.value = days[days.length - 1]?.date ?? "";
+    }
+  },
+  { immediate: true },
+);
+
 function level(answered: number): number {
   if (answered <= 0) return 0;
   if (answered <= 4) return 1;
@@ -93,8 +151,65 @@ function level(answered: number): number {
   return 4;
 }
 
-function cellTitle(cell: HeatCell): string {
-  return `${cell.date} · 作答 ${cell.answered} 题`;
+function tooltipText(cell: HeatCell): string {
+  const dateText = monthDayText(cell.date);
+  if (cell.answered <= 0) return `${dateText} · 未作答`;
+  return `${dateText} · 作答 ${cell.answered} 题 · 正确率 ${rateText(cell.correctRate)}`;
+}
+
+function cellDescription(cell: HeatCell): string {
+  const dateText = monthDayText(cell.date);
+  if (cell.answered <= 0) return `${dateText}，未作答`;
+  return `${dateText}，作答 ${cell.answered} 题，正确率 ${rateText(cell.correctRate)}`;
+}
+
+function showTooltip(event: Event, cell: HeatCell): void {
+  const element = event.currentTarget as HTMLElement | null;
+  const root = rootRef.value;
+  if (!element || !root) return;
+  const rootRect = root.getBoundingClientRect();
+  const cellRect = element.getBoundingClientRect();
+  const rawLeft = cellRect.left - rootRect.left + cellRect.width / 2;
+  const left =
+    rootRect.width > TOOLTIP_HALF_WIDTH * 2
+      ? Math.min(
+          Math.max(rawLeft, TOOLTIP_HALF_WIDTH),
+          rootRect.width - TOOLTIP_HALF_WIDTH,
+        )
+      : rawLeft;
+  tooltip.value = {
+    text: tooltipText(cell),
+    left,
+    top: cellRect.top - rootRect.top - 8,
+  };
+}
+
+function hideTooltip(): void {
+  tooltip.value = null;
+}
+
+function focusCell(event: FocusEvent, cell: HeatCell): void {
+  activeDate.value = cell.date;
+  showTooltip(event, cell);
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  const step = KEY_STEP[event.key];
+  if (step === undefined) return;
+  const days = visibleDays.value;
+  if (days.length === 0) return;
+  let index = days.findIndex((day) => day.date === activeDate.value);
+  if (index < 0) index = days.length - 1;
+  const nextIndex = Math.min(days.length - 1, Math.max(0, index + step));
+  event.preventDefault();
+  const nextDate = days[nextIndex]?.date;
+  if (!nextDate || nextDate === activeDate.value) return;
+  activeDate.value = nextDate;
+  void nextTick(() => {
+    rootRef.value
+      ?.querySelector<HTMLElement>(`[data-date="${nextDate}"]`)
+      ?.focus();
+  });
 }
 
 const summaryLabel = computed(
@@ -104,8 +219,15 @@ const summaryLabel = computed(
 </script>
 
 <template>
-  <div class="activity-heatmap" role="img" :aria-label="summaryLabel">
-    <div class="activity-heatmap__scroll">
+  <div
+    ref="rootRef"
+    class="activity-heatmap"
+    role="group"
+    :aria-label="summaryLabel"
+    @keydown="handleKeydown"
+    @mouseleave="hideTooltip"
+  >
+    <div class="activity-heatmap__scroll" @scroll="hideTooltip">
       <div
         class="activity-heatmap__months"
         :style="{ gridTemplateColumns: `repeat(${columns.length}, var(--hm-cell))` }"
@@ -129,14 +251,24 @@ const summaryLabel = computed(
             class="activity-heatmap__column"
           >
             <template v-for="(cell, rowIndex) in column" :key="rowIndex">
-              <span
+              <button
                 v-if="cell"
+                type="button"
                 class="activity-heatmap__cell"
-                :class="`activity-heatmap__cell--level-${level(cell.answered)}`"
+                :class="[
+                  `activity-heatmap__cell--level-${level(cell.answered)}`,
+                  { 'is-active': cell.date === activeDate },
+                ]"
                 :data-date="cell.date"
                 :data-answered="cell.answered"
-                :title="cellTitle(cell)"
-              ></span>
+                :data-correct-rate="cell.correctRate ?? ''"
+                :tabindex="cell.date === activeDate ? 0 : -1"
+                :aria-label="cellDescription(cell)"
+                @click="emit('select', cell.date)"
+                @mouseenter="showTooltip($event, cell)"
+                @focus="focusCell($event, cell)"
+                @blur="hideTooltip"
+              ></button>
               <span
                 v-else
                 class="activity-heatmap__cell activity-heatmap__cell--blank"
@@ -147,6 +279,13 @@ const summaryLabel = computed(
         </div>
       </div>
     </div>
+    <div
+      v-if="tooltip"
+      class="activity-heatmap__tooltip"
+      role="tooltip"
+      aria-hidden="true"
+      :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }"
+    >{{ tooltip.text }}</div>
     <div class="activity-heatmap__foot" aria-hidden="true">
       <span class="activity-heatmap__legend">
         <span>少</span>

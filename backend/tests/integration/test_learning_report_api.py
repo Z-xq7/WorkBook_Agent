@@ -1164,6 +1164,13 @@ async def test_activity_calendar_fills_year_and_supports_subject_filter(
     assert payload["total_answered"] == 9
     assert payload["active_days"] == 7
     assert payload["streak_days"] == 4
+    # 每个格子同时给出当日正确率；无作答日期为 null。
+    rates = {item["date"]: item["correct_rate"] for item in days}
+    assert rates[today.isoformat()] == 1.0
+    assert rates[(today - timedelta(days=1)).isoformat()] == 0.0
+    assert rates[(today - timedelta(days=2)).isoformat()] == 0.5
+    assert rates[(today - timedelta(days=3)).isoformat()] == 0.0
+    assert rates[(today - timedelta(days=4)).isoformat()] is None
 
     subject_a = await _activity(
         report_api.client,
@@ -1195,3 +1202,61 @@ async def test_activity_calendar_fills_year_and_supports_subject_filter(
         params={"subject_id": "not-a-uuid"},
     )
     assert invalid.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_exercise_history_filters_by_beijing_answer_date(
+    report_api: ReportHarness,
+) -> None:
+    today = report_api.scope.today
+    headers = report_api.auth["main"]
+
+    async def history(params: dict[str, str]) -> httpx.Response:
+        return await report_api.client.get(
+            "/api/v1/exercises",
+            headers=headers,
+            params=params,
+        )
+
+    today_response = await history({"date": today.isoformat()})
+    assert today_response.status_code == 200
+    today_payload = today_response.json()
+    assert today_payload["total"] == 2
+    assert {item["subject"]["id"] for item in today_payload["items"]} == {
+        str(report_api.scope.subject_a),
+        str(report_api.scope.subject_b),
+    }
+
+    earlier = await history(
+        {"date": (today - timedelta(days=2)).isoformat()}
+    )
+    assert earlier.status_code == 200
+    assert earlier.json()["total"] == 2
+
+    empty_day = await history(
+        {"date": (today - timedelta(days=4)).isoformat()}
+    )
+    assert empty_day.status_code == 200
+    assert empty_day.json()["items"] == []
+    assert empty_day.json()["total"] == 0
+
+    combined = await history(
+        {"date": today.isoformat(), "status": "abandoned"}
+    )
+    assert combined.status_code == 200
+    assert combined.json()["total"] == 0
+
+    empty_user = await report_api.client.get(
+        "/api/v1/exercises",
+        headers=report_api.auth["empty"],
+        params={"date": today.isoformat()},
+    )
+    assert empty_user.status_code == 200
+    assert empty_user.json()["total"] == 0
+
+    invalid = await history({"date": "2026-13-40"})
+    assert invalid.status_code == 422
+    anonymous = await report_api.client.get(
+        "/api/v1/exercises", params={"date": today.isoformat()}
+    )
+    assert anonymous.status_code == 401

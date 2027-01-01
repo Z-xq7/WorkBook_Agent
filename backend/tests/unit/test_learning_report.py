@@ -243,9 +243,15 @@ def test_build_activity_fills_missing_days_and_computes_summary() -> None:
     assert calendar.start == start
     assert calendar.end == today
     assert len(calendar.days) == 7
-    assert calendar.days[0] == ActivityDay(date=start, answered=2)
-    assert calendar.days[1] == ActivityDay(date=start + timedelta(days=1), answered=0)
-    assert calendar.days[-1] == ActivityDay(date=today, answered=4)
+    assert calendar.days[0] == ActivityDay(
+        date=start, answered=2, correct_rate=0.5
+    )
+    assert calendar.days[1] == ActivityDay(
+        date=start + timedelta(days=1), answered=0, correct_rate=None
+    )
+    assert calendar.days[-1] == ActivityDay(
+        date=today, answered=4, correct_rate=0.75
+    )
     assert calendar.total_answered == 10
     assert calendar.active_days == 4
     assert calendar.streak_days == 3
@@ -257,6 +263,7 @@ def test_build_activity_constants_and_empty_calendar() -> None:
     calendar = build_activity(start, ACTIVITY_DAYS, {})
     assert ACTIVITY_DAYS == 365
     assert len(calendar.days) == 365
+    assert all(day.correct_rate is None for day in calendar.days)
     assert calendar.total_answered == 0
     assert calendar.active_days == 0
     assert calendar.streak_days == 0

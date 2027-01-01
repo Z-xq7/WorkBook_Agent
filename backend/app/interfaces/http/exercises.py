@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date as Date
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -62,6 +63,7 @@ async def list_exercises(
     user: Annotated[User, Depends(get_current_user)],
     service: Annotated[ExerciseQueryService, Depends(get_exercise_query_service)],
     status: Literal["preparing", "ongoing", "submitted", "abandoned"] | None = None,
+    date: Date | None = None,
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
 ) -> HistoryResponse:
@@ -70,6 +72,7 @@ async def list_exercises(
         status=status,
         page=page,
         size=size,
+        day=date,
     )
     return HistoryResponse.from_page(result)
 

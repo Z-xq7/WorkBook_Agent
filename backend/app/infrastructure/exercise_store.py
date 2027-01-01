@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.attribution_service import (
@@ -39,7 +39,7 @@ from app.application.exercise_ports import (
     WorkbookInfoView,
     WorkbookSupplementView,
 )
-from app.core.beijing_time import beijing_today
+from app.core.beijing_time import BEIJING, beijing_today
 from app.domain.exercise_mode import ExerciseMode
 from app.domain.grading import GradingPolicy, SubmittedAnswer, grade_question
 from app.domain.knowledge import BloomLevel, Difficulty
@@ -69,7 +69,9 @@ from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
     QuestionKnowledgePointRecord,
+    QuestionRecord,
 )
+from app.infrastructure.scored_answers import scored_answer_filter
 from app.infrastructure.user_settings_store import load_user_preferences
 from app.infrastructure.wrong_review_store import WrongReviewStore
 
@@ -257,10 +259,39 @@ class SqlAlchemyExerciseStore:
         status: str | None,
         page: int,
         size: int,
+        day: date | None = None,
     ) -> ExerciseHistoryPage:
         conditions = [ExerciseRecord.user_id == user_id]
         if status:
             conditions.append(ExerciseRecord.status == status)
+        if day is not None:
+            day_start = datetime.combine(day, time.min, tzinfo=BEIJING)
+            day_end = day_start + timedelta(days=1)
+            conditions.append(
+                exists(
+                    select(AnswerRecord.id)
+                    .select_from(AnswerRecord)
+                    .join(
+                        ExerciseItemRecord,
+                        ExerciseItemRecord.id == AnswerRecord.exercise_item_id,
+                    )
+                    .join(
+                        QuestionRecord,
+                        QuestionRecord.id == AnswerRecord.question_id,
+                    )
+                    .outerjoin(
+                        ReferenceGradeRecord,
+                        ReferenceGradeRecord.answer_record_id == AnswerRecord.id,
+                    )
+                    .where(
+                        AnswerRecord.user_id == user_id,
+                        AnswerRecord.created_at >= day_start,
+                        AnswerRecord.created_at < day_end,
+                        ExerciseItemRecord.exercise_id == ExerciseRecord.id,
+                        scored_answer_filter(),
+                    )
+                )
+            )
         total = int(
             await self._session.scalar(
                 select(func.count()).select_from(ExerciseRecord).where(*conditions)

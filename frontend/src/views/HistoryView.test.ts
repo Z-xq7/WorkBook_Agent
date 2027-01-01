@@ -7,6 +7,8 @@ import { ApiError } from "@/api/http";
 import HistoryView from "./HistoryView.vue";
 
 const pushMock = vi.hoisted(() => vi.fn());
+const replaceMock = vi.hoisted(() => vi.fn());
+const routeMock = vi.hoisted(() => ({ query: {} as Record<string, string> }));
 
 vi.mock("@/api/exercises", () => ({
   listExercises: vi.fn(),
@@ -17,12 +19,14 @@ vi.mock("@/api/workbookExports", () => ({
 }));
 
 vi.mock("vue-router", () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
+  useRoute: () => routeMock,
 }));
 
 describe("练习历史来源", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    routeMock.query = {};
     vi.mocked(exercisesApi.listExercises).mockResolvedValue({
       items: [
         {
@@ -232,5 +236,54 @@ describe("练习历史来源", () => {
     const secondKey = vi.mocked(exportsApi.createWorkbookExport).mock.calls[1]?.[3];
     expect(secondKey).toBe(firstKey);
     expect(pushMock).toHaveBeenCalledWith("/workbooks");
+  });
+
+  it("携带 date 查询参数时按日期筛选并展示可清除的日期胶囊", async () => {
+    routeMock.query = { date: "2026-12-31" };
+    const wrapper = mountView();
+    await flushPromises();
+    expect(exercisesApi.listExercises).toHaveBeenCalledWith(
+      "",
+      1,
+      20,
+      "2026-12-31",
+    );
+    const chip = wrapper.find(".history-date-filter");
+    expect(chip.exists()).toBe(true);
+    expect(chip.text()).toContain("2026-12-31");
+    expect(chip.text()).toContain("清除日期");
+    await chip.findAll("button").find((b) => b.text() === "清除日期")!.trigger("click");
+    await flushPromises();
+    expect(replaceMock).toHaveBeenCalledWith({ path: "/history" });
+    expect(exercisesApi.listExercises).toHaveBeenLastCalledWith("", 1, 20, "");
+    expect(wrapper.find(".history-date-filter").exists()).toBe(false);
+  });
+
+  it("日期筛选无结果时提示当日无记录并可清除筛选", async () => {
+    routeMock.query = { date: "2026-12-31" };
+    vi.mocked(exercisesApi.listExercises).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    const empty = wrapper.find(".history-empty");
+    expect(empty.text()).toContain("2026-12-31 没有练习记录");
+    const clear = empty.findAll("button").find((b) => b.text() === "清除日期筛选")!;
+    await clear.trigger("click");
+    await flushPromises();
+    expect(replaceMock).toHaveBeenCalledWith({ path: "/history" });
+    expect(exercisesApi.listExercises).toHaveBeenLastCalledWith("", 1, 20, "");
+    expect(wrapper.find(".history-empty").text()).toContain("还没有练习记录");
+  });
+
+  it("非法日期查询参数被忽略，不向后端传递", async () => {
+    routeMock.query = { date: "2026-02-30" };
+    const wrapper = mountView();
+    await flushPromises();
+    expect(exercisesApi.listExercises).toHaveBeenCalledWith("", 1, 20, "");
+    expect(wrapper.find(".history-date-filter").exists()).toBe(false);
   });
 });
