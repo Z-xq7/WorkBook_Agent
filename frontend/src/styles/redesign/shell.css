@@ -94,8 +94,7 @@
   background: #f5f3ed;
   box-shadow: none;
 }
-.sidebar-user .avatar,
-.user-menu__avatar {
+.sidebar-user .avatar, .user-menu__avatar {
   color: #fff;
   background: #34415b;
   box-shadow: none;
@@ -146,36 +145,17 @@
   background: rgba(244, 242, 237, 0.94);
   backdrop-filter: blur(10px);
 }
-.shell-bell,
-.avatar-shell {
-  border-color: #d3d8e2;
-  background: #fffdf8;
-  box-shadow: none;
-}
-.avatar-shell {
-  color: #263a63;
-  background: #e7eefc;
-  font-weight: 700;
-}
-.shell-bell:hover,
-.avatar-shell:hover { color: var(--c-primary); border-color: #9eb3df; transform: translateY(-1px); }
+
 .account-pending-banner { border-radius: 0; border-left: 0; border-right: 0; }
 
-.workspace-view > h1,
-.workspace-title-row h1,
-.preset-shelf__head h1,
-.workspace-view .home-hero h1,
-.assistant-view .assistant-head h1,
-.mastery-workspace .mastery-head h1 {
+.workspace-view > h1, .workspace-title-row h1, .preset-shelf__head h1, .workspace-view .home-hero h1, .assistant-view .assistant-head h1, .mastery-workspace .mastery-head h1 {
   color: var(--c-ink);
   font-size: clamp(24px, 1.6vw, 28px);
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
-.workspace-lead,
-.workspace-view > .workspace-lead,
-.workspace-title-row .workspace-lead {
+.workspace-lead, .workspace-view > .workspace-lead, .workspace-title-row .workspace-lead {
   max-width: 680px;
   color: var(--c-text-2);
   font-size: 13.5px;
@@ -184,10 +164,7 @@
 .workspace-title-row { margin-bottom: 18px; }
 
 /* 按钮只保留一个实色主操作，其余使用白底或文字。 */
-.primary-action,
-.primary-link,
-.assistant-new-btn,
-.login-submit {
+.primary-action, .primary-link, .assistant-new-btn, .login-submit {
   min-height: 40px;
   padding: 0 18px;
   border: 1px solid #1946b8;
@@ -198,20 +175,15 @@
   font-weight: 620;
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
-.primary-action:hover:not(:disabled),
-.primary-link:hover,
-.assistant-new-btn:hover:not(:disabled),
-.login-submit:hover {
+.primary-action:hover:not(:disabled), .primary-link:hover, .assistant-new-btn:hover:not(:disabled), .login-submit:hover {
   border-color: #153c9f;
   color: #fff;
   background: #1946b8;
   box-shadow: none;
   transform: translateY(-1px);
 }
-.primary-action:active:not(:disabled),
-.secondary-action:active:not(:disabled) { transform: translateY(0); }
-.secondary-action,
-.quiet-button {
+.primary-action:active:not(:disabled), .secondary-action:active:not(:disabled) { transform: translateY(0); }
+.secondary-action, .quiet-button {
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid #cfd5df;
@@ -221,55 +193,37 @@
   box-shadow: none;
   font-weight: 560;
 }
-.secondary-action:hover:not(:disabled),
-.quiet-button:hover:not(:disabled) {
+.secondary-action:hover:not(:disabled), .quiet-button:hover:not(:disabled) {
   border-color: #9bb1de;
   color: #1946b8;
   background: #f4f7fd;
 }
-.text-button,
-.home-card__more,
-.quiet-link {
+.text-button, .home-card__more, .quiet-link {
   color: #2457d6;
   border-radius: 6px;
   box-shadow: none;
 }
-.text-button:hover,
-.quiet-link:hover,
-.home-card__more:hover { color: #1946b8; background: #e7eefc; }
-.quiet-button--danger,
-.text-button--danger { color: var(--c-danger); }
+.text-button:hover, .quiet-link:hover, .home-card__more:hover { color: #1946b8; background: #e7eefc; }
+.quiet-button--danger { color: var(--c-danger); }
 
 /* 表单以边框和焦点状态表达可编辑性，不使用发光外环。 */
-.app-main input:not([type="checkbox"]):not([type="radio"]),
-.app-main select,
-.app-main textarea,
-.auth-card input:not([type="checkbox"]):not([type="radio"]) {
+.app-main input:not([type="checkbox"]):not([type="radio"]), .app-main select, .app-main textarea, .auth-card input:not([type="checkbox"]):not([type="radio"]) {
   border: 1px solid #cbd2dd;
   border-radius: 8px;
   color: var(--c-text);
   background: #fff;
   box-shadow: none;
 }
-.app-main input:not([type="checkbox"]):not([type="radio"]):focus,
-.app-main select:focus,
-.app-main textarea:focus,
-.auth-card input:not([type="checkbox"]):not([type="radio"]):focus {
+.app-main input:not([type="checkbox"]):not([type="radio"]):focus, .app-main select:focus, .app-main textarea:focus, .auth-card input:not([type="checkbox"]):not([type="radio"]):focus {
   border-color: #6688d9;
   outline: none;
   box-shadow: 0 0 0 3px rgba(36, 87, 214, 0.12);
 }
-.app-main input::placeholder,
-.app-main textarea::placeholder,
-.auth-card input::placeholder { color: #8a93a2; }
-.app-main input[type="checkbox"],
-.app-main input[type="radio"],
-.auth-card input[type="checkbox"],
-.auth-card input[type="radio"] { accent-color: #2457d6; }
+.app-main input::placeholder, .app-main textarea::placeholder, .auth-card input::placeholder { color: #8a93a2; }
+.app-main input[type="checkbox"], .app-main input[type="radio"], .auth-card input[type="checkbox"], .auth-card input[type="radio"] { accent-color: #2457d6; }
 
 /* 标签缩成信息标记，不再作为大面积装饰胶囊。 */
-.tag,
-.role-tag {
+.tag {
   height: 22px;
   padding: 0 7px;
   border: 1px solid rgba(23, 32, 51, 0.08);
@@ -308,8 +262,7 @@
   background-size: 100% 34px, 34px 100%;
   box-shadow: none;
 }
-.auth-hero-panel::before,
-.auth-hero-panel::after { display: none; }
+.auth-hero-panel::before, .auth-hero-panel::after { display: none; }
 .auth-card {
   padding: 44px 58px;
   border-radius: 0;
@@ -327,13 +280,7 @@
 .auth-hero-brand h1 strong { font-size: 19px; letter-spacing: -0.02em; }
 .auth-hero-brand h1 span { color: #aeb9ca; letter-spacing: 0.08em; }
 .auth-hero-copy { margin-top: auto; margin-bottom: 34px; }
-.auth-hero-kicker {
-  margin: 0 0 10px;
-  color: #9bb9ff;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.1em;
-}
+
 .auth-hero-slogan {
   margin: 0;
   color: #fff;

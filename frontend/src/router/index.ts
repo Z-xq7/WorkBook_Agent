@@ -4,38 +4,12 @@ import type { RouteRecordRaw, Router, RouterHistory } from "vue-router";
 
 import AppShell from "@/components/AppShell.vue";
 import { useAuthStore, homeForRole } from "@/stores/auth";
-import AdminHomeView from "@/views/AdminHomeView.vue";
-import AdminUsageView from "@/views/AdminUsageView.vue";
-import AssistantView from "@/views/AssistantView.vue";
-import KnowledgeBaseView from "@/views/KnowledgeBaseView.vue";
-import KnowledgeManagementView from "@/views/KnowledgeManagementView.vue";
-import LoginView from "@/views/LoginView.vue";
-import NotFoundView from "@/views/NotFoundView.vue";
-import PresetManagementView from "@/views/PresetManagementView.vue";
-import PresetPaperDetailView from "@/views/PresetPaperDetailView.vue";
-import PresetPaperEditorView from "@/views/PresetPaperEditorView.vue";
-import PresetShelfView from "@/views/PresetShelfView.vue";
-import QuestionStatsView from "@/views/QuestionStatsView.vue";
-import ReviewView from "@/views/ReviewView.vue";
-import GenerationView from "@/views/GenerationView.vue";
-import ExerciseView from "@/views/ExerciseView.vue";
-import ExerciseResultView from "@/views/ExerciseResultView.vue";
-import FeedbackView from "@/views/FeedbackView.vue";
-import HistoryView from "@/views/HistoryView.vue";
-import MasteryView from "@/views/MasteryView.vue";
-import ModelSettingsView from "@/views/ModelSettingsView.vue";
-import RecommendationView from "@/views/RecommendationView.vue";
-import WrongReviewView from "@/views/WrongReviewView.vue";
-import WorkbookExportView from "@/views/WorkbookExportView.vue";
-import WorkbookView from "@/views/WorkbookView.vue";
-import StudentHomeView from "@/views/StudentHomeView.vue";
-import UserSettingsView from "@/views/UserSettingsView.vue";
 
 export const routes: RouteRecordRaw[] = [
   {
     path: "/login",
     name: "login",
-    component: LoginView,
+    component: () => import("@/views/LoginView.vue"),
     meta: { public: true },
   },
   {
@@ -46,103 +20,103 @@ export const routes: RouteRecordRaw[] = [
       {
         path: "",
         name: "home",
-        component: StudentHomeView,
+        component: () => import("@/views/StudentHomeView.vue"),
       },
       {
         path: "generate",
         name: "generate",
-        component: GenerationView,
+        component: () => import("@/views/GenerationView.vue"),
       },
-      { path: "assistant", name: "assistant", component: AssistantView },
+      { path: "assistant", name: "assistant", component: () => import("@/views/AssistantView.vue") },
       {
         path: "settings",
         name: "settings",
-        component: UserSettingsView,
+        component: () => import("@/views/UserSettingsView.vue"),
       },
       {
         path: "settings/model",
         name: "model-settings",
-        component: ModelSettingsView,
+        component: () => import("@/views/ModelSettingsView.vue"),
       },
       {
         path: "workbook/new",
         name: "workbook-new",
-        component: WorkbookView,
+        component: () => import("@/views/WorkbookView.vue"),
       },
       {
         path: "preset-papers",
         name: "preset-papers",
-        component: PresetShelfView,
+        component: () => import("@/views/PresetShelfView.vue"),
       },
       {
         path: "preset-papers/:id",
         name: "preset-paper-detail",
-        component: PresetPaperDetailView,
+        component: () => import("@/views/PresetPaperDetailView.vue"),
       },
-      { path: "history", name: "history", component: HistoryView },
-      { path: "feedback", name: "feedback", component: FeedbackView },
-      { path: "workbooks", name: "workbooks", component: WorkbookExportView },
-      { path: "mastery", name: "mastery", component: MasteryView },
+      { path: "history", name: "history", component: () => import("@/views/HistoryView.vue") },
+      { path: "feedback", name: "feedback", component: () => import("@/views/FeedbackView.vue") },
+      { path: "workbooks", name: "workbooks", component: () => import("@/views/WorkbookExportView.vue") },
+      { path: "mastery", name: "mastery", component: () => import("@/views/MasteryView.vue") },
       {
         path: "recommendations",
         name: "recommendations",
-        component: RecommendationView,
+        component: () => import("@/views/RecommendationView.vue"),
       },
-      { path: "wrong", name: "wrong-review", component: WrongReviewView },
-      { path: "exercises/:id", name: "exercise", component: ExerciseView },
-      { path: "exercises/:id/result", name: "exercise-result", component: ExerciseResultView },
+      { path: "wrong", name: "wrong-review", component: () => import("@/views/WrongReviewView.vue") },
+      { path: "exercises/:id", name: "exercise", component: () => import("@/views/ExerciseView.vue") },
+      { path: "exercises/:id/result", name: "exercise-result", component: () => import("@/views/ExerciseResultView.vue") },
       {
         path: "admin",
         name: "admin",
-        component: AdminHomeView,
+        component: () => import("@/views/AdminHomeView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/knowledge",
         name: "admin-knowledge",
-        component: KnowledgeManagementView,
+        component: () => import("@/views/KnowledgeManagementView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/knowledge-base",
         name: "admin-knowledge-base",
-        component: KnowledgeBaseView,
+        component: () => import("@/views/KnowledgeBaseView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/review",
         name: "admin-review",
-        component: ReviewView,
+        component: () => import("@/views/ReviewView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/question-stats",
         name: "admin-question-stats",
-        component: QuestionStatsView,
+        component: () => import("@/views/QuestionStatsView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/preset-papers",
         name: "admin-preset-papers",
-        component: PresetManagementView,
+        component: () => import("@/views/PresetManagementView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/usage",
         name: "admin-usage",
-        component: AdminUsageView,
+        component: () => import("@/views/AdminUsageView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/preset-papers/new",
         name: "admin-preset-paper-new",
-        component: PresetPaperEditorView,
+        component: () => import("@/views/PresetPaperEditorView.vue"),
         meta: { roles: ["admin"] },
       },
       {
         path: "admin/preset-papers/:id",
         name: "admin-preset-paper-edit",
-        component: PresetPaperEditorView,
+        component: () => import("@/views/PresetPaperEditorView.vue"),
         meta: { roles: ["admin"] },
       },
     ],
@@ -150,7 +124,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/:pathMatch(.*)*",
     name: "not-found",
-    component: NotFoundView,
+    component: () => import("@/views/NotFoundView.vue"),
     meta: { public: true },
   },
 ];

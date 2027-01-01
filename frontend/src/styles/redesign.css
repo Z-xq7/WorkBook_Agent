@@ -7,7 +7,6 @@
 @import "./redesign/responsive.css";
 @import "./redesign/pet.css";
 
-
 /* ---------- 助手：阶段提示、停止、复制与重新生成 ---------- */
 .assistant-view .assistant-stop {
   display: inline-flex;
@@ -32,8 +31,7 @@
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.assistant-msg--assistant:hover .assistant-msg-actions,
-.assistant-msg--assistant:focus-within .assistant-msg-actions {
+.assistant-msg--assistant:hover .assistant-msg-actions, .assistant-msg--assistant:focus-within .assistant-msg-actions {
   opacity: 1;
 }
 @media (hover: none) {
@@ -78,7 +76,6 @@
 }
 .md-code-copy:hover { opacity: 1; border-color: #c9d1f5; }
 
-
 /* ---------- 首页新手三步 ---------- */
 .home-onboarding { display: grid; gap: 10px; }
 .home-onboarding__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -96,7 +93,6 @@
 @media (max-width: 780px) {
   .home-onboarding__steps { grid-template-columns: 1fr; }
 }
-
 
 /* ---------- 学情报告：周报对比卡 ---------- */
 .learning-weekly { display: grid; gap: 12px; padding: 16px 18px; }
@@ -120,7 +116,6 @@
 @media (max-width: 560px) {
   .learning-weekly__grid, .learning-weekly__moves { grid-template-columns: 1fr; }
 }
-
 
 /* ---------- 概念首次说明与入口定位句 ---------- */
 .concept-hint {
@@ -151,7 +146,6 @@
 }
 .concept-hint__close:hover { background: #e8ecfb; }
 .page-positioning { margin: 4px 0 0; font-size: 13px; color: var(--c-text-3); }
-
 
 /* ---------- 管理端：用量与运行参数 ---------- */
 .admin-usage { display: grid; gap: 14px; }
@@ -190,7 +184,6 @@
 @media (max-width: 560px) {
   .usage-summary { grid-template-columns: 1fr; }
 }
-
 
 /* ---------- 智能出题：摘要折叠、吸底操作条与左列吸附 ---------- */
 .generation-workspace .generation-form-card {

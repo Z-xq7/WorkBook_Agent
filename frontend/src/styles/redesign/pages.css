@@ -1,15 +1,9 @@
 /* 图表与进度保留语义色，但不再使用紫粉渐变。 */
-.result-ring::after,
-.generation-progress-ring::after {
+.result-ring::after {
   background: conic-gradient(var(--c-primary) var(--progress, 0%), #e4e0d8 0) !important;
 }
-.home-mastery-row__bar,
-.mastery-bar,
-.mastery-changes__bar,
-.result-cause-card__bar { background: var(--mastery-track); }
-.home-mastery-row__bar i,
-.mastery-bar span,
-.mastery-changes__bar i { background: #2457d6 !important; }
+.mastery-bar, .mastery-changes__bar, .result-cause-card__bar { background: var(--mastery-track); }
+.mastery-bar span, .mastery-changes__bar i { background: #2457d6 !important; }
 .mastery-bar.mastery-tone--low span { background: var(--mastery-low) !important; }
 .mastery-bar.mastery-tone--mid span { background: var(--mastery-mid) !important; }
 .mastery-bar.mastery-tone--high span { background: var(--mastery-high) !important; }
@@ -59,8 +53,7 @@
   cursor: pointer;
 }
 .learning-calibration > summary small { color: #687386; font-size: 12px; font-weight: 500; }
-.learning-calibration__body { padding: 0 16px 16px; border-top: 1px solid #e3dfd6; }
-.learning-calibration__body > p { margin-top: 12px; }
+
 .learning-calibration-empty {
   min-height: 0;
   margin: 0;
@@ -68,25 +61,8 @@
   color: #687386;
   font-size: 12px;
 }
-.mastery-chapter-card__unassessed {
-  display: grid;
-  min-height: 76px;
-  align-content: center;
-  gap: 8px;
-  color: #687386;
-  font-size: 12px;
-}
-.mastery-chapter-card__unassessed > i {
-  display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: #e3dfd6;
-}
-.stats-bar > span,
-.stats-bar-row:nth-child(2) .stats-bar > span,
-.stats-bar-row:nth-child(3) .stats-bar > span,
-.stats-bar-row:nth-child(4) .stats-bar > span,
-.stats-kp-row__metric .stats-bar > span { background: #2457d6 !important; }
+
+.stats-bar > span, .stats-bar-row:nth-child(2) .stats-bar > span, .stats-bar-row:nth-child(3) .stats-bar > span, .stats-bar-row:nth-child(4) .stats-bar > span, .stats-kp-row__metric .stats-bar > span { background: #2457d6 !important; }
 .stats-distributions {
   display: grid;
   padding: 20px 22px;
@@ -101,8 +77,7 @@
   background: transparent;
   box-shadow: none;
 }
-.empty-state__icon,
-.empty-state--success .empty-state__icon {
+.empty-state__icon, .empty-state--success .empty-state__icon {
   color: #536078;
   background: #ece9e1;
   box-shadow: none;
@@ -121,8 +96,7 @@
 .feedback-refresh:hover:not(:disabled) { color: #2457d6; border-color: #9eb3df; }
 .feedback-refresh svg { width: 17px; height: 17px; }
 .feedback-page .empty-state { width: min(600px, 100%); margin-inline: auto; }
-.export-empty .primary-link,
-.export-empty .quiet-link {
+.export-empty .primary-link, .export-empty .quiet-link {
   display: inline-flex;
   min-width: 168px;
   min-height: 40px;
@@ -163,20 +137,15 @@
 .preset-card__seg--advanced { background: #c88743; }
 
 /* 将早期页面级渐变与光晕统一收回到中性工作区。 */
-.exercise-workspace,
-.result-workspace,
-.wrong-review-workspace,
-.recommendation-workspace { background: transparent; background-image: none; }
-.exercise-progress-strip,
-.wrong-review-workspace .wrong-review-hero {
+.exercise-workspace, .result-workspace, .wrong-review-workspace, .recommendation-workspace { background: transparent; background-image: none; }
+.exercise-progress-strip, .wrong-review-workspace .wrong-review-hero {
   border: 1px solid #dedbd2;
   border-radius: 12px;
   background: #fffdf8;
   box-shadow: none;
   backdrop-filter: none;
 }
-.wrong-review-hero__stats div,
-.wrong-review-hero__stats div:last-child { background: #f4f1ea; }
+.wrong-review-hero__stats div, .wrong-review-hero__stats div:last-child { background: #f4f1ea; }
 .wrong-review-timeline {
   display: flex;
   min-width: 0;
@@ -227,8 +196,7 @@
   background: rgba(255, 253, 248, 0.98);
   box-shadow: 0 12px 28px -18px rgba(23, 32, 51, 0.35);
 }
-.wrong-export-panel--active .wrong-export-panel__head,
-.wrong-export-panel--active .wrong-export-panel__actions {
+.wrong-export-panel--active .wrong-export-panel__head, .wrong-export-panel--active .wrong-export-panel__actions {
   margin-bottom: 6px;
 }
 .wrong-card__reason {
@@ -335,9 +303,7 @@
   color: #1946b8;
   text-decoration: underline;
 }
-.recommendation-workspace .recommendation-level-pill,
-.recommendation-workspace .recommendation-level-pill--1,
-.recommendation-workspace .recommendation-level-pill--2 {
+.recommendation-workspace .recommendation-level-pill, .recommendation-workspace .recommendation-level-pill--1, .recommendation-workspace .recommendation-level-pill--2 {
   border: 1px solid #c7d5f5;
   color: #1946b8;
   background: #e7eefc;
@@ -347,9 +313,7 @@
   color: var(--c-warn);
   background: var(--c-warn-soft);
 }
-.recommendation-workspace .recommendation-rank,
-.recommendation-workspace .recommendation-card:nth-child(2) .recommendation-rank,
-.recommendation-workspace .recommendation-card:nth-child(3) .recommendation-rank {
+.recommendation-workspace .recommendation-rank, .recommendation-workspace .recommendation-card:nth-child(2) .recommendation-rank, .recommendation-workspace .recommendation-card:nth-child(3) .recommendation-rank {
   color: #687386;
   background: transparent;
   box-shadow: none;
@@ -379,8 +343,7 @@
   padding-top: 14px;
   border-top: 1px solid #e2ded5;
 }
-.admin-stat-card::after,
-.admin-module-card::after { display: none; }
+.admin-stat-card::after, .admin-module-card::after { display: none; }
 .admin-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .admin-module-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .admin-module-card {
@@ -390,9 +353,7 @@
 .admin-module-card__head { margin-bottom: 10px; }
 .admin-module-card h3 { margin: 0 0 10px; }
 .result-workspace .result-item--wrong { background: #fffaf7; }
-.result-workspace .question-card,
-.exercise-workspace .exercise-card,
-.exercise-workspace .question-card {
+.result-workspace .question-card, .exercise-workspace .exercise-card, .exercise-workspace .question-card {
   border-color: #dedbd2;
   background: #fffdf8;
   box-shadow: none;
@@ -559,47 +520,6 @@
   font-weight: 650;
   text-align: center;
   appearance: textfield;
-}
-.workbook-count-scale {
-  display: grid;
-  width: min(180px, 100%);
-  margin-top: -8px;
-  grid-template-columns: 18px minmax(0, 1fr) 22px;
-  align-items: center;
-  gap: 6px;
-  color: #687386;
-  font-size: 10px;
-}
-.workbook-count-scale > i {
-  display: block;
-  height: 5px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: #e3dfd6;
-}
-.workbook-count-scale > i > b { display: block; height: 100%; background: #2457d6; }
-.workbook-config-kicker {
-  color: #687386;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-.workbook-config-summary {
-  display: grid;
-  width: min(560px, 100%);
-  margin: 20px 0 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.workbook-config-summary > div {
-  padding: 6px 16px;
-  border-left: 1px solid #dcd8cf;
-}
-.workbook-config-summary dt { color: #687386; font-size: 12px; }
-.workbook-config-summary dd {
-  margin: 4px 0 0;
-  color: #26334b;
-  font-size: 14px;
-  font-weight: 650;
 }
 
 /* 智能出题：题量配置改为一张连续面板，不再用七层小卡片包输入框。 */
@@ -783,8 +703,7 @@
   text-align: center;
   appearance: textfield;
 }
-.generation-count-stepper input::-webkit-inner-spin-button,
-.generation-count-stepper input::-webkit-outer-spin-button { margin: 0; appearance: none; }
+.generation-count-stepper input::-webkit-inner-spin-button, .generation-count-stepper input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 
 /* 考点直接比较，不用一格一个边框卡片。 */
 .generation-point-grid { gap: 0 18px; }
@@ -796,8 +715,7 @@
   background: transparent;
 }
 .generation-point-option:hover { background: #f5f3ed; }
-.generation-point-option:has(input:checked),
-.generation-point-option--selected {
+.generation-point-option:has(input:checked), .generation-point-option--selected {
   border-color: #8ea6db;
   border-left: 3px solid #2457d6;
   padding-left: 8px;
@@ -1046,8 +964,7 @@
   white-space: nowrap;
   transition: color 0.16s ease;
 }
-.mastery-chapter-card__name small,
-.mastery-chapter-card__coverage small {
+.mastery-chapter-card__name small, .mastery-chapter-card__coverage small {
   overflow: hidden;
   color: #7b8596;
   font-size: 12px;
@@ -1060,8 +977,7 @@
   min-width: 0;
   gap: 2px;
 }
-.mastery-chapter-card__coverage strong,
-.mastery-chapter-card__score strong {
+.mastery-chapter-card__coverage strong, .mastery-chapter-card__score strong {
   color: #26334b;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -1086,8 +1002,7 @@
   background: #2f806d;
   transition: width 0.17s ease;
 }
-.mastery-chapter-card--unassessed .mastery-chapter-card__score strong,
-.mastery-chapter-card--unassessed .mastery-chapter-card__coverage strong {
+.mastery-chapter-card--unassessed .mastery-chapter-card__score strong, .mastery-chapter-card--unassessed .mastery-chapter-card__coverage strong {
   color: #8a93a1;
   font-weight: 560;
 }
@@ -1112,8 +1027,7 @@
   opacity: 0;
   transition: opacity 0.15s ease, color 0.15s ease;
 }
-.mastery-chapter-card:hover .mastery-chapter-card__history,
-.mastery-chapter-card:focus-within .mastery-chapter-card__history {
+.mastery-chapter-card:hover .mastery-chapter-card__history, .mastery-chapter-card:focus-within .mastery-chapter-card__history {
   opacity: 1;
 }
 .mastery-chapter-card__history:hover { color: #1946b8; }
@@ -1548,8 +1462,7 @@
   grid-column: 2;
   grid-row: 1;
 }
-.preset-editor .preset-editor__aside > .preset-selected,
-.preset-editor .preset-editor__aside > .preset-validation {
+.preset-editor .preset-editor__aside > .preset-selected, .preset-editor .preset-editor__aside > .preset-validation {
   grid-column: 1;
   grid-row: auto;
 }
@@ -1596,8 +1509,7 @@
   border-color: #e3dfd6;
   background: #f5f3ed;
 }
-.workbook-workspace .workbook-scope-panel .workbook-check-option--selected,
-.workbook-workspace .workbook-scope-panel .workbook-check-option:has(input:checked) {
+.workbook-workspace .workbook-scope-panel .workbook-check-option--selected, .workbook-workspace .workbook-scope-panel .workbook-check-option:has(input:checked) {
   border-bottom-color: #8ea6db;
   border-left: 3px solid #2457d6;
   padding-left: 8px;
@@ -1756,8 +1668,7 @@
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.knowledge-point-table tbody tr:hover .knowledge-row-action,
-.knowledge-point-table tbody tr:focus-within .knowledge-row-action {
+.knowledge-point-table tbody tr:hover .knowledge-row-action, .knowledge-point-table tbody tr:focus-within .knowledge-row-action {
   opacity: 1;
 }
 @media (hover: none) {
@@ -1794,8 +1705,7 @@
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.document-table tbody tr:hover .document-actions .quiet-button,
-.document-table tbody tr:focus-within .document-actions .quiet-button {
+.document-table tbody tr:hover .document-actions .quiet-button, .document-table tbody tr:focus-within .document-actions .quiet-button {
   opacity: 1;
 }
 @media (hover: none) {
@@ -1806,8 +1716,7 @@
 .admin-home .admin-todo { margin-bottom: 24px; }
 .admin-home .admin-stats-section { margin-bottom: 26px; }
 .admin-home .admin-stats-section .admin-stats { margin-bottom: 0; }
-.admin-home .admin-section-title,
-.admin-home .admin-modules > h2 {
+.admin-home .admin-section-title, .admin-home .admin-modules > h2 {
   margin: 0 0 12px;
   color: #172033;
   font-size: 15px;
@@ -1816,8 +1725,7 @@
 }
 .admin-home .admin-todo-grid { gap: 14px; }
 .admin-home .admin-stats { gap: 16px; }
-.admin-home .admin-todo-card,
-.admin-home .admin-stat-card { min-width: 0; }
+.admin-home .admin-todo-card, .admin-home .admin-stat-card { min-width: 0; }
 
 /* ===== 2026-12-31 第六轮审查：页面结构与阅读节奏 ===== */
 
@@ -1857,13 +1765,11 @@
 }
 .history-export-panel .export-format-fieldset { align-items: center; gap: 6px 16px; }
 .history-export-panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.history-export-panel__actions .primary-action,
-.history-export-panel__actions .secondary-action { min-height: 34px; padding: 0 14px; font-size: 12.5px; }
+.history-export-panel__actions .primary-action, .history-export-panel__actions .secondary-action { min-height: 34px; padding: 0 14px; font-size: 12.5px; }
 
 /* 首页：卡片按内容自然结束高度，避免右侧被拉长出空白。 */
 .student-home .home-board { align-items: start; }
-.student-home .home-board__main,
-.student-home .home-board__side { align-items: start; }
+.student-home .home-board__main, .student-home .home-board__side { align-items: start; }
 
 /* 智能出题：右侧蓝图不再被拉高到与左栏等高，标题下方分隔线回到 1px 暖灰。 */
 .generation-workspace .practice-blueprint {
@@ -2034,8 +1940,7 @@
   line-height: 1.7;
 }
 .wrong-review-workspace .wrong-card__meta { margin: 0; color: #5f6a7d; font-size: 12px; }
-.wrong-review-workspace .wrong-card__reason,
-.wrong-review-workspace .wrong-card__study { margin-top: 8px; }
+.wrong-review-workspace .wrong-card__reason, .wrong-review-workspace .wrong-card__study { margin-top: 8px; }
 .wrong-review-workspace .wrong-card__actions {
   display: flex;
   align-items: flex-end;
@@ -2059,14 +1964,12 @@
 }
 .review-workspace .review-filters .knowledge-field { min-width: 120px; gap: 4px; }
 .review-workspace .review-filters .knowledge-field > span { font-size: 12px; color: #687386; }
-.review-workspace .review-filters select,
-.review-workspace .review-filters input { height: 36px; min-height: 36px; font-size: 12.5px; }
+.review-workspace .review-filters select, .review-workspace .review-filters input { height: 36px; min-height: 36px; font-size: 12.5px; }
 .review-workspace .review-point-picker { display: flex; min-width: 0; gap: 6px; }
 .review-workspace .review-point-picker input { width: 112px; }
 .review-workspace .review-point-picker select { min-width: 150px; }
 .review-workspace .review-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.review-workspace .review-filter-actions .primary-action,
-.review-workspace .review-filter-actions .secondary-action { min-height: 36px; padding: 0 13px; font-size: 12.5px; }
+.review-workspace .review-filter-actions .primary-action, .review-workspace .review-filter-actions .secondary-action { min-height: 36px; padding: 0 13px; font-size: 12.5px; }
 .review-workspace .review-filters-card { padding: 14px 16px; }
 .review-workspace .review-table tbody td[data-label="状态"] {
   display: inline-flex;
@@ -2099,15 +2002,12 @@
   .stats-workspace .stats-trend__charts--compact-feedback { grid-template-columns: minmax(0, 1fr); }
 }
 
-
 /* 推荐主攻卡不再被右侧两张备选卡拉出留白；策略网格显式三列。 */
 .recommendation-workspace .recommendation-card--feature { min-height: 0; grid-row: 1; }
 .workbook-workspace .workbook-strategy-list { display: grid; }
 
 /* 管理首页装饰图标收敛为钴蓝、青绿与中性色，不再使用粉紫多彩。 */
-.admin-home .admin-module-card--blue .admin-module-card__icon,
-.admin-home .admin-module-card--violet .admin-module-card__icon,
-.admin-home .admin-module-card--pink .admin-module-card__icon {
+.admin-home .admin-module-card--blue .admin-module-card__icon, .admin-home .admin-module-card--violet .admin-module-card__icon, .admin-home .admin-module-card--pink .admin-module-card__icon {
   color: #2457d6;
   background: #e7eefc;
 }
@@ -2115,23 +2015,17 @@
 .admin-home .admin-stat-card--amber .admin-stat-card__icon { color: #16745b; background: #e9f4ef; }
 .admin-home .admin-stat-card--green .admin-stat-card__icon { color: #455168; background: #efede7; }
 
-
 /* 结果页新增的 body 包裹层需要显式允许收缩，避免窄屏被 pre / 长代码撑出横向滚动。 */
-.result-workspace .result-item,
-.result-workspace .result-columns__main,
-.result-workspace .result-item__body { min-width: 0; }
+.result-workspace .result-item, .result-workspace .result-columns__main, .result-workspace .result-item__body { min-width: 0; }
 .result-workspace .result-item { grid-template-columns: minmax(0, 1fr); }
 .result-workspace .result-item__body { max-width: 100%; overflow-wrap: anywhere; }
-.result-workspace .result-item__body pre,
-.result-workspace .result-item__body .result-code-block {
+.result-workspace .result-item__body pre, .result-workspace .result-item__body .result-code-block {
   max-width: 100%;
   overflow-x: auto;
   white-space: pre;
   word-break: normal;
 }
-.result-workspace .result-item__body .result-answer,
-.result-workspace .result-item__body .reference-grade-detail,
-.result-workspace .result-item__body .ready-question__option { min-width: 0; overflow-wrap: anywhere; }
+.result-workspace .result-item__body .result-answer, .result-workspace .result-item__body .reference-grade-detail, .result-workspace .result-item__body .ready-question__option { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 560px) {
   .result-workspace .result-item__snippet { flex-basis: 100%; order: 5; }
   .result-workspace .result-item__toggle { margin-left: auto; }
@@ -2164,8 +2058,7 @@
 .preset-shelf .preset-card__actions .primary-action:hover { background: #1946b8; }
 
 /* 错题卡两个折叠区相邻且统一为中性纸感。 */
-.wrong-review-workspace .wrong-card__study,
-.wrong-review-workspace .wrong-card__study > summary {
+.wrong-review-workspace .wrong-card__study, .wrong-review-workspace .wrong-card__study > summary {
   border-color: #e1ded6;
   color: #344158;
   background: #f9f7f2;
@@ -2381,8 +2274,7 @@
 }
 
 /* 错题复习两个折叠区统一为“文字 + 左侧小三角 + 1px 顶边线”，不用填充条。 */
-.wrong-review-workspace .wrong-card__reason,
-.wrong-review-workspace .wrong-card__study {
+.wrong-review-workspace .wrong-card__reason, .wrong-review-workspace .wrong-card__study {
   margin: 10px 0 0;
   padding: 10px 0 0;
   border: 0;
@@ -2391,8 +2283,7 @@
   color: #344158;
   background: transparent;
 }
-.wrong-review-workspace .wrong-card__reason > summary,
-.wrong-review-workspace .wrong-card__study > summary {
+.wrong-review-workspace .wrong-card__reason > summary, .wrong-review-workspace .wrong-card__study > summary {
   display: flex;
   min-height: 0;
   padding: 0;
@@ -2405,12 +2296,10 @@
   cursor: pointer;
   list-style: none;
 }
-.wrong-review-workspace .wrong-card__reason > summary::-webkit-details-marker,
-.wrong-review-workspace .wrong-card__study > summary::-webkit-details-marker {
+.wrong-review-workspace .wrong-card__reason > summary::-webkit-details-marker, .wrong-review-workspace .wrong-card__study > summary::-webkit-details-marker {
   display: none;
 }
-.wrong-review-workspace .wrong-card__reason > summary::before,
-.wrong-review-workspace .wrong-card__study > summary::before {
+.wrong-review-workspace .wrong-card__reason > summary::before, .wrong-review-workspace .wrong-card__study > summary::before {
   width: 5px;
   height: 5px;
   flex: 0 0 auto;
@@ -2419,8 +2308,7 @@
   content: "";
   transform: rotate(-45deg);
 }
-.wrong-review-workspace .wrong-card__reason[open] > summary::before,
-.wrong-review-workspace .wrong-card__study[open] > summary::before {
+.wrong-review-workspace .wrong-card__reason[open] > summary::before, .wrong-review-workspace .wrong-card__study[open] > summary::before {
   transform: rotate(45deg);
 }
 .wrong-review-workspace .wrong-card__study .question-tutor { margin-top: 12px; padding-top: 12px; }

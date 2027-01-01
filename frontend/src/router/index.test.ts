@@ -304,3 +304,22 @@ describe("个人设置路由", () => {
     expect(router.currentRoute.value.name).toBe("settings");
   });
 });
+
+describe("route lazy loading", () => {
+  it("视图路由按需加载，仅布局外壳保持静态导入", async () => {
+    const { routes } = await import("./index");
+    const shell = routes.find((route) => route.path === "/");
+    expect(typeof shell?.component).toBe("object");
+    const children = (shell?.children ?? []).filter((route) => route.component);
+    expect(children.length).toBeGreaterThanOrEqual(24);
+    for (const child of children) {
+      expect(typeof child.component).toBe("function");
+    }
+    expect(typeof routes.find((route) => route.path === "/login")?.component).toBe(
+      "function",
+    );
+    expect(typeof routes.find((route) => route.path === "/:pathMatch(.*)*")?.component).toBe(
+      "function",
+    );
+  });
+});
