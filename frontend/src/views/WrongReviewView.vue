@@ -1150,6 +1150,7 @@ onMounted(() => {
         <button v-if="hasWrongFilters" class="secondary-action" type="button" @click="resetFilters">
           清除筛选条件
         </button>
+        <RouterLink v-else class="secondary-action" to="/generate">去智能出题</RouterLink>
       </EmptyState>
 
       <div v-if="(wrongTotal ?? 0) > pageSize" class="pagination" aria-label="错题分页">
@@ -1570,7 +1571,9 @@ onMounted(() => {
         icon="check"
         title="今天没有到期复习"
         description="完成今日安排后，下一轮计划会按答题结果自动生成。"
-      />
+      >
+        <RouterLink class="secondary-action" to="/generate">去智能出题</RouterLink>
+      </EmptyState>
     </section>
 
     <VariantGenerationDialog

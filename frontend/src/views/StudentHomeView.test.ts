@@ -95,6 +95,26 @@ function makeReport(options: ReportOptions = {}): LearningReport {
       total: 0,
       rate: null,
     },
+    comparison: {
+      current: {
+        start: TREND_DATES[0]!,
+        end: TREND_DATES[6]!,
+        answered: windowAnswered,
+        correct: windowAnswered,
+        correct_rate: windowAnswered > 0 ? 1 : null,
+        active_days: practiceDays,
+      },
+      previous: {
+        start: TREND_DATES[0]!,
+        end: TREND_DATES[0]!,
+        answered: 0,
+        correct: 0,
+        correct_rate: null,
+        active_days: 0,
+      },
+      mastery_delta: null,
+      weak_points: { entered: [], exited: [] },
+    },
     difficulty_calibration: {
       sample_count: 0,
       mean_abs_deviation: null,

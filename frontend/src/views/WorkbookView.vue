@@ -787,6 +787,7 @@ onMounted(() => {
       <div>
         <p class="section-label">练习册生成</p>
         <h1 id="workbook-title">自动组卷</h1>
+        <p class="page-positioning">按课程、考点与题型条件组卷</p>
       </div>
     </div>
 

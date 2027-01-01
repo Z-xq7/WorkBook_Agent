@@ -80,6 +80,31 @@ function reportFixture(): Record<string, unknown> {
         },
       ],
     },
+    comparison: {
+      current: {
+        start: "2026-12-20",
+        end: "2026-12-26",
+        answered: 6,
+        correct: 4,
+        correct_rate: 0.667,
+        active_days: 3,
+      },
+      previous: {
+        start: "2026-12-13",
+        end: "2026-12-19",
+        answered: 2,
+        correct: 1,
+        correct_rate: 0.5,
+        active_days: 1,
+      },
+      mastery_delta: 0.05,
+      weak_points: {
+        entered: [
+          { kp_code: "loops.for", kp_name: "for 循环", before: 0.7, after: 0.5 },
+        ],
+        exited: [],
+      },
+    },
   };
 }
 
@@ -126,6 +151,38 @@ describe("parseLearningReport", () => {
       "intermediate",
       "advanced",
     ]);
+    expect(parsed.comparison.current.answered).toBe(6);
+    expect(parsed.comparison.previous.correct_rate).toBe(0.5);
+    expect(parsed.comparison.mastery_delta).toBe(0.05);
+    expect(parsed.comparison.weak_points.entered[0]).toEqual({
+      kp_code: "loops.for",
+      kp_name: "for 循环",
+      before: 0.7,
+      after: 0.5,
+    });
+    expect(parsed.comparison.weak_points.exited).toEqual([]);
+  });
+
+  it("对照窗口为空与无掌握度基线时允许零值", () => {
+    const raw = cloneFixture();
+    const comparison = raw.comparison as {
+      current: Record<string, unknown>;
+      previous: Record<string, unknown>;
+      mastery_delta?: unknown;
+      weak_points: { entered: unknown[]; exited: unknown[] };
+    };
+    comparison.previous = {
+      start: "2026-12-13",
+      end: "2026-12-19",
+      answered: 0,
+      correct: 0,
+      correct_rate: null,
+      active_days: 0,
+    };
+    comparison.mastery_delta = null;
+    const parsed = parseLearningReport(raw);
+    expect(parsed.comparison.mastery_delta).toBeNull();
+    expect(parsed.comparison.previous.correct_rate).toBeNull();
   });
 
   it("允许课程为 null 与空趋势、零值比率", () => {
@@ -179,6 +236,26 @@ describe("parseLearningReport", () => {
           answered: 0,
         },
       ],
+    };
+    empty.comparison = {
+      current: {
+        start: "2026-12-20",
+        end: "2026-12-26",
+        answered: 0,
+        correct: 0,
+        correct_rate: null,
+        active_days: 0,
+      },
+      previous: {
+        start: "2026-12-13",
+        end: "2026-12-19",
+        answered: 0,
+        correct: 0,
+        correct_rate: null,
+        active_days: 0,
+      },
+      mastery_delta: null,
+      weak_points: { entered: [], exited: [] },
     };
     const trend = empty.trend as { points: Record<string, unknown>[] };
     for (const point of trend.points) {
@@ -386,6 +463,52 @@ describe("parseLearningReport", () => {
     zeroSummary.today_answered = 0;
     zeroSummary.streak_days = 1;
     expectInvalid(streakWithoutAnswers);
+  });
+});
+
+describe("parseLearningReport comparison validation", () => {
+  it("拒绝缺失或非法的周报对比结构", () => {
+    const missing = cloneFixture();
+    delete missing.comparison;
+    expectInvalid(missing);
+
+    const badDelta = cloneFixture();
+    (badDelta.comparison as Record<string, unknown>).mastery_delta = 2;
+    expectInvalid(badDelta);
+
+    const badRate = cloneFixture();
+    const current = (
+      badRate.comparison as { current: Record<string, unknown> }
+    ).current;
+    current.correct_rate = 0.5;
+    expectInvalid(badRate);
+
+    const badWindow = cloneFixture();
+    (
+      badWindow.comparison as { previous: Record<string, unknown> }
+    ).previous.end = "2026-12-18";
+    expectInvalid(badWindow);
+
+    const activeTooMany = cloneFixture();
+    (
+      activeTooMany.comparison as { current: Record<string, unknown> }
+    ).current.active_days = 99;
+    expectInvalid(activeTooMany);
+
+    const badMove = cloneFixture();
+    const entered = (
+      badMove.comparison as {
+        weak_points: { entered: Record<string, unknown>[] };
+      }
+    ).weak_points.entered;
+    entered[0].before = 1.4;
+    expectInvalid(badMove);
+
+    const sameWindow = cloneFixture();
+    (
+      sameWindow.comparison as { current: Record<string, unknown> }
+    ).current.start = "2026-12-19";
+    expectInvalid(sameWindow);
   });
 });
 

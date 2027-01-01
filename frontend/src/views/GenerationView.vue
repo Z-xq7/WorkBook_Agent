@@ -70,6 +70,7 @@ onBeforeUnmount(() => store.stop());
       <div>
         <p class="section-label">智能出题</p>
         <h1 id="generation-title">智能出题</h1>
+        <p class="page-positioning">按你的学情生成一组新练习</p>
       </div>
       <div v-if="store.task" class="title-actions generation-title-actions">
         <button

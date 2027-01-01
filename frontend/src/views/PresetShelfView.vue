@@ -146,6 +146,7 @@ onBeforeUnmount(() => {
     <div class="preset-shelf__head">
       <div>
         <h1 id="preset-shelf-title">预置练习册</h1>
+        <p class="page-positioning">零成本秒开，按专项直接领取</p>
       </div>
       <span
         v-if="activeSubjects.length === 1 && !libraryEmpty"

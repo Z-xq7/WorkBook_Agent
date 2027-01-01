@@ -171,7 +171,9 @@ onMounted(() => {
       class="kb-card feedback-empty"
       title="还没有提交过题目反馈"
       description="在练习作答页或结果页的题目卡片中可提交反馈。"
-    />
+    >
+      <RouterLink class="secondary-action" to="/generate">去智能出题</RouterLink>
+    </EmptyState>
     <template v-else>
       <ul class="feedback-list">
         <li

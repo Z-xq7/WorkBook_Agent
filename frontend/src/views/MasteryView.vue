@@ -125,10 +125,6 @@ function chapterLevels(points: Point[]): LevelSummary[] {
   });
 }
 
-const calibrationReliable = computed(
-  () => (report.value?.difficulty_calibration.sample_count ?? 0) >= 5,
-);
-
 const chapters = computed<ChapterCard[]>(() => {
   const map = new Map<string, ChapterCard>();
   for (const subject of subjectOptions.value) {
@@ -205,8 +201,41 @@ function percentOrDash(value: number | null): string {
   return value === null ? "—" : percent(value);
 }
 
-function deviationText(value: number | null): string {
-  return value === null ? "—" : value.toFixed(2);
+const comparison = computed(() => report.value?.comparison ?? null);
+const comparisonTitle = computed(() =>
+  reportDays.value === 7 ? "本周与上周对比" : "近 30 天与前 30 天对比",
+);
+
+function periodRangeText(start: string, end: string): string {
+  return `${start.slice(5)} 至 ${end.slice(5)}`;
+}
+
+function countDelta(current: number, previous: number, unit: string): string {
+  const diff = current - previous;
+  if (diff === 0) return "持平";
+  return `${diff > 0 ? "+" : "−"}${Math.abs(diff)}${unit}`;
+}
+
+function ratePointDelta(
+  current: number | null,
+  previous: number | null,
+): string {
+  if (current === null && previous === null) return "暂无数据";
+  if (current === null || previous === null) return "暂无对比";
+  const diff = Math.round((current - previous) * 100);
+  if (diff === 0) return "持平";
+  return `${diff > 0 ? "+" : "−"}${Math.abs(diff)} 个百分点`;
+}
+
+function masteryDeltaText(value: number): string {
+  const points = Math.round(value * 100);
+  if (points === 0) return "0%";
+  return `${points > 0 ? "+" : "−"}${Math.abs(points)}%`;
+}
+
+function masteryDeltaTone(value: number | null): string {
+  if (value === null || Math.round(value * 100) === 0) return "";
+  return value > 0 ? "is-up" : "is-down";
 }
 
 const trendPoints = computed<LearningTrendPoint[]>(
@@ -301,10 +330,6 @@ const chartTicks = computed<ChartTick[]>(() => {
     label: points[index].date.slice(5),
   }));
 });
-const calibrationHasSample = computed(
-  () => (report.value?.difficulty_calibration.sample_count ?? 0) > 0,
-);
-
 async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
@@ -511,6 +536,93 @@ onBeforeUnmount(() => {
           </article>
         </div>
 
+        <article
+          v-if="comparison"
+          class="kb-card learning-weekly"
+          aria-labelledby="learning-weekly-title"
+        >
+          <header class="learning-card__head">
+            <div>
+              <h3 id="learning-weekly-title">{{ comparisonTitle }}</h3>
+              <p class="helper-copy">
+                本期 {{ periodRangeText(comparison.current.start, comparison.current.end) }} · 上期
+                {{ periodRangeText(comparison.previous.start, comparison.previous.end) }}
+              </p>
+            </div>
+          </header>
+          <div class="learning-weekly__grid">
+            <div class="learning-weekly__metric">
+              <span>作答</span>
+              <strong>{{ comparison.current.answered }} 题</strong>
+              <small>
+                上期 {{ comparison.previous.answered }} 题 ·
+                {{ countDelta(comparison.current.answered, comparison.previous.answered, " 题") }}
+              </small>
+            </div>
+            <div class="learning-weekly__metric">
+              <span>正确率</span>
+              <strong>{{ percentOrDash(comparison.current.correct_rate) }}</strong>
+              <small>
+                上期 {{ percentOrDash(comparison.previous.correct_rate) }} ·
+                {{ ratePointDelta(comparison.current.correct_rate, comparison.previous.correct_rate) }}
+              </small>
+            </div>
+            <div class="learning-weekly__metric">
+              <span>练习天数</span>
+              <strong>{{ comparison.current.active_days }} 天</strong>
+              <small>
+                上期 {{ comparison.previous.active_days }} 天 ·
+                {{ countDelta(comparison.current.active_days, comparison.previous.active_days, " 天") }}
+              </small>
+            </div>
+            <div class="learning-weekly__metric learning-weekly__metric--mastery">
+              <span>掌握度净变化</span>
+              <strong
+                v-if="comparison.mastery_delta !== null"
+                :class="masteryDeltaTone(comparison.mastery_delta)"
+              >
+                {{ masteryDeltaText(comparison.mastery_delta) }}
+              </strong>
+              <strong v-else class="learning-weekly__na">暂无对比基线</strong>
+              <small>
+                {{
+                  comparison.mastery_delta !== null
+                    ? "与本期开始前同一批考点比较"
+                    : "完成练习并形成掌握度记录后可对比"
+                }}
+              </small>
+            </div>
+          </div>
+          <div class="learning-weekly__moves">
+            <div>
+              <h4>新迁入薄弱点</h4>
+              <ul v-if="comparison.weak_points.entered.length">
+                <li
+                  v-for="item in comparison.weak_points.entered"
+                  :key="item.kp_code"
+                >
+                  <strong>{{ item.kp_name }}</strong>
+                  <span>{{ percent(item.before) }} → {{ percent(item.after) }}</span>
+                </li>
+              </ul>
+              <p v-else class="helper-copy">本期无新迁入</p>
+            </div>
+            <div>
+              <h4>已脱离薄弱点</h4>
+              <ul v-if="comparison.weak_points.exited.length">
+                <li
+                  v-for="item in comparison.weak_points.exited"
+                  :key="item.kp_code"
+                >
+                  <strong>{{ item.kp_name }}</strong>
+                  <span>{{ percent(item.before) }} → {{ percent(item.after) }}</span>
+                </li>
+              </ul>
+              <p v-else class="helper-copy">本期暂无脱离</p>
+            </div>
+          </div>
+        </article>
+
         <div class="learning-board__grid">
           <article class="kb-card learning-trend">
             <header class="learning-card__head">
@@ -590,39 +702,9 @@ onBeforeUnmount(() => {
             </div>
             <p v-else class="helper-copy learning-empty">
               近 {{ report.scope.days }} 天还没有作答记录
+              <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
             </p>
 
-            <details
-              v-if="calibrationReliable"
-              class="learning-calibration"
-            >
-            <summary>
-              <span>难度校准</span>
-              <small>高级数据</small>
-            </summary>
-            <div class="learning-calibration__body">
-              <p v-if="calibrationHasSample" class="helper-copy">
-                平均绝对偏差 {{ deviationText(report.difficulty_calibration.mean_abs_deviation) }} ·
-                样本 {{ report.difficulty_calibration.sample_count }} 题
-              </p>
-              <ul class="learning-calibration__tiers">
-                <li v-for="tier in report.difficulty_calibration.tiers" :key="tier.difficulty">
-                  <div class="learning-calibration__tier-head">
-                    <strong>{{ tier.label }}</strong>
-                    <small>作答 {{ tier.answered }} 题</small>
-                  </div>
-                  <div class="learning-calibration__tier-values">
-                    <span>目标 {{ percent(tier.target_rate) }}</span>
-                    <span>实测 {{ tier.actual_rate === null ? "暂无" : percent(tier.actual_rate) }}</span>
-                    <span>偏差 {{ deviationText(tier.deviation) }}</span>
-                  </div>
-                </li>
-              </ul>
-            </div>
-            </details>
-            <p v-else class="learning-calibration-empty">
-              难度校准：数据不足
-            </p>
           </article>
 
         <nav class="kb-card learning-links" aria-label="学习入口">

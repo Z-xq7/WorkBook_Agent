@@ -113,12 +113,41 @@ export interface DifficultyCalibration {
   tiers: CalibrationTier[];
 }
 
+export interface LearningPeriodStats {
+  start: string;
+  end: string;
+  answered: number;
+  correct: number;
+  correct_rate: number | null;
+  active_days: number;
+}
+
+export interface LearningWeakPointMove {
+  kp_code: string;
+  kp_name: string;
+  before: number;
+  after: number;
+}
+
+export interface LearningWeakPointsComparison {
+  entered: LearningWeakPointMove[];
+  exited: LearningWeakPointMove[];
+}
+
+export interface LearningPeriodComparison {
+  current: LearningPeriodStats;
+  previous: LearningPeriodStats;
+  mastery_delta: number | null;
+  weak_points: LearningWeakPointsComparison;
+}
+
 export interface LearningReport {
   scope: LearningReportScope;
   summary: LearningReportSummary;
   trend: { points: LearningTrendPoint[] };
   wrong_digestion: WrongDigestion;
   difficulty_calibration: DifficultyCalibration;
+  comparison: LearningPeriodComparison;
 }
 
 const REPORT_DAY_VALUES = new Set<number>([7, 30]);
@@ -340,6 +369,84 @@ function parseCalibration(value: unknown): DifficultyCalibration {
   };
 }
 
+function parsePeriodStats(value: unknown): LearningPeriodStats {
+  if (!isRecord(value)) throw invalidReport();
+  const start = reportDate(value.start);
+  const end = reportDate(value.end);
+  if (start > end) throw invalidReport();
+  const answered = reportCount(value.answered);
+  const correct = reportCount(value.correct);
+  if (correct > answered) throw invalidReport();
+  const correctRate = nullableReportRate(value.correct_rate);
+  if ((answered === 0) !== (correctRate === null)) throw invalidReport();
+  if (
+    correctRate !== null &&
+    Math.abs(correctRate - correct / answered) > 0.0011
+  ) {
+    throw invalidReport();
+  }
+  const activeDays = reportCount(value.active_days);
+  if (activeDays > answered) throw invalidReport();
+  return {
+    start,
+    end,
+    answered,
+    correct,
+    correct_rate: correctRate,
+    active_days: activeDays,
+  };
+}
+
+function parseWeakPointMove(value: unknown): LearningWeakPointMove {
+  if (!isRecord(value)) throw invalidReport();
+  return {
+    kp_code: reportStr(value.kp_code),
+    kp_name: reportStr(value.kp_name),
+    before: reportRate(value.before),
+    after: reportRate(value.after),
+  };
+}
+
+function parseWeakPoints(value: unknown): LearningWeakPointsComparison {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.entered) ||
+    !Array.isArray(value.exited)
+  ) {
+    throw invalidReport();
+  }
+  return {
+    entered: value.entered.map(parseWeakPointMove),
+    exited: value.exited.map(parseWeakPointMove),
+  };
+}
+
+function parseComparison(value: unknown): LearningPeriodComparison {
+  if (!isRecord(value)) throw invalidReport();
+  const current = parsePeriodStats(value.current);
+  const previous = parsePeriodStats(value.previous);
+  if (current.start !== nextDate(previous.end)) throw invalidReport();
+  const rawDelta = value.mastery_delta;
+  let masteryDelta: number | null = null;
+  if (rawDelta !== null) {
+    if (
+      typeof rawDelta !== "number" ||
+      !Number.isFinite(rawDelta) ||
+      rawDelta < -1 ||
+      rawDelta > 1
+    ) {
+      throw invalidReport();
+    }
+    masteryDelta = rawDelta;
+  }
+  return {
+    current,
+    previous,
+    mastery_delta: masteryDelta,
+    weak_points: parseWeakPoints(value.weak_points),
+  };
+}
+
 export function parseLearningReport(raw: unknown): LearningReport {
   if (!isRecord(raw)) throw invalidReport();
   const scope = parseReportScope(raw.scope);
@@ -360,6 +467,7 @@ export function parseLearningReport(raw: unknown): LearningReport {
     trend: { points },
     wrong_digestion: parseWrongDigestion(raw.wrong_digestion),
     difficulty_calibration: parseCalibration(raw.difficulty_calibration),
+    comparison: parseComparison(raw.comparison),
   };
 }
 

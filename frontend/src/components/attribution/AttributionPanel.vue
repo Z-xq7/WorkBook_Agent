@@ -6,6 +6,7 @@ import type {
   AttributionResult,
 } from "@/api/attribution";
 import { bloomLabel } from "@/utils/displayLabels";
+import ConceptHint from "@/components/ConceptHint.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -53,6 +54,10 @@ function percent(value: number | null): string {
     :class="attribution ? `attribution-panel--${attribution.conclusion}` : ''"
     aria-label="错因诊断"
   >
+    <ConceptHint
+      name="attribution"
+      text="错因归因：答错后系统会判断卡在哪个考点或前驱知识点，用于之后的出题与推荐。"
+    />
     <header class="attribution-panel__head">
       <div>
         <p class="section-label">错因诊断</p>

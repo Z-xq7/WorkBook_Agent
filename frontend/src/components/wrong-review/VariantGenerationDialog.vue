@@ -9,6 +9,7 @@ import {
   type WrongQuestion,
 } from "@/api/wrongReview";
 import QuestionStem from "@/components/QuestionStem.vue";
+import ConceptHint from "@/components/ConceptHint.vue";
 
 const props = defineProps<{
   wrong: WrongQuestion;
@@ -141,6 +142,11 @@ async function submit(): Promise<void> {
             关闭
           </button>
         </header>
+
+        <ConceptHint
+          name="variant"
+          text="变式训练：基于这道错题生成同类型的新题，用来检验是否真正掌握。"
+        />
 
         <div class="variant-source">
           <span>原题</span>

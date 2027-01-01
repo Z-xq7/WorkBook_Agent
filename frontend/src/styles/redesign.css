@@ -96,3 +96,58 @@
 @media (max-width: 780px) {
   .home-onboarding__steps { grid-template-columns: 1fr; }
 }
+
+
+/* ---------- 学情报告：周报对比卡 ---------- */
+.learning-weekly { display: grid; gap: 12px; padding: 16px 18px; }
+.learning-weekly__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.learning-weekly__metric { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: #fffdf8; }
+.learning-weekly__metric span { font-size: 12px; color: var(--c-text-3); }
+.learning-weekly__metric strong { font-size: 18px; font-weight: 700; color: var(--v3-ink); font-variant-numeric: tabular-nums; }
+.learning-weekly__metric strong.is-up { color: var(--c-success); }
+.learning-weekly__metric strong.is-down { color: var(--c-danger); }
+.learning-weekly__metric strong.learning-weekly__na { font-size: 14px; font-weight: 600; color: var(--c-text-3); }
+.learning-weekly__metric small { font-size: 12px; color: var(--c-text-3); }
+.learning-weekly__moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.learning-weekly__moves h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 650; color: var(--c-text-2); }
+.learning-weekly__moves ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.learning-weekly__moves li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--c-border); border-radius: 8px; font-size: 12.5px; }
+.learning-weekly__moves li strong { font-weight: 600; color: var(--c-ink); overflow-wrap: anywhere; }
+.learning-weekly__moves li span { flex: none; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
+@media (max-width: 960px) {
+  .learning-weekly__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .learning-weekly__grid, .learning-weekly__moves { grid-template-columns: 1fr; }
+}
+
+
+/* ---------- 概念首次说明与入口定位句 ---------- */
+.concept-hint {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid #c9d1f5;
+  border-radius: 0 8px 8px 0;
+  background: #f5f7ff;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--c-text-2);
+}
+.concept-hint__text { min-width: 0; overflow-wrap: anywhere; }
+.concept-hint__close {
+  flex: none;
+  min-height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--c-primary);
+  cursor: pointer;
+}
+.concept-hint__close:hover { background: #e8ecfb; }
+.page-positioning { margin: 4px 0 0; font-size: 13px; color: var(--c-text-3); }

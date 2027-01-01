@@ -200,9 +200,10 @@ describe("练习作答页多题型展示", () => {
     wrapper.unmount();
   });
 
-  it("计时器汇总草稿已记录用时，刷新后不会归零", async () => {
+  it("考试模式下列计时器汇总草稿已记录用时，刷新后不会归零", async () => {
     vi.mocked(generationApi.getExercise).mockResolvedValue({
       ...detail,
+      mode: "exam",
       items: [
         { ...detail.items[0]!, duration_ms: 65000 },
         { ...detail.items[1]!, duration_ms: 12000 },
@@ -211,6 +212,20 @@ describe("练习作答页多题型展示", () => {
     const wrapper = await mountView();
     expect(wrapper.text()).toContain("用时 01:17");
     wrapper.unmount();
+  });
+
+  it("练习模式隐藏用时，考试模式保留", async () => {
+    const practice = await mountView();
+    expect(practice.text()).not.toContain("用时");
+    practice.unmount();
+
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      mode: "exam",
+    });
+    const exam = await mountView();
+    expect(exam.text()).toContain("用时");
+    exam.unmount();
   });
 });
 
@@ -1051,7 +1066,8 @@ describe("作答页专注模式与辅助面板页签", () => {
     expect(bar.text()).toContain("返回练习记录");
     expect(bar.text()).toContain("Python 程序设计 · 智能生成练习");
     expect(bar.text()).toContain("第 1 题 / 共 2 题");
-    expect(bar.text()).toContain("用时");
+    // 默认练习模式不显示计时，避免额外压力。
+    expect(bar.text()).not.toContain("用时");
     expect(bar.find(".exercise-mode-switch").exists()).toBe(true);
     expect(wrapper.find(".workspace-title-row").exists()).toBe(false);
     expect(wrapper.find(".exercise-progress-strip").exists()).toBe(false);

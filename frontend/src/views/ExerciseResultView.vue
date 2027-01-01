@@ -14,6 +14,7 @@ import {
   type ExportFormat,
 } from "@/api/workbookExports";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
+import ConceptHint from "@/components/ConceptHint.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
@@ -715,6 +716,10 @@ onBeforeUnmount(() => {
               >
                 <p class="reference-ai-notice">AI 参考评分，非教师评分；代码编写题不执行代码。</p>
                 <p class="reference-rule">{{ REFERENCE_GRADE_RULE }}</p>
+                <ConceptHint
+                  name="reference-grading"
+                  text="参考评分：AI 按参考答案要点给出 0—5 分，3 分及以上视为达标，不执行代码。"
+                />
                 <template v-if="referenceGrade(item)?.status === 'completed'">
                   <p>
                     <strong>参考评分：</strong>

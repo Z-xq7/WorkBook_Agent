@@ -140,6 +140,7 @@ interface ReportOverrides {
   trend?: LearningTrendPoint[];
   wrong?: Partial<LearningReport["wrong_digestion"]>;
   calibration?: LearningReport["difficulty_calibration"];
+  comparison?: LearningReport["comparison"];
 }
 
 function makeReport(overrides: ReportOverrides = {}): LearningReport {
@@ -209,6 +210,26 @@ function makeReport(overrides: ReportOverrides = {}): LearningReport {
         },
       ],
     },
+    comparison: overrides.comparison ?? {
+      current: {
+        start: points[0].date,
+        end: points[points.length - 1].date,
+        answered: 0,
+        correct: 0,
+        correct_rate: null,
+        active_days: 0,
+      },
+      previous: {
+        start: points[0].date,
+        end: points[0].date,
+        answered: 0,
+        correct: 0,
+        correct_rate: null,
+        active_days: 0,
+      },
+      mastery_delta: null,
+      weak_points: { entered: [], exited: [] },
+    },
   };
 }
 
@@ -232,6 +253,33 @@ function filledWeekReport(): LearningReport {
     windowCorrectRate: 0.667,
     trend,
     wrong: { active: 3, mastered: 4, removed: 1, total: 8, rate: 0.571 },
+    comparison: {
+      current: {
+        start: "2026-12-21",
+        end: "2026-12-26",
+        answered: 6,
+        correct: 4,
+        correct_rate: 0.667,
+        active_days: 2,
+      },
+      previous: {
+        start: "2026-12-15",
+        end: "2026-12-20",
+        answered: 2,
+        correct: 1,
+        correct_rate: 0.5,
+        active_days: 1,
+      },
+      mastery_delta: 0.05,
+      weak_points: {
+        entered: [
+          { kp_code: "loops.for", kp_name: "for 循环", before: 0.7, after: 0.5 },
+        ],
+        exited: [
+          { kp_code: "func.def", kp_name: "函数定义", before: 0.5, after: 0.8 },
+        ],
+      },
+    },
     calibration: {
       sample_count: 6,
       mean_abs_deviation: 0.1,
@@ -440,7 +488,7 @@ describe("学情报告页", () => {
     wrapper.unmount();
   });
 
-  it("展示学情看板指标、趋势数据点、标定偏差与学习入口", async () => {
+  it("展示学情看板指标、周报对比、趋势数据点与学习入口", async () => {
     vi.mocked(masteryApi.getLearningReport).mockImplementation((days) =>
       Promise.resolve(days === 7 ? filledWeekReport() : makeReport({ days: 30 })),
     );
@@ -514,29 +562,41 @@ describe("学情报告页", () => {
     ]);
     expect(wrapper.findAll(".learning-trend__chart ol li")).toHaveLength(3);
 
-    const calibration = wrapper.find(".learning-calibration").text().replace(/\s+/g, " ");
-    expect(calibration).toContain("难度校准");
-    expect(calibration).toContain("高级数据");
-    expect(calibration).toContain("平均绝对偏差 0.10 · 样本 6 题");
-    const tiers = wrapper.findAll(".learning-calibration__tiers li");
-    expect(tiers).toHaveLength(3);
-    const tierTexts = tiers.map((tier) => tier.text().replace(/\s+/g, " "));
-    expect(tierTexts[0]).toContain("基础");
-    expect(tierTexts[0]).toContain("作答 3 题");
-    expect(tierTexts[0]).toContain("目标 85%");
-    expect(tierTexts[0]).toContain("实测 67%");
-    expect(tierTexts[0]).toContain("偏差 0.18");
-    expect(tierTexts[1]).toContain("提高");
-    expect(tierTexts[1]).toContain("作答 2 题");
-    expect(tierTexts[1]).toContain("目标 65%");
-    expect(tierTexts[1]).toContain("实测 50%");
-    expect(tierTexts[1]).toContain("偏差 0.15");
-    expect(tierTexts[2]).toContain("进阶");
-    expect(tierTexts[2]).toContain("作答 1 题");
-    expect(tierTexts[2]).toContain("目标 45%");
-    expect(tierTexts[2]).toContain("实测 100%");
-    expect(tierTexts[2]).toContain("偏差 0.55");
-    expect(calibration).not.toContain("不参与对外验收");
+    // 难度标定观测已从学生端移除。
+    expect(wrapper.find(".learning-calibration").exists()).toBe(false);
+    expect(wrapper.find(".learning-calibration-empty").exists()).toBe(false);
+    expect(trendText).not.toContain("难度校准");
+
+    const weekly = wrapper.find(".learning-weekly");
+    expect(weekly.exists()).toBe(true);
+    expect(weekly.find("#learning-weekly-title").text()).toBe("本周与上周对比");
+    expect(weekly.text().replace(/\s+/g, " ")).toContain(
+      "本期 12-21 至 12-26 · 上期 12-15 至 12-20",
+    );
+    const weeklyMetrics = weekly.findAll(".learning-weekly__metric");
+    expect(weeklyMetrics).toHaveLength(4);
+    expect(weeklyMetrics[0]!.text().replace(/\s+/g, " ")).toContain("6 题");
+    expect(weeklyMetrics[0]!.text().replace(/\s+/g, " ")).toContain(
+      "上期 2 题 · +4 题",
+    );
+    expect(weeklyMetrics[1]!.text().replace(/\s+/g, " ")).toContain("67%");
+    expect(weeklyMetrics[1]!.text().replace(/\s+/g, " ")).toContain(
+      "上期 50% · +17 个百分点",
+    );
+    expect(weeklyMetrics[2]!.text().replace(/\s+/g, " ")).toContain("2 天");
+    expect(weeklyMetrics[2]!.text().replace(/\s+/g, " ")).toContain(
+      "上期 1 天 · +1 天",
+    );
+    expect(weeklyMetrics[3]!.text().replace(/\s+/g, " ")).toContain("+5%");
+    expect(weeklyMetrics[3]!.text().replace(/\s+/g, " ")).toContain(
+      "与本期开始前同一批考点比较",
+    );
+    const moveLists = weekly.findAll(".learning-weekly__moves > div");
+    expect(moveLists).toHaveLength(2);
+    expect(moveLists[0]!.find("li strong").text()).toBe("for 循环");
+    expect(moveLists[0]!.find("li span").text()).toBe("70% → 50%");
+    expect(moveLists[1]!.find("li strong").text()).toBe("函数定义");
+    expect(moveLists[1]!.find("li span").text()).toBe("50% → 80%");
 
     const links = wrapper.findAllComponents(RouterLinkStub);
     expect(links.map((link) => link.props("to"))).toEqual(["/wrong", "/recommendations"]);
@@ -546,7 +606,7 @@ describe("学情报告页", () => {
     wrapper.unmount();
   });
 
-  it("无作答、无错题与无标定样本时展示占位与空态", async () => {
+  it("无作答、无错题与无对比基线时展示占位与空态", async () => {
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
     const wrapper = mountView();
     await flushPromises();
@@ -564,11 +624,16 @@ describe("学情报告页", () => {
       "近 30 天还没有作答记录",
     );
     expect(wrapper.find(".learning-trend__svg").exists()).toBe(false);
-    expect(wrapper.find(".learning-calibration-empty").text()).toContain("数据不足");
-    expect(wrapper.find(".learning-calibration__tiers").exists()).toBe(false);
+    const weekly = wrapper.find(".learning-weekly");
+    expect(weekly.exists()).toBe(true);
+    expect(weekly.text()).toContain("暂无对比基线");
+    expect(weekly.text()).toContain("本期无新迁入");
+    expect(weekly.text()).toContain("本期暂无脱离");
+    expect(weekly.findAll(".learning-weekly__moves li")).toHaveLength(0);
     const links = wrapper.findAllComponents(RouterLinkStub);
-    expect(links[0].text().replace(/\s+/g, " ")).toContain("错题本");
-    expect(links[0].text()).toContain("暂无待复习错题");
+    const wrongLink = links.find((link) => link.props("to") === "/wrong");
+    expect(wrongLink?.text().replace(/\s+/g, " ")).toContain("错题本");
+    expect(wrongLink?.text()).toContain("暂无待复习错题");
     wrapper.unmount();
   });
 

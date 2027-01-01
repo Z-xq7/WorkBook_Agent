@@ -100,10 +100,13 @@ describe("归因诊断面板", () => {
     });
 
     expect(wrapper.text()).toContain("尚未诊断");
-    await wrapper.get("button").trigger("click");
+    await wrapper.get(".attribution-panel__head button").trigger("click");
     expect(wrapper.emitted("diagnose")).toHaveLength(1);
     await wrapper.setProps({ diagnosing: true });
-    expect((wrapper.get("button").element as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (wrapper.get(".attribution-panel__head button").element as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 
   it("诊断失败保留旧结果并显示可访问错误", () => {

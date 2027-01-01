@@ -8,6 +8,7 @@ import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
+import ConceptHint from "@/components/ConceptHint.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
 import { useExerciseStore } from "@/stores/exercise";
 import { useOptionalPetStore } from "@/stores/pagePet";
@@ -344,7 +345,11 @@ onBeforeUnmount(() => {
           <button type="button" :aria-pressed="mode === 'practice'" :disabled="modeDisabled" @click="store.setMode('practice')">练习模式</button>
           <button type="button" :aria-pressed="mode === 'exam'" :disabled="modeDisabled" @click="store.setMode('exam')">考试模式</button>
         </div>
-        <span class="exercise-focus-timer">
+        <ConceptHint
+          name="practice-mode"
+          text="练习模式：每题作答后可立即提交并查看判定与解析；考试模式整卷提交后再统一判分。"
+        />
+        <span v-if="mode === 'exam'" class="exercise-focus-timer">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
           用时 {{ elapsedLabel }}
         </span>
@@ -408,7 +413,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="exercise-progress-strip__timer">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
-          <span>用时 {{ elapsedLabel }}</span>
+          <span v-if="mode === 'exam'">用时 {{ elapsedLabel }}</span>
         </div>
       </div>
 

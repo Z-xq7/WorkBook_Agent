@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 
 import { ApiError } from "@/api/http";
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
+import ConceptHint from "@/components/ConceptHint.vue";
 import {
   askQuestionTutor,
   getQuestionTutor,
@@ -360,6 +361,11 @@ async function submitAsk(): Promise<void> {
         {{ expanded ? "收起" : "展开" }}
       </span>
     </button>
+
+    <ConceptHint
+      name="tutor"
+      text="题内提示：未作答时只给方向提示；作答后可看完整讲解并继续追问。"
+    />
 
     <div
       v-if="expanded"
