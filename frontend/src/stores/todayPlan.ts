@@ -1,4 +1,4 @@
-import { defineStore } from "pinia";
+import { defineStore, getActivePinia } from "pinia";
 
 import { ApiError } from "@/api/http";
 import { getTodayPlan, type TodayPlan } from "@/api/todayPlan";
@@ -50,3 +50,8 @@ export const useTodayPlanStore = defineStore("todayPlan", {
     },
   },
 });
+
+/** 在可能没有激活 Pinia 的单元测试环境中安全获取今日计划 store。 */
+export function useOptionalTodayPlanStore(): ReturnType<typeof useTodayPlanStore> | null {
+  return getActivePinia() ? useTodayPlanStore() : null;
+}

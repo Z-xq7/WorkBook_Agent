@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as assistantApi from "@/api/assistant";
@@ -11,6 +12,7 @@ import type {
 } from "@/api/assistant";
 import { ApiError } from "@/api/http";
 import * as modelSettingsApi from "@/api/modelSettings";
+import { usePetStore } from "@/stores/pagePet";
 import AssistantView from "./AssistantView.vue";
 
 vi.mock("@/api/assistant", () => ({
@@ -1284,5 +1286,74 @@ describe("AssistantView 流式交互", () => {
     expect(wrapper.findAll(".assistant-msg-action").some((b) => b.text() === "重新生成")).toBe(
       true,
     );
+  });
+});
+
+
+describe("问页页自动提问", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("打开学习助手时新建会话并自动发送携带页面上下文的提问", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const prompt =
+      "页页，请先不要直接给答案，给我当前这道题的思路提示。\n题型：单选题\n题目：break 的作用是什么？";
+    const conversation = makeConversation({ id: "conv-ask", title: "新会话" });
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(okModelSettings());
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.createConversation).mockResolvedValue(conversation);
+    vi.mocked(assistantApi.streamAssistantMessage).mockResolvedValue(undefined as never);
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation, [
+        makeMessage({ id: "m1", seq: 1, role: "user", content: prompt }),
+        makeMessage({ id: "m2", seq: 2, role: "assistant", content: "先想想 break 会跳出哪一层循环。" }),
+      ]),
+    );
+    const pet = usePetStore();
+    pet.bindUser("local");
+    pet.requestAssistant(prompt);
+
+    const wrapper = mount(AssistantView, {
+      global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
+    });
+    await flushPromises();
+    await flushPromises();
+    await flushPromises();
+
+    expect(assistantApi.createConversation).toHaveBeenCalledTimes(1);
+    expect(assistantApi.streamAssistantMessage).toHaveBeenCalledWith(
+      "conv-ask",
+      prompt,
+      expect.objectContaining({ attachmentIds: [] }),
+    );
+    expect(pet.pendingAssistantAsk).toBeNull();
+    expect(wrapper.text()).toContain("先想想 break 会跳出哪一层循环。");
+    wrapper.unmount();
+  });
+
+  it("没有待发送提问时不会自动新建会话或发送消息", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(okModelSettings());
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      size: 20,
+    });
+    const wrapper = mount(AssistantView, {
+      global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
+    });
+    await flushPromises();
+    expect(assistantApi.createConversation).not.toHaveBeenCalled();
+    expect(assistantApi.streamAssistantMessage).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });

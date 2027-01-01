@@ -154,7 +154,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
     await menu.getByRole("menuitem", { name: "个人设置" }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole("heading", { name: "个人设置", exact: true })).toBeVisible();
-    await expect(page.locator(".settings-card")).toHaveCount(5);
+    await expect(page.locator(".settings-card")).toHaveCount(6);
     await expectNoHorizontalOverflow(page);
 
     // 个人资料：保存后立即同步到顶栏与侧栏。
@@ -310,7 +310,7 @@ test("student manages menu, profile, preferences, export, password and deletion"
     ]) {
       await page.setViewportSize(viewport);
       await page.goto("/settings");
-      await expect(page.locator(".settings-card")).toHaveCount(5);
+      await expect(page.locator(".settings-card")).toHaveCount(6);
       await expectNoHorizontalOverflow(page);
       await page.locator(".sidebar-user__avatar").click();
       const mobileMenu = page.locator(".user-menu");
@@ -361,7 +361,7 @@ test("administrator sees admin shortcuts in the menu and cannot self-delete", as
 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/settings");
-  await expect(page.locator(".settings-card")).toHaveCount(5);
+  await expect(page.locator(".settings-card")).toHaveCount(6);
   await expectNoHorizontalOverflow(page);
   await page.locator(".sidebar-user__avatar").click();
   await page.locator(".user-menu").getByRole("menuitem", { name: "退出登录" }).click();

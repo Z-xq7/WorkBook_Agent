@@ -17,15 +17,29 @@ import type {
   UserSettingsView,
 } from "@/api/userSettings";
 import { useAuthStore } from "@/stores/auth";
+import { usePetStore } from "@/stores/pagePet";
 import { useUserSettingsStore } from "@/stores/userSettings";
 import { formatBeijingDate } from "@/utils/displayLabels";
+import {
+  PET_SCOPE_LABELS,
+  PET_TEMPERAMENT_LABELS,
+  type PetScope,
+  type PetTemperament,
+} from "@/utils/pagePagePet";
 
-type SectionKey = "profile" | "security" | "preferences" | "notifications" | "privacy";
+type SectionKey =
+  | "profile"
+  | "security"
+  | "preferences"
+  | "companion"
+  | "notifications"
+  | "privacy";
 
 const SECTION_LIST: Array<{ key: SectionKey; label: string }> = [
   { key: "profile", label: "个人资料" },
   { key: "security", label: "账号与安全" },
   { key: "preferences", label: "学习偏好" },
+  { key: "companion", label: "学习伙伴" },
   { key: "notifications", label: "通知提醒" },
   { key: "privacy", label: "数据与隐私" },
 ];
@@ -63,7 +77,34 @@ type TypeCountInputs = Record<QuestionTypeCode, string | number>;
 
 const auth = useAuthStore();
 const store = useUserSettingsStore();
+const pet = usePetStore();
+pet.bindUser(auth.user?.id ?? null);
 const router = useRouter();
+
+const PET_SCOPE_OPTIONS: Array<{ value: PetScope; label: string }> = [
+  { value: "all", label: PET_SCOPE_LABELS.all },
+  { value: "home", label: PET_SCOPE_LABELS.home },
+];
+const PET_TEMPERAMENT_OPTIONS: Array<{ value: PetTemperament; label: string }> = [
+  { value: "quiet", label: PET_TEMPERAMENT_LABELS.quiet },
+  { value: "standard", label: PET_TEMPERAMENT_LABELS.standard },
+  { value: "lively", label: PET_TEMPERAMENT_LABELS.lively },
+];
+const petTemperamentHint = computed(() => {
+  switch (pet.settings.temperament) {
+    case "quiet":
+      return "安静：不主动搭话，也不随机做小动作，只回应学习事件与点击。";
+    case "lively":
+      return "活泼：约每 20–30 秒搭话一次，环境动作更频繁，适合喜欢陪伴感的同学。";
+    default:
+      return "标准：约每 30–40 秒搭话一次、气泡停留 5 秒；练习作答中不随机弹文字，只保留低频率动作。";
+  }
+});
+
+function setPetEnabled(event: Event): void {
+  const target = event.target as HTMLInputElement | null;
+  pet.updateSettings({ enabled: target?.checked ?? true });
+}
 
 const loading = ref(true);
 const loadError = ref("");
@@ -1018,6 +1059,66 @@ async function undoDeletion(): Promise<void> {
               </button>
             </div>
           </form>
+        </article>
+
+        <article
+          v-show="activeSection === 'companion'"
+          id="settings-companion"
+          class="settings-card"
+          role="tabpanel"
+        >
+          <header class="settings-card__header">
+            <h2>学习伙伴</h2>
+          </header>
+          <div class="settings-subsection">
+            <p class="settings-hint">
+              页页的设置保存在本机，只对当前账号生效，不会同步到其他设备。
+            </p>
+            <label class="settings-check settings-check--block" for="settings-pet-enabled">
+              <input
+                id="settings-pet-enabled"
+                type="checkbox"
+                :checked="pet.settings.enabled"
+                @change="setPetEnabled"
+              />
+              <span>
+                <strong>显示页页桌宠</strong>
+                <small>关闭后桌宠收成右下角“页页”胶囊，可随时唤回；正在进行的专注计时会继续。</small>
+              </span>
+            </label>
+            <div class="settings-field">
+              <span>显示范围</span>
+              <div class="settings-segmented" role="group" aria-label="桌宠显示范围">
+                <button
+                  v-for="option in PET_SCOPE_OPTIONS"
+                  :key="option.value"
+                  type="button"
+                  :class="{ active: pet.settings.scope === option.value }"
+                  :aria-pressed="pet.settings.scope === option.value"
+                  @click="pet.updateSettings({ scope: option.value })"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+              <small>“仅首页显示”时页页只出现在学习首页；全站跟随时在内容页优先吸附左侧导航栏空白处，少遮挡正文。</small>
+            </div>
+            <div class="settings-field">
+              <span>主动程度</span>
+              <div class="settings-segmented" role="group" aria-label="桌宠主动程度">
+                <button
+                  v-for="option in PET_TEMPERAMENT_OPTIONS"
+                  :key="option.value"
+                  type="button"
+                  :class="{ active: pet.settings.temperament === option.value }"
+                  :aria-pressed="pet.settings.temperament === option.value"
+                  @click="pet.updateSettings({ temperament: option.value })"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+              <small>{{ petTemperamentHint }}</small>
+            </div>
+          </div>
         </article>
 
         <article

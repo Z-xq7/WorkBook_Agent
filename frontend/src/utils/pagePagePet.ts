@@ -1,60 +1,115 @@
 import { beijingHour } from "./beijingTime";
 import type { PetAction, PetStickerId } from "./petCatalog";
+import type { PetScope, PetTemperament } from "./petStorage";
 
 export * from "./petCatalog";
 export * from "./pagePetPomodoro";
+export * from "./petStorage";
 
 const viteEnv = (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env;
 const ASSET_BASE = (viteEnv?.BASE_URL ?? "/").replace(/\/+$/, "");
 
 export const PET_AVATAR_SRC = `${ASSET_BASE}/assistant/avatar.webp`;
 
-export const PET_STORAGE_ENABLED = "workbook.pagePagePet.enabled";
-export const PET_STORAGE_POSITION = "workbook.pagePagePet.position";
-export const PET_STORAGE_CHAT_PAUSED = "workbook.pagePagePet.chatPaused";
-export const PET_STORAGE_STICKERS = "workbook.pagePagePet.stickers";
-export const PET_STORAGE_POMODORO = "workbook.pagePagePet.pomodoro";
-export const PET_STORAGE_SEASONAL = "workbook.pagePagePet.seasonal";
-export const PET_STORAGE_REVIEW_REMINDER = "workbook.pagePagePet.reviewReminderDate";
-export const PET_STORAGE_VISIT = "workbook.pagePagePet.visit";
-
 /** 桌宠尺寸（CSS 像素），与精灵表 340×425 保持 4:5。 */
 export const PET_WIDTH = 152;
 export const PET_HEIGHT = 190;
 export const PET_BUBBLE_WIDTH = 292;
+/** 吸附侧栏时收窄气泡，避免伸进右侧正文内容。 */
+export const PET_DOCKED_BUBBLE_WIDTH = 212;
+/** 吸附侧栏时为挂牌、计时胶囊与窄气泡预留的顶部空间（像素）。 */
+export const PET_DOCK_CHROME_HEIGHT = 44;
 export const PET_MOBILE_BREAKPOINT = 760;
 export const PET_ASSISTANT_SIDEBAR_BREAKPOINT = 1024;
 export const PET_VIEWPORT_MARGIN = 12;
 
 export const PET_INITIAL_SPEECH_DELAY_MS = 1_500;
-export const PET_SPEECH_VISIBLE_MS = 9_000;
-export const PET_SPEECH_GAP_MIN_MS = 16_000;
-export const PET_SPEECH_GAP_MAX_MS = 28_000;
-export const PET_AMBIENT_MIN_MS = 7_000;
-export const PET_AMBIENT_MAX_MS = 13_000;
-export const PET_IGNORED_ANGRY_THRESHOLD = 2;
-export const PET_ANGRY_DELAY_MS = 650;
-export const PET_ANGRY_VISIBLE_MS = 8_000;
-export const PET_REACTION_VISIBLE_MS = 5_200;
-export const PET_EVENT_VISIBLE_MS = 5_800;
+export const PET_SPEECH_VISIBLE_MS = 5_000;
+export const PET_SPEECH_GAP_MIN_MS = 30_000;
+export const PET_SPEECH_GAP_MAX_MS = 40_000;
+export const PET_AMBIENT_MIN_MS = 15_000;
+export const PET_AMBIENT_MAX_MS = 20_000;
+/** 连续两次自动气泡被忽略后进入安静休息（不再生气催促）。 */
+export const PET_IGNORED_REST_THRESHOLD = 2;
+export const PET_REST_DURATION_MS = 90_000;
+export const PET_REACTION_VISIBLE_MS = 4_600;
+export const PET_EVENT_VISIBLE_MS = 5_200;
+export const PET_STICKER_BUBBLE_MS = 3_800;
 export const PET_POMODORO_BUBBLE_MS = 6_000;
 export const PET_BALL_VISIBLE_MS = 3_500;
 export const PET_BALL_COOLDOWN_MS = 120_000;
-export const PET_TODAY_REFRESH_MS = 300_000;
 export const PET_REVIEW_REMINDER_DELAY_MS = 3_000;
+
+export interface PetCadence {
+  /** 自动搭话间隔；安静档不主动搭话。 */
+  readonly speechGapMinMs: number | null;
+  readonly speechGapMaxMs: number | null;
+  readonly bubbleVisibleMs: number;
+  readonly ambientMinMs: number;
+  readonly ambientMaxMs: number;
+  readonly exerciseAmbientMinMs: number;
+  readonly exerciseAmbientMaxMs: number;
+}
+
+/**
+ * 三档主动程度（默认标准）。标准档对应评审建议：
+ * 自动话语 30–40 秒、气泡 5 秒、环境动作 15–20 秒；练习作答页不随机弹文字、环境动作更低频。
+ */
+export const PET_CADENCE: Record<PetTemperament, PetCadence> = {
+  quiet: {
+    speechGapMinMs: null,
+    speechGapMaxMs: null,
+    bubbleVisibleMs: 5_000,
+    ambientMinMs: 24_000,
+    ambientMaxMs: 36_000,
+    exerciseAmbientMinMs: 45_000,
+    exerciseAmbientMaxMs: 60_000,
+  },
+  standard: {
+    speechGapMinMs: 30_000,
+    speechGapMaxMs: 40_000,
+    bubbleVisibleMs: 5_000,
+    ambientMinMs: 15_000,
+    ambientMaxMs: 20_000,
+    exerciseAmbientMinMs: 22_000,
+    exerciseAmbientMaxMs: 32_000,
+  },
+  lively: {
+    speechGapMinMs: 20_000,
+    speechGapMaxMs: 30_000,
+    bubbleVisibleMs: 6_000,
+    ambientMinMs: 9_000,
+    ambientMaxMs: 13_000,
+    exerciseAmbientMinMs: 14_000,
+    exerciseAmbientMaxMs: 20_000,
+  },
+};
+
+export const PET_TEMPERAMENT_LABELS: Record<PetTemperament, string> = {
+  quiet: "安静",
+  standard: "标准",
+  lively: "活泼",
+};
+
+export const PET_SCOPE_LABELS: Record<PetScope, string> = {
+  all: "全站跟随",
+  home: "仅首页显示",
+};
 
 export type PetSpeechKind = "care" | "tip" | "fact" | "chat" | "reaction";
 
 export interface PetSpeechAction {
   readonly label: string;
   readonly to: string;
+  /** 为 true 时先执行“问页页”（把页面上下文发送给学习助手）。 */
+  readonly ask?: boolean;
 }
 
 export interface PetSpeech {
   readonly text: string;
   readonly kind: PetSpeechKind;
   readonly action: PetAction;
-  /** 可选跳转按钮（例如到期复习提醒里的“去复习”）。 */
+  /** 可选跳转按钮（到期复习提醒的“去复习”、错题安慰里的“问页页”）。 */
   readonly cta?: PetSpeechAction;
 }
 
@@ -130,7 +185,7 @@ function entriesByAction(
   return lines.map((text) => makeEntry(text, kind, action));
 }
 
-/** 角色日常：随机弹出时使用的安全文案（不含生气触发句）。 */
+/** 角色日常：随机弹出时使用的安全文案。 */
 export const PET_PLAY_LINES = [
   "页页自己玩会儿纸团，你专心写，我就在旁边。",
   "嘿，接住这个纸团——好吧，我自己玩也很开心。",
@@ -156,16 +211,6 @@ const PET_GENTLE_CHAT_LINES: readonly { text: string; action: PetAction }[] = [
   { text: "写完这一小段就伸个懒腰吧，页页陪你。", action: "encourage" },
   { text: "页页在呢，需要我陪你学会儿吗？", action: "greet" },
 ];
-
-/** 被发现长时间冷落时的生气台词。 */
-export const PET_ANGRY_SPEECHES: readonly PetSpeech[] = entriesByAction(
-  [
-    "喂——你已经很久没理我了！",
-    "再不理我，我就把你的草稿纸折成纸飞机了！",
-    "哼，我先转过去冷静一下。",
-  ],
-  "angry",
-);
 
 /** 摸摸头 / 点击页页时的回应。 */
 export const PET_CLICK_SPEECHES: readonly PetSpeech[] = [
@@ -329,7 +374,7 @@ function masteryUpSentence(ups: readonly PetMasteryUp[]): string {
   return `「${top.name}」掌握度从 ${pct(top.before)} 升到 ${pct(top.after)}${extra}`;
 }
 
-/** 单题判定反馈：答对点头、连对 3 的倍数播放 combo、答错安慰。 */
+/** 单题判定反馈：答错安慰、连对里程碑 combo（答对普通题只播放短动作，不弹气泡）。 */
 export function buildAnswerReaction(correct: boolean, streak: number): PetSpeech {
   if (!correct) {
     return makeEntry("错一题没关系，先看懂解析再走。", "reaction", "comfort");
@@ -398,9 +443,7 @@ export function buildReviewReminderSpeech(dueCount: number): PetSpeech {
 /** 单题 / 整卷 / 复习反馈可尝试发放的书签（已拥有时由发放函数忽略）。 */
 export function stickersForAnswer(correct: boolean, streak: number): PetStickerId[] {
   if (!correct) return [];
-  const ids: PetStickerId[] = ["first-correct"];
-  if (streak >= 3) ids.push("combo-3");
-  return ids;
+  return streak >= 3 ? ["combo-3"] : [];
 }
 
 export function stickersForSubmit(
@@ -409,20 +452,17 @@ export function stickersForSubmit(
   masteryUps: readonly PetMasteryUp[],
 ): PetStickerId[] {
   const ids: PetStickerId[] = [];
-  if (correct > 0) ids.push("first-correct");
   if (total > 0 && correct === total) ids.push("all-correct");
   if (masteryUps.length > 0) ids.push("mastery-up");
   return ids;
 }
 
 export function stickersForReview(
-  correct: boolean,
-  mastered: boolean,
+  _correct: boolean,
+  _mastered: boolean,
   masteryUps: readonly PetMasteryUp[],
 ): PetStickerId[] {
-  const ids: PetStickerId[] = [];
-  if (correct) ids.push("first-correct");
-  if (mastered) ids.push("wrong-mastered");
+  const ids: PetStickerId[] = ["review-done"];
   if (masteryUps.length > 0) ids.push("mastery-up");
   return ids;
 }
@@ -461,6 +501,34 @@ export function isPetSuppressedAt(width: number, path: string): boolean {
   return false;
 }
 
+/** 显示范围：仅首页显示时，非首页路径不渲染桌宠。 */
+export function isPetSuppressedByScope(scope: PetScope, path: string): boolean {
+  if (scope !== "home") return false;
+  return path !== "/" && path !== "";
+}
+
+/**
+ * 吸附左侧导航栏的空白区（导航项与账号卡之间）：不遮挡右侧正文内容。
+ * 空间不足或侧栏过窄时返回 null，由调用方回退到右下角。
+ */
+export function computeSidebarDock(options: {
+  readonly sidebarLeft: number;
+  readonly sidebarWidth: number;
+  readonly navBottom: number;
+  readonly accountTop: number;
+}): { x: number; y: number } | null {
+  const { sidebarLeft, sidebarWidth, navBottom, accountTop } = options;
+  if (sidebarWidth < PET_WIDTH + 16) return null;
+  const top = navBottom + 6;
+  const bottom = accountTop - 8;
+  // 预留角色本体 + 顶部挂牌 / 计时胶囊 / 窄气泡所需空间，避免吸附后仍压住导航或账号卡。
+  if (bottom - top < PET_HEIGHT + PET_DOCK_CHROME_HEIGHT) return null;
+  return {
+    x: Math.round(sidebarLeft + (sidebarWidth - PET_WIDTH) / 2),
+    y: Math.round(bottom - PET_HEIGHT),
+  };
+}
+
 export interface PetBubblePlacement {
   readonly below: boolean;
   readonly alignLeft: boolean;
@@ -473,9 +541,11 @@ export function computeBubblePlacement(options: {
   readonly text: string;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+  readonly bubbleWidth?: number;
 }): PetBubblePlacement {
   const { x, y, text, viewportWidth, viewportHeight } = options;
-  const charsPerLine = Math.max(1, Math.floor((PET_BUBBLE_WIDTH - 26) / 13));
+  const width = options.bubbleWidth ?? PET_BUBBLE_WIDTH;
+  const charsPerLine = Math.max(1, Math.floor((width - 26) / 13));
   const lines = Math.max(1, Math.ceil(Array.from(text).length / charsPerLine));
   const bubbleHeight = 76 + (lines - 1) * 22;
   const belowTop = y + PET_HEIGHT - 22;
@@ -489,8 +559,8 @@ export function computeBubblePlacement(options: {
     below = viewportHeight - (y + PET_HEIGHT) > y;
   } else below = y < 210;
 
-  const rightAlignedLeft = x + PET_WIDTH - 4 - PET_BUBBLE_WIDTH;
-  const leftAlignedRight = x + 4 + PET_BUBBLE_WIDTH;
+  const rightAlignedLeft = x + PET_WIDTH - 4 - width;
+  const leftAlignedRight = x + 4 + width;
   const fitsRightSide = rightAlignedLeft >= 8;
   const fitsLeftSide = leftAlignedRight <= viewportWidth - 8;
   let alignLeft: boolean;

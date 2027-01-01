@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { AttributionResult } from "@/api/attribution";
@@ -27,6 +27,11 @@ import {
 } from "@/api/wrongReview";
 import { useOptionalPetStore } from "@/stores/pagePet";
 import { bloomLabel } from "@/utils/displayLabels";
+import {
+  PET_ASK_WRONG_LABEL,
+  buildWrongAskPrompt,
+  type PetAskContext,
+} from "@/utils/petAsk";
 import {
   REFERENCE_GRADE_HINT_CODING,
   REFERENCE_GRADE_HINT_TEXT,
@@ -67,6 +72,33 @@ const selectedWrong = computed(
     null,
 );
 const detailRef = ref<HTMLElement | null>(null);
+const askContext = computed<PetAskContext | null>(() => {
+  const item = selectedWrong.value;
+  if (!item) return null;
+  const correctRaw = item.correct_answer ?? {};
+  const correctAnswer =
+    isReferenceType(item.type)
+      ? referenceAnswerOf(correctRaw) ||
+        referencePointsOf(correctRaw).join("；")
+      : formatCorrectAnswer(correctRaw);
+  return {
+    label: PET_ASK_WRONG_LABEL,
+    prompt: buildWrongAskPrompt({
+      typeLabel: typeLabels[item.type] ?? item.type,
+      stem: item.stem,
+      options: item.options ?? [],
+      myAnswer: item.last_submitted_answer
+        ? formatSubmittedAnswer(item.last_submitted_answer)
+        : "",
+      correctAnswer,
+      analysis: item.analysis ?? "",
+      errorCauseLabel: item.error_cause
+        ? causeLabels[item.error_cause] ?? item.error_cause
+        : "",
+    }),
+  };
+});
+
 const reviews = ref<ReviewItem[]>([]);
 const todayCount = ref<number | null>(null);
 const loading = ref(false);
@@ -744,8 +776,17 @@ async function diagnoseItem(item: WrongQuestion): Promise<void> {
   }
 }
 
+watch(askContext, (context) => {
+  pet?.setAskContext(context);
+});
+
 onMounted(() => {
+  pet?.setAskContext(askContext.value);
   void load();
+});
+
+onBeforeUnmount(() => {
+  pet?.setAskContext(null);
 });
 </script>
 

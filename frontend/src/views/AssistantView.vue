@@ -28,6 +28,7 @@ import {
 } from "@/api/modelSettings";
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import AssistantToolCard from "@/components/AssistantToolCard.vue";
+import { useOptionalPetStore } from "@/stores/pagePet";
 import { copyText } from "@/utils/clipboard";
 
 interface PendingStream {
@@ -45,6 +46,8 @@ interface QuickPrompt {
   label: string;
   text: string;
 }
+
+const petStore = useOptionalPetStore();
 
 const quickPrompts: QuickPrompt[] = [
   { label: "查一下我的学情", text: "查一下我的学情" },
@@ -965,9 +968,21 @@ function handleCancel(toolCallId: string): void {
   void resolveToolCall(toolCallId, false);
 }
 
+/** “问页页”入口：新建会话并自动发送携带页面上下文的提问。 */
+async function consumePendingPetAsk(): Promise<void> {
+  const prompt = petStore?.consumeAssistantAsk();
+  if (!prompt) return;
+  if (sending.value || creating.value) return;
+  await createNewConversation();
+  if (!currentId.value) return;
+  await sendContent(prompt);
+}
+
 onMounted(() => {
   void loadModelSetting();
-  void loadConversations(true);
+  void loadConversations(true).then(() => {
+    void consumePendingPetAsk();
+  });
 });
 </script>
 

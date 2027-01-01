@@ -184,36 +184,60 @@ export function seasonalPropFor(date: Date): PetPropId | null {
 }
 
 export type PetStickerId =
-  | "first-correct"
   | "combo-3"
   | "all-correct"
   | "focus-25"
-  | "wrong-mastered"
-  | "ball-catch"
+  | "review-done"
   | "mastery-up"
-  | "night-owl"
-  | "visit-3";
+  | "daily-goal"
+  | "study-streak-3"
+  | "hint-solve"
+  | "ball-catch";
+
+/** 9 种不同书签造型，避免收集册像统一图标成就墙。 */
+export type PetBookmarkShape =
+  | "classic"
+  | "swallowtail"
+  | "flag"
+  | "arch"
+  | "leaf"
+  | "tag"
+  | "round"
+  | "ribbon"
+  | "stamp";
+
+/** 48×72 书签轮廓路径（顶部为书签头，底部为各不相同的缺角 / 尖角 / 圆角）。 */
+export const PET_BOOKMARK_SHAPES: Record<PetBookmarkShape, string> = {
+  classic: "M10 5h28v60l-14-9-14 9z",
+  swallowtail: "M10 5h28v60l-7-8-7 8-7-8-7 8z",
+  flag: "M10 5h28v53l-28 10z",
+  arch: "M10 13a14 8 0 0 1 28 0v52l-14-9-14 9z",
+  leaf: "M24 4l13 10v49l-13 9-13-9V14z",
+  tag: "M10 10l9-6h19v61l-14-9-14 9z",
+  round: "M8 27a16 16 0 0 1 32 0v39l-16-8-16 8z",
+  ribbon: "M12 5h24l6 9v51l-18-10-18 10V14z",
+  stamp: "M12 6h24v56l-6-5-6 5-6-5-6 5z",
+};
 
 export interface PetStickerDef {
   readonly id: PetStickerId;
   readonly title: string;
   readonly description: string;
-  /** 24×24 图标路径（描边绘制）。 */
+  readonly shape: PetBookmarkShape;
+  /** 书签主色（填充），图标用纸白色描边。 */
+  readonly tone: string;
+  /** 24×24 小插画路径（描边绘制，绘制在书签中部）。 */
   readonly iconPaths: readonly string[];
 }
 
-/** 书签收集册：每枚书签只在真实学习 / 互动事件达成后发放，不涉及积分与抽奖。 */
+/** 书签收集册：每枚书签只在真实学习 / 互动事件达成后发放，不设积分与抽奖。 */
 export const PET_STICKERS: readonly PetStickerDef[] = [
-  {
-    id: "first-correct",
-    title: "初次答对",
-    description: "在练习里第一次答对一题",
-    iconPaths: ["M5 12.5l4.3 4.3L19 7.5"],
-  },
   {
     id: "combo-3",
     title: "连对三题",
     description: "一次练习里连续答对 3 题",
+    shape: "classic",
+    tone: "#c2711c",
     iconPaths: [
       "M12 3.2c2.4 3 4.8 5 4.8 8.8a4.8 4.8 0 0 1-9.6 0c0-1.7.7-3.1 1.9-4.4.1 1.4.9 2.2 1.7 2.2 0-2.4.3-4.5 1.2-6.6z",
     ],
@@ -222,6 +246,8 @@ export const PET_STICKERS: readonly PetStickerDef[] = [
     id: "all-correct",
     title: "全对通关",
     description: "提交一份练习并全部答对",
+    shape: "swallowtail",
+    tone: "#2457d6",
     iconPaths: [
       "M5 5.6c2.5-.7 4.9-.4 7 1 2.1-1.4 4.5-1.7 7-1v12.6c-2.5-.7-4.9-.4-7 1-2.1-1.4-4.5-1.7-7-1z",
       "M12 6.6v12.4",
@@ -229,67 +255,93 @@ export const PET_STICKERS: readonly PetStickerDef[] = [
   },
   {
     id: "focus-25",
-    title: "专注二十五分钟",
-    description: "完成一次 25 分钟专注计时",
+    title: "专注时光",
+    description: "完成一次 15 分钟以上的专注",
+    shape: "arch",
+    tone: "#0f766e",
     iconPaths: [
-      "M12 4.2a7.8 7.8 0 1 1 0 15.6 7.8 7.8 0 0 1 0-15.6z",
-      "M12 8.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8z",
+      "M12 4.6a7.4 7.4 0 1 1 0 14.8 7.4 7.4 0 0 1 0-14.8z",
+      "M12 8v4.4l3 1.8",
     ],
   },
   {
-    id: "wrong-mastered",
-    title: "错题出师",
-    description: "把一道错题复习到已掌握",
-    iconPaths: [
-      "M8 4h8l-2.2 5.2",
-      "M8 4l2.2 5.2",
-      "M12 10.5a4.3 4.3 0 1 1 0 8.6 4.3 4.3 0 0 1 0-8.6z",
-      "M10.4 14.8l1.2 1.2 2.2-2.4",
-    ],
-  },
-  {
-    id: "ball-catch",
-    title: "接球高手",
-    description: "接住页页抛出来的纸团",
-    iconPaths: [
-      "M5.2 8.2l3.6-3 3.1 2.4 3.2-2.2 4 3.2-2.2 3.1 2 3.2-3 3.8-3.3-1.8-3.1 2.3-3.8-3 1.8-3.2-2.4-3.1z",
-    ],
+    id: "review-done",
+    title: "复习打卡",
+    description: "完成一次到期复习",
+    shape: "ribbon",
+    tone: "#2f7d4f",
+    iconPaths: ["M19 12a7 7 0 1 1-2.05-4.95", "M19 5v4h-4", "M9 12.2l2.2 2.2 4-4.4"],
   },
   {
     id: "mastery-up",
     title: "掌握升级",
     description: "考点掌握度跨过 40% 或 60% 阈值",
+    shape: "leaf",
+    tone: "#7d4a8f",
     iconPaths: ["M4 17l5-5 3.4 3.2L20 7", "M15.2 7H20v4.8"],
   },
   {
-    id: "night-owl",
-    title: "深夜陪伴",
-    description: "凌晨 0–5 点仍在学习，页页陪你",
-    iconPaths: ["M15.5 4.2a7.6 7.6 0 1 0 4.3 13.7A8 8 0 0 1 15.5 4.2z"],
+    id: "daily-goal",
+    title: "今日达标",
+    description: "完成今日练习目标",
+    shape: "flag",
+    tone: "#c2410c",
+    iconPaths: [
+      "M12 4.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15z",
+      "M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6z",
+    ],
   },
   {
-    id: "visit-3",
-    title: "连续三天",
-    description: "连续 3 天打开练习册",
+    id: "study-streak-3",
+    title: "三日坚持",
+    description: "连续三天完成真实学习任务",
+    shape: "tag",
+    tone: "#b63b4d",
     iconPaths: [
       "M5 6.5h14v12.8H5z",
       "M5 10.3h14",
       "M8.6 4.6v3.2M15.4 4.6v3.2",
     ],
   },
+  {
+    id: "hint-solve",
+    title: "先思后解",
+    description: "先用提示，再独立答对这道题",
+    shape: "round",
+    tone: "#a16207",
+    iconPaths: [
+      "M12 4a6 6 0 0 0-3.6 10.8c.6.5.9 1.2.9 1.9h5.4c0-.7.3-1.4.9-1.9A6 6 0 0 0 12 4z",
+      "M9.8 19.2h4.4M10.6 21.4h2.8",
+    ],
+  },
+  {
+    id: "ball-catch",
+    title: "接球高手",
+    description: "接住页页抛出来的纸团（彩蛋）",
+    shape: "stamp",
+    tone: "#2f6f8f",
+    iconPaths: [
+      "M5.2 8.2l3.6-3 3.1 2.4 3.2-2.2 4 3.2-2.2 3.1 2 3.2-3 3.8-3.3-1.8-3.1 2.3-3.8-3 1.8-3.2-2.4-3.1z",
+    ],
+  },
 ];
 
 export type PetStickerState = Record<string, string>;
 
-/** 解析本地存储中的书签记录；格式异常时按空记录处理。 */
+/**
+ * 解析本地存储中的书签记录；格式异常时按空记录处理。
+ * 旧版书签 id 做兼容迁移：wrong-mastered → review-done；其余已下架书签忽略。
+ */
 export function readPetStickers(raw: string | null): PetStickerState {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const source = parsed as Record<string, unknown>;
     const state: PetStickerState = {};
     for (const def of PET_STICKERS) {
-      const value = (parsed as Record<string, unknown>)[def.id];
+      const legacyValue = def.id === "review-done" ? source["wrong-mastered"] : undefined;
+      const value = source[def.id] ?? legacyValue;
       if (typeof value === "string" && value) state[def.id] = value;
     }
     return state;
@@ -313,13 +365,13 @@ export function earnPetSticker(
   };
 }
 
-export interface PetVisitRecord {
+export interface PetStudyDayRecord {
   readonly dateKey: string;
   readonly streak: number;
 }
 
-/** 解析最近一次访问记录（北京时间自然日）。 */
-export function readPetVisit(raw: string | null): PetVisitRecord | null {
+/** 解析最近一次“完成真实学习任务”的日期记录。 */
+export function readPetStudyDay(raw: string | null): PetStudyDayRecord | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as { dateKey?: unknown; streak?: unknown };
@@ -335,11 +387,11 @@ export function readPetVisit(raw: string | null): PetVisitRecord | null {
   }
 }
 
-/** 按北京时间自然日推进连续陪伴天数：同日不变、隔一天 +1、断档重置为 1。 */
-export function advancePetVisit(
-  previous: PetVisitRecord | null,
+/** 按北京时间自然日推进连续学习天数：同日不变、隔一天 +1、断档重置为 1。 */
+export function advancePetStudyDay(
+  previous: PetStudyDayRecord | null,
   now: Date = new Date(),
-): { record: PetVisitRecord; streak: number; changed: boolean } {
+): { record: PetStudyDayRecord; streak: number; changed: boolean } {
   const today = beijingDateKey(now);
   if (previous && previous.dateKey === today) {
     return { record: previous, streak: previous.streak, changed: false };

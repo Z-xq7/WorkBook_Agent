@@ -7,6 +7,7 @@ import * as tutorApi from "@/api/tutor";
 import type { TutorState } from "@/api/tutor";
 import * as exportsApi from "@/api/workbookExports";
 import { ApiError } from "@/api/http";
+import { usePetStore } from "@/stores/pagePet";
 import { DEFAULT_PREFERENCES, useUserSettingsStore } from "@/stores/userSettings";
 import ExerciseResultView from "./ExerciseResultView.vue";
 
@@ -619,5 +620,80 @@ describe("结果页紧凑列表与掌握度聚合", () => {
     await flushPromises();
     expect(wrapper.findAll(".result-item__body")[0]!.attributes("style") ?? "").toContain("display: none");
     wrapper.unmount();
+  });
+});
+
+
+describe("结果页问页页上下文", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+  });
+
+  it("根据真实结果生成“推荐下一步”提示词，离开页面清空", async () => {
+    vi.mocked(exercisesApi.getExerciseResult).mockResolvedValue({
+      exercise_id: "exercise-1",
+      subject: { id: "subject-1", code: "python", name: "Python" },
+      correct_count: 1,
+      total: 2,
+      started_at: "2026-12-15T08:00:00Z",
+      submitted_at: "2026-12-15T08:01:00Z",
+      mastery_changes: [
+        {
+          knowledge_point_id: "point-1",
+          knowledge_point_code: "loops.break",
+          knowledge_point_name: "break 语句",
+          bloom_level: "understand",
+          before_value: 0.52,
+          after_value: 0.64,
+          window_rate: 1,
+        },
+      ],
+      items: [
+        {
+          item_id: "item-1",
+          question_id: "question-1",
+          seq: 1,
+          type: "single_choice",
+          stem: "break 的作用是什么？",
+          options: [{ key: "A", text: "结束循环" }],
+          submitted_answer: { keys: ["A"], judge_value: null, blanks: [], text: null },
+          is_correct: true,
+          score: 1,
+          correct_answer: { correct_keys: ["A"] },
+          analysis: "break 结束循环。",
+          error_cause_hint: "",
+          duration_ms: 1000,
+          attribution: null,
+        },
+        {
+          item_id: "item-2",
+          question_id: "question-2",
+          seq: 2,
+          type: "single_choice",
+          stem: "continue 的作用是什么？",
+          options: [{ key: "A", text: "跳过本次循环" }],
+          submitted_answer: { keys: ["B"], judge_value: null, blanks: [], text: null },
+          is_correct: false,
+          score: 0,
+          correct_answer: { correct_keys: ["A"] },
+          analysis: "continue 跳过本次循环。",
+          error_cause_hint: "",
+          duration_ms: 1000,
+          attribution: null,
+        },
+      ],
+    } as never);
+    const wrapper = mount(ExerciseResultView, {
+      global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    });
+    await flushPromises();
+    const pet = usePetStore();
+    expect(pet.askContext?.label).toBe("根据这次结果推荐下一步");
+    expect(pet.askContext?.prompt).toContain("答对 1 / 2 题");
+    expect(pet.askContext?.prompt).toContain("continue 的作用是什么？");
+    expect(pet.askContext?.prompt).toContain("break 语句 52%→64%");
+    wrapper.unmount();
+    expect(pet.askContext).toBeNull();
   });
 });

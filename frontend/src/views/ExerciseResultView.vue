@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import {
@@ -18,12 +18,20 @@ import ConceptHint from "@/components/ConceptHint.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
 import QuestionTutor from "@/components/QuestionTutor.vue";
+import { useOptionalPetStore } from "@/stores/pagePet";
 import { formatCorrect, formatSubmitted } from "@/utils/answerFormat";
+import {
+  PET_ASK_RESULT_LABEL,
+  buildResultAskPrompt,
+  type PetAskContext,
+} from "@/utils/petAsk";
+import { extractMasteryUps } from "@/utils/pagePagePet";
 import { bloomLabel } from "@/utils/displayLabels";
 import { REFERENCE_GRADE_RULE } from "@/utils/referenceGradeCopy";
 
 const route = useRoute();
 const router = useRouter();
+const pet = useOptionalPetStore();
 const result = ref<ExerciseResult | null>(null);
 const error = ref("");
 const errorHint = ref("");
@@ -35,6 +43,30 @@ const exporting = ref(false);
 const exportError = ref("");
 const exportKey = ref("");
 const exportKeyFormats = ref("");
+
+const askContext = computed<PetAskContext | null>(() => {
+  const value = result.value;
+  if (!value) return null;
+  return {
+    label: PET_ASK_RESULT_LABEL,
+    prompt: buildResultAskPrompt({
+      correct: value.correct_count,
+      total: value.total,
+      wrongStems: value.items
+        .filter((item) => !item.is_correct)
+        .map((item) => item.stem),
+      masteryUps: extractMasteryUps(value.mastery_changes ?? []),
+    }),
+  };
+});
+
+watch(
+  askContext,
+  (context) => {
+    pet?.setAskContext(context);
+  },
+  { immediate: true },
+);
 
 const selectedFormats = computed<ExportFormat[]>(() => {
   const formats: ExportFormat[] = [];
@@ -399,6 +431,7 @@ onMounted(() => {
   void loadResult();
 });
 onBeforeUnmount(() => {
+  pet?.setAskContext(null);
   clearPoll();
   pollSerial += 1;
 });

@@ -696,3 +696,39 @@ describe("题内提示与追问组件边界同步", () => {
     wrapper.unmount();
   });
 });
+
+
+describe("题内提示使用通知", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("获取提示后通知外层已主动使用提示，且同一题只通知一次", async () => {
+    vi.mocked(tutorApi.requestQuestionHint)
+      .mockResolvedValueOnce(
+        hintResult(1, "方向引导", "先想想考查哪个知识点", {
+          used: 1,
+          limit: 10,
+          remaining: 9,
+        }),
+      )
+      .mockResolvedValueOnce(
+        hintResult(2, "关键步骤", "再判断循环条件", {
+          used: 2,
+          limit: 10,
+          remaining: 8,
+        }),
+      );
+    const wrapper = await expandAndLoad(baseState());
+    expect(wrapper.emitted("hintUsed")).toBeUndefined();
+
+    await findButton(wrapper, "获取 L1 提示").trigger("click");
+    await flushPromises();
+    expect(wrapper.emitted("hintUsed")).toHaveLength(1);
+
+    await findButton(wrapper, "继续获取 L2 提示").trigger("click");
+    await flushPromises();
+    expect(wrapper.emitted("hintUsed")).toHaveLength(1);
+    wrapper.unmount();
+  });
+});

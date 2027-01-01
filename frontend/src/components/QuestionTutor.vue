@@ -20,6 +20,8 @@ const props = defineProps<{
   autoExpand?: boolean;
 }>();
 
+const emit = defineEmits<{ hintUsed: [] }>();
+
 const expanded = ref(false);
 const loading = ref(false);
 const loadError = ref("");
@@ -32,6 +34,7 @@ const askLoading = ref(false);
 const askDraft = ref("");
 const askInputError = ref("");
 const composing = ref(false);
+const hintUsedNoticeFor = ref("");
 
 const ERROR_SETTINGS_CODES = ["TUTOR_PROTECTION_LIMIT", "TUTOR_MODEL_UNAVAILABLE"];
 const STALE_STATE_CODES = [
@@ -42,6 +45,18 @@ const STALE_STATE_CODES = [
   "TUTOR_HINT_LOCKED",
 ];
 const panelId = computed(() => `question-tutor-panel-${props.questionId}`);
+
+// 题目出现提示（新获取或已存在记录）就通知外层“主动使用过提示”。
+watch(
+  () => [props.questionId, state.value?.hints.length ?? 0] as const,
+  ([questionId, count]) => {
+    if (count > 0 && hintUsedNoticeFor.value !== questionId) {
+      hintUsedNoticeFor.value = questionId;
+      emit("hintUsed");
+    }
+  },
+  { immediate: true },
+);
 
 const isHintMode = computed(() => state.value?.mode === "hint");
 const canRequestHint = computed(

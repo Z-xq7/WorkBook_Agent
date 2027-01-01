@@ -10,6 +10,7 @@ import * as tutorApi from "@/api/tutor";
 import type { TutorState } from "@/api/tutor";
 import * as workbooksApi from "@/api/workbooks";
 import { useExerciseStore } from "@/stores/exercise";
+import QuestionTutor from "@/components/QuestionTutor.vue";
 import { usePetStore } from "@/stores/pagePet";
 import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import ExerciseView from "./ExerciseView.vue";
@@ -746,6 +747,7 @@ describe("作答页提交与放弃确认弹窗", () => {
       correct: 2,
       total: 2,
       masteryUps: [],
+      hintedSolved: false,
     });
     expect(usePetStore().examQuiet).toBe(false);
     wrapper.unmount();
@@ -867,7 +869,12 @@ describe("练习模式单题判定", () => {
       .find((button) => button.text() === "放弃练习")!;
     expect(abandon.attributes("disabled")).toBeDefined();
     expect(wrapper.text()).toContain("已有单题判定记录，提交整卷后才能结束本次练习。");
-    expect(usePetStore().lastEvent).toEqual({ type: "answer", correct: true, streak: 1 });
+    expect(usePetStore().lastEvent).toEqual({
+      type: "answer",
+      correct: true,
+      streak: 1,
+      hinted: false,
+    });
     wrapper.unmount();
   });
 
@@ -898,8 +905,48 @@ describe("练习模式单题判定", () => {
     expect(result.find("details").attributes("open")).toBeDefined();
     expect(result.text()).toContain("break 会立即结束当前循环。");
     expect(result.text()).toContain("错因提示：概念理解");
-    expect(usePetStore().lastEvent).toEqual({ type: "answer", correct: false, streak: 0 });
+    expect(usePetStore().lastEvent).toEqual({
+      type: "answer",
+      correct: false,
+      streak: 0,
+      hinted: false,
+    });
     wrapper.unmount();
+  });
+
+  it("主动使用提示后判定答对会标记 hinted，并提供“让页页提示这道题”上下文", async () => {
+    vi.mocked(exercisesApi.checkExerciseItem).mockResolvedValue({
+      item_id: "item-code",
+      ...checkResultBase,
+    });
+    const wrapper = await mountView();
+    const pet = usePetStore();
+    await flushPromises();
+
+    expect(pet.askContext?.label).toBe("让页页提示这道题");
+    expect(pet.askContext?.prompt).toContain("请先不要直接给答案");
+    expect(pet.askContext?.prompt).toContain("题型：");
+    expect(pet.askContext?.prompt).toContain("题目：");
+
+    const tutor = wrapper.findComponent(QuestionTutor);
+    expect(tutor.exists()).toBe(true);
+    tutor.vm.$emit("hintUsed");
+    const inputs = wrapper.findAll("textarea.exercise-code-input");
+    await inputs[0]!.setValue("break");
+    await inputs[1]!.setValue("continue");
+    await wrapper.vm.$nextTick();
+    expect(pet.askContext?.prompt).toContain("我的作答：");
+    await wrapper.find('[data-testid="check-current"]').trigger("click");
+    await flushPromises();
+    expect(pet.lastEvent).toEqual({
+      type: "answer",
+      correct: true,
+      streak: 1,
+      hinted: true,
+    });
+
+    wrapper.unmount();
+    expect(pet.askContext).toBeNull();
   });
 
   it("切换考试模式调用接口并隐藏提交本题", async () => {

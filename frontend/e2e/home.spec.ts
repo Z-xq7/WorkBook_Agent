@@ -215,9 +215,14 @@ test("student home shows task card, three sidebar groups, model settings entry a
   expect(sidebarSpacing.linkPitch).toBeGreaterThanOrEqual(36);
   expect(sidebarSpacing.groupGap).toBeGreaterThanOrEqual(10);
   expect(sidebarSpacing.logoGap).toBeGreaterThanOrEqual(14);
-  // 全局桌面宠物页页：精灵表加载、按时段弹出话语、无“换一句”、可拖动、可关掉并唤回。
+  // 全局桌面宠物页页：吸附侧栏空白、精灵表加载、拖动、气泡独立关闭与“更多”菜单。
   const pet = page.locator(".page-page-pet");
   await expect(pet).toBeVisible();
+  await expect(pet).toHaveClass(/page-page-pet--docked/);
+  const dockedBox = await pet.boundingBox();
+  expect(dockedBox).not.toBeNull();
+  expect(dockedBox!.x).toBeGreaterThanOrEqual(24);
+  expect(dockedBox!.x + dockedBox!.width).toBeLessThanOrEqual(232);
   const petBubble = page.locator(".page-page-pet__bubble");
   if (!(await petBubble.isVisible())) {
     await pet.locator(".page-page-pet__mover").click();
@@ -225,42 +230,112 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(petBubble).toBeVisible({ timeout: 4_000 });
   await expect(page.locator(".page-page-pet__text")).not.toBeEmpty();
   await expect(page.locator(".page-page-pet__kind")).not.toBeEmpty();
-  await expect(page.locator(".page-page-pet__next")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "换一句" })).toHaveCount(0);
-  await expect(page.locator(".page-page-pet")).not.toContainText("换一句");
   const petSprite = page.locator(".page-page-pet__sprite");
   await expect(petSprite).toBeVisible();
-  const petSpriteBg = await petSprite.evaluate(
-    (el) => getComputedStyle(el).backgroundImage,
-  );
+  const petSpriteBg = await petSprite.evaluate((el) => getComputedStyle(el).backgroundImage);
   expect(petSpriteBg).toContain("/assistant/pet/");
   const petSpriteUrl = petSpriteBg.match(/url\("?(.*?)"?\)/)?.[1] ?? "";
-  const petSpriteStatus = await page.evaluate(
-    async (url) => (await fetch(url)).status,
-    petSpriteUrl,
-  );
+  const petSpriteStatus = await page.evaluate(async (url) => (await fetch(url)).status, petSpriteUrl);
   expect(petSpriteStatus).toBe(200);
 
+  // 气泡上的 × 只关闭当前提示，不关闭整个桌宠（关闭桌宠只在“更多”菜单里）。
+  await page.locator(".page-page-pet__close").click();
+  await expect(petBubble).toHaveCount(0);
+  await expect(pet).toBeVisible();
+
+  // 按住拖动（从侧栏向右拖离）后记住自定义位置并回应。
   const petBefore = await pet.boundingBox();
   expect(petBefore).not.toBeNull();
-  await page.mouse.move(
-    petBefore!.x + petBefore!.width / 2,
-    petBefore!.y + petBefore!.height / 2,
-  );
+  await page.mouse.move(petBefore!.x + petBefore!.width / 2, petBefore!.y + petBefore!.height / 2);
   await page.mouse.down();
   await page.mouse.move(
-    petBefore!.x + petBefore!.width / 2 - 200,
-    petBefore!.y + petBefore!.height / 2 - 70,
+    petBefore!.x + petBefore!.width / 2 + 160,
+    petBefore!.y + petBefore!.height / 2 - 40,
     { steps: 10 },
   );
   await page.mouse.up();
-  await expect
-    .poll(async () => (await pet.boundingBox())?.x ?? 0)
-    .toBeLessThan(petBefore!.x - 120);
+  await expect.poll(async () => (await pet.boundingBox())?.x ?? 0).toBeGreaterThan(petBefore!.x + 100);
   await expect(petBubble).toBeVisible();
   await expect(petBubble).toContainText(/书签尾巴|自己走|陪你/);
 
-  await page.locator(".page-page-pet__close").click();
+  // “⋯”入口悬停可见，点击打开三个高频操作与“更多”；右键也打开同一面板。
+  await pet.hover();
+  await page.locator(".page-page-pet__more").click();
+  const petMenu = page.locator(".page-page-pet__menu");
+  await expect(petMenu).toBeVisible();
+  await expect(petMenu.locator("button").first()).toHaveText("今日任务");
+  await expect(petMenu.getByRole("button", { name: "开始专注", exact: true })).toBeVisible();
+  await expect(petMenu.getByRole("button", { name: "问页页", exact: true })).toBeVisible();
+  await petMenu.getByRole("button", { name: /更多/ }).click();
+  await expect(petMenu.getByRole("button", { name: /书签收集册/ })).toBeVisible();
+  await expect(petMenu.getByRole("button", { name: "暂停搭话" })).toBeVisible();
+  await expect(petMenu.getByRole("button", { name: "季节挂件：开" })).toBeVisible();
+  await expect(petMenu.getByRole("button", { name: "回到默认位置" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(petMenu).toHaveCount(0);
+
+  // 今日挂牌只保留一条核心信息，点击进入今日任务（学习首页）。
+  await expect(page.locator(".page-page-pet__sign")).toBeVisible();
+  await expect(page.locator(".page-page-pet__sign")).toHaveAttribute("aria-label", /点击打开今日任务/);
+  await expect(page.locator(".page-page-pet__sign")).toHaveText(/^(待复习 \d+|今日 \d+(\/\d+)?( 题)?)$/);
+  const signBox = await page.locator(".page-page-pet__sign").boundingBox();
+  expect(signBox!.x + signBox!.width).toBeLessThanOrEqual(240);
+
+  // 开始专注：选择 15 分钟预设后进入阅读待机与计时胶囊；点胶囊可结束专注。
+  await pet.locator(".page-page-pet__mover").click({ button: "right" });
+  await petMenu.getByRole("button", { name: "开始专注", exact: true }).click();
+  const timerPanel = page.locator(".page-page-pet__timer-panel");
+  await expect(timerPanel).toBeVisible();
+  await expect(timerPanel.locator(".page-page-pet__timer-preset")).toHaveText([
+    "15 分钟",
+    "25 分钟",
+    "45 分钟",
+  ]);
+  await timerPanel.getByRole("button", { name: "15 分钟" }).click();
+  await expect(pet).toHaveAttribute("data-action", "read");
+  const petTimer = page.locator(".page-page-pet__timer");
+  await expect(petTimer).toContainText("专注 1");
+  // 气泡显示时会盖住计时胶囊，先关闭当前提示再点胶囊打开控制面板。
+  if (await page.locator(".page-page-pet__close").count()) {
+    await page.locator(".page-page-pet__close").click();
+  }
+  await petTimer.click();
+  await expect(timerPanel).toBeVisible();
+  await expect(timerPanel.getByRole("button", { name: "暂停", exact: true })).toBeVisible();
+  await timerPanel.getByRole("button", { name: "结束专注" }).click();
+  await expect(petTimer).toHaveCount(0);
+
+  // 书签收集册展示九枚不同造型书签与本机说明，Esc 关闭。
+  await pet.hover();
+  await page.locator(".page-page-pet__more").click();
+  await petMenu.getByRole("button", { name: /更多/ }).click();
+  await petMenu.getByRole("button", { name: /书签收集册/ }).click();
+  const petBook = page.locator(".page-page-pet__book");
+  await expect(petBook).toBeVisible();
+  await expect(petBook.locator(".pet-sticker")).toHaveCount(9);
+  await expect(petBook.locator(".pet-bookmark")).toHaveCount(9);
+  await expect(petBook).toContainText("收藏保存在本机，只对当前账号生效");
+  await page.keyboard.press("Escape");
+  await expect(petBook).toHaveCount(0);
+
+  // 季节挂件可关闭并记住选择。
+  await pet.hover();
+  await page.locator(".page-page-pet__more").click();
+  await petMenu.getByRole("button", { name: /更多/ }).click();
+  await petMenu.getByRole("button", { name: "季节挂件：开" }).click();
+  await expect(page.locator(".page-page-pet__prop--seasonal")).toHaveCount(0);
+  await pet.hover();
+  await page.locator(".page-page-pet__more").click();
+  await petMenu.getByRole("button", { name: /更多/ }).click();
+  await expect(petMenu.getByRole("button", { name: "季节挂件：关" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // 关闭桌宠只在“更多”里：关闭后显示唤回胶囊，点击可重新唤回。
+  await pet.hover();
+  await page.locator(".page-page-pet__more").click();
+  await petMenu.getByRole("button", { name: /更多/ }).click();
+  await petMenu.getByRole("button", { name: "关闭桌宠" }).click();
   await expect(page.locator(".page-page-pet")).toHaveCount(0);
   const petRestore = page.locator(".page-page-pet__restore");
   await expect(petRestore).toBeVisible();
@@ -268,46 +343,8 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(petRestore.locator(".page-page-pet__restore-avatar")).toBeVisible();
   await petRestore.click();
   await expect(page.locator(".page-page-pet")).toBeVisible();
-  await expect(page.locator(".page-page-pet__bubble")).toBeVisible({
-    timeout: 4_000,
-  });
+  await expect(page.locator(".page-page-pet__bubble")).toBeVisible({ timeout: 4_000 });
   await expect(page.locator(".page-page-pet__text")).not.toBeEmpty();
-
-  // 今日挂牌来自首页真实数据；右键菜单提供番茄钟、今日任务、书签册与季节挂件。
-  await expect(page.locator(".page-page-pet__sign")).toBeVisible();
-  await expect(page.locator(".page-page-pet__sign")).toContainText("今日");
-  await pet.locator(".page-page-pet__mover").click({ button: "right" });
-  const petMenu = page.locator(".page-page-pet__menu");
-  await expect(petMenu).toBeVisible();
-  await expect(petMenu.getByRole("menuitem", { name: "查看今日任务" })).toBeVisible();
-  await expect(petMenu.getByRole("menuitem", { name: "季节挂件：开" })).toBeVisible();
-  await expect(petMenu.getByRole("menuitem", { name: /书签收集册/ })).toBeVisible();
-
-  // 开始番茄钟后切到阅读动作并显示倒计时，可随时结束。
-  await petMenu.getByRole("menuitem", { name: /开始 25 分钟专注/ }).click();
-  await expect(pet).toHaveAttribute("data-action", "read");
-  await expect(page.locator(".page-page-pet__timer")).toContainText("专注 2");
-  await pet.locator(".page-page-pet__mover").click({ button: "right" });
-  await petMenu.getByRole("menuitem", { name: /结束专注/ }).click();
-  await expect(page.locator(".page-page-pet__timer")).toHaveCount(0);
-
-  // 书签收集册展示 9 枚书签并可关闭。
-  await pet.locator(".page-page-pet__mover").click({ button: "right" });
-  await petMenu.getByRole("menuitem", { name: /书签收集册/ }).click();
-  const petBook = page.locator(".page-page-pet__book");
-  await expect(petBook).toBeVisible();
-  await expect(petBook.locator(".pet-sticker")).toHaveCount(9);
-  await expect(petBook).toContainText("初次答对");
-  await page.keyboard.press("Escape");
-  await expect(petBook).toHaveCount(0);
-
-  // 季节挂件可关闭并写入记忆。
-  await pet.locator(".page-page-pet__mover").click({ button: "right" });
-  await petMenu.getByRole("menuitem", { name: "季节挂件：开" }).click();
-  await expect(page.locator(".page-page-pet__prop--seasonal")).toHaveCount(0);
-  await pet.locator(".page-page-pet__mover").click({ button: "right" });
-  await expect(petMenu.getByRole("menuitem", { name: "季节挂件：关" })).toBeVisible();
-  await page.keyboard.press("Escape");
 
   // 学生侧栏 11 项在常见笔记本可视高度（1366×650）内完整展示，不出现滚动条。
   await page.setViewportSize({ width: 1366, height: 650 });

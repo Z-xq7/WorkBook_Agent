@@ -18,6 +18,11 @@ import {
   formatSubmitted,
   isAnswerFilled,
 } from "@/utils/answerFormat";
+import {
+  PET_ASK_EXERCISE_LABEL,
+  buildExerciseAskPrompt,
+  type PetAskContext,
+} from "@/utils/petAsk";
 import { exerciseSourceLabel } from "@/utils/displayLabels";
 import {
   REFERENCE_GRADE_HINT_CODING,
@@ -167,6 +172,40 @@ const exerciseTitle = computed(() => {
   return `${detail.subject.name} · ${paperKindLabel.value}`;
 });
 const dialog = ref<"submit" | "abandon" | null>(null);
+const hintedItemIds = new Set<string>();
+
+function markHintUsed(): void {
+  const item = current.value;
+  if (item) hintedItemIds.add(item.id);
+}
+
+const askContext = computed<PetAskContext | null>(() => {
+  const item = current.value;
+  if (!item) return null;
+  const answer = store.answers[item.id];
+  return {
+    label: PET_ASK_EXERCISE_LABEL,
+    prompt: buildExerciseAskPrompt({
+      typeLabel: QUESTION_TYPE_LABELS[item.type] ?? item.type,
+      stem: item.stem,
+      options: item.options ?? [],
+      myAnswer: answer && isAnswerFilled(answer) ? formatSubmitted(answer) : "",
+      verdict: item.check_result
+        ? item.check_result.is_correct
+          ? "correct"
+          : "wrong"
+        : null,
+    }),
+  };
+});
+
+watch(
+  askContext,
+  (context) => {
+    pet?.setAskContext(context);
+  },
+  { immediate: true },
+);
 const unansweredSeqs = computed(() =>
   store.items
     .filter((item) => !isAnswerFilled(store.answers[item.id]))
@@ -243,8 +282,11 @@ async function confirmSubmit(): Promise<void> {
   dialog.value = null;
   if (result) {
     // 交卷后考试状态结束：先解除安静，再让页页按真实对错与掌握度变化给出反应。
+    const hintedSolved = result.items.some(
+      (entry) => entry.is_correct && hintedItemIds.has(entry.item_id),
+    );
     pet?.setExamQuiet(false);
-    pet?.notifyExerciseSubmitted(result);
+    pet?.notifyExerciseSubmitted(result, { hintedSolved });
     await router.replace(`/exercises/${result.exercise_id}/result`);
   }
 }
@@ -253,9 +295,10 @@ async function confirmSubmit(): Promise<void> {
 async function checkCurrent(): Promise<void> {
   const item = current.value;
   if (!item || item.check_result) return;
+  const hinted = hintedItemIds.has(item.id);
   await store.checkCurrent();
   const result = store.items.find((entry) => entry.id === item.id)?.check_result;
-  if (result) pet?.notifyAnswer(Boolean(result.is_correct));
+  if (result) pet?.notifyAnswer(Boolean(result.is_correct), { hinted });
 }
 
 function abandon(): void {
@@ -315,6 +358,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (timer.value) clearInterval(timer.value);
   pet?.setExamQuiet(false);
+  pet?.setAskContext(null);
   layout.reset();
   store.stopSupplementPolling();
   void store.flushPending();
@@ -812,6 +856,7 @@ onBeforeUnmount(() => {
                   :exercise-id="store.detail.id"
                   :question-id="current.question_id"
                   :auto-expand="auxTab === 'tutor'"
+                  @hint-used="markHintUsed"
                 />
               </div>
 

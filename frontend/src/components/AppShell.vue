@@ -6,6 +6,7 @@ import PagePagePet from "@/components/PagePagePet.vue";
 import UserMenuPanel from "@/components/UserMenuPanel.vue";
 import { ApiError } from "@/api/http";
 import { homeForRole, useAuthStore } from "@/stores/auth";
+import { usePetStore } from "@/stores/pagePet";
 import { useUserSettingsStore } from "@/stores/userSettings";
 import { useTodayPlanStore } from "@/stores/todayPlan";
 import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
@@ -157,6 +158,7 @@ const studentNavGroups: NavGroup[] = [
 const auth = useAuthStore();
 const settings = useUserSettingsStore();
 const layout = useWorkspaceLayoutStore();
+const pet = usePetStore();
 const todayPlan = useTodayPlanStore();
 const route = useRoute();
 const router = useRouter();
@@ -186,6 +188,8 @@ watch(
   () => auth.user?.id ?? null,
   (userId) => {
     bannerError.value = "";
+    // 桌宠本地数据（设置、收藏、位置、计时）按用户隔离，切换账号即切换作用域。
+    pet.bindUser(auth.user?.role === "student" ? userId : null);
     if (userId) {
       void settings.load(true);
       if (auth.user?.role === "student") {

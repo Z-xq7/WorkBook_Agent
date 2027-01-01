@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +10,7 @@ import type {
   ReviewResult,
   WrongQuestion,
 } from "@/api/wrongReview";
+import { usePetStore } from "@/stores/pagePet";
 import WrongReviewView from "./WrongReviewView.vue";
 
 vi.mock("@/api/wrongReview", async (importOriginal) => {
@@ -1175,5 +1177,28 @@ describe("错题页题内提示入口", () => {
       "question-1",
     );
     wrapper.unmount();
+  });
+});
+
+
+describe("错题页问页页上下文", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockWrongPage(1);
+    vi.mocked(todayReviews).mockResolvedValue({ items: [] });
+  });
+
+  it("选中错题时提供“分析这道题为什么错”上下文，离开页面清空", async () => {
+    setActivePinia(createPinia());
+    const { wrapper } = await mountView("/wrong");
+    await flushPromises();
+    const pet = usePetStore();
+    expect(pet.askContext?.label).toBe("分析这道题为什么错");
+    expect(pet.askContext?.prompt).toContain("请帮我分析这道错题为什么错");
+    expect(pet.askContext?.prompt).toContain("题型：单选题");
+    expect(pet.askContext?.prompt).toContain(wrongItem.stem.slice(0, 10));
+    expect(pet.askContext?.prompt).toContain("正确答案：");
+    wrapper.unmount();
+    expect(pet.askContext).toBeNull();
   });
 });

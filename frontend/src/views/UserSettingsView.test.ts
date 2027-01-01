@@ -7,8 +7,10 @@ import * as api from "@/api/userSettings";
 import type { UserSettingsView as UserSettingsData } from "@/api/userSettings";
 import { ApiError } from "@/api/http";
 import { useAuthStore } from "@/stores/auth";
+import { usePetStore } from "@/stores/pagePet";
 import { useUserSettingsStore } from "@/stores/userSettings";
 import { triggerBlobDownload } from "@/utils/download";
+import { readPetSettings } from "@/utils/pagePagePet";
 import UserSettingsView from "./UserSettingsView.vue";
 
 vi.mock("@/api/userSettings", () => ({
@@ -150,13 +152,14 @@ describe("UserSettingsView", () => {
     wrapper.unmount();
   });
 
-  it("renders five sections and navigates section buttons", async () => {
+  it("renders six sections including companion and navigates section buttons", async () => {
     const { wrapper } = await mountSettings();
-    expect(wrapper.findAll(".settings-card")).toHaveLength(5);
+    expect(wrapper.findAll(".settings-card")).toHaveLength(6);
     expect(wrapper.findAll(".settings-nav__item").map((item) => item.text())).toEqual([
       "个人资料",
       "账号与安全",
       "学习偏好",
+      "学习伙伴",
       "通知提醒",
       "数据与隐私",
     ]);
@@ -165,6 +168,49 @@ describe("UserSettingsView", () => {
     await navButtons[3].trigger("click");
     expect(navButtons[3].attributes("aria-selected")).toBe("true");
     expect(navButtons[0].attributes("aria-selected")).toBe("false");
+    wrapper.unmount();
+  });
+
+  it("学习伙伴分区即时修改桌宠总开关、显示范围与主动程度并存入本机", async () => {
+    const { wrapper } = await mountSettings();
+    const navButtons = wrapper.findAll(".settings-nav__item");
+    await navButtons[3]!.trigger("click");
+    const card = wrapper.find("#settings-companion");
+    expect(card.text()).toContain("学习伙伴");
+    expect(card.text()).toContain("页页的设置保存在本机，只对当前账号生效");
+
+    const pet = usePetStore();
+    expect(pet.userId).toBe("s1");
+    expect(pet.settings).toEqual({
+      enabled: true,
+      scope: "all",
+      temperament: "standard",
+      seasonal: true,
+    });
+
+    await card.find("#settings-pet-enabled").setValue(false);
+    expect(pet.settings.enabled).toBe(false);
+    await card.find("#settings-pet-enabled").setValue(true);
+    expect(pet.settings.enabled).toBe(true);
+
+    const segmented = card.findAll(".settings-segmented");
+    expect(segmented).toHaveLength(2);
+    expect(segmented[0]!.findAll("button").map((b) => b.text())).toEqual([
+      "全站跟随",
+      "仅首页显示",
+    ]);
+    expect(segmented[1]!.findAll("button").map((b) => b.text())).toEqual([
+      "安静",
+      "标准",
+      "活泼",
+    ]);
+    await segmented[0]!.findAll("button")[1]!.trigger("click");
+    expect(pet.settings.scope).toBe("home");
+    await segmented[1]!.findAll("button")[0]!.trigger("click");
+    expect(pet.settings.temperament).toBe("quiet");
+    expect(card.text()).toContain("安静：不主动搭话");
+    expect(readPetSettings("s1")).toMatchObject({ scope: "home", temperament: "quiet" });
+    expect(readPetSettings("other-user").scope).toBe("all");
     wrapper.unmount();
   });
 
