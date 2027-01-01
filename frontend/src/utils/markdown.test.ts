@@ -95,3 +95,20 @@ describe("renderMarkdown", () => {
     expect(html).toBe("<h1>标题</h1>\n<p>正文</p>");
   });
 });
+
+describe("markdown code block copy controls", () => {
+  it("wraps fenced code blocks with a copy button and language label", () => {
+    const html = renderMarkdown("```python\nprint(1)\n```");
+    expect(html).toContain('<div class="md-code-block">');
+    expect(html).toContain('<span class="md-code-lang">python</span>');
+    expect(html).toContain('data-copy-code');
+    expect(html).toContain("复制代码");
+    expect(html).toContain('<pre class="md-code" data-lang="python"><code>print(1)</code></pre>');
+  });
+
+  it("escapes html inside code blocks", () => {
+    const html = renderMarkdown("```\n<script>alert(1)</script>\n```");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>");
+  });
+});

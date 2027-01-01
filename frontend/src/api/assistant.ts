@@ -18,11 +18,14 @@ export interface AssistantConversation {
   ended_at: string | null;
 }
 
+export type AssistantMessageStatus = "complete" | "stopped" | "interrupted";
+
 export interface AssistantMessage {
   id: string;
   seq: number;
   role: "user" | "assistant";
   content: string;
+  status?: AssistantMessageStatus;
   created_at: string;
   attachments?: AssistantAttachment[];
   tool_calls: AssistantToolCallRecord[];
@@ -284,6 +287,17 @@ export interface AssistantMessageDeltaEventData {
   delta: string;
 }
 
+export type AssistantStageName =
+  | "understanding"
+  | "querying"
+  | "generating"
+  | "composing";
+
+export interface AssistantStageEventData {
+  stage: AssistantStageName;
+  label: string;
+}
+
 export interface AssistantDoneEventData {
   conversation_id: string;
   message_id: string;
@@ -297,13 +311,27 @@ export interface AssistantDoneEventData {
   model: string;
   degraded: boolean;
   fallback: boolean;
+  message_status?: AssistantMessageStatus;
 }
 
 export type AssistantStreamEvent =
+  | { type: "stage"; data: AssistantStageEventData }
   | { type: "tool_call"; data: AssistantToolCallEventData }
   | { type: "confirm_card"; data: AssistantConfirmCardEventData }
   | { type: "message_delta"; data: AssistantMessageDeltaEventData }
   | { type: "done"; data: AssistantDoneEventData };
+
+const MESSAGE_STATUSES: readonly AssistantMessageStatus[] = [
+  "complete",
+  "stopped",
+  "interrupted",
+];
+
+function parseMessageStatus(value: unknown): AssistantMessageStatus | undefined {
+  return MESSAGE_STATUSES.includes(value as AssistantMessageStatus)
+    ? (value as AssistantMessageStatus)
+    : undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -387,6 +415,24 @@ export function decodeAssistantEvent(raw: SseEvent): AssistantStreamEvent | null
       },
     };
   }
+  if (raw.event === "stage") {
+    const stage = payload.stage;
+    if (
+      stage !== "understanding" &&
+      stage !== "querying" &&
+      stage !== "generating" &&
+      stage !== "composing"
+    ) {
+      return null;
+    }
+    if (typeof payload.label !== "string" || !payload.label.trim()) {
+      return null;
+    }
+    return {
+      type: "stage",
+      data: { stage, label: payload.label },
+    };
+  }
   if (raw.event === "message_delta") {
     if (
       typeof payload.conversation_id !== "string" ||
@@ -422,6 +468,7 @@ export function decodeAssistantEvent(raw: SseEvent): AssistantStreamEvent | null
     ) {
       return null;
     }
+    const messageStatus = parseMessageStatus(payload.message_status);
     return {
       type: "done",
       data: {
@@ -437,6 +484,7 @@ export function decodeAssistantEvent(raw: SseEvent): AssistantStreamEvent | null
         model: payload.model,
         degraded: payload.degraded,
         fallback: payload.fallback,
+        ...(messageStatus ? { message_status: messageStatus } : {}),
       },
     };
   }
@@ -510,25 +558,21 @@ export function deleteAssistantAttachment(attachmentId: string): Promise<void> {
   );
 }
 
-/**
- * 发送消息并消费 SSE 事件流。流结束仍未收到合法 done 时视为失败。
- */
-export async function streamAssistantMessage(
-  conversationId: string,
-  content: string,
-  options: StreamAssistantMessageOptions,
+export interface RegenerateAssistantMessageOptions {
+  signal?: AbortSignal;
+  modelSource?: AssistantModelSource;
+  onEvent: (event: AssistantStreamEvent) => void;
+}
+
+async function consumeAssistantStream(
+  path: string,
+  body: Record<string, unknown>,
+  options: StreamAssistantMessageOptions | RegenerateAssistantMessageOptions,
 ): Promise<void> {
-  const body: Record<string, unknown> = { content };
-  if (options.attachmentIds && options.attachmentIds.length > 0) {
-    body.attachment_ids = options.attachmentIds;
-  }
-  if (options.modelSource) {
-    body.model_source = options.modelSource;
-  }
-  const response = await apiClient.postEventStream(
-    `/assistant/conversations/${encodeURIComponent(conversationId)}/messages`,
-    { body, signal: options.signal },
-  );
+  const response = await apiClient.postEventStream(path, {
+    body,
+    signal: options.signal,
+  });
   if (!response.body) {
     throw new ApiError(503, "ASSISTANT_STREAM_UNAVAILABLE", "消息流不可用，请稍后重试");
   }
@@ -546,4 +590,45 @@ export async function streamAssistantMessage(
   if (!completed) {
     throw new ApiError(0, "ASSISTANT_STREAM_INCOMPLETE", "消息流已中断，请重试");
   }
+}
+
+/**
+ * 发送消息并消费 SSE 事件流。流结束仍未收到合法 done 时视为失败。
+ */
+export async function streamAssistantMessage(
+  conversationId: string,
+  content: string,
+  options: StreamAssistantMessageOptions,
+): Promise<void> {
+  const body: Record<string, unknown> = { content };
+  if (options.attachmentIds && options.attachmentIds.length > 0) {
+    body.attachment_ids = options.attachmentIds;
+  }
+  if (options.modelSource) {
+    body.model_source = options.modelSource;
+  }
+  await consumeAssistantStream(
+    `/assistant/conversations/${encodeURIComponent(conversationId)}/messages`,
+    body,
+    options,
+  );
+}
+
+/**
+ * 重新生成最后一条助手回复（替换原回复，不新增用户消息、不多占轮次）。
+ */
+export async function regenerateAssistantMessage(
+  conversationId: string,
+  messageId: string,
+  options: RegenerateAssistantMessageOptions,
+): Promise<void> {
+  const body: Record<string, unknown> = {};
+  if (options.modelSource) {
+    body.model_source = options.modelSource;
+  }
+  await consumeAssistantStream(
+    `/assistant/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/regenerate`,
+    body,
+    options,
+  );
 }

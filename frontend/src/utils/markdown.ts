@@ -107,8 +107,9 @@ export function renderMarkdown(source: string): string {
       }
       if (index < lines.length) index += 1;
       const langAttr = lang ? ` data-lang="${escapeHtml(lang)}"` : "";
+      const label = lang ? `<span class="md-code-lang">${escapeHtml(lang)}</span>` : "";
       out.push(
-        `<pre class="md-code"${langAttr}><code>${escapeHtml(body.join("\n"))}</code></pre>`,
+        `<div class="md-code-block">${label}<button type="button" class="md-code-copy" data-copy-code>复制代码</button><pre class="md-code"${langAttr}><code>${escapeHtml(body.join("\n"))}</code></pre></div>`,
       );
       continue;
     }

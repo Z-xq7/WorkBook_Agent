@@ -8,6 +8,7 @@ import {
   deleteConversation,
   getConversation,
   listConversations,
+  regenerateAssistantMessage,
   streamAssistantMessage,
   uploadAssistantAttachment,
   type AssistantStreamEvent,
@@ -304,5 +305,59 @@ describe("streamAssistantMessage", () => {
     await expect(
       streamAssistantMessage("conv-1", "你好", { onEvent: () => undefined }),
     ).rejects.toMatchObject({ code: "ASSISTANT_STREAM_UNAVAILABLE" });
+  });
+});
+
+
+describe("assistant streaming helpers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("decodes stage events and optional message_status", () => {
+    expect(
+      decodeAssistantEvent(
+        raw("stage", { stage: "querying", label: "正在查询学习数据" }),
+      ),
+    ).toEqual({
+      type: "stage",
+      data: { stage: "querying", label: "正在查询学习数据" },
+    });
+    expect(decodeAssistantEvent(raw("stage", { stage: "other", label: "x" }))).toBeNull();
+    expect(decodeAssistantEvent(raw("stage", { stage: "querying", label: "" }))).toBeNull();
+    expect(
+      decodeAssistantEvent(
+        raw("done", { ...doneData, message_status: "stopped" }),
+      ),
+    ).toEqual({
+      type: "done",
+      data: { ...doneData, message_status: "stopped" },
+    });
+    expect(decodeAssistantEvent(raw("done", doneData))).toEqual({
+      type: "done",
+      data: doneData,
+    });
+    expect(
+      decodeAssistantEvent(raw("done", { ...doneData, message_status: "weird" })),
+    ).toEqual({ type: "done", data: doneData });
+  });
+
+  it("regenerateAssistantMessage posts to the regenerate endpoint with model_source", async () => {
+    const spy = vi.spyOn(apiClient, "postEventStream").mockResolvedValue(
+      new Response(
+        `event: done\ndata: ${JSON.stringify(doneData)}\n\n`,
+        { status: 200 },
+      ),
+    );
+    const events: AssistantStreamEvent[] = [];
+    await regenerateAssistantMessage("conv-1", "msg-2", {
+      modelSource: "official",
+      onEvent: (event) => events.push(event),
+    });
+    expect(spy).toHaveBeenCalledWith(
+      "/assistant/conversations/conv-1/messages/msg-2/regenerate",
+      expect.objectContaining({ body: { model_source: "official" } }),
+    );
+    expect(events.map((event) => event.type)).toEqual(["done"]);
   });
 });

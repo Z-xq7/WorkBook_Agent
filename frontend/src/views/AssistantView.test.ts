@@ -20,6 +20,7 @@ vi.mock("@/api/assistant", () => ({
   deleteConversation: vi.fn(),
   confirmToolCall: vi.fn(),
   streamAssistantMessage: vi.fn(),
+  regenerateAssistantMessage: vi.fn(),
   uploadAssistantAttachment: vi.fn(),
   deleteAssistantAttachment: vi.fn(),
 }));
@@ -337,11 +338,11 @@ describe("AssistantView", () => {
       "查一下我的学情",
       expect.any(Object),
     );
-    // 流式过程中显示临时回答与工具卡，提交按钮禁用并显示正在思考
+    // 流式过程中显示临时回答与工具卡，发送按钮替换为停止生成按钮
     expect(wrapper.text()).toContain("正在整理学情");
     expect(wrapper.text()).toContain("已提交练习 1 次");
-    expect(wrapper.find(".assistant-send").text()).toBe("正在思考…");
-    expect(wrapper.find(".assistant-send").attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".assistant-stop").text()).toContain("停止生成");
+    expect(wrapper.find(".assistant-send").exists()).toBe(false);
     expect(wrapper.find(".assistant-thinking").exists()).toBe(false);
 
     releaseStream?.();
@@ -1003,5 +1004,285 @@ describe("学习助手回到最新按钮", () => {
     await log.trigger("scroll");
     expect(wrapper.find(".assistant-jump-latest").exists()).toBe(false);
     wrapper.unmount();
+  });
+});
+
+
+describe("AssistantView 流式交互", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    window.localStorage.clear();
+    vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue(
+      okModelSettings(),
+    );
+  });
+
+  it("流式过程中先显示阶段文案，再逐段展示回答", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "阶段" });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation, []),
+    );
+    let release: (() => void) | undefined;
+    let seenOnEvent: ((event: unknown) => void) | undefined;
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      async (_id, _content, options) => {
+        seenOnEvent = options.onEvent as (event: unknown) => void;
+        options.onEvent({
+          type: "stage",
+          data: { stage: "understanding", label: "正在理解问题" },
+        });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.find("#assistant-input").setValue("解释 for 循环");
+    await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find(".assistant-thinking").text()).toBe("正在理解问题");
+    seenOnEvent?.({
+      type: "stage",
+      data: { stage: "composing", label: "正在整理回答" },
+    });
+    await flushPromises();
+    expect(wrapper.find(".assistant-thinking").text()).toBe("正在整理回答");
+    seenOnEvent?.({
+      type: "message_delta",
+      data: { conversation_id: "conv-1", message_id: "m-new", delta: "第一段" },
+    });
+    await flushPromises();
+    expect(wrapper.find(".assistant-thinking").exists()).toBe(false);
+    expect(wrapper.find(".assistant-bubble--assistant").text()).toContain("第一段");
+    release?.();
+    await flushPromises();
+  });
+
+  it("停止生成后保留已生成内容并显示已停止标记", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "停止" });
+    const interruptedDetail = makeDetail(conversation, [
+      makeMessage({ id: "u1", seq: 1, role: "user", content: "你可以帮我做什么" }),
+      makeMessage({
+        id: "a1",
+        seq: 2,
+        role: "assistant",
+        content: "## 我可以帮你",
+        status: "stopped",
+      }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation)
+      .mockResolvedValueOnce(makeDetail(conversation, []))
+      .mockResolvedValue(interruptedDetail);
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      async (_id, _content, options) => {
+        options.onEvent({
+          type: "message_delta",
+          data: { conversation_id: "conv-1", message_id: "a1", delta: "## 我可以帮你" },
+        });
+        await new Promise<void>((_resolve, reject) => {
+          options.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      },
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.find("#assistant-input").setValue("你可以帮我做什么");
+    await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find(".assistant-bubble--assistant").text()).toContain("我可以帮你");
+    await wrapper.find(".assistant-stop").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find(".assistant-stop").exists()).toBe(false);
+    expect(wrapper.find(".assistant-send").exists()).toBe(true);
+    expect(wrapper.find(".assistant-msg-note--stopped").text()).toBe(
+      "已停止生成，内容已保留",
+    );
+    expect(wrapper.find(".assistant-md h2").text()).toBe("我可以帮你");
+    expect(assistantApi.getConversation).toHaveBeenCalledTimes(2);
+  });
+
+  it("复制回答会写入剪贴板并短暂显示已复制", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const conversation = makeConversation({ id: "conv-1", title: "复制" });
+    const content = "## 标题\n\n- 第一条";
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation, [
+        makeMessage({ id: "a1", seq: 1, role: "assistant", content }),
+      ]),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    const copyButton = wrapper.findAll(".assistant-msg-action")[0]!;
+    expect(copyButton.text()).toBe("复制");
+    await copyButton.trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith(content);
+    expect(wrapper.findAll(".assistant-msg-action")[0]!.text()).toBe("已复制");
+  });
+
+  it("重新生成会替换最后一条助手回复且不新增用户消息", async () => {
+    const conversation = makeConversation({
+      id: "conv-1",
+      title: "重试",
+      turn_count: 1,
+    });
+    const original = makeDetail(conversation, [
+      makeMessage({ id: "u1", seq: 1, role: "user", content: "你可以帮我做什么" }),
+      makeMessage({ id: "a1", seq: 2, role: "assistant", content: "旧回答" }),
+    ]);
+    const regenerated = makeDetail(conversation, [
+      makeMessage({ id: "u1", seq: 1, role: "user", content: "你可以帮我做什么" }),
+      makeMessage({ id: "a1", seq: 2, role: "assistant", content: "新回答" }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation)
+      .mockResolvedValueOnce(original)
+      .mockResolvedValue(regenerated);
+    vi.mocked(assistantApi.regenerateAssistantMessage).mockImplementation(
+      async (_conversationId, _messageId, options) => {
+        options.onEvent({
+          type: "stage",
+          data: { stage: "composing", label: "正在整理回答" },
+        });
+        options.onEvent({
+          type: "message_delta",
+          data: { conversation_id: "conv-1", message_id: "a1", delta: "新回答" },
+        });
+        options.onEvent({
+          type: "done",
+          data: {
+            conversation_id: "conv-1",
+            message_id: "a1",
+            turn: 1,
+            max_turns: 5,
+            status: "active",
+            tokens_in: 1,
+            tokens_out: 2,
+            cost_yuan: 0,
+            model_source: "official",
+            model: "deepseek-flash",
+            degraded: false,
+            fallback: false,
+            message_status: "complete",
+          },
+        });
+      },
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain("旧回答");
+    const regenerateButton = wrapper
+      .findAll(".assistant-msg-action")
+      .find((button) => button.text() === "重新生成");
+    expect(regenerateButton).toBeDefined();
+    await regenerateButton!.trigger("click");
+    await flushPromises();
+
+    expect(assistantApi.regenerateAssistantMessage).toHaveBeenCalledWith(
+      "conv-1",
+      "a1",
+      expect.any(Object),
+    );
+    expect(assistantApi.streamAssistantMessage).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("新回答");
+    expect(wrapper.text()).not.toContain("旧回答");
+    expect(wrapper.findAll(".assistant-bubble--user")).toHaveLength(1);
+  });
+
+  it("重新生成失败时恢复原回复并提示错误", async () => {
+    const conversation = makeConversation({
+      id: "conv-1",
+      title: "重试失败",
+      turn_count: 1,
+    });
+    const original = makeDetail(conversation, [
+      makeMessage({ id: "u1", seq: 1, role: "user", content: "你可以帮我做什么" }),
+      makeMessage({ id: "a1", seq: 2, role: "assistant", content: "旧回答" }),
+    ]);
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(original);
+    vi.mocked(assistantApi.regenerateAssistantMessage).mockRejectedValue(
+      new ApiError(409, "ASSISTANT_REGENERATE_UNSUPPORTED", "只能重新生成最后一条助手回复。"),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    const regenerateButton = wrapper
+      .findAll(".assistant-msg-action")
+      .find((button) => button.text() === "重新生成");
+    await regenerateButton!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      "只能重新生成最后一条助手回复。",
+    );
+    expect(wrapper.text()).toContain("旧回答");
+    expect(wrapper.find(".assistant-msg-actions").exists()).toBe(true);
+  });
+
+  it("中断的助手消息显示中断说明", async () => {
+    const conversation = makeConversation({ id: "conv-1", title: "中断" });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [conversation],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(conversation, [
+        makeMessage({
+          id: "a1",
+          seq: 1,
+          role: "assistant",
+          content: "已生成的半段",
+          status: "interrupted",
+        }),
+      ]),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-msg-note--interrupted").text()).toBe(
+      "回答中断，以上为已生成内容",
+    );
+    expect(wrapper.findAll(".assistant-msg-action").some((b) => b.text() === "重新生成")).toBe(
+      true,
+    );
   });
 });

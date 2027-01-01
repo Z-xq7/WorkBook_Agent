@@ -8,6 +8,7 @@ import {
   deleteConversation,
   getConversation,
   listConversations,
+  regenerateAssistantMessage,
   streamAssistantMessage,
   uploadAssistantAttachment,
   type AssistantAttachment,
@@ -27,13 +28,17 @@ import {
 } from "@/api/modelSettings";
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import AssistantToolCard from "@/components/AssistantToolCard.vue";
+import { copyText } from "@/utils/clipboard";
 
 interface PendingStream {
+  mode: "send" | "regenerate";
+  regenerateMessageId?: string;
   userContent: string;
   userAttachments: AssistantAttachment[];
   assistantContent: string;
   cards: AssistantToolCallRecord[];
   done: AssistantDoneEventData | null;
+  stageLabel: string;
 }
 
 interface QuickPrompt {
@@ -69,6 +74,9 @@ const sending = ref(false);
 const sendError = ref("");
 const pending = ref<PendingStream | null>(null);
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const copiedId = ref("");
+let copyTimer: number | undefined;
+let abortController: AbortController | null = null;
 
 const attachments = ref<AssistantAttachment[]>([]);
 const uploadingCount = ref(0);
@@ -621,6 +629,10 @@ function applyDone(done: AssistantDoneEventData): void {
 function handleStreamEvent(event: AssistantStreamEvent): void {
   const stream = pending.value;
   if (!stream) return;
+  if (event.type === "stage") {
+    stream.stageLabel = event.data.label;
+    return;
+  }
   if (event.type === "tool_call") {
     stream.cards.push(liveRecordFromTool(event.data));
     return;
@@ -641,6 +653,7 @@ function fallbackLocalTurn(
   conversationId: string,
   content: string,
   stream: PendingStream,
+  assistantStatus: "complete" | "stopped" | "interrupted" = "complete",
 ): void {
   const base = detail.value;
   if (!base || base.id !== conversationId) return;
@@ -661,6 +674,7 @@ function fallbackLocalTurn(
     seq: nextSeq + 2,
     role: "assistant",
     content: assistantText,
+    status: assistantStatus,
     created_at: now,
     tool_calls: stream.cards.map((item, index) => ({ ...item, seq: index + 1 })),
   };
@@ -670,6 +684,65 @@ function fallbackLocalTurn(
     status: (stream.done?.status ?? base.status) as AssistantConversationStatus,
     messages: [...base.messages, userMessage, assistantMessage],
   };
+}
+
+function isLastAssistant(messageId: string): boolean {
+  const assistants = messages.value.filter((item) => item.role === "assistant");
+  return (
+    assistants.length > 0 && assistants[assistants.length - 1]!.id === messageId
+  );
+}
+
+async function copyMessage(message: AssistantMessage): Promise<void> {
+  if (!message.content.trim()) return;
+  const ok = await copyText(message.content);
+  if (!ok) return;
+  copiedId.value = message.id;
+  window.clearTimeout(copyTimer);
+  copyTimer = window.setTimeout(() => {
+    copiedId.value = "";
+  }, 1500);
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+async function reloadConversation(conversationId: string): Promise<AssistantConversationDetail | null> {
+  try {
+    const full = await getConversation(conversationId);
+    if (currentId.value === conversationId) {
+      detail.value = full;
+    }
+    return full;
+  } catch {
+    return null;
+  }
+}
+
+async function persistAfterAbort(
+  conversationId: string,
+  content: string,
+  stream: PendingStream,
+): Promise<void> {
+  // 服务端把已生成部分落库为 stopped，短暂重试等待落库完成。
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt > 0) await wait(140 * attempt);
+    const full = await reloadConversation(conversationId);
+    if (full) {
+      pending.value = null;
+      clearComposer();
+      await refreshListQuietly();
+      return;
+    }
+  }
+  if (stream.assistantContent) {
+    fallbackLocalTurn(conversationId, content, stream, "stopped");
+  } else {
+    sendError.value = "已停止生成";
+  }
+  pending.value = null;
+  clearComposer();
 }
 
 async function sendContent(raw: string): Promise<void> {
@@ -687,13 +760,17 @@ async function sendContent(raw: string): Promise<void> {
   modelMenuOpen.value = false;
   const sendingAttachments = [...attachments.value];
   const stream: PendingStream = {
+    mode: "send",
     userContent: content,
     userAttachments: sendingAttachments,
     assistantContent: "",
     cards: [],
     done: null,
+    stageLabel: "",
   };
   pending.value = stream;
+  const controller = new AbortController();
+  abortController = controller;
   let conversationId = currentId.value;
   try {
     if (!conversationId) {
@@ -706,6 +783,7 @@ async function sendContent(raw: string): Promise<void> {
     await streamAssistantMessage(conversationId, content, {
       attachmentIds: sendingAttachments.map((item) => item.id),
       modelSource: modelSourceForRequest.value,
+      signal: controller.signal,
       onEvent: handleStreamEvent,
     });
     if (currentId.value === conversationId) {
@@ -730,10 +808,98 @@ async function sendContent(raw: string): Promise<void> {
       await refreshListQuietly();
     }
   } catch (reason) {
-    sendError.value = errorMessage(reason, "消息发送失败，请稍后重试");
+    if (controller.signal.aborted) {
+      await persistAfterAbort(conversationId, content, stream);
+    } else if (stream.assistantContent) {
+      // 已收到部分文本后模型中段失败：保留已生成内容并同步服务端落库结果。
+      const full = await reloadConversation(conversationId);
+      if (full) {
+        pending.value = null;
+        clearComposer();
+        await refreshListQuietly();
+      } else {
+        fallbackLocalTurn(conversationId, content, stream, "interrupted");
+        pending.value = null;
+        clearComposer();
+        sendError.value = errorMessage(reason, "回答中断，已保留已生成内容");
+      }
+    } else {
+      sendError.value = errorMessage(reason, "消息发送失败，请稍后重试");
+    }
   } finally {
     sending.value = false;
     pending.value = null;
+    abortController = null;
+  }
+}
+
+function stopGeneration(): void {
+  if (!sending.value || !abortController) return;
+  abortController.abort();
+}
+
+async function regenerateMessage(message: AssistantMessage): Promise<void> {
+  if (sending.value || isEnded.value) return;
+  const conversationId = currentId.value;
+  if (!conversationId || !detail.value || detail.value.id !== conversationId) return;
+  if (!isLastAssistant(message.id)) return;
+  const backupMessages = detail.value.messages;
+  sending.value = true;
+  sendError.value = "";
+  confirmError.value = "";
+  const stream: PendingStream = {
+    mode: "regenerate",
+    regenerateMessageId: message.id,
+    userContent: "",
+    userAttachments: [],
+    assistantContent: "",
+    cards: [],
+    done: null,
+    stageLabel: "",
+  };
+  pending.value = stream;
+  // 原地替换：先隐藏旧回复，新回复以流式气泡出现在原位置末尾。
+  detail.value = {
+    ...detail.value,
+    messages: backupMessages.filter((item) => item.id !== message.id),
+  };
+  const controller = new AbortController();
+  abortController = controller;
+  try {
+    await regenerateAssistantMessage(conversationId, message.id, {
+      modelSource: modelSourceForRequest.value,
+      signal: controller.signal,
+      onEvent: handleStreamEvent,
+    });
+    const full = await reloadConversation(conversationId);
+    if (full) {
+      pending.value = null;
+    } else if (stream.assistantContent && detail.value) {
+      const replacement: AssistantMessage = {
+        ...message,
+        content: stream.assistantContent,
+        status: stream.done?.message_status ?? "complete",
+        tool_calls: stream.cards.map((item, index) => ({ ...item, seq: index + 1 })),
+      };
+      detail.value = {
+        ...detail.value,
+        messages: [...detail.value.messages, replacement],
+      };
+      pending.value = null;
+    }
+    await refreshListQuietly();
+  } catch (reason) {
+    const full = await reloadConversation(conversationId);
+    if (!full && detail.value && detail.value.id === conversationId) {
+      detail.value = { ...detail.value, messages: backupMessages };
+    }
+    if (!controller.signal.aborted) {
+      sendError.value = errorMessage(reason, "重新生成失败，请稍后重试");
+    }
+    pending.value = null;
+  } finally {
+    sending.value = false;
+    abortController = null;
   }
 }
 
@@ -1036,6 +1202,43 @@ onMounted(() => {
                   <div class="assistant-bubble assistant-bubble--assistant">
                     <AssistantMarkdown :content="message.content" />
                   </div>
+                  <p
+                    v-if="message.status === 'stopped'"
+                    class="assistant-msg-note assistant-msg-note--stopped"
+                    role="status"
+                  >
+                    已停止生成，内容已保留
+                  </p>
+                  <p
+                    v-else-if="message.status === 'interrupted'"
+                    class="assistant-msg-note assistant-msg-note--interrupted"
+                    role="status"
+                  >
+                    回答中断，以上为已生成内容
+                  </p>
+                  <div
+                    v-if="message.content.trim()"
+                    class="assistant-msg-actions"
+                  >
+                    <button
+                      class="assistant-msg-action"
+                      type="button"
+                      :aria-label="copiedId === message.id ? '已复制回答' : '复制回答'"
+                      @click="copyMessage(message)"
+                    >
+                      {{ copiedId === message.id ? "已复制" : "复制" }}
+                    </button>
+                    <button
+                      v-if="isLastAssistant(message.id)"
+                      class="assistant-msg-action"
+                      type="button"
+                      :disabled="sending || isEnded"
+                      aria-label="重新生成回答"
+                      @click="regenerateMessage(message)"
+                    >
+                      重新生成
+                    </button>
+                  </div>
                   <div v-if="records.length" class="assistant-cards">
                     <AssistantToolCard
                       v-for="record in records"
@@ -1054,7 +1257,7 @@ onMounted(() => {
             </template>
 
             <template v-if="pending">
-              <div class="assistant-msg assistant-msg--user">
+              <div v-if="pending.userContent" class="assistant-msg assistant-msg--user">
                 <div class="assistant-bubble assistant-bubble--user">
                   <div
                     v-if="pending.userAttachments.length"
@@ -1085,7 +1288,9 @@ onMounted(() => {
                   >
                     <AssistantMarkdown :content="pending.assistantContent" />
                   </div>
-                  <div v-else class="assistant-thinking" role="status">正在思考…</div>
+                  <div v-else class="assistant-thinking" role="status">
+                    {{ pending.stageLabel || "正在思考…" }}
+                  </div>
                   <div v-if="pending.cards.length" class="assistant-cards">
                     <AssistantToolCard
                       v-for="record in pending.cards"
@@ -1318,16 +1523,32 @@ onMounted(() => {
                   </template>
                 </div>
                 <button
+                  v-if="sending"
+                  class="secondary-action assistant-stop"
+                  type="button"
+                  aria-label="停止生成"
+                  @click="stopGeneration"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                  <span>停止生成</span>
+                </button>
+                <button
+                  v-else
                   class="primary-action assistant-send"
                   type="button"
-                  :aria-label="sending ? '正在思考' : '发送消息'"
-                  :disabled="
-                    sending || isEnded || uploadingCount > 0 || !draft.trim()
-                  "
+                  aria-label="发送消息"
+                  :disabled="isEnded || uploadingCount > 0 || !draft.trim()"
                   @click="sendCurrent"
                 >
                   <svg
-                    v-if="!sending"
                     viewBox="0 0 24 24"
                     width="18"
                     height="18"
@@ -1341,7 +1562,7 @@ onMounted(() => {
                     <path d="m5 12 14-7-5 14-2.5-5.5L5 12Z" />
                     <path d="m11.5 13.5 7.5-8.5" />
                   </svg>
-                  <span class="visually-hidden">{{ sending ? "正在思考…" : "发送" }}</span>
+                  <span class="visually-hidden">发送</span>
                 </button>
               </div>
             </div>
