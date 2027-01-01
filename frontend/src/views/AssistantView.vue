@@ -1242,6 +1242,19 @@ onMounted(() => {
                   >
                     回答中断，以上为已生成内容
                   </p>
+                  <div v-if="records.length" class="assistant-cards">
+                    <AssistantToolCard
+                      v-for="record in records"
+                      :key="record.id"
+                      :record="record"
+                      :busy="confirmingId !== '' || sending"
+                      :active-action="confirmingId === record.tool_call_id ? confirmingAction : ''"
+                      :disabled="sending"
+                      @confirm="handleConfirm"
+                      @cancel="handleCancel"
+                      @explain="handleExplain"
+                    />
+                  </div>
                   <div
                     v-if="message.content.trim()"
                     class="assistant-msg-actions"
@@ -1307,28 +1320,14 @@ onMounted(() => {
                         </svg>
                         <span class="visually-hidden">重新生成</span>
                       </button>
+                      <span
+                        v-if="message.model || message.created_at"
+                        class="assistant-msg-meta"
+                      >
+                        <span v-if="message.model" class="assistant-msg-meta__model">{{ message.model }}</span>
+                        <span v-if="message.created_at" class="assistant-msg-meta__time">{{ replyTimeLabel(message.created_at) }}</span>
+                      </span>
                     </div>
-                    <span
-                      v-if="message.model || message.created_at"
-                      class="assistant-msg-meta"
-                    >
-                      <template v-if="message.model">{{ message.model }}</template>
-                      <template v-if="message.model && message.created_at"> · </template>
-                      <template v-if="message.created_at">{{ replyTimeLabel(message.created_at) }}</template>
-                    </span>
-                  </div>
-                  <div v-if="records.length" class="assistant-cards">
-                    <AssistantToolCard
-                      v-for="record in records"
-                      :key="record.id"
-                      :record="record"
-                      :busy="confirmingId !== '' || sending"
-                      :active-action="confirmingId === record.tool_call_id ? confirmingAction : ''"
-                      :disabled="sending"
-                      @confirm="handleConfirm"
-                      @cancel="handleCancel"
-                      @explain="handleExplain"
-                    />
                   </div>
                 </div>
               </div>

@@ -114,19 +114,33 @@ test("student sees learning report metrics, trend and entries after answering", 
   const totalAfter = before.summary.total_answered + 5;
   const windowAfter = before.summary.window_answered + 5;
   await expect(board.locator(".learning-metric").nth(1)).toContainText(`${totalAfter} 题`);
-  await expect(board.locator(".learning-metric").nth(2)).toContainText(
-    `近 30 天作答 ${windowAfter} 题`,
-  );
+  await expect(board.locator(".learning-metric").nth(2)).toContainText("近 30 天正确率");
+  // 指标卡不再堆叠描述性小字。
+  await expect(board.locator(".learning-metric .helper-copy")).toHaveCount(0);
   // 难度标定偏差只在管理端观测；学生端周报展示本期与上期对比。
   await expect(board.locator(".learning-calibration")).toHaveCount(0);
   await expect(board.locator(".learning-weekly__metric")).toHaveCount(4);
   await expect(board.locator("#learning-weekly-title")).toHaveText("近 30 天与前 30 天对比");
   await expect(board.locator(".learning-weekly__metric").nth(0)).toContainText("上期");
+  await expect(
+    board.locator(".learning-weekly__metric").nth(0).locator(".learning-weekly__bar-row"),
+  ).toHaveCount(2);
   await expect(board.locator(".learning-weekly__metric").nth(3)).toContainText("掌握度净变化");
+  await expect(board.locator(".learning-weekly__metric").nth(3).locator(".learning-weekly__diverging")).toBeVisible();
   await expect(board.locator(".learning-weekly__moves")).toContainText("新迁入薄弱点");
   await expect(board.locator(".learning-weekly__moves")).toContainText("已脱离薄弱点");
 
-  // 默认近 30 天趋势：数据点数量与接口返回的有作答日期数一致。
+  // 每日作答热力：过去一年 365 天格子，今天有作答且颜色分级高于 0。
+  const activity = board.locator(".learning-activity");
+  await expect(activity).toBeVisible();
+  await expect(activity).toContainText("过去一年作答");
+  await expect(activity.locator(".activity-heatmap__cell[data-date]")).toHaveCount(365);
+  const todayCell = activity.locator(
+    `.activity-heatmap__cell[data-date="${(await page.evaluate(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" })))}"]`,
+  );
+  await expect(todayCell).toHaveAttribute("data-answered", /^[1-9]/);
+
+  // 默认近 30 天趋势：无论有效天数多少都统一绘制折线图，数据点数量与接口返回一致。
   const afterResponse = await request.get("/api/v1/mastery/report?days=30", {
     headers: studentHeaders,
   });
@@ -137,22 +151,22 @@ test("student sees learning report metrics, trend and entries after answering", 
   };
   const answeredDays = after.trend.points.filter((point) => point.answered > 0).length;
   expect(after.summary.window_answered).toBe(windowAfter);
-  if (answeredDays >= 4) {
-    await expect(board.locator(".learning-trend__svg")).toBeVisible();
-    await expect(board.locator(".learning-trend__points circle")).toHaveCount(answeredDays);
-    await expect(board.locator(".learning-trend__axis text")).toHaveCount(5);
-    await expect(board.locator(".learning-trend__svg")).toHaveAttribute(
-      "aria-label",
-      /近 30 天正确率趋势：作答 \d+ 题，正确率/,
-    );
-  } else {
-    // 有效作答 ≤2 天，或 30 天窗口内仅 ≤3 个有效日期时使用紧凑摘要，不绘制空旷的大趋势图。
-    await expect(board.locator(".learning-trend__sparse")).toBeVisible();
-    await expect(board.locator(".learning-trend__sparse")).toContainText(
-      `有效作答 ${answeredDays} 天`,
-    );
-    await expect(board.locator(".learning-trend__svg")).toHaveCount(0);
-  }
+  await expect(board.locator(".learning-trend__sparse")).toHaveCount(0);
+  await expect(board.locator(".learning-trend__svg")).toBeVisible();
+  await expect(board.locator(".learning-trend__points circle")).toHaveCount(answeredDays);
+  await expect(board.locator(".learning-trend__axis text")).toHaveCount(5);
+  await expect(board.locator(".learning-trend__svg")).toHaveAttribute(
+    "aria-label",
+    /近 30 天正确率趋势：作答 \d+ 题，正确率/,
+  );
+
+  // 错题本与薄弱点推荐位于正确率趋势右侧。
+  const trendBox = await board.locator(".learning-trend").boundingBox();
+  const sideBox = await board.locator(".learning-side").boundingBox();
+  expect(trendBox).not.toBeNull();
+  expect(sideBox).not.toBeNull();
+  expect(sideBox!.x).toBeGreaterThanOrEqual(trendBox!.x + trendBox!.width - 1);
+  expect(Math.abs(sideBox!.y - trendBox!.y)).toBeLessThanOrEqual(2);
 
   // 课程下拉跟随看板：切到本用例新建课程后只统计该课程的 5 次作答。
   const courseSelect = board.locator('.learning-board__head select[aria-label="选择课程"]');
@@ -161,23 +175,20 @@ test("student sees learning report metrics, trend and entries after answering", 
     .toContain(courseName);
   await courseSelect.selectOption({ label: courseName });
   await expect(board.locator(".learning-metric").nth(1)).toContainText("5 题");
-  await expect(board.locator(".learning-metric").nth(2)).toContainText("近 30 天作答 5 题");
+  await expect(board.locator(".learning-trend")).toContainText("近 30 天作答 5 题");
+  await expect(activity.locator(".activity-heatmap__cell[data-date]")).toHaveCount(365);
 
   // 切换到近 7 天只重算窗口与趋势，累计作答不变。
   await board.getByRole("button", { name: "近 7 天", exact: true }).click();
   await expect(
     board.getByRole("button", { name: "近 7 天", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(board.locator(".learning-metric").nth(2)).toContainText("近 7 天作答 5 题");
+  await expect(board.locator(".learning-metric").nth(2)).toContainText("近 7 天正确率");
   await expect(board.locator("#learning-weekly-title")).toHaveText("本周与上周对比");
   await expect(board.locator(".learning-trend")).toContainText("近 7 天作答 5 题");
-  if ((await board.locator(".learning-trend__sparse").count()) > 0) {
-    await expect(board.locator(".learning-trend__sparse")).toContainText("作答 5 题");
-    await expect(board.locator(".learning-trend__svg")).toHaveCount(0);
-  } else {
-    await expect(board.locator(".learning-trend__axis text")).toHaveCount(7);
-    await expect(board.locator(".learning-trend__points circle").first()).toBeVisible();
-  }
+  await expect(board.locator(".learning-trend__svg")).toBeVisible();
+  await expect(board.locator(".learning-trend__axis text")).toHaveCount(7);
+  await expect(board.locator(".learning-trend__points circle").first()).toBeVisible();
 
   // 学习入口可跳转到错题本与薄弱点推荐。
   await board.locator(".learning-links a").first().click();

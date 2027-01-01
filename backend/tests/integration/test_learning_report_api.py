@@ -584,6 +584,22 @@ async def _report(
     return response.json()
 
 
+async def _activity(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    *,
+    subject_id: UUID | None = None,
+) -> dict[str, Any]:
+    params: dict[str, str] = {}
+    if subject_id is not None:
+        params["subject_id"] = str(subject_id)
+    response = await client.get(
+        "/api/v1/mastery/activity", headers=auth, params=params
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 @pytest.mark.asyncio
 async def test_report_requires_auth_and_validates_query(report_api: ReportHarness) -> None:
     client = report_api.client
@@ -1125,3 +1141,57 @@ async def test_report_empty_user_comparison_defaults(
     assert comparison["previous"]["correct_rate"] is None
     assert comparison["mastery_delta"] is None
     assert comparison["weak_points"] == {"entered": [], "exited": []}
+
+
+@pytest.mark.asyncio
+async def test_activity_calendar_fills_year_and_supports_subject_filter(
+    report_api: ReportHarness,
+) -> None:
+    today = report_api.scope.today
+    payload = await _activity(report_api.client, report_api.auth["main"])
+    assert payload["start"] == (today - timedelta(days=364)).isoformat()
+    assert payload["end"] == today.isoformat()
+    days = payload["days"]
+    assert len(days) == 365
+    assert days[0]["date"] == (today - timedelta(days=364)).isoformat()
+    assert days[-1]["date"] == today.isoformat()
+    by_date = {item["date"]: item["answered"] for item in days}
+    assert by_date[today.isoformat()] == 2
+    assert by_date[(today - timedelta(days=1)).isoformat()] == 1
+    assert by_date[(today - timedelta(days=2)).isoformat()] == 2
+    assert by_date[(today - timedelta(days=3)).isoformat()] == 1
+    assert by_date[(today - timedelta(days=4)).isoformat()] == 0
+    assert payload["total_answered"] == 9
+    assert payload["active_days"] == 7
+    assert payload["streak_days"] == 4
+
+    subject_a = await _activity(
+        report_api.client,
+        report_api.auth["main"],
+        subject_id=report_api.scope.subject_a,
+    )
+    assert subject_a["total_answered"] == 7
+    assert subject_a["active_days"] == 6
+    assert subject_a["streak_days"] == 4
+
+    empty = await _activity(report_api.client, report_api.auth["empty"])
+    assert len(empty["days"]) == 365
+    assert empty["total_answered"] == 0
+    assert empty["active_days"] == 0
+    assert empty["streak_days"] == 0
+
+    anonymous = await report_api.client.get("/api/v1/mastery/activity")
+    assert anonymous.status_code == 401
+    unknown = await report_api.client.get(
+        "/api/v1/mastery/activity",
+        headers=report_api.auth["main"],
+        params={"subject_id": str(uuid4())},
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "SUBJECT_NOT_FOUND"
+    invalid = await report_api.client.get(
+        "/api/v1/mastery/activity",
+        headers=report_api.auth["main"],
+        params={"subject_id": "not-a-uuid"},
+    )
+    assert invalid.status_code == 422

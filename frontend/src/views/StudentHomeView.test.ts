@@ -8,7 +8,7 @@ import * as feedbackApi from "@/api/feedback";
 import { ApiError } from "@/api/http";
 import type { MyFeedbackPage } from "@/api/feedback";
 import * as masteryApi from "@/api/mastery";
-import type { LearningReport, LearningTrendPoint } from "@/api/mastery";
+import type { LearningActivity, LearningReport, LearningTrendPoint } from "@/api/mastery";
 import * as recommendationsApi from "@/api/recommendations";
 import * as todayPlanApi from "@/api/todayPlan";
 import type { TodayPlan } from "@/api/todayPlan";
@@ -28,6 +28,7 @@ vi.mock("@/api/exercises", () => ({
 vi.mock("@/api/mastery", () => ({
   getMasteryOverview: vi.fn(),
   getLearningReport: vi.fn(),
+  getLearningActivity: vi.fn(),
 }));
 vi.mock("@/api/recommendations", () => ({
   getRecommendations: vi.fn(),
@@ -148,6 +149,22 @@ function makeReport(options: ReportOptions = {}): LearningReport {
   };
 }
 
+function activityFixture(daily: number[] = [0, 0, 0, 0, 0, 0, 0]): LearningActivity {
+  const days = TREND_DATES.map((date, index) => ({
+    date,
+    answered: daily[index] ?? 0,
+  }));
+  const total = days.reduce((sum, day) => sum + day.answered, 0);
+  return {
+    start: days[0]!.date,
+    end: days[days.length - 1]!.date,
+    days,
+    total_answered: total,
+    active_days: days.filter((day) => day.answered > 0).length,
+    streak_days: total > 0 ? 1 : 0,
+  };
+}
+
 function resetLearningMocks(): void {
   vi.mocked(exercisesApi.listExercises).mockResolvedValue({
     items: [],
@@ -163,6 +180,7 @@ function resetLearningMocks(): void {
   } as never);
   vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({ items: [] } as never);
   vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
+  vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(activityFixture());
   vi.mocked(todayPlanApi.getTodayPlan).mockRejectedValue(new Error("offline"));
 }
 
@@ -512,13 +530,16 @@ describe("学生首页今日任务卡", () => {
   });
 });
 
-describe("学生首页近 7 天真实趋势卡", () => {
+describe("学生首页学习热力卡", () => {
   beforeEach(baseBeforeEach);
 
   it("把今日已答与待复习数量发布给桌宠挂牌", async () => {
     setSettings();
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
       makeReport({ daily: [0, 0, 0, 0, 0, 0, 6] }),
+    );
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
+      activityFixture([0, 0, 0, 0, 0, 0, 6]),
     );
     vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({
       items: [{ plan_id: "plan-1" }, { plan_id: "plan-2" }],
@@ -531,7 +552,7 @@ describe("学生首页近 7 天真实趋势卡", () => {
     wrapper.unmount();
   });
 
-  it("指标与柱高来自学情报告且随数据变化", async () => {
+  it("指标来自学情报告，每日作答以热力图格子呈现并随数据变化", async () => {
     setSettings();
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
       makeReport({
@@ -540,6 +561,9 @@ describe("学生首页近 7 天真实趋势卡", () => {
         practiceDays: 4,
         streakDays: 2,
       }),
+    );
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
+      activityFixture([0, 1, 2, 5, 0, 0, 10]),
     );
     const { wrapper } = await mountHome();
     await flushPromises();
@@ -552,85 +576,116 @@ describe("学生首页近 7 天真实趋势卡", () => {
       "练习天数 4 / 7 天",
     );
     expect(wrapper.find(".home-week__icon svg").exists()).toBe(true);
-    expect(wrapper.find(".home-week-trend__col--today").exists()).toBe(true);
     expect(wrapper.find(".home-week__heading p").exists()).toBe(false);
-    expect(wrapper.find(".home-week-chart__legend").exists()).toBe(false);
-    expect(wrapper.find(".home-week-trend__value--zero").exists()).toBe(false);
-    const heights = wrapper
-      .findAll(".home-week-trend__bar")
-      .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
-    expect(heights).toEqual([
-      "height:0px;",
-      "height:7px;",
-      "height:14px;",
-      "height:34px;",
-      "height:0px;",
-      "height:0px;",
-      "height:68px;",
+    const heatmap = wrapper.find(".home-week-heatmap .activity-heatmap");
+    expect(heatmap.exists()).toBe(true);
+    expect(heatmap.find(".activity-heatmap__legend").exists()).toBe(true);
+    const cells = wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]");
+    expect(cells).toHaveLength(7);
+    expect(cells.map((cell) => cell.attributes("data-answered"))).toEqual([
+      "0",
+      "1",
+      "2",
+      "5",
+      "0",
+      "0",
+      "10",
     ]);
-    const values = wrapper
-      .findAll(".home-week-trend__value")
-      .map((item) => item.text());
-    expect(values).toEqual(["", "1", "2", "5", "", "", "10"]);
-    const ticks = wrapper
-      .findAll(".home-week-trend__tick")
-      .map((item) => item.text());
-    expect(ticks[6]).toBe("今天");
-    expect(ticks.slice(0, 6).every((tick) => /^周[一二三四五六日]$/.test(tick))).toBe(true);
-    expect(
-      wrapper.findAll(".home-week-trend__bar--today"),
-    ).toHaveLength(1);
-    expect(wrapper.findAll(".home-week-trend__bar")[6]!.classes()).toContain(
-      "home-week-trend__bar--today",
-    );
-    const chart = wrapper.find(".home-week-trend");
-    expect(chart.attributes("role")).toBe("img");
-    expect(chart.attributes("aria-label")).toContain("12-24 0 题");
-    expect(chart.attributes("aria-label")).toContain("12-30 10 题");
-    const hiddenList = wrapper
-      .findAll(".visually-hidden li")
-      .map((item) => item.text());
-    expect(hiddenList).toHaveLength(7);
-    expect(hiddenList[6]).toBe("2026-12-30 作答 10 题");
+    expect(cells[6]!.classes()).toContain("activity-heatmap__cell--level-3");
+    expect(cells[0]!.classes()).toContain("activity-heatmap__cell--level-0");
+    expect(cells[1]!.classes()).toContain("activity-heatmap__cell--level-1");
+    expect(cells[3]!.classes()).toContain("activity-heatmap__cell--level-2");
+    expect(heatmap.attributes("role")).toBe("img");
+    expect(heatmap.attributes("aria-label")).toContain("共作答 18 题");
     wrapper.unmount();
 
-    vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
-      makeReport({
-        daily: [3, 0, 0, 0, 0, 0, 6],
-        totalAnswered: 9,
-        practiceDays: 2,
-        streakDays: 1,
-      }),
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
+      activityFixture([3, 0, 0, 0, 0, 0, 6]),
     );
     const second = await mountHome();
     await flushPromises();
-    const secondHeights = second.wrapper
-      .findAll(".home-week-trend__bar")
-      .map((bar) => (bar.attributes("style") ?? "").replace(/\s/g, ""));
-    expect(secondHeights).toEqual([
-      "height:34px;",
-      "height:0px;",
-      "height:0px;",
-      "height:0px;",
-      "height:0px;",
-      "height:0px;",
-      "height:68px;",
+    const secondCells = second.wrapper.findAll(
+      ".home-week-heatmap .activity-heatmap__cell[data-date]",
+    );
+    expect(secondCells.map((cell) => cell.attributes("data-answered"))).toEqual([
+      "3",
+      "0",
+      "0",
+      "0",
+      "0",
+      "0",
+      "6",
     ]);
-    expect(secondHeights).not.toEqual(heights);
     second.wrapper.unmount();
   });
 
-  it("近 7 天无作答时显示基线柱与空状态说明", async () => {
+  it("近 20 周日历只显示最近 140 天的热力格子", async () => {
+    setSettings();
+    const days = Array.from({ length: 160 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 6, 1) + index * 86400000);
+      return {
+        date: date.toISOString().slice(0, 10),
+        answered: index === 159 ? 12 : 0,
+      };
+    });
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue({
+      start: days[0]!.date,
+      end: days[days.length - 1]!.date,
+      days,
+      total_answered: 12,
+      active_days: 1,
+      streak_days: 1,
+    });
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    const cells = wrapper.findAll(
+      ".home-week-heatmap .activity-heatmap__cell[data-date]",
+    );
+    expect(cells.length).toBeLessThanOrEqual(140);
+    expect(cells.length).toBeGreaterThan(120);
+    expect(cells[cells.length - 1]!.attributes("data-date")).toBe(
+      days[days.length - 1]!.date,
+    );
+    expect(
+      wrapper.find('.home-week-heatmap .activity-heatmap__cell[data-date="' + days[0]!.date + '"]').exists(),
+    ).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("没有任何作答时显示空态说明与去出题入口", async () => {
     setSettings();
     const { wrapper } = await mountHome();
     await flushPromises();
     expect(wrapper.find(".home-week-card__empty").text()).toBe(
-      "近 7 天还没有作答记录",
+      "还没有作答记录",
     );
-    expect(wrapper.find(".home-week-trend").exists()).toBe(false);
+    expect(wrapper.find(".home-week-heatmap").exists()).toBe(false);
     expect(wrapper.find(".home-week-card__metrics").text()).toContain(
       "正确率 —",
     );
+    wrapper.unmount();
+  });
+
+  it("热力加载失败时显示独立提示并可重试", async () => {
+    setSettings();
+    vi.mocked(masteryApi.getLearningActivity).mockRejectedValueOnce(new Error("down"));
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(wrapper.find(".home-week-card__activity-error").text()).toContain(
+      "每日作答热力加载失败",
+    );
+    // 学情报告正常时指标仍展示。
+    expect(wrapper.find(".home-week-card__metrics").text()).toContain("近 7 天作答 0 题");
+    expect(wrapper.find(".home-week-card [role='alert']").exists()).toBe(false);
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
+      activityFixture([0, 0, 0, 0, 0, 0, 2]),
+    );
+    await wrapper
+      .find(".home-week-card__activity-error button")
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".home-week-card__activity-error").exists()).toBe(false);
+    expect(wrapper.find(".home-week-heatmap .activity-heatmap").exists()).toBe(true);
     wrapper.unmount();
   });
 
@@ -665,6 +720,9 @@ describe("学生首页近 7 天真实趋势卡", () => {
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
       makeReport({ daily: [0, 0, 0, 0, 0, 0, 3], totalAnswered: 3, streakDays: 1 }),
     );
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
+      activityFixture([0, 0, 0, 0, 0, 0, 3]),
+    );
     await mounted.wrapper
       .find(".home-week-card")
       .findAll("button")
@@ -675,6 +733,7 @@ describe("学生首页近 7 天真实趋势卡", () => {
     expect(mounted.wrapper.find(".home-week-card__metrics").text()).toContain(
       "近 7 天作答 3 题",
     );
+    expect(mounted.wrapper.find(".home-week-heatmap .activity-heatmap").exists()).toBe(true);
     expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("3 / 15 题");
     mounted.wrapper.unmount();
   });
@@ -973,7 +1032,7 @@ describe("学生首页北京时间与数据加载", () => {
     expect(after).not.toContain("最近练习加载失败");
     expect(after).not.toContain("学情概览加载失败");
     expect(after).toContain("还没有练习记录");
-    expect(after).toContain("近 7 天还没有作答记录");
+    expect(after).toContain("还没有作答记录");
     wrapper.unmount();
   });
 

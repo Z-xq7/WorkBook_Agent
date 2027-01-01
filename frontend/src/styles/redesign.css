@@ -32,43 +32,46 @@
 .assistant-msg-note--interrupted { color: #89520d; }
 .assistant-msg-actions {
   display: flex;
-  min-height: 28px;
+  min-height: 34px;
   margin-top: 2px;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
 }
 .assistant-msg-actions__buttons {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .assistant-msg-action {
   display: inline-grid;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   place-items: center;
   background: transparent;
-  color: #687386;
+  color: #5f6a7d;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.assistant-msg-action svg { width: 15px; height: 15px; }
+.assistant-msg-action svg { width: 18px; height: 18px; }
 .assistant-msg-action:hover { background: #efede7; color: #26334b; }
 .assistant-msg-action--copied { color: #1f7a53; }
 .assistant-msg-action:disabled { opacity: 0.45; cursor: not-allowed; }
 .assistant-msg-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  overflow: hidden;
-  color: #687386;
-  font-size: 12px;
+  color: #5f6a7d;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
 }
+.assistant-msg-meta__model { font-weight: 600; color: #344158; }
+.assistant-msg-meta__time { white-space: nowrap; }
 
 /* 代码块复制按钮与语言标签 */
 .md-code-block { position: relative; margin: 0.55em 0; }
@@ -114,27 +117,139 @@
   .home-onboarding__steps { grid-template-columns: 1fr; }
 }
 
-/* ---------- 学情报告：周报对比卡 ---------- */
-.learning-weekly { display: grid; gap: 12px; padding: 16px 18px; }
+/* ---------- 学情报告：周报对比卡（图形化） ---------- */
+.learning-weekly { display: grid; gap: 14px; padding: 16px 18px; }
+.learning-weekly__head h3 { margin-bottom: 2px; }
+.learning-weekly__range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--c-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .learning-weekly__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.learning-weekly__metric { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: #fffdf8; }
-.learning-weekly__metric span { font-size: 12px; color: var(--c-text-3); }
-.learning-weekly__metric strong { font-size: 18px; font-weight: 700; color: var(--v3-ink); font-variant-numeric: tabular-nums; }
-.learning-weekly__metric strong.is-up { color: var(--c-success); }
-.learning-weekly__metric strong.is-down { color: var(--c-danger); }
-.learning-weekly__metric strong.learning-weekly__na { font-size: 14px; font-weight: 600; color: var(--c-text-3); }
-.learning-weekly__metric small { font-size: 12px; color: var(--c-text-3); }
+.learning-weekly__metric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: #fffdf8;
+}
+.learning-weekly__top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.learning-weekly__label { color: var(--c-text-3); font-size: 12px; white-space: nowrap; }
+.learning-weekly__delta {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eceae4;
+  color: #5f6a7d;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.learning-weekly__delta.is-up { background: #e4f4ec; color: #16694a; }
+.learning-weekly__delta.is-down { background: #fbe9e7; color: #a63d32; }
+.learning-weekly__value {
+  color: var(--v3-ink);
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.learning-weekly__value small { color: var(--c-text-3); font-size: 12px; font-weight: 600; }
+.learning-weekly__value.is-up { color: var(--c-success); }
+.learning-weekly__value.is-down { color: var(--c-danger); }
+.learning-weekly__value.learning-weekly__na { color: var(--c-text-3); }
+.learning-weekly__bars { display: grid; gap: 4px; margin-top: 2px; }
+.learning-weekly__bar-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  color: #5f6a7d;
+  font-size: 11px;
+}
+.learning-weekly__bar-row > span { white-space: nowrap; }
+.learning-weekly__bar-row i { display: block; height: 6px; border-radius: 999px; background: #eceae4; overflow: hidden; }
+.learning-weekly__bar-row i b { display: block; height: 100%; border-radius: inherit; background: #2457d6; }
+.learning-weekly__bar-row em { color: #344158; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.learning-weekly__bar-row--prev i b { background: #b9c1cf; }
+.learning-weekly__bar-row--prev em { color: #687386; font-weight: 500; }
+.learning-weekly__diverging {
+  position: relative;
+  height: 8px;
+  margin-top: auto;
+  border-radius: 999px;
+  background: #f1efe9;
+  overflow: hidden;
+}
+.learning-weekly__diverging-axis { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: #c9c4b8; }
+.learning-weekly__diverging i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-radius: 0 999px 999px 0;
+  background: #1f7a53;
+}
+.learning-weekly__diverging.is-down i { right: 50%; left: auto; border-radius: 999px 0 0 999px; background: #b3403a; }
+.learning-weekly__note { color: var(--c-text-3); font-size: 11.5px; }
 .learning-weekly__moves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.learning-weekly__moves h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 650; color: var(--c-text-2); }
-.learning-weekly__moves ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.learning-weekly__moves li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--c-border); border-radius: 8px; font-size: 12.5px; }
-.learning-weekly__moves li strong { font-weight: 600; color: var(--c-ink); overflow-wrap: anywhere; }
-.learning-weekly__moves li span { flex: none; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
+.learning-weekly__move-col { min-width: 0; }
+.learning-weekly__move-col h4 { margin: 0 0 6px; color: var(--c-text-2); font-size: 12.5px; font-weight: 650; }
+.learning-weekly__move-col ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.learning-weekly__move-col li {
+  display: grid;
+  gap: 5px;
+  padding: 7px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: #fffdf8;
+}
+.learning-weekly__move-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.learning-weekly__move-head strong { color: var(--c-ink); font-weight: 600; overflow-wrap: anywhere; }
+.learning-weekly__move-head span { flex: none; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
+.learning-weekly__move-track { position: relative; height: 6px; border-radius: 999px; background: #f1efe9; }
+.learning-weekly__move-track i { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #c9d7f3; }
+.learning-weekly__move-track b { position: absolute; top: 50%; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); }
+.learning-weekly__move-track b.is-before { background: #9aa4b5; box-shadow: 0 0 0 2px #fffdf8; }
+.learning-weekly__move-track b.is-after { background: #2457d6; box-shadow: 0 0 0 2px #fffdf8; }
+
+/* ---------- 学情报告：每日作答热力卡与右侧学习入口 ---------- */
+.learning-activity { display: grid; min-width: 0; gap: 10px; padding: 14px 18px 12px; }
+.learning-activity__summary {
+  margin: 0;
+  color: var(--c-text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.learning-activity .activity-heatmap { padding-top: 2px; }
+.learning-side { min-width: 0; }
+.learning-board .learning-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+}
+.learning-board .learning-links .learning-link {
+  padding: 12px 14px;
+  border: 1px solid #dedbd2;
+  background: #fffdf8;
+}
+.learning-board .learning-links .learning-link:hover { border-color: #9bb1de; background: #f4f7fd; }
 @media (max-width: 960px) {
   .learning-weekly__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-weekly__moves { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
-  .learning-weekly__grid, .learning-weekly__moves { grid-template-columns: 1fr; }
+  .learning-weekly__grid { grid-template-columns: 1fr; }
+  .learning-weekly__metric--mastery .learning-weekly__diverging { margin-top: 0; }
 }
 
 /* ---------- 概念首次说明与入口定位句 ---------- */
@@ -275,3 +390,164 @@
 @media (max-width: 900px) {
   .generation-workspace .generation-form-card { position: static; }
 }
+
+/* ---------- 每日作答热力图（LeetCode 风格） ---------- */
+.activity-heatmap {
+  --hm-cell: 13px;
+  --hm-gap: 3px;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.activity-heatmap__scroll {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.activity-heatmap__months {
+  display: grid;
+  height: 16px;
+  margin-left: calc(18px + 6px);
+  column-gap: var(--hm-gap);
+  font-size: 11px;
+  line-height: 16px;
+  color: #687386;
+}
+.activity-heatmap__month { overflow: visible; white-space: nowrap; }
+.activity-heatmap__body {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: max-content;
+}
+.activity-heatmap__weekdays {
+  display: grid;
+  width: 18px;
+  grid-template-rows: repeat(7, var(--hm-cell));
+  gap: var(--hm-gap);
+  color: #8a93a5;
+  font-size: 10px;
+  line-height: var(--hm-cell);
+  text-align: right;
+}
+.activity-heatmap__columns {
+  display: flex;
+  gap: var(--hm-gap);
+}
+.activity-heatmap__column {
+  display: grid;
+  grid-template-rows: repeat(7, var(--hm-cell));
+  gap: var(--hm-gap);
+}
+.activity-heatmap__cell {
+  display: block;
+  width: var(--hm-cell);
+  height: var(--hm-cell);
+  border-radius: 3px;
+  background: #ebebe4;
+}
+.activity-heatmap__cell--blank { background: transparent; }
+.activity-heatmap__cell--level-0 { background: #ebebe4; }
+.activity-heatmap__cell--level-1 { background: #d7e2fb; }
+.activity-heatmap__cell--level-2 { background: #a9c1f2; }
+.activity-heatmap__cell--level-3 { background: #6f93df; }
+.activity-heatmap__cell--level-4 { background: #2457d6; }
+span.activity-heatmap__cell:not(.activity-heatmap__cell--blank):hover {
+  outline: 1.5px solid #172033;
+  outline-offset: 1px;
+}
+.activity-heatmap__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  color: #687386;
+  font-size: 12px;
+}
+.activity-heatmap__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.activity-heatmap__legend i { display: inline-block; }
+.activity-heatmap__legend .activity-heatmap__cell { width: 11px; height: 11px; }
+
+/* 学习首页热力卡：压缩格子尺寸，使近 20 周热力图在卡片宽度内完整呈现。 */
+.student-home .home-week-heatmap { margin-top: 12px; min-width: 0; }
+.student-home .home-week-heatmap .activity-heatmap { --hm-cell: 12px; --hm-gap: 3px; }
+.student-home .home-week-card__activity-error { display: flex; align-items: center; gap: 6px; }
+
+/* ---------- 助手学情摘要卡：KPI 数字块 + 进度条 ---------- */
+.assistant-card--learning { gap: 10px; }
+.assistant-learning-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px;
+}
+.assistant-stat {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid #e6e2d9;
+  border-radius: 10px;
+  background: #f7f5ef;
+}
+.assistant-stat--due { border-color: #f0d9b5; background: #fdf6ea; }
+.assistant-stat__label { color: #5f6a7d; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.assistant-stat__value {
+  color: #172033;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.assistant-stat__value small { color: #687386; font-size: 12px; font-weight: 600; }
+.assistant-stat__bar { display: block; height: 5px; border-radius: 999px; background: #e9e5db; overflow: hidden; }
+.assistant-stat__bar i { display: block; height: 100%; border-radius: inherit; background: #2457d6; }
+.assistant-card--learning .assistant-learning-block {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #e6e2d9;
+  border-radius: 10px;
+  background: #fffdf8;
+}
+.assistant-learning-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.assistant-learning-block__head h4 { margin: 0; font-size: 12.5px; font-weight: 700; }
+.assistant-mastery-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.assistant-mastery-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 1.1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: #26334b;
+  font-size: 12.5px;
+}
+.assistant-mastery-list__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-mastery-list__bar { display: block; height: 6px; border-radius: 999px; background: #e9e5db; overflow: hidden; }
+.assistant-mastery-list__bar i { display: block; height: 100%; border-radius: inherit; background: #d9822b; }
+.assistant-mastery-list strong { color: #5f6a7d; font-weight: 650; font-variant-numeric: tabular-nums; }
+.assistant-wrong-chips { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.assistant-wrong-chips li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #26334b;
+  font-size: 12.5px;
+}
+.assistant-wrong-chips__stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-wrong-chips .tag { flex: none; }

@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiClient } from "./http";
 import {
   type LearningReport,
+  getLearningActivity,
   getLearningReport,
+  parseLearningActivity,
   parseLearningReport,
 } from "./mastery";
 
@@ -538,5 +540,62 @@ describe("getLearningReport", () => {
       status: 502,
       code: "REPORT_RESPONSE_INVALID",
     });
+  });
+});
+
+describe("作答热力接口", () => {
+  function activityFixture(): Record<string, unknown> {
+    return {
+      start: "2026-12-28",
+      end: "2026-12-30",
+      days: [
+        { date: "2026-12-28", answered: 2 },
+        { date: "2026-12-29", answered: 0 },
+        { date: "2026-12-30", answered: 5 },
+      ],
+      total_answered: 7,
+      active_days: 2,
+      streak_days: 1,
+    };
+  }
+
+  it("解析连续日期的作答热力并校验聚合字段", () => {
+    const parsed = parseLearningActivity(activityFixture());
+    expect(parsed.start).toBe("2026-12-28");
+    expect(parsed.end).toBe("2026-12-30");
+    expect(parsed.days).toEqual([
+      { date: "2026-12-28", answered: 2 },
+      { date: "2026-12-29", answered: 0 },
+      { date: "2026-12-30", answered: 5 },
+    ]);
+    expect(parsed.total_answered).toBe(7);
+    expect(parsed.active_days).toBe(2);
+    expect(parsed.streak_days).toBe(1);
+  });
+
+  it("日期不连续或汇总不一致时抛出格式异常", () => {
+    const gap = activityFixture();
+    (gap.days as { date: string }[])[1]!.date = "2027-01-05";
+    expect(() => parseLearningActivity(gap)).toThrowError(/作答热力响应格式异常/);
+
+    const wrongTotal = activityFixture();
+    wrongTotal.total_answered = 99;
+    expect(() => parseLearningActivity(wrongTotal)).toThrowError(/作答热力响应格式异常/);
+
+    const wrongStreak = activityFixture();
+    wrongStreak.streak_days = 3;
+    expect(() => parseLearningActivity(wrongStreak)).toThrowError(/作答热力响应格式异常/);
+  });
+
+  it("按课程请求并附带 subject_id 查询参数", async () => {
+    vi.mocked(apiClient.request).mockResolvedValue(activityFixture());
+    const result = await getLearningActivity("subject-1");
+    expect(apiClient.request).toHaveBeenCalledWith(
+      "/mastery/activity?subject_id=subject-1",
+    );
+    expect(result.total_answered).toBe(7);
+
+    await getLearningActivity();
+    expect(apiClient.request).toHaveBeenLastCalledWith("/mastery/activity");
   });
 });

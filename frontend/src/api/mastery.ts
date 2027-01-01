@@ -482,3 +482,101 @@ export async function getLearningReport(
   );
   return parseLearningReport(raw);
 }
+
+export interface LearningActivityDay {
+  date: string;
+  answered: number;
+}
+
+export interface LearningActivity {
+  start: string;
+  end: string;
+  days: LearningActivityDay[];
+  total_answered: number;
+  active_days: number;
+  streak_days: number;
+}
+
+function invalidActivity(): ApiError {
+  return new ApiError(
+    502,
+    "ACTIVITY_RESPONSE_INVALID",
+    "作答热力响应格式异常，请稍后重试",
+  );
+}
+
+function activityDate(value: unknown): string {
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) {
+    throw invalidActivity();
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== value
+  ) {
+    throw invalidActivity();
+  }
+  return value;
+}
+
+function activityCount(value: unknown): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    !Number.isInteger(value) ||
+    value < 0
+  ) {
+    throw invalidActivity();
+  }
+  return value;
+}
+
+export function parseLearningActivity(raw: unknown): LearningActivity {
+  if (!isRecord(raw) || !Array.isArray(raw.days) || raw.days.length === 0) {
+    throw invalidActivity();
+  }
+  const start = activityDate(raw.start);
+  const end = activityDate(raw.end);
+  if (start > end) throw invalidActivity();
+  const days = raw.days.map((item): LearningActivityDay => {
+    if (!isRecord(item)) throw invalidActivity();
+    return {
+      date: activityDate(item.date),
+      answered: activityCount(item.answered),
+    };
+  });
+  if (days[0]?.date !== start || days[days.length - 1]?.date !== end) {
+    throw invalidActivity();
+  }
+  for (let index = 1; index < days.length; index += 1) {
+    if (days[index]!.date !== nextDate(days[index - 1]!.date)) {
+      throw invalidActivity();
+    }
+  }
+  const total = activityCount(raw.total_answered);
+  const activeDays = activityCount(raw.active_days);
+  const streakDays = activityCount(raw.streak_days);
+  const sum = days.reduce((accumulator, day) => accumulator + day.answered, 0);
+  const active = days.filter((day) => day.answered > 0).length;
+  if (total !== sum || activeDays !== active || streakDays > activeDays) {
+    throw invalidActivity();
+  }
+  return {
+    start,
+    end,
+    days,
+    total_answered: total,
+    active_days: activeDays,
+    streak_days: streakDays,
+  };
+}
+
+export async function getLearningActivity(
+  subjectId?: string,
+): Promise<LearningActivity> {
+  const query = subjectId
+    ? `?subject_id=${encodeURIComponent(subjectId)}`
+    : "";
+  const raw = await apiClient.request<unknown>(`/mastery/activity${query}`);
+  return parseLearningActivity(raw);
+}

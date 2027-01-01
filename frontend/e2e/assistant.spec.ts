@@ -273,6 +273,13 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
   await page.locator(".assistant-send").click();
   await expect(page.getByText("学情摘要", { exact: true })).toBeVisible();
   await waitIdle(page);
+  // 学情卡片位于 AI 回复文本之后、复制/重新生成/模型时间操作条之上。
+  const firstTurn = page.locator(".assistant-turn-content").first();
+  const cardBox = await firstTurn.locator(".assistant-card--learning").boundingBox();
+  const firstActionsBox = await firstTurn.locator(".assistant-msg-actions").boundingBox();
+  expect(cardBox).not.toBeNull();
+  expect(firstActionsBox).not.toBeNull();
+  expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(firstActionsBox!.y + 1);
 
   // 第 2 轮：搜题（只读工具，题卡不展示答案与解析）
   await page.locator("#assistant-input").fill("帮我找一下循环的题");
@@ -633,9 +640,23 @@ test("AI 学习助手复制与重新生成回答", async ({ page }) => {
   await expect(actions).toBeVisible();
   await expect(actions).toHaveCSS("opacity", "1");
   const meta = actions.locator(".assistant-msg-meta");
-  await expect(meta).toHaveText(/deepseek-flash · \d{2}:\d{2}/);
+  await expect(meta.locator(".assistant-msg-meta__model")).toHaveText("deepseek-flash");
+  await expect(meta.locator(".assistant-msg-meta__time")).toHaveText(/\d{2}:\d{2}/);
+  await expect(meta).not.toContainText("·");
   const copyButton = actions.getByRole("button", { name: "复制回答", exact: true });
   await expect(copyButton.locator("svg")).toBeVisible();
+  const regenerateButton = actions.getByRole("button", { name: "重新生成回答", exact: true });
+  // 模型与时间紧跟在“重新生成”按钮右侧，并与按钮同一行中轴对齐。
+  const regenBox = await regenerateButton.boundingBox();
+  const metaBox = await meta.boundingBox();
+  expect(regenBox).not.toBeNull();
+  expect(metaBox).not.toBeNull();
+  expect(metaBox!.x).toBeGreaterThanOrEqual(regenBox!.x + regenBox!.width - 1);
+  expect(
+    Math.abs(
+      metaBox!.y + metaBox!.height / 2 - (regenBox!.y + regenBox!.height / 2),
+    ),
+  ).toBeLessThanOrEqual(4);
   await page.screenshot({
     path: "../.local/visual-review/assistant-actions-1366.png",
   });

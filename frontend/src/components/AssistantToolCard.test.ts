@@ -173,13 +173,29 @@ describe("AssistantToolCard", () => {
       }),
     );
     const text = wrapper.text();
-    expect(text).toContain("for 循环（loops.for）· 掌握度 0.42");
-    expect(text).toContain("关于循环的第一题（概念理解）");
-    expect(text).toContain("今日待复习 1 项");
-    expect(text).toContain("已提交练习 2 次");
-    expect(text).toContain("累计作答 5 题");
-    expect(text).toContain("正确率 0.6");
-    expect(text).toContain("活跃错题 1 道");
+    expect(text).toContain("学情摘要");
+    expect(text).not.toContain("（loops.for）· 掌握度 0.42");
+    expect(text).toContain("for 循环");
+    expect(text).toContain("42%");
+    expect(wrapper.find(".assistant-mastery-list__bar i").attributes("style")).toContain(
+      "width: 42%",
+    );
+    expect(text).toContain("关于循环的第一题");
+    expect(text).toContain("概念理解");
+    // 统计数字改为 KPI 数字块，不再堆叠整句描述。
+    const tiles = wrapper.findAll(".assistant-stat");
+    expect(tiles).toHaveLength(5);
+    const tileText = (index: number) => tiles[index]!.text().replace(/\s+/g, " ");
+    expect(tileText(0)).toContain("今日待复习");
+    expect(tileText(0)).toContain("1 项");
+    expect(tileText(1)).toContain("已提交练习");
+    expect(tileText(1)).toContain("2 次");
+    expect(tileText(2)).toContain("累计作答");
+    expect(tileText(2)).toContain("5 题");
+    expect(tileText(3)).toContain("正确率");
+    expect(tileText(3)).toContain("60%");
+    expect(tileText(4)).toContain("活跃错题");
+    expect(tileText(4)).toContain("1 道");
     expect(wrapper.find("a[data-to='/mastery']").exists()).toBe(true);
     expect(wrapper.find("a[data-to='/wrong']").exists()).toBe(true);
     expect(wrapper.find("a[data-to='/recommendations']").exists()).toBe(true);
@@ -511,13 +527,21 @@ describe("AssistantToolCard 学习计划与新增只读卡片", () => {
         },
       }),
     );
-    const text = wrapper.text();
-    expect(text).toContain("近 7 天");
-    expect(text).toContain("今日已练 4 题");
-    expect(text).toContain("连续打卡");
-    expect(text).toContain("3 天");
-    expect(text).toContain("近 7 天正确率 75%");
-    expect(text).toContain("累计正确率 76%");
+    const tiles = wrapper.findAll(".assistant-stat");
+    expect(tiles).toHaveLength(4);
+    const tileText = (index: number) => tiles[index]!.text().replace(/\s+/g, " ");
+    expect(tileText(0)).toContain("今日已练");
+    expect(tileText(0)).toContain("4 题");
+    expect(tileText(1)).toContain("连续打卡");
+    expect(tileText(1)).toContain("3 天");
+    expect(tileText(2)).toContain("近 7 天正确率");
+    expect(tileText(2)).toContain("75%");
+    expect(tiles[2]!.find(".assistant-stat__bar i").attributes("style")).toContain(
+      "width: 75%",
+    );
+    expect(tileText(3)).toContain("累计正确率");
+    expect(tileText(3)).toContain("76%");
     expect(wrapper.find('a[data-to="/mastery"]').exists()).toBe(true);
+    expect(wrapper.find('a[data-to="/wrong"]').exists()).toBe(false);
   });
 });

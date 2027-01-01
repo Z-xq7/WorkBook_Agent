@@ -31,10 +31,19 @@ const masteryItems = computed(() =>
 const explanationMastery = computed(() =>
   typeof card.value.mastery === "number" ? card.value.mastery : null,
 );
+const wrongItems = computed(() => (card.value.wrong ?? []).slice(0, 3));
+const todayItems = computed(() => card.value.today?.items ?? []);
 
 function formatRate(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";
   return `${Math.round(value * 1000) / 10}%`;
+}
+
+function widthOf(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "0%";
+  }
+  return `${Math.max(0, Math.min(100, Math.round(value * 100)))}%`;
 }
 
 const resultTitle = computed(() => {
@@ -163,66 +172,135 @@ function askExplain(questionId: string): void {
     <header class="assistant-card__head">
       <span class="tag indigo">学情摘要</span>
     </header>
-    <div class="assistant-learning-grid">
-      <section v-if="card.sections?.includes('mastery')" class="assistant-learning-block">
-        <h4>薄弱考点</h4>
-        <p v-if="!masteryItems.length" class="field-hint">暂无已作答记录</p>
-        <ul v-else>
-          <li v-for="item in masteryItems.slice(0, 5)" :key="item.code">
-            {{ item.name }}（{{ item.code }}）· 掌握度 {{ item.overall }}
-          </li>
-        </ul>
-        <RouterLink class="assistant-inline-link" to="/mastery">查看掌握度</RouterLink>
+    <div
+      v-if="
+        card.sections?.includes('today') ||
+        card.sections?.includes('report') ||
+        card.sections?.includes('statistics')
+      "
+      class="assistant-learning-tiles"
+    >
+      <section v-if="card.sections?.includes('today')" class="assistant-stat assistant-stat--due">
+        <span class="assistant-stat__label">今日待复习</span>
+        <strong class="assistant-stat__value">
+          {{ card.today?.due_count ?? 0 }}<small> 项</small>
+        </strong>
       </section>
-      <section v-if="card.sections?.includes('wrong')" class="assistant-learning-block">
-        <h4>最近错题</h4>
-        <p v-if="!card.wrong?.length" class="field-hint">暂无活跃错题</p>
-        <ul v-else>
-          <li v-for="item in (card.wrong ?? []).slice(0, 5)" :key="item.wrong_id">
-            {{ item.stem_preview }}（{{ item.error_cause_label }}）
-          </li>
-        </ul>
-        <RouterLink class="assistant-inline-link" to="/wrong">进入错题复习</RouterLink>
-      </section>
-      <section v-if="card.sections?.includes('today')" class="assistant-learning-block">
-        <h4>今日复习</h4>
-        <p v-if="!card.today || !card.today.due_count">今日待复习 0 项</p>
-        <template v-else>
-          <p>今日待复习 {{ card.today.due_count }} 项</p>
-          <ul v-if="card.today.items.length">
-            <li v-for="item in card.today.items.slice(0, 5)" :key="item.plan_id">
-              {{ item.stem_preview }}
-            </li>
-          </ul>
-        </template>
-        <RouterLink class="assistant-inline-link" to="/wrong">去错题复习</RouterLink>
-      </section>
-      <section v-if="card.sections?.includes('report')" class="assistant-learning-block">
-        <h4>近 7 天</h4>
-        <p>
-          今日已练 {{ card.report?.today_answered ?? 0 }} 题 · 连续打卡
-          {{ card.report?.streak_days ?? 0 }} 天
-        </p>
-        <p>
-          近 7 天正确率 {{ formatRate(card.report?.window_correct_rate) }} · 累计正确率
-          {{ formatRate(card.report?.overall_correct_rate) }}
-        </p>
-        <RouterLink class="assistant-inline-link" to="/mastery">查看学情报告</RouterLink>
-      </section>
-      <section
-        v-if="card.sections?.includes('statistics')"
-        class="assistant-learning-block"
-      >
-        <h4>练习统计</h4>
-        <p>已提交练习 {{ card.statistics?.submitted_exercise_count ?? 0 }} 次</p>
-        <p>累计作答 {{ card.statistics?.answered_count ?? 0 }} 题</p>
-        <p>
-          正确率 {{ card.statistics?.correct_rate ?? 0 }} · 活跃错题
-          {{ card.statistics?.active_wrong_count ?? 0 }} 道
-        </p>
-      </section>
+      <template v-if="card.sections?.includes('report')">
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">今日已练</span>
+          <strong class="assistant-stat__value">
+            {{ card.report?.today_answered ?? 0 }}<small> 题</small>
+          </strong>
+        </section>
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">连续打卡</span>
+          <strong class="assistant-stat__value">
+            {{ card.report?.streak_days ?? 0 }}<small> 天</small>
+          </strong>
+        </section>
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">近 7 天正确率</span>
+          <strong class="assistant-stat__value">
+            {{ formatRate(card.report?.window_correct_rate) }}
+          </strong>
+          <span class="assistant-stat__bar" aria-hidden="true">
+            <i :style="{ width: widthOf(card.report?.window_correct_rate) }"></i>
+          </span>
+        </section>
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">累计正确率</span>
+          <strong class="assistant-stat__value">
+            {{ formatRate(card.report?.overall_correct_rate) }}
+          </strong>
+          <span class="assistant-stat__bar" aria-hidden="true">
+            <i :style="{ width: widthOf(card.report?.overall_correct_rate) }"></i>
+          </span>
+        </section>
+      </template>
+      <template v-if="card.sections?.includes('statistics')">
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">已提交练习</span>
+          <strong class="assistant-stat__value">
+            {{ card.statistics?.submitted_exercise_count ?? 0 }}<small> 次</small>
+          </strong>
+        </section>
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">累计作答</span>
+          <strong class="assistant-stat__value">
+            {{ card.statistics?.answered_count ?? 0 }}<small> 题</small>
+          </strong>
+        </section>
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">正确率</span>
+          <strong class="assistant-stat__value">
+            {{ formatRate(card.statistics?.correct_rate ?? 0) }}
+          </strong>
+          <span class="assistant-stat__bar" aria-hidden="true">
+            <i :style="{ width: widthOf(card.statistics?.correct_rate ?? 0) }"></i>
+          </span>
+        </section>
+        <section class="assistant-stat">
+          <span class="assistant-stat__label">活跃错题</span>
+          <strong class="assistant-stat__value">
+            {{ card.statistics?.active_wrong_count ?? 0 }}<small> 道</small>
+          </strong>
+        </section>
+      </template>
     </div>
+    <section v-if="card.sections?.includes('mastery')" class="assistant-learning-block">
+      <header class="assistant-learning-block__head">
+        <h4>薄弱考点</h4>
+      </header>
+      <p v-if="!masteryItems.length" class="field-hint">暂无已作答记录</p>
+      <ul v-else class="assistant-mastery-list">
+        <li v-for="item in masteryItems.slice(0, 5)" :key="item.code">
+          <span class="assistant-mastery-list__name" :title="item.name">{{ item.name }}</span>
+          <span class="assistant-mastery-list__bar" aria-hidden="true">
+            <i :style="{ width: widthOf(item.overall) }"></i>
+          </span>
+          <strong>{{ Math.round(item.overall * 100) }}%</strong>
+        </li>
+      </ul>
+    </section>
+    <section v-if="card.sections?.includes('wrong')" class="assistant-learning-block">
+      <header class="assistant-learning-block__head">
+        <h4>最近错题</h4>
+      </header>
+      <p v-if="!card.wrong?.length" class="field-hint">暂无活跃错题</p>
+      <ul v-else class="assistant-wrong-chips">
+        <li v-for="item in wrongItems" :key="item.wrong_id">
+          <span class="assistant-wrong-chips__stem" :title="item.stem_preview">{{ item.stem_preview }}</span>
+          <span class="tag">{{ item.error_cause_label }}</span>
+        </li>
+      </ul>
+    </section>
+    <section v-if="todayItems.length" class="assistant-learning-block">
+      <header class="assistant-learning-block__head">
+        <h4>今日待复习题目</h4>
+      </header>
+      <ul class="assistant-wrong-chips">
+        <li v-for="item in todayItems.slice(0, 5)" :key="item.plan_id">
+          <span class="assistant-wrong-chips__stem" :title="item.stem_preview">{{ item.stem_preview }}</span>
+          <span class="tag">第 {{ item.round }} 轮</span>
+        </li>
+      </ul>
+    </section>
     <div class="assistant-learning-links">
+      <RouterLink
+        v-if="card.sections?.includes('mastery') || card.sections?.includes('report')"
+        class="assistant-inline-link"
+        to="/mastery"
+      >
+        查看学情报告
+      </RouterLink>
+      <RouterLink
+        v-if="card.sections?.includes('wrong') || card.sections?.includes('today')"
+        class="assistant-inline-link"
+        to="/wrong"
+      >
+        错题本
+      </RouterLink>
       <RouterLink class="assistant-inline-link" to="/recommendations">
         查看薄弱点推荐
       </RouterLink>

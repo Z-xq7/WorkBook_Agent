@@ -9,7 +9,7 @@ from app.application.learning_report_ports import (
     LearningReportView,
 )
 from app.core.beijing_time import beijing_today
-from app.domain.learning_report import ALLOWED_WINDOWS
+from app.domain.learning_report import ALLOWED_WINDOWS, ActivityCalendar
 
 
 class LearningReportService:
@@ -25,3 +25,10 @@ class LearningReportService:
         if days not in ALLOWED_WINDOWS:
             raise ValueError("不支持的统计时间范围")
         return await self._store.report(user_id, subject_id, days, beijing_today())
+
+    async def get_activity(
+        self,
+        user_id: UUID,
+        subject_id: UUID | None,
+    ) -> ActivityCalendar:
+        return await self._store.activity(user_id, subject_id, beijing_today())

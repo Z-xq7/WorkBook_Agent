@@ -6,10 +6,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.domain.learning_report import (
+    ACTIVITY_DAYS,
     ALLOWED_WINDOWS,
     DIFFICULTY_LABELS,
     DIFFICULTY_ORDER,
     TARGET_CORRECT_RATES,
+    ActivityDay,
+    build_activity,
     build_trend,
     compute_calibration,
     compute_digestion,
@@ -220,3 +223,40 @@ def test_classify_weak_point_moves_threshold_and_limit() -> None:
     assert len(limited.exited) == 5
     assert limited.exited[0].kp_code == "kp.7"
     assert limited.entered == ()
+
+
+def test_build_activity_fills_missing_days_and_computes_summary() -> None:
+    today = date(2026, 12, 30)
+    start = today - timedelta(days=6)
+    calendar = build_activity(
+        start,
+        7,
+        {
+            start: (2, 1),
+            today - timedelta(days=2): (3, 2),
+            today - timedelta(days=1): (1, 1),
+            today: (4, 3),
+            today + timedelta(days=1): (9, 9),
+            today - timedelta(days=30): (9, 9),
+        },
+    )
+    assert calendar.start == start
+    assert calendar.end == today
+    assert len(calendar.days) == 7
+    assert calendar.days[0] == ActivityDay(date=start, answered=2)
+    assert calendar.days[1] == ActivityDay(date=start + timedelta(days=1), answered=0)
+    assert calendar.days[-1] == ActivityDay(date=today, answered=4)
+    assert calendar.total_answered == 10
+    assert calendar.active_days == 4
+    assert calendar.streak_days == 3
+
+
+def test_build_activity_constants_and_empty_calendar() -> None:
+    today = date(2026, 12, 30)
+    start = today - timedelta(days=ACTIVITY_DAYS - 1)
+    calendar = build_activity(start, ACTIVITY_DAYS, {})
+    assert ACTIVITY_DAYS == 365
+    assert len(calendar.days) == 365
+    assert calendar.total_answered == 0
+    assert calendar.active_days == 0
+    assert calendar.streak_days == 0

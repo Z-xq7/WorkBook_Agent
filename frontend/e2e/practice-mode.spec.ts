@@ -92,6 +92,25 @@ test("练习模式逐题判定解析、刷新恢复、考试模式切换与整�
   expect(stripMetrics.height).toBeLessThanOrEqual(56);
   expect(stripMetrics.switchWidth).toBeLessThanOrEqual(180);
   expect(stripMetrics.switchRightGap).toBeLessThanOrEqual(6);
+  // 顶栏上下不再留大块空白：标题行到进度轴、进度轴到题目卡各约 10px。
+  const stripSpacing = await page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".workspace-title-row");
+    const bar = document.querySelector<HTMLElement>(".exercise-progress-strip");
+    const question = document.querySelector<HTMLElement>(".exercise-question");
+    if (!title || !bar || !question) return null;
+    const t = title.getBoundingClientRect();
+    const s = bar.getBoundingClientRect();
+    const q = question.getBoundingClientRect();
+    return {
+      above: Math.round(s.top - t.bottom),
+      below: Math.round(q.top - s.bottom),
+    };
+  });
+  expect(stripSpacing).not.toBeNull();
+  expect(stripSpacing!.above).toBeGreaterThanOrEqual(6);
+  expect(stripSpacing!.above).toBeLessThanOrEqual(12);
+  expect(stripSpacing!.below).toBeGreaterThanOrEqual(6);
+  expect(stripSpacing!.below).toBeLessThanOrEqual(12);
 
   // 第 1 题答对：提交本题后展示判定结果与解析入口，控件锁定，放弃禁用。
   await page.locator(".exercise-option").first().click();

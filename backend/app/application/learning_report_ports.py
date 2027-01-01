@@ -8,6 +8,7 @@ from typing import Protocol
 from uuid import UUID
 
 from app.domain.learning_report import (
+    ActivityCalendar,
     DifficultyCalibration,
     PeriodComparison,
     TrendPoint,
@@ -66,3 +67,10 @@ class LearningReportStore(Protocol):
         days: int,
         today: date,
     ) -> LearningReportView: ...
+
+    async def activity(
+        self,
+        user_id: UUID,
+        subject_id: UUID | None,
+        today: date,
+    ) -> ActivityCalendar: ...

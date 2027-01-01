@@ -14,6 +14,8 @@ from app.application.learning_report_ports import (
     LearningReportView,
 )
 from app.domain.learning_report import (
+    ActivityCalendar,
+    ActivityDay,
     CalibrationTier,
     DifficultyCalibration,
     PeriodComparison,
@@ -245,4 +247,33 @@ class LearningReportResponse(BaseModel):
                 value.difficulty_calibration
             ),
             comparison=PeriodComparisonResponse.from_view(value.comparison),
+        )
+
+
+class ActivityDayResponse(BaseModel):
+    date: date
+    answered: int
+
+    @classmethod
+    def from_view(cls, value: ActivityDay) -> ActivityDayResponse:
+        return cls(date=value.date, answered=value.answered)
+
+
+class LearningActivityResponse(BaseModel):
+    start: date
+    end: date
+    days: list[ActivityDayResponse]
+    total_answered: int
+    active_days: int
+    streak_days: int
+
+    @classmethod
+    def from_view(cls, value: ActivityCalendar) -> LearningActivityResponse:
+        return cls(
+            start=value.start,
+            end=value.end,
+            days=[ActivityDayResponse.from_view(day) for day in value.days],
+            total_answered=value.total_answered,
+            active_days=value.active_days,
+            streak_days=value.streak_days,
         )

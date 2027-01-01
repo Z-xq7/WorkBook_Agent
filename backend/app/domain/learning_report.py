@@ -10,6 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from app.domain.knowledge import Difficulty
 
 ALLOWED_WINDOWS: tuple[int, ...] = (7, 30)
+ACTIVITY_DAYS = 365
 DEFAULT_WINDOW_DAYS = 30
 DIFFICULTY_ORDER: tuple[Difficulty, ...] = (
     Difficulty.BASIC,
@@ -36,6 +37,22 @@ class TrendPoint:
     answered: int
     correct: int
     correct_rate: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class ActivityDay:
+    date: date
+    answered: int
+
+
+@dataclass(frozen=True, slots=True)
+class ActivityCalendar:
+    start: date
+    end: date
+    days: tuple[ActivityDay, ...]
+    total_answered: int
+    active_days: int
+    streak_days: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +117,29 @@ def build_trend(
             )
         )
     return points
+
+
+def build_activity(
+    start: date,
+    days: int,
+    daily_counts: Mapping[date, tuple[int, int]],
+) -> ActivityCalendar:
+    """按连续自然日补零生成作答热力日历（含总量、作答天数与连续打卡）。"""
+
+    trend = build_trend(start, days, daily_counts)
+    activity_days = tuple(
+        ActivityDay(date=point.date, answered=point.answered) for point in trend
+    )
+    active_days = {point.date for point in trend if point.answered > 0}
+    end = start + timedelta(days=days - 1)
+    return ActivityCalendar(
+        start=start,
+        end=end,
+        days=activity_days,
+        total_answered=sum(point.answered for point in activity_days),
+        active_days=len(active_days),
+        streak_days=compute_streak(active_days, end),
+    )
 
 
 def compute_streak(active_days: Iterable[date], today: date) -> int:

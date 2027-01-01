@@ -20,9 +20,12 @@ from app.application.learning_report_ports import (
 )
 from app.core.beijing_time import BEIJING
 from app.domain.learning_report import (
+    ACTIVITY_DAYS,
     DIFFICULTY_ORDER,
+    ActivityCalendar,
     PeriodComparison,
     WeakPointUnit,
+    build_activity,
     build_period_stats,
     build_trend,
     classify_weak_point_moves,
@@ -136,6 +139,24 @@ class SqlAlchemyLearningReportStore(LearningReportStore):
             difficulty_calibration=compute_calibration(calibration_counts),
             comparison=comparison,
         )
+
+    async def activity(
+        self,
+        user_id: UUID,
+        subject_id: UUID | None,
+        today: date,
+    ) -> ActivityCalendar:
+        await self._subject(subject_id)
+        start = today - timedelta(days=ACTIVITY_DAYS - 1)
+        start_at = datetime.combine(start, time.min, tzinfo=BEIJING)
+        end_at = datetime.combine(today + timedelta(days=1), time.min, tzinfo=BEIJING)
+        subject_filter = (
+            [QuestionRecord.subject_id == subject_id] if subject_id is not None else []
+        )
+        daily_counts = await self._daily_counts(
+            user_id, subject_filter, start_at, end_at
+        )
+        return build_activity(start, ACTIVITY_DAYS, daily_counts)
 
     async def _mastery_pairs(
         self,

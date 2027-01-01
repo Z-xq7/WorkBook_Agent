@@ -1538,39 +1538,6 @@
 }
 .learning-board .learning-metrics--strip .learning-metric:first-child { border-left: 0; }
 .learning-board .learning-metrics--strip .learning-metric strong { font-size: 23px; }
-.learning-trend__sparse {
-  display: grid;
-  margin-top: 12px;
-  padding: 14px 16px;
-  border: 1px dashed #d8d4c9;
-  border-radius: 12px;
-  gap: 8px;
-  background: #f9f7f2;
-}
-.learning-trend__sparse-title {
-  margin: 0;
-  color: #687386;
-  font-size: 12px;
-  font-weight: 560;
-}
-.learning-trend__sparse ul {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 0;
-  padding: 0;
-  gap: 8px 18px;
-  list-style: none;
-}
-.learning-trend__sparse li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  color: #26334b;
-  font-size: 13px;
-}
-.learning-trend__sparse li span { color: #5f6a7d; font-size: 12px; font-variant-numeric: tabular-nums; }
-.learning-trend__sparse li strong { font-size: 13.5px; font-weight: 650; }
-.learning-trend__sparse li small { color: #687386; font-size: 12px; }
 .mastery-chapter-card--unassessed {
   border-color: transparent;
   background: transparent;
@@ -1808,8 +1775,18 @@
 .workbook-preview-placeholder__plan { color: #344158; font-size: 12.5px; font-weight: 600; }
 
 /* 学情报告：趋势卡独占整行，难度校准并入趋势卡底部，学习入口压到趋势卡下方；筛选栏去卡片单行排列。 */
-.learning-board .learning-board__grid { grid-template-columns: minmax(0, 1fr); }
-.learning-board .learning-side { display: none; }
+.learning-board .learning-board__grid {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  align-items: start;
+}
+.learning-board .learning-side { display: block; }
+@media (max-width: 960px) {
+  .learning-board .learning-board__grid { grid-template-columns: minmax(0, 1fr); }
+  .learning-board .learning-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .learning-board .learning-links { grid-template-columns: minmax(0, 1fr); }
+}
 .learning-trend .learning-calibration {
   margin-top: 12px;
   padding: 12px 0 0;
@@ -2476,3 +2453,8 @@
   flex: 0 0 auto;
   width: auto;
 }
+
+/* 作答页顶栏收紧：标题行与进度轴、进度轴与题目卡之间只保留 10px，去掉上下大块留白。 */
+.exercise-workspace:not(.exercise-workspace--focus) { gap: 10px; }
+.exercise-workspace > .workspace-title-row { margin-bottom: 0; }
+.exercise-workspace .exercise-progress-strip { margin-bottom: 0; }

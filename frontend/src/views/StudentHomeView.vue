@@ -9,10 +9,12 @@ import {
   type MyFeedbackPage,
 } from "@/api/feedback";
 import { ApiError } from "@/api/http";
+import ActivityHeatmap from "@/components/ActivityHeatmap.vue";
 import {
+  getLearningActivity,
   getLearningReport,
+  type LearningActivity,
   type LearningReport,
-  type LearningTrendPoint,
 } from "@/api/mastery";
 import {
   getRecommendations,
@@ -44,9 +46,6 @@ const PATH_LABELS: Record<RecommendationPath, string> = {
   current: "攻当前",
   consolidate: "巩固",
 };
-const TREND_MAX_PX = 68;
-const TREND_MIN_PX = 6;
-const WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 const greetingName = computed(() => {
   if (userSettings.displayName) return userSettings.displayName;
@@ -82,6 +81,8 @@ const todayReviewCount = ref<number | null>(null);
 const recentExercises = ref<ExerciseHistory["items"]>([]);
 const recommendationItems = ref<RecommendationItem[]>([]);
 const weeklyReport = ref<LearningReport | null>(null);
+const activity = ref<LearningActivity | null>(null);
+const activityFailed = ref(false);
 const learningLoading = ref(true);
 const initialLoadDone = ref(false);
 const reviewsFailed = ref(false);
@@ -246,54 +247,10 @@ const goalReached = computed(
     todayAnswered.value >= dailyGoal.value,
 );
 
-const trendPoints = computed<LearningTrendPoint[]>(
-  () => weeklyReport.value?.trend.points ?? [],
+const activityDays = computed(() => activity.value?.days ?? []);
+const hasActivity = computed(() =>
+  activityDays.value.some((day) => day.answered > 0),
 );
-
-const trendMaxAnswered = computed(() => {
-  const points = trendPoints.value;
-  if (points.length === 0) return 0;
-  return points.reduce((max, point) => Math.max(max, point.answered), 0);
-});
-
-const trendIsEmpty = computed(
-  () => weeklyReport.value !== null && trendMaxAnswered.value === 0,
-);
-
-function trendBarPx(point: LearningTrendPoint): number {
-  const max = trendMaxAnswered.value;
-  if (max <= 0 || point.answered <= 0) return 0;
-  return Math.max(
-    TREND_MIN_PX,
-    Math.round((point.answered / max) * TREND_MAX_PX),
-  );
-}
-
-const trendAriaLabel = computed(() => {
-  const points = trendPoints.value;
-  if (points.length === 0) return "近 7 天每日作答数";
-  const parts = points.map(
-    (point) => `${point.date.slice(5)} ${point.answered} 题`,
-  );
-  return `近 7 天每日作答数：${parts.join("，")}`;
-});
-
-function trendPointTitle(point: LearningTrendPoint): string {
-  const rate =
-    point.correct_rate === null
-      ? ""
-      : `，正确率 ${Math.round(point.correct_rate * 100)}%`;
-  return `${point.date} 作答 ${point.answered} 题${rate}`;
-}
-
-function weekdayLabel(date: string, isToday: boolean): string {
-  if (isToday) return "今天";
-  const [year, month, day] = date.split("-").map(Number);
-  if (!year || !month || !day) return date.slice(5);
-  const value = new Date(year, month - 1, day);
-  if (Number.isNaN(value.getTime())) return date.slice(5);
-  return WEEKDAY_LABELS[value.getDay()] ?? date.slice(5);
-}
 
 const weeklyCorrectRate = computed(() => {
   const summary = reportSummary.value;
@@ -331,18 +288,22 @@ async function loadLearningData(): Promise<void> {
   const sequence = ++learningSequence;
   learningLoading.value = true;
   void todayPlan.load(true);
-  const [reviews, exercises, recommendations, reportResult] =
+  const [reviews, exercises, recommendations, reportResult, activityResult] =
     await Promise.allSettled([
       todayReviews(),
       listExercises("", 1, 50),
       getRecommendations(),
       getLearningReport(7),
+      getLearningActivity(),
     ]);
   if (sequence !== learningSequence) return;
   reviewsFailed.value = reviews.status === "rejected";
   recentFailed.value = exercises.status === "rejected";
   recommendationFailed.value = recommendations.status === "rejected";
   reportFailed.value = reportResult.status === "rejected";
+  activityFailed.value = activityResult.status === "rejected";
+  activity.value =
+    activityResult.status === "fulfilled" ? activityResult.value : null;
   if (reviews.status === "fulfilled") {
     todayReviewCount.value = reviews.value.items.length;
   } else {
@@ -631,7 +592,7 @@ onBeforeUnmount(() => {
             </svg>
           </span>
           <div>
-            <h2 id="home-week-title">近 7 天学习</h2>
+            <h2 id="home-week-title">学习热力</h2>
           </div>
         </div>
         <RouterLink class="home-card__more" to="/mastery">查看学情报告 ›</RouterLink>
@@ -653,41 +614,24 @@ onBeforeUnmount(() => {
           <span class="home-week-metric"><span class="home-week-metric__label">正确率</span> <span class="home-week-metric__value"><strong>{{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}</strong></span></span>
           <span class="home-week-metric"><span class="home-week-metric__label">练习天数</span> <span class="home-week-metric__value"><strong>{{ reportSummary.practice_days }}</strong><small> / 7 天</small></span></span>
         </div>
-        <div v-if="trendIsEmpty" class="home-week-empty">
-          <p class="helper-copy home-week-card__empty">近 7 天还没有作答记录</p>
+        <p v-if="activityFailed" class="helper-copy home-week-card__empty home-week-card__activity-error">
+          每日作答热力加载失败
+          <button class="text-button" type="button" @click="loadLearningData">重试</button>
+        </p>
+        <p v-else-if="!activity" class="helper-copy home-week-card__empty">
+          正在加载每日作答…
+        </p>
+        <div v-else-if="!hasActivity" class="home-week-empty">
+          <p class="helper-copy home-week-card__empty">还没有作答记录</p>
           <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
         </div>
-        <div v-else class="home-week-chart">
-          <div
-            class="home-week-trend"
-            role="img"
-            :aria-label="trendAriaLabel"
-          >
-            <div
-              v-for="point in trendPoints"
-              :key="point.date"
-              class="home-week-trend__col"
-              :class="{ 'home-week-trend__col--today': point.date === weeklyReport.scope.window_end }"
-              :title="trendPointTitle(point)"
-              aria-hidden="true"
-            >
-              <span class="home-week-trend__value" aria-hidden="true">{{ point.answered > 0 ? point.answered : "" }}</span>
-              <div class="home-week-trend__track">
-                <i
-                  class="home-week-trend__bar"
-                  :class="{ 'home-week-trend__bar--today': point.date === weeklyReport.scope.window_end }"
-                  :style="{ height: `${trendBarPx(point)}px` }"
-                ></i>
-              </div>
-              <span class="home-week-trend__tick">{{ weekdayLabel(point.date, point.date === weeklyReport.scope.window_end) }}</span>
-            </div>
-          </div>
+        <div v-else class="home-week-heatmap">
+          <ActivityHeatmap
+            :days="activity.days"
+            :weeks="20"
+            label="近 20 周每日作答热力图"
+          />
         </div>
-        <ul class="visually-hidden">
-          <li v-for="point in trendPoints" :key="point.date">
-            {{ point.date }} 作答 {{ point.answered }} 题
-          </li>
-        </ul>
       </template>
     </section>
 

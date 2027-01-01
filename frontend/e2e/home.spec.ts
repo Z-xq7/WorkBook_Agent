@@ -358,7 +358,7 @@ test("student home shows task card, three sidebar groups, model settings entry a
     .toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 1366, height: 900 });
 
-  // 首页首屏：单横幅为空、今日任务卡与真实近 7 天趋势卡。
+  // 首页首屏：单横幅为空、今日任务卡与学习热力卡。
   await expect(page.locator(".home-task-card")).toBeVisible();
   await expect(page.locator(".home-notice")).toHaveCount(0);
   await expect(page.locator(".home-task-card__reason")).toContainText(
@@ -374,7 +374,16 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(page.locator(".home-week-card__metrics")).toContainText(
     "近 7 天作答 5 题",
   );
-  await expect(page.locator(".home-week-trend__bar")).toHaveCount(7);
+  const heatmap = page.locator(".home-week-heatmap .activity-heatmap");
+  await expect(heatmap).toBeVisible();
+  const heatCells = heatmap.locator(".activity-heatmap__cell[data-date]");
+  await expect(heatCells.last()).toBeVisible();
+  await expect
+    .poll(async () =>
+      Number(await heatCells.last().getAttribute("data-answered")),
+    )
+    .toBeGreaterThan(0);
+  await expect(heatmap.locator(".activity-heatmap__legend")).toBeVisible();
   await expect(
     page.locator(".home-today, .home-quick, .home-assistant, .home-kpi-card"),
   ).toHaveCount(0);

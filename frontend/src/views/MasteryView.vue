@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
+import ActivityHeatmap from "@/components/ActivityHeatmap.vue";
 import {
+  getLearningActivity,
   getLearningReport,
   getMasteryHistory,
   getMasteryOverview,
+  type LearningActivity,
   type LearningReport,
   type LearningReportDays,
   type LearningTrendPoint,
@@ -69,6 +72,9 @@ const report = ref<LearningReport | null>(null);
 const reportDays = ref<LearningReportDays>(30);
 const reportLoading = ref(true);
 const reportError = ref("");
+const activity = ref<LearningActivity | null>(null);
+const activityError = ref("");
+let activitySerial = 0;
 const expandedChapterKeys = ref<Set<string>>(new Set());
 const compactViewport = ref(
   typeof window !== "undefined" ? window.innerWidth <= 640 : false,
@@ -207,7 +213,61 @@ const comparisonTitle = computed(() =>
 );
 
 function periodRangeText(start: string, end: string): string {
-  return `${start.slice(5)} 至 ${end.slice(5)}`;
+  return `${start.slice(5)}–${end.slice(5)}`;
+}
+
+function deltaTone(diff: number): string {
+  if (diff === 0) return "";
+  return diff > 0 ? "is-up" : "is-down";
+}
+
+function barWidth(value: number | null, max: number): string {
+  if (value === null || value <= 0 || max <= 0) return "0%";
+  return `${Math.max(6, Math.round((value / max) * 100))}%`;
+}
+
+function rateDiff(
+  current: number | null,
+  previous: number | null,
+): number {
+  if (current === null || previous === null) return 0;
+  return Math.round((current - previous) * 1000) / 10;
+}
+
+const answeredMax = computed(() =>
+  Math.max(
+    comparison.value?.current.answered ?? 0,
+    comparison.value?.previous.answered ?? 0,
+    1,
+  ),
+);
+const daysMax = computed(() =>
+  Math.max(
+    comparison.value?.current.active_days ?? 0,
+    comparison.value?.previous.active_days ?? 0,
+    1,
+  ),
+);
+const masteryBarWidth = computed(() => {
+  const value = comparison.value?.mastery_delta ?? null;
+  if (value === null) return "0%";
+  return `${Math.min(50, Math.round(Math.abs(value) * 50))}%`;
+});
+const masteryBarTone = computed(() => {
+  const value = comparison.value?.mastery_delta ?? 0;
+  return deltaTone(value);
+});
+
+function pct(value: number): string {
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+}
+
+function moveRangeStyle(before: number, after: number): Record<string, string> {
+  const low = Math.min(before, after);
+  const high = Math.max(before, after);
+  const left = Math.round(Math.min(100, Math.max(0, low * 100)) * 10) / 10;
+  const width = Math.round(Math.min(100, Math.max(0, (high - low) * 100)) * 10) / 10;
+  return { left: `${left}%`, width: `${width}%` };
 }
 
 function countDelta(current: number, previous: number, unit: string): string {
@@ -247,17 +307,6 @@ const trendHasData = computed(() =>
 const trendDataPoints = computed(() =>
   trendPoints.value.filter((point) => point.answered > 0),
 );
-/**
- * 数据过少时用紧凑摘要替代大折线图：有效作答 ≤2 天，
- * 或 30 天窗口里只有 ≤3 个有效日期（时间跨度不足，图上大面积空白）。
- */
-const trendIsSparse = computed(() => {
-  const points = trendDataPoints.value;
-  if (points.length === 0) return false;
-  if (points.length <= 2) return true;
-  const windowDays = report.value?.scope.days ?? reportDays.value;
-  return windowDays >= 30 && points.length <= 3;
-});
 const trendSummary = computed(() => {
   const current = report.value;
   if (!current || !trendHasData.value) {
@@ -364,8 +413,25 @@ function selectReportDays(days: LearningReportDays): void {
   void loadReport();
 }
 
+async function loadActivity(): Promise<void> {
+  const serial = ++activitySerial;
+  const subjectId = selectedSubject.value || undefined;
+  activityError.value = "";
+  try {
+    const result = await getLearningActivity(subjectId);
+    if (serial !== activitySerial) return;
+    activity.value = result;
+  } catch (reason) {
+    if (serial !== activitySerial) return;
+    activity.value = null;
+    activityError.value =
+      reason instanceof ApiError ? reason.message : "作答热力加载失败，请稍后重试";
+  }
+}
+
 function onSubjectChange(): void {
   void loadReport();
+  void loadActivity();
 }
 
 const assessedChapterKeys = computed(() =>
@@ -435,6 +501,7 @@ onMounted(() => {
   window.addEventListener("resize", syncViewport);
   void load();
   void loadReport();
+  void loadActivity();
 });
 
 onBeforeUnmount(() => {
@@ -509,113 +576,208 @@ onBeforeUnmount(() => {
           <article class="learning-metric">
             <span class="learning-metric__label">累计作答</span>
             <strong>{{ report.summary.total_answered }}<small> 题</small></strong>
-            <p class="helper-copy">
-              {{
-                report.summary.overall_correct_rate === null
-                  ? "暂无作答"
-                  : `累计正确率 ${percent(report.summary.overall_correct_rate)}`
-              }}
-            </p>
           </article>
           <article class="learning-metric">
             <span class="learning-metric__label">近 {{ report.scope.days }} 天正确率</span>
             <strong>{{ percentOrDash(report.summary.window_correct_rate) }}</strong>
-            <p class="helper-copy">
-              近 {{ report.scope.days }} 天作答 {{ report.summary.window_answered }} 题
-            </p>
           </article>
           <article class="learning-metric">
             <span class="learning-metric__label">错题消化率</span>
             <strong>{{ percentOrDash(report.wrong_digestion.rate) }}</strong>
-            <p v-if="report.wrong_digestion.total > 0" class="helper-copy">
-              已掌握 {{ report.wrong_digestion.mastered }} · 待复习
-              {{ report.wrong_digestion.active }} · 已移除
-              {{ report.wrong_digestion.removed }}（不计入）
-            </p>
-            <p v-else class="helper-copy">暂无错题</p>
           </article>
         </div>
+
+        <article
+          v-if="activity || activityError"
+          class="kb-card learning-activity"
+          aria-labelledby="learning-activity-title"
+        >
+          <header class="learning-card__head">
+            <div>
+              <h3 id="learning-activity-title">每日作答</h3>
+              <p v-if="activity" class="learning-activity__summary">
+                过去一年作答 {{ activity.total_answered }} 题 · 作答 {{ activity.active_days }} 天 ·
+                连续打卡 {{ activity.streak_days }} 天
+              </p>
+            </div>
+          </header>
+          <p v-if="activityError" class="helper-copy learning-activity__error">{{ activityError }}</p>
+          <ActivityHeatmap
+            v-else-if="activity"
+            :days="activity.days"
+            label="过去一年每日作答热力图"
+          />
+        </article>
 
         <article
           v-if="comparison"
           class="kb-card learning-weekly"
           aria-labelledby="learning-weekly-title"
         >
-          <header class="learning-card__head">
+          <header class="learning-card__head learning-weekly__head">
             <div>
               <h3 id="learning-weekly-title">{{ comparisonTitle }}</h3>
-              <p class="helper-copy">
-                本期 {{ periodRangeText(comparison.current.start, comparison.current.end) }} · 上期
-                {{ periodRangeText(comparison.previous.start, comparison.previous.end) }}
+              <p class="learning-weekly__range">
+                <span>本期 {{ periodRangeText(comparison.current.start, comparison.current.end) }}</span>
+                <span>上期 {{ periodRangeText(comparison.previous.start, comparison.previous.end) }}</span>
               </p>
             </div>
           </header>
           <div class="learning-weekly__grid">
             <div class="learning-weekly__metric">
-              <span>作答</span>
-              <strong>{{ comparison.current.answered }} 题</strong>
-              <small>
-                上期 {{ comparison.previous.answered }} 题 ·
-                {{ countDelta(comparison.current.answered, comparison.previous.answered, " 题") }}
-              </small>
+              <div class="learning-weekly__top">
+                <span class="learning-weekly__label">作答</span>
+                <span
+                  class="learning-weekly__delta"
+                  :class="deltaTone(comparison.current.answered - comparison.previous.answered)"
+                >
+                  {{ countDelta(comparison.current.answered, comparison.previous.answered, " 题") }}
+                </span>
+              </div>
+              <strong class="learning-weekly__value">
+                {{ comparison.current.answered }}<small> 题</small>
+              </strong>
+              <div
+                class="learning-weekly__bars"
+                role="img"
+                :aria-label="`作答：本期 ${comparison.current.answered} 题，上期 ${comparison.previous.answered} 题`"
+              >
+                <div class="learning-weekly__bar-row">
+                  <span>本期</span>
+                  <i><b :style="{ width: barWidth(comparison.current.answered, answeredMax) }"></b></i>
+                  <em>{{ comparison.current.answered }}</em>
+                </div>
+                <div class="learning-weekly__bar-row learning-weekly__bar-row--prev">
+                  <span>上期</span>
+                  <i><b :style="{ width: barWidth(comparison.previous.answered, answeredMax) }"></b></i>
+                  <em>{{ comparison.previous.answered }}</em>
+                </div>
+              </div>
             </div>
             <div class="learning-weekly__metric">
-              <span>正确率</span>
-              <strong>{{ percentOrDash(comparison.current.correct_rate) }}</strong>
-              <small>
-                上期 {{ percentOrDash(comparison.previous.correct_rate) }} ·
-                {{ ratePointDelta(comparison.current.correct_rate, comparison.previous.correct_rate) }}
-              </small>
+              <div class="learning-weekly__top">
+                <span class="learning-weekly__label">正确率</span>
+                <span
+                  class="learning-weekly__delta"
+                  :class="deltaTone(rateDiff(comparison.current.correct_rate, comparison.previous.correct_rate))"
+                >
+                  {{ ratePointDelta(comparison.current.correct_rate, comparison.previous.correct_rate) }}
+                </span>
+              </div>
+              <strong class="learning-weekly__value">
+                {{ percentOrDash(comparison.current.correct_rate) }}
+              </strong>
+              <div
+                class="learning-weekly__bars"
+                role="img"
+                :aria-label="`正确率：本期 ${percentOrDash(comparison.current.correct_rate)}，上期 ${percentOrDash(comparison.previous.correct_rate)}`"
+              >
+                <div class="learning-weekly__bar-row">
+                  <span>本期</span>
+                  <i><b :style="{ width: barWidth(comparison.current.correct_rate, 1) }"></b></i>
+                  <em>{{ percentOrDash(comparison.current.correct_rate) }}</em>
+                </div>
+                <div class="learning-weekly__bar-row learning-weekly__bar-row--prev">
+                  <span>上期</span>
+                  <i><b :style="{ width: barWidth(comparison.previous.correct_rate, 1) }"></b></i>
+                  <em>{{ percentOrDash(comparison.previous.correct_rate) }}</em>
+                </div>
+              </div>
             </div>
             <div class="learning-weekly__metric">
-              <span>练习天数</span>
-              <strong>{{ comparison.current.active_days }} 天</strong>
-              <small>
-                上期 {{ comparison.previous.active_days }} 天 ·
-                {{ countDelta(comparison.current.active_days, comparison.previous.active_days, " 天") }}
-              </small>
+              <div class="learning-weekly__top">
+                <span class="learning-weekly__label">练习天数</span>
+                <span
+                  class="learning-weekly__delta"
+                  :class="deltaTone(comparison.current.active_days - comparison.previous.active_days)"
+                >
+                  {{ countDelta(comparison.current.active_days, comparison.previous.active_days, " 天") }}
+                </span>
+              </div>
+              <strong class="learning-weekly__value">
+                {{ comparison.current.active_days }}<small> 天</small>
+              </strong>
+              <div
+                class="learning-weekly__bars"
+                role="img"
+                :aria-label="`练习天数：本期 ${comparison.current.active_days} 天，上期 ${comparison.previous.active_days} 天`"
+              >
+                <div class="learning-weekly__bar-row">
+                  <span>本期</span>
+                  <i><b :style="{ width: barWidth(comparison.current.active_days, daysMax) }"></b></i>
+                  <em>{{ comparison.current.active_days }}</em>
+                </div>
+                <div class="learning-weekly__bar-row learning-weekly__bar-row--prev">
+                  <span>上期</span>
+                  <i><b :style="{ width: barWidth(comparison.previous.active_days, daysMax) }"></b></i>
+                  <em>{{ comparison.previous.active_days }}</em>
+                </div>
+              </div>
             </div>
             <div class="learning-weekly__metric learning-weekly__metric--mastery">
-              <span>掌握度净变化</span>
+              <div class="learning-weekly__top">
+                <span class="learning-weekly__label">掌握度净变化</span>
+              </div>
               <strong
                 v-if="comparison.mastery_delta !== null"
+                class="learning-weekly__value"
                 :class="masteryDeltaTone(comparison.mastery_delta)"
               >
                 {{ masteryDeltaText(comparison.mastery_delta) }}
               </strong>
-              <strong v-else class="learning-weekly__na">暂无对比基线</strong>
-              <small>
-                {{
-                  comparison.mastery_delta !== null
-                    ? "与本期开始前同一批考点比较"
-                    : "完成练习并形成掌握度记录后可对比"
-                }}
+              <strong v-else class="learning-weekly__value learning-weekly__na">—</strong>
+              <div
+                class="learning-weekly__diverging"
+                :class="masteryBarTone"
+                role="img"
+                :aria-label="
+                  comparison.mastery_delta === null
+                    ? '掌握度净变化：暂无对比基线'
+                    : `掌握度净变化 ${masteryDeltaText(comparison.mastery_delta)}`
+                "
+              >
+                <span class="learning-weekly__diverging-axis"></span>
+                <i
+                  v-if="comparison.mastery_delta !== null"
+                  :style="{ width: masteryBarWidth }"
+                ></i>
+              </div>
+              <small v-if="comparison.mastery_delta === null" class="learning-weekly__note">
+                暂无对比基线
               </small>
             </div>
           </div>
           <div class="learning-weekly__moves">
-            <div>
+            <div class="learning-weekly__move-col">
               <h4>新迁入薄弱点</h4>
               <ul v-if="comparison.weak_points.entered.length">
-                <li
-                  v-for="item in comparison.weak_points.entered"
-                  :key="item.kp_code"
-                >
-                  <strong>{{ item.kp_name }}</strong>
-                  <span>{{ percent(item.before) }} → {{ percent(item.after) }}</span>
+                <li v-for="item in comparison.weak_points.entered" :key="item.kp_code">
+                  <div class="learning-weekly__move-head">
+                    <strong>{{ item.kp_name }}</strong>
+                    <span>{{ percent(item.before) }} → {{ percent(item.after) }}</span>
+                  </div>
+                  <div class="learning-weekly__move-track" aria-hidden="true">
+                    <i :style="moveRangeStyle(item.before, item.after)"></i>
+                    <b class="is-before" :style="{ left: pct(item.before) }"></b>
+                    <b class="is-after" :style="{ left: pct(item.after) }"></b>
+                  </div>
                 </li>
               </ul>
               <p v-else class="helper-copy">本期无新迁入</p>
             </div>
-            <div>
+            <div class="learning-weekly__move-col">
               <h4>已脱离薄弱点</h4>
               <ul v-if="comparison.weak_points.exited.length">
-                <li
-                  v-for="item in comparison.weak_points.exited"
-                  :key="item.kp_code"
-                >
-                  <strong>{{ item.kp_name }}</strong>
-                  <span>{{ percent(item.before) }} → {{ percent(item.after) }}</span>
+                <li v-for="item in comparison.weak_points.exited" :key="item.kp_code">
+                  <div class="learning-weekly__move-head">
+                    <strong>{{ item.kp_name }}</strong>
+                    <span>{{ percent(item.before) }} → {{ percent(item.after) }}</span>
+                  </div>
+                  <div class="learning-weekly__move-track" aria-hidden="true">
+                    <i :style="moveRangeStyle(item.before, item.after)"></i>
+                    <b class="is-before" :style="{ left: pct(item.before) }"></b>
+                    <b class="is-after" :style="{ left: pct(item.after) }"></b>
+                  </div>
                 </li>
               </ul>
               <p v-else class="helper-copy">本期暂无脱离</p>
@@ -628,20 +790,10 @@ onBeforeUnmount(() => {
             <header class="learning-card__head">
               <div>
                 <h3>正确率趋势</h3>
-                <p class="helper-copy">{{ trendSummary }}</p>
+                <p v-if="trendHasData" class="helper-copy">{{ trendSummary }}</p>
               </div>
             </header>
-            <div v-if="trendIsSparse" class="learning-trend__sparse">
-              <p class="learning-trend__sparse-title">有效作答 {{ trendDataPoints.length }} 天</p>
-              <ul>
-                <li v-for="point in trendDataPoints" :key="point.date">
-                  <span>{{ point.date.slice(5) }}</span>
-                  <strong>作答 {{ point.answered }} 题</strong>
-                  <small>正确率 {{ percentOrDash(point.correct_rate) }}</small>
-                </li>
-              </ul>
-            </div>
-            <div v-else-if="trendHasData" class="learning-trend__chart">
+            <div v-if="trendHasData" class="learning-trend__chart">
               <svg
                 class="learning-trend__svg"
                 :viewBox="`0 0 ${CHART.width} ${CHART.height}`"
@@ -704,26 +856,27 @@ onBeforeUnmount(() => {
               近 {{ report.scope.days }} 天还没有作答记录
               <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
             </p>
-
           </article>
 
-        <nav class="kb-card learning-links" aria-label="学习入口">
-          <RouterLink class="learning-link" to="/wrong">
-            <strong>错题本</strong>
-            <span>
-              {{
-                report.wrong_digestion.active > 0
-                  ? `待复习 ${report.wrong_digestion.active} 题`
-                  : "暂无待复习错题"
-              }}
-            </span>
-          </RouterLink>
-          <RouterLink class="learning-link" to="/recommendations">
-            <strong>薄弱点推荐</strong>
-            <span>按掌握度给出下一组专项练习</span>
-          </RouterLink>
-        </nav>
-      </div>
+          <aside class="learning-side" aria-label="学习入口">
+            <nav class="kb-card learning-links" aria-label="学习入口">
+              <RouterLink class="learning-link" to="/wrong">
+                <strong>错题本</strong>
+                <span>
+                  {{
+                    report.wrong_digestion.active > 0
+                      ? `待复习 ${report.wrong_digestion.active} 题`
+                      : "暂无待复习错题"
+                  }}
+                </span>
+              </RouterLink>
+              <RouterLink class="learning-link" to="/recommendations">
+                <strong>薄弱点推荐</strong>
+                <span>按掌握度给出下一组专项练习</span>
+              </RouterLink>
+            </nav>
+          </aside>
+        </div>
       </div>
     </section>
 
@@ -761,9 +914,6 @@ onBeforeUnmount(() => {
           <div class="mastery-summary__item"><dt>未学习</dt><dd>{{ masterySummary.unlearned }}</dd></div>
         </dl>
       </section>
-      <p class="helper-copy mastery-overview-note">
-        平均掌握度按已作答考点计算：已作答 {{ masterySummary.answered }} / {{ masterySummary.total }} 个考点。
-      </p>
     </div>
 
     <div class="mastery-filters">

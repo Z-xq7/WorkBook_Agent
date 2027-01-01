@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import * as masteryApi from "@/api/mastery";
 import type {
+  LearningActivity,
   LearningReport,
   LearningReportDays,
   LearningTrendPoint,
@@ -16,6 +17,7 @@ vi.mock("@/api/mastery", () => ({
   getMasteryOverview: vi.fn(),
   getMasteryHistory: vi.fn(),
   getLearningReport: vi.fn(),
+  getLearningActivity: vi.fn(),
 }));
 
 function mountView() {
@@ -323,12 +325,32 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+function activityFixture(overrides: Partial<LearningActivity> = {}): LearningActivity {
+  const days = Array.from({ length: 14 }, (_, index) => {
+    const day = index + 1;
+    return {
+      date: `2026-12-${String(day).padStart(2, "0")}`,
+      answered: day === 12 ? 6 : day === 13 ? 0 : day === 14 ? 2 : 0,
+    };
+  });
+  return {
+    start: days[0]!.date,
+    end: days[days.length - 1]!.date,
+    days,
+    total_answered: 8,
+    active_days: 2,
+    streak_days: 1,
+    ...overrides,
+  };
+}
+
 describe("学情报告页", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue(overviewFixture());
     vi.mocked(masteryApi.getMasteryHistory).mockResolvedValue(historyFixture());
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(activityFixture());
   });
 
   it("平均掌握度仅按已作答考点计算，并展示中文层次与历史", async () => {
@@ -338,7 +360,9 @@ describe("学情报告页", () => {
     const text = wrapper.text().replace(/\s+/g, " ");
     expect(text).toContain("学情报告");
     expect(text).toContain("60%");
-    expect(text).toContain("平均掌握度按已作答考点计算：已作答 2 / 3 个考点。");
+    expect(text).toContain("共 3 个考点");
+    expect(text).toContain("已作答 2 个 · 待加强 1 个 · 未学习 1 个");
+    expect(wrapper.find(".mastery-overview-note").exists()).toBe(false);
     expect(wrapper.find(".mastery-summary__item--weak dd").text()).toBe("1");
     expect(wrapper.find(".mastery-summary__item--good dd").text()).toBe("1");
     expect(
@@ -424,7 +448,7 @@ describe("学情报告页", () => {
     expect(wrapper.find(".mastery-ring--lg").attributes("aria-label")).toContain(
       "平均掌握度 暂无",
     );
-    expect(wrapper.text()).toContain("已作答 0 / 1 个考点");
+    expect(wrapper.text()).toContain("已作答 0 个 · 待加强 0 个 · 未学习 1 个");
     expect(wrapper.text()).not.toContain("平均掌握度 0%");
     wrapper.unmount();
   });
@@ -514,16 +538,32 @@ describe("学情报告页", () => {
     expect(metrics).toHaveLength(4);
     expect(metrics[0].text()).toContain("练习天数");
     expect(metrics[0].text()).toContain("5 天");
+    expect(metrics[1].text()).toContain("累计作答");
     expect(metrics[1].text()).toContain("12 题");
-    expect(metrics[1].text()).toContain("累计正确率 75%");
+    expect(metrics[1].text()).not.toContain("累计正确率");
     expect(metrics[2].text()).toContain("近 7 天正确率");
     expect(metrics[2].text()).toContain("67%");
-    expect(metrics[2].text()).toContain("近 7 天作答 6 题");
+    expect(metrics[2].text()).not.toContain("近 7 天作答");
     expect(metrics[3].text()).toContain("错题消化率");
     expect(metrics[3].text()).toContain("57%");
-    expect(metrics[3].text().replace(/\s+/g, " ")).toContain(
-      "已掌握 4 · 待复习 3 · 已移除 1（不计入）",
-    );
+    expect(metrics[3].text()).not.toContain("已掌握");
+
+    // 每日作答热力卡：展示过去一年汇总与热力格子。
+    const activityCard = wrapper.find(".learning-activity");
+    expect(activityCard.exists()).toBe(true);
+    expect(activityCard.text()).toContain("过去一年作答 8 题");
+    expect(activityCard.text()).toContain("作答 2 天");
+    expect(activityCard.text()).toContain("连续打卡 1 天");
+    expect(activityCard.findAll(".activity-heatmap__cell[data-date]")).toHaveLength(14);
+    expect(
+      activityCard.find('.activity-heatmap__cell[data-date="2026-12-12"]').attributes("data-answered"),
+    ).toBe("6");
+    expect(
+      activityCard.find('.activity-heatmap__cell[data-date="2026-12-12"]').classes(),
+    ).toContain("activity-heatmap__cell--level-2");
+    expect(
+      activityCard.find('.activity-heatmap__cell[data-date="2026-12-13"]').classes(),
+    ).toContain("activity-heatmap__cell--level-0");
 
     const trendText = wrapper.find(".learning-trend").text().replace(/\s+/g, " ");
     expect(trendText).toContain("正确率趋势");
@@ -570,33 +610,49 @@ describe("学情报告页", () => {
     const weekly = wrapper.find(".learning-weekly");
     expect(weekly.exists()).toBe(true);
     expect(weekly.find("#learning-weekly-title").text()).toBe("本周与上周对比");
-    expect(weekly.text().replace(/\s+/g, " ")).toContain(
-      "本期 12-21 至 12-26 · 上期 12-15 至 12-20",
-    );
+    const weeklyText = weekly.text().replace(/\s+/g, " ");
+    expect(weeklyText).toContain("本期 12-21–12-26");
+    expect(weeklyText).toContain("上期 12-15–12-20");
+    expect(weeklyText).not.toContain("与本期开始前同一批考点比较");
     const weeklyMetrics = weekly.findAll(".learning-weekly__metric");
     expect(weeklyMetrics).toHaveLength(4);
-    expect(weeklyMetrics[0]!.text().replace(/\s+/g, " ")).toContain("6 题");
-    expect(weeklyMetrics[0]!.text().replace(/\s+/g, " ")).toContain(
-      "上期 2 题 · +4 题",
-    );
-    expect(weeklyMetrics[1]!.text().replace(/\s+/g, " ")).toContain("67%");
-    expect(weeklyMetrics[1]!.text().replace(/\s+/g, " ")).toContain(
-      "上期 50% · +17 个百分点",
-    );
-    expect(weeklyMetrics[2]!.text().replace(/\s+/g, " ")).toContain("2 天");
-    expect(weeklyMetrics[2]!.text().replace(/\s+/g, " ")).toContain(
-      "上期 1 天 · +1 天",
-    );
-    expect(weeklyMetrics[3]!.text().replace(/\s+/g, " ")).toContain("+5%");
-    expect(weeklyMetrics[3]!.text().replace(/\s+/g, " ")).toContain(
-      "与本期开始前同一批考点比较",
-    );
+    const answeredText = weeklyMetrics[0]!.text().replace(/\s+/g, " ");
+    expect(answeredText).toContain("6 题");
+    expect(answeredText).toContain("+4 题");
+    expect(answeredText).toContain("上期");
+    expect(answeredText).toContain("2");
+    const answeredBars = weeklyMetrics[0]!.findAll(".learning-weekly__bar-row b");
+    expect(answeredBars).toHaveLength(2);
+    expect(answeredBars[0]!.attributes("style")).toContain("width: 100%");
+    expect(answeredBars[1]!.attributes("style")).toContain("width: 33%");
+    const rateText = weeklyMetrics[1]!.text().replace(/\s+/g, " ");
+    expect(rateText).toContain("67%");
+    expect(rateText).toContain("+17 个百分点");
+    expect(rateText).toContain("上期");
+    expect(rateText).toContain("50%");
+    const daysText = weeklyMetrics[2]!.text().replace(/\s+/g, " ");
+    expect(daysText).toContain("2 天");
+    expect(daysText).toContain("+1 天");
+    expect(daysText).toContain("上期");
+    expect(daysText).toContain("本期2");
+    const masteryMetric = weeklyMetrics[3]!;
+    expect(masteryMetric.text().replace(/\s+/g, " ")).toContain("掌握度净变化");
+    expect(masteryMetric.text().replace(/\s+/g, " ")).toContain("+5%");
+    expect(masteryMetric.find(".learning-weekly__diverging").exists()).toBe(true);
+    expect(masteryMetric.find(".learning-weekly__diverging.is-up").exists()).toBe(true);
+    expect(
+      masteryMetric.find(".learning-weekly__diverging i").attributes("style"),
+    ).toContain("width: 3%");
     const moveLists = weekly.findAll(".learning-weekly__moves > div");
     expect(moveLists).toHaveLength(2);
     expect(moveLists[0]!.find("li strong").text()).toBe("for 循环");
     expect(moveLists[0]!.find("li span").text()).toBe("70% → 50%");
     expect(moveLists[1]!.find("li strong").text()).toBe("函数定义");
     expect(moveLists[1]!.find("li span").text()).toBe("50% → 80%");
+    expect(moveLists[0]!.find(".learning-weekly__move-track").exists()).toBe(true);
+    const range = moveLists[0]!.find(".learning-weekly__move-track i");
+    expect(range.attributes("style")).toContain("left: 50%");
+    expect(range.attributes("style")).toContain("width: 20%");
 
     const links = wrapper.findAllComponents(RouterLinkStub);
     expect(links.map((link) => link.props("to"))).toEqual(["/wrong", "/recommendations"]);
@@ -614,12 +670,12 @@ describe("学情报告页", () => {
     const metrics = wrapper.findAll(".learning-metric");
     expect(metrics[0].text()).toContain("0 天");
     expect(metrics[1].text()).toContain("0 题");
-    expect(metrics[1].text()).toContain("暂无作答");
+    expect(metrics[1].text()).not.toContain("暂无作答");
     expect(metrics[2].text()).toContain("近 30 天正确率");
     expect(metrics[2].text()).toContain("—");
-    expect(metrics[2].text()).toContain("近 30 天作答 0 题");
+    expect(metrics[2].text()).not.toContain("近 30 天作答");
     expect(metrics[3].text()).toContain("—");
-    expect(metrics[3].text()).toContain("暂无错题");
+    expect(metrics[3].text()).not.toContain("暂无错题");
     expect(wrapper.find(".learning-trend").text()).toContain(
       "近 30 天还没有作答记录",
     );
@@ -783,9 +839,10 @@ describe("学情看板稀疏趋势与移动端刻度", () => {
     vi.clearAllMocks();
     vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue(overviewFixture());
     vi.mocked(masteryApi.getMasteryHistory).mockResolvedValue(historyFixture());
+    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(activityFixture());
   });
 
-  it("仅 1 个有效作答日期时不绘制大趋势图，改为紧凑摘要", async () => {
+  it("仅 1 个有效作答日期也统一绘制折线图而不是文字摘要", async () => {
     const points = emptyTrend(7);
     points[6] = { date: points[6]!.date, answered: 3, correct: 2, correct_rate: 2 / 3 };
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
@@ -803,12 +860,14 @@ describe("学情看板稀疏趋势与移动端刻度", () => {
     const wrapper = mountView();
     await flushPromises();
     const trend = wrapper.find(".learning-trend");
-    expect(trend.find(".learning-trend__svg").exists()).toBe(false);
-    const sparse = trend.find(".learning-trend__sparse");
-    expect(sparse.exists()).toBe(true);
-    expect(sparse.text()).toContain("有效作答 1 天");
-    expect(sparse.text()).toContain("作答 3 题");
-    expect(sparse.text()).toContain("正确率 67%");
+    expect(trend.find(".learning-trend__sparse").exists()).toBe(false);
+    const svg = trend.find(".learning-trend__svg");
+    expect(svg.exists()).toBe(true);
+    const circles = trend.findAll(".learning-trend__points circle");
+    expect(circles).toHaveLength(1);
+    expect(circles[0]!.find("title").text()).toBe("2026-12-26：作答 3 题，正确率 67%");
+    expect(trend.find(".learning-trend__line").exists()).toBe(false);
+    expect(trend.findAll(".learning-trend__axis text")).toHaveLength(7);
     wrapper.unmount();
   });
 

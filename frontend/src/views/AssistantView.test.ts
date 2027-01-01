@@ -342,7 +342,7 @@ describe("AssistantView", () => {
     );
     // 流式过程中显示临时回答与工具卡，发送按钮替换为停止生成按钮
     expect(wrapper.text()).toContain("正在整理学情");
-    expect(wrapper.text()).toContain("已提交练习 1 次");
+    expect(wrapper.text()).toContain("已提交练习1 次");
     const stopButton = wrapper.find(".assistant-stop");
     expect(stopButton.attributes("aria-label")).toBe("停止生成");
     expect(stopButton.attributes("title")).toBe("停止生成");
@@ -357,6 +357,13 @@ describe("AssistantView", () => {
     expect(seenOptions?.onEvent).toBeTypeOf("function");
     expect(wrapper.text()).toContain("正在整理学情，已完成。");
     expect(wrapper.text()).toContain("第 1 / 5 轮");
+    // 工具卡片排在 AI 回复之后、复制/重新生成操作条之前。
+    const lastTurn = wrapper.findAll(".assistant-turn-content").at(-1)!;
+    const html = lastTurn.html();
+    expect(html.indexOf("assistant-cards")).toBeGreaterThan(-1);
+    expect(html.indexOf("assistant-cards")).toBeLessThan(
+      html.indexOf("assistant-msg-actions"),
+    );
     expect(wrapper.find("#assistant-input").element).toHaveProperty("value", "");
     expect(wrapper.find(".assistant-send").text()).toBe("发送");
     expect(assistantApi.getConversation).toHaveBeenCalledTimes(2);
@@ -1177,10 +1184,14 @@ describe("AssistantView 流式交互", () => {
       const copy = actions[0]!.findAll(".assistant-msg-action")[0]!;
       expect(copy.find("svg").exists()).toBe(true);
       expect(copy.attributes("aria-label")).toBe("复制回答");
-      expect(actions[0]!.find(".assistant-msg-meta").text()).toBe(
-        "deepseek-flash · 08:30",
-      );
-      expect(actions[1]!.find(".assistant-msg-meta").text()).toBe("12-23 20:05");
+      const meta0 = actions[0]!.find(".assistant-msg-meta");
+      expect(actions[0]!.find(".assistant-msg-actions__buttons .assistant-msg-meta").exists()).toBe(true);
+      expect(meta0.find(".assistant-msg-meta__model").text()).toBe("deepseek-flash");
+      expect(meta0.find(".assistant-msg-meta__time").text()).toBe("08:30");
+      expect(meta0.text()).not.toContain("·");
+      const meta1 = actions[1]!.find(".assistant-msg-meta");
+      expect(meta1.find(".assistant-msg-meta__model").exists()).toBe(false);
+      expect(meta1.find(".assistant-msg-meta__time").text()).toBe("12-23 20:05");
     } finally {
       vi.useRealTimers();
     }
