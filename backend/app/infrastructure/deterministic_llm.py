@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
 from collections import deque
+from collections.abc import AsyncIterator
 
 from app.application.llm_ports import (
     LlmMessage,
     LlmPermanentError,
     LlmResult,
     LlmServiceError,
+    LlmStreamChunk,
     LlmToolCall,
     LlmUsage,
 )
@@ -41,6 +44,9 @@ _ASSISTANT_CAPABILITY_TEXT = """## 我可以帮你
 1. 直接输入课程问题，例如「解释一下 for 循环的执行顺序」。
 2. 需要查数据或生成内容时告诉我课程或考点名称。
 3. 涉及生成、组卷等操作时，我会先弹确认卡片再执行。"""
+
+
+STREAM_CHUNK_CHARS = 6
 
 
 class DeterministicLlmProvider:
@@ -135,6 +141,37 @@ class DeterministicLlmProvider:
             latency_ms=0,
             provider_request_id=f"fake-{digest[:12]}",
         )
+
+    async def chat_stream(
+        self,
+        *,
+        feature: str,
+        messages: tuple[LlmMessage, ...],
+        temperature: float,
+        response_format: dict[str, object] | None,
+        timeout_seconds: float,
+        tools: tuple[dict[str, object], ...] | None = None,
+        tool_choice: str | dict[str, object] | None = None,
+        max_tokens: int | None = None,
+    ) -> AsyncIterator[LlmStreamChunk]:
+        """确定性伪流式：先算出完整结果，再按固定字数分片吐出文本。"""
+
+        result = await self.chat(
+            feature=feature,
+            messages=messages,
+            temperature=temperature,
+            response_format=response_format,
+            timeout_seconds=timeout_seconds,
+            tools=tools,
+            tool_choice=tool_choice,
+            max_tokens=max_tokens,
+        )
+        text = result.text
+        for start in range(0, len(text), STREAM_CHUNK_CHARS):
+            await asyncio.sleep(0)
+            yield LlmStreamChunk(delta=text[start : start + STREAM_CHUNK_CHARS])
+        await asyncio.sleep(0)
+        yield LlmStreamChunk(result=result)
 
     @staticmethod
     def _tutor_result(feature: str, joined: str, digest: str) -> str:

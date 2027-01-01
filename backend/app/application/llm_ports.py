@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,3 +79,34 @@ class LlmProvider(Protocol):
     ) -> LlmResult: ...
 
     async def close(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LlmStreamChunk:
+    """流式输出分片：文本增量块只带 delta，终止块带完整 LlmResult。"""
+
+    delta: str = ""
+    result: LlmResult | None = None
+
+
+class LlmStreamProvider(Protocol):
+    def chat_stream(
+        self,
+        *,
+        feature: str,
+        messages: tuple[LlmMessage, ...],
+        temperature: float,
+        response_format: dict[str, object] | None,
+        timeout_seconds: float,
+        tools: tuple[dict[str, object], ...] | None = None,
+        tool_choice: str | dict[str, object] | None = None,
+        max_tokens: int | None = None,
+    ) -> AsyncIterator[LlmStreamChunk]: ...
+
+
+def stream_provider(provider: LlmProvider) -> LlmStreamProvider | None:
+    """返回支持流式的 Provider；只实现 chat 的适配器返回 None（调用方退回整段输出）。"""
+
+    if callable(getattr(provider, "chat_stream", None)):
+        return cast(LlmStreamProvider, provider)
+    return None
