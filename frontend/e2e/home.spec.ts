@@ -215,23 +215,63 @@ test("student home shows task card, three sidebar groups, model settings entry a
   expect(sidebarSpacing.linkPitch).toBeGreaterThanOrEqual(36);
   expect(sidebarSpacing.groupGap).toBeGreaterThanOrEqual(10);
   expect(sidebarSpacing.logoGap).toBeGreaterThanOrEqual(14);
-  // 首页页页学习小纸条：立绘加载、换一句、可收起为头像小按钮并重新展开。
-  await expect(page.locator(".home-whisper")).toBeVisible();
-  await expect(page.locator(".home-whisper__text")).not.toBeEmpty();
-  const whisperSprite = page.locator(".home-whisper__sprite");
-  await expect(whisperSprite).toBeVisible();
+  // 全局桌面宠物页页：精灵表加载、按时段弹出话语、无“换一句”、可拖动、可关掉并唤回。
+  const pet = page.locator(".page-page-pet");
+  await expect(pet).toBeVisible();
+  const petBubble = page.locator(".page-page-pet__bubble");
+  if (!(await petBubble.isVisible())) {
+    await pet.locator(".page-page-pet__mover").click();
+  }
+  await expect(petBubble).toBeVisible({ timeout: 4_000 });
+  await expect(page.locator(".page-page-pet__text")).not.toBeEmpty();
+  await expect(page.locator(".page-page-pet__kind")).not.toBeEmpty();
+  await expect(page.locator(".page-page-pet__next")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "换一句" })).toHaveCount(0);
+  await expect(page.locator(".page-page-pet")).not.toContainText("换一句");
+  const petSprite = page.locator(".page-page-pet__sprite");
+  await expect(petSprite).toBeVisible();
+  const petSpriteBg = await petSprite.evaluate(
+    (el) => getComputedStyle(el).backgroundImage,
+  );
+  expect(petSpriteBg).toContain("/assistant/pet/");
+  const petSpriteUrl = petSpriteBg.match(/url\("?(.*?)"?\)/)?.[1] ?? "";
+  const petSpriteStatus = await page.evaluate(
+    async (url) => (await fetch(url)).status,
+    petSpriteUrl,
+  );
+  expect(petSpriteStatus).toBe(200);
+
+  const petBefore = await pet.boundingBox();
+  expect(petBefore).not.toBeNull();
+  await page.mouse.move(
+    petBefore!.x + petBefore!.width / 2,
+    petBefore!.y + petBefore!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    petBefore!.x + petBefore!.width / 2 - 200,
+    petBefore!.y + petBefore!.height / 2 - 70,
+    { steps: 10 },
+  );
+  await page.mouse.up();
   await expect
-    .poll(() => whisperSprite.evaluate((img) => (img as HTMLImageElement).naturalWidth))
-    .toBeGreaterThan(0);
-  await expect(page.locator(".home-whisper__kind")).not.toBeEmpty();
-  const whisperBefore = await page.locator(".home-whisper__text").innerText();
-  await page.locator(".home-whisper__next").click();
-  await expect(page.locator(".home-whisper__text")).not.toHaveText(whisperBefore);
-  await page.locator(".home-whisper__close").click();
-  await expect(page.locator(".home-whisper__reopen")).toBeVisible();
-  await expect(page.locator(".home-whisper__reopen-avatar")).toBeVisible();
-  await page.locator(".home-whisper__reopen").click();
-  await expect(page.locator(".home-whisper__text")).not.toBeEmpty();
+    .poll(async () => (await pet.boundingBox())?.x ?? 0)
+    .toBeLessThan(petBefore!.x - 120);
+  await expect(petBubble).toBeVisible();
+  await expect(petBubble).toContainText(/书签尾巴|自己走|陪你/);
+
+  await page.locator(".page-page-pet__close").click();
+  await expect(page.locator(".page-page-pet")).toHaveCount(0);
+  const petRestore = page.locator(".page-page-pet__restore");
+  await expect(petRestore).toBeVisible();
+  await expect(petRestore).toHaveAttribute("aria-label", "唤回页页桌宠");
+  await expect(petRestore.locator(".page-page-pet__restore-avatar")).toBeVisible();
+  await petRestore.click();
+  await expect(page.locator(".page-page-pet")).toBeVisible();
+  await expect(page.locator(".page-page-pet__bubble")).toBeVisible({
+    timeout: 4_000,
+  });
+  await expect(page.locator(".page-page-pet__text")).not.toBeEmpty();
 
   // 学生侧栏 11 项在常见笔记本可视高度（1366×650）内完整展示，不出现滚动条。
   await page.setViewportSize({ width: 1366, height: 650 });
@@ -275,9 +315,10 @@ test("student home shows task card, three sidebar groups, model settings entry a
     page.getByRole("heading", { name: "薄弱点推荐" }),
   ).toBeVisible();
 
-  // 个人设置内的模型设置入口与返回链接。
+  // 个人设置内的模型设置入口与返回链接；页页桌宠在业务页面全局存在。
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "个人设置" })).toBeVisible();
+  await expect(page.locator(".page-page-pet")).toBeVisible();
   const modelNavLink = page.locator(".settings-nav__link");
   await expect(modelNavLink).toContainText("模型设置");
   await expect(
@@ -312,12 +353,18 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(page.locator("#wrong-tab")).toContainText("5");
   await expect(page.locator("#wrong-tab")).not.toContainText("—");
 
-  // 三档视口首页无横向溢出。
+  // 三档视口首页无横向溢出；窄屏隐藏桌面宠物。
   for (const width of [1366, 375, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     await expect(page.locator(".home-task-card")).toBeVisible();
     await expect(page.locator(".home-week-card__metrics")).toBeVisible();
+    if (width <= 760) {
+      await expect(page.locator(".page-page-pet")).toBeHidden();
+      await expect(page.locator(".page-page-pet__restore")).toHaveCount(0);
+    } else {
+      await expect(page.locator(".page-page-pet")).toBeVisible();
+    }
     await expectNoHorizontalOverflow(page, `首页 ${width}px`);
   }
   await page.setViewportSize({ width: 1366, height: 900 });

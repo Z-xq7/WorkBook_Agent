@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import PagePagePet from "@/components/PagePagePet.vue";
 import UserMenuPanel from "@/components/UserMenuPanel.vue";
 import { ApiError } from "@/api/http";
 import { homeForRole, useAuthStore } from "@/stores/auth";
@@ -397,5 +398,9 @@ onBeforeUnmount(() => {
         </main>
       </div>
     </div>
+    <PagePagePet
+      v-if="auth.user?.role === 'student' && !layout.focusMode"
+      :path="route.path"
+    />
   </div>
 </template>

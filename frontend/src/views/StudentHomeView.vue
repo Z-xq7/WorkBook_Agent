@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
-import HomeWhisper from "@/components/HomeWhisper.vue";
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
 import {
   listMyFeedbacks,
@@ -369,8 +368,6 @@ onBeforeUnmount(() => {
         <p class="home-hero__date">{{ todayText }}</p>
       </div>
     </header>
-
-    <HomeWhisper :now="nowDate" />
 
     <section
       v-if="activeNotice === 'feedback' && feedback"

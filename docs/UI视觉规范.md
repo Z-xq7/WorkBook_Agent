@@ -79,7 +79,7 @@
 - 资源：透明底图形标 `frontend/public/brand/workbook-mark.png`（512×512）；圆角暖纸底站点图标 `frontend/public/favicon.png`（256×256）与 `frontend/public/apple-touch-icon.png`（180×180）。
 - 侧栏品牌区直接展示图形标（36px，无底板）；登录页深墨蓝品牌区将图形标置于 44px 暖纸圆角小方底（`#f5f1e7`，内边距 4px）中；专注模式侧栏 40px、≤760px 移动端 30px。
 - 学习助手 IP「页页｜折页书狐·轻装原版」：2.2 头身奶油纸页小狐，大书页折角三角耳（左耳外侧钴蓝、内侧朱砂橙；右耳朱砂橙）、额头朱砂橙四角星、珊瑚色腮红与肉垫、深墨蓝轮廓线、钴蓝丝带书签尾；**身体不绘制练习本横线**。角色色沿用深墨蓝 `#112F3B`、奶油米白 `#FBF6ED`、朱砂橙 `#DD4D24`、钴蓝 `#2457D6`。
-- 页页素材位于 `frontend/public/assistant/`（透明底 WebP；角色帧 640×800，头像 512×512）：`idle` / `greet_02` / `greet_03`（挥手问候），`think_01` / `think_02`（思考），`celebrate_01`–`celebrate_03` 与 `fx_confetti`（庆祝），`encourage_01` / `encourage_02` 与 `fx_sparkles`（鼓励），`avatar`（收起态头像与头像场景）。动作映射：时段关怀为挥手问候（0–5 点深夜用捧星鼓励）、学习小技巧为思考、冷知识为庆祝；`prefers-reduced-motion` 下固定在静态首帧并隐藏循环特效。
+- 页页素材位于 `frontend/public/assistant/`：桌面宠物使用 `pet/` 下 11 张横向精灵表（透明底 WebP，单帧画布 340×425，共 133 帧，合计约 3.0 MB）：`idle`（12 帧，125ms/帧）、`greet`（12，90ms）、`think`（10，120ms）、`celebrate`（12，80ms）、`encourage`（10，120ms）、`play`（15，85ms）、`bored`（14，160ms）、`lonely`（12，110ms）、`angry`（14，80ms）、`sleep`（12，240ms）、`drag`（10，90ms）；另保留 `avatar.webp`（512×512 透明头像）与 `fx_sparkles.webp` / `fx_confetti.webp`（512×512 透明特效）。旧版 13 张单帧素材除上述 3 张外已全部下线。动作映射：时段关怀为挥手问候（0–5 点深夜用捧星鼓励）、学习小技巧为思考、冷知识为庆祝；`prefers-reduced-motion` 下固定在静态首帧并隐藏循环特效。
 - 不再使用深墨圆角方块“习”占位标，也不使用旧蓝紫渐变方形底。
 
 ## 字体与层级
@@ -428,7 +428,9 @@
 - 问候语：按北京时间 0–4 点“晚上好”、5–10 点“上午好”、11–13 点“下午好”、14–17 点“傍晚好”、18–23 点“晚上好”。
 - 学习小纸条（`.home-whisper`）：桌面右下角 300px 浮层、窄屏正文流内卡片；包含头顶图标 / 标题 / 收起按钮、文案、换一句；每 14 秒自动轮换，收起后变“学习小纸条”小按钮可重新展开。文案为本地固定池（时段关怀 + 学习建议 + 冷知识），凌晨 0–5 点首条为夜猫子彩蛋；不伪造新闻。
 
-## 2027-01-01 页页学习助手接入与合并口径（第九轮）
+## 2027-01-01 页页学习助手接入与合并口径（第九轮，已被第十轮替代）
+
+> 历史记录：本节 `.home-whisper` 首页内嵌小纸条口径已由下方第十轮「全站桌面宠物」替代；`.home-whisper*` 组件、工具函数与样式均已删除。
 
 - 首页「学习小纸条」与 Q 版学习助手「页页」合并为同一组件 `.home-whisper`：继续保留 `aria-label="学习小纸条"`、每 14 秒轮换、`换一句`、收起为小按钮再展开、本地固定文案池与凌晨 0–5 点“夜猫子，这么晚还不睡是有什么心事吗？”首条；不接新闻源、不伪造数据。
 - 桌面端为右下角 392px 组合浮层（`right: 20px; bottom: 16px`）：左侧 124×154 页页立绘 + 右侧纸感气泡（`#fffdf8` 底、1px `#dedbd2` 边框、14px 圆角），气泡尾部 SVG 三角锚定立绘脸部高度；≤760px 回到正文流内，立绘缩为 86×108，气泡自适应宽度且隐藏“14 秒自动换一句”小字，仅保留“换一句”。
@@ -436,11 +438,25 @@
 - 类型与动作由 `classifyHomeWhisper()` / `homeWhisperMood()` 决定：`小技巧：` → `think`（思考帧 + `fx_sparkles`），`冷知识：` → `celebrate`（庆祝帧 + `fx_confetti`），深夜三条时段关怀 → `encourage`（捧星帧 + `fx_sparkles`），其余时段关怀 → `greet`（挥手帧）。文案切换、收起 / 展开与跨时段刷新时重置动作首帧，帧素材在挂载后预加载；`prefers-reduced-motion` 下停在静态首帧并隐藏特效。
 - 收起态为带 36px `avatar` 的“学习小纸条”胶囊按钮（`aria-label="展开学习小纸条"`），桌面端保持右下角锚定（`width: auto; justify-content: flex-end`）；收起期间跳过 14 秒轮换，展开后继续显示当前文案。第八轮“300px 浮层 / 头顶图标”描述由本节替代，其余小纸条功能口径不变。
 
+## 2027-01-01 页页桌面宠物口径（第十轮）
+
+- 形态与挂载：首页内嵌小纸条下线，页页升级为全站桌面宠物 `PagePagePet.vue`；仅在学生角色且非专注模式（`layout.focusMode === false`）由 `AppShell` 挂载，管理员不渲染，≤760px 隐藏本体与唤回胶囊（`.page-page-pet`、`.page-page-pet__restore`）。
+- 本体：`.page-page-pet` 固定定位（`z-index: 55`，152×190，4:5），根节点不拦截点击，内部整块 `.page-page-pet__mover` 按钮承接点击与拖动；每帧以精灵表背景位移切帧（`backgroundSize: frames*100% 100%`），逐帧 `setTimeout`，11 组动作共 133 帧；`prefers-reduced-motion` 固定静态首帧并隐藏特效。地面投影、`drag` 时缩小变淡。
+- 特效：`think` / `encourage` 显示 74px 星屑，`celebrate` 显示 140% 宽彩屑；`sleep` 为三个递增 `z`，`angry` 为井字怒气线条，`bored` 为三点，`lonely` 为心形线条；全部不响应指针且 `prefers-reduced-motion` 下隐藏。
+- 气泡：292px 宽纸感气泡（`#fffdf8` 底、1px `#dedbd2` 边框、圆角 `5px 14px 14px 14px`、`0 16px 34px -24px rgba(17,47,59,.45)` 阴影）；头部为 22px 头像 + “页页” + 类型标签（时段关怀 / 学习小技巧 / 冷知识 / 页页日常，按 `data-kind` 取浅蓝 / 浅琥珀 / 浅珊瑚 / 中性纸灰底）+ 24px 关闭按钮（`aria-label="关掉页页"`）；正文 13px / 1.62、`text-wrap: pretty`。`y < 210` 翻转到下方展开，`x < 300` 改为左对齐展开；292px 宽保证 20 字首条单行。
+- 话语与节奏：挂载后 1500ms 展示当前北京时间首条关怀（0–5 点首条精确为“夜猫子，这么晚还不睡是有什么心事吗？”，其余时段为对应问候）；气泡停留 9s，随后 16–28s 随机再弹，随机避开上一条；池为前端本地固定文案（时段关怀 / 学习小技巧 / 真实冷知识 / 页页日常 / 自己玩 / 无聊 / 想让人陪 / 深夜睡眠），不接新闻源、不伪造数据；**无“换一句”按钮、无 14 秒轮换**。
+- 动作：`idle`（12/125ms 循环）、`greet`（12/90 单次）、`think`（10/120 循环）、`celebrate`（12/80 单次）、`encourage`（10/120 循环）、`play`（15/85 单次）、`bored`（14/160 循环）、`lonely`（12/110 循环）、`angry`（14/80 单次）、`sleep`（12/240 循环）、`drag`（10/90 循环）。显示优先级 `dragging > transient > speechMood > idle`；气泡要求保持的动作（think / encourage / sleep / bored / lonely / angry）在气泡期间持续循环。
+- 环境动作：每 7–13s 随机触发一次；无拖动 / 临时动作 / 气泡时，深夜（<5 或 ≥22 点）45% 睡觉 5.6s，其余分支依次可能为自己玩 1.5s、无聊 4.2s、想让人陪（9s 气泡）、鼓励 2.8s。
+- 互动：点击随机回应（庆祝 / 问候 / 鼓励），5.2s；按住移动超过 4px 才进入拖动并切换 `drag`，位置限制在视口 12px 内，松手保存 `workbook.pagePagePet.position` 并回应 5.2s；拖动后抑制误触 click。自动气泡 9s 内未被点击 / 拖动记一次忽略，连续 2 次后延迟 650ms 进入 `angry` 生气 8s；点击或拖动清零忽略计数。
+- 关闭与唤回：点击气泡头 `×`（`aria-label="关掉页页"`）彻底关闭桌宠并写入 `workbook.pagePagePet.enabled = "0"`，随后显示右下角唤回胶囊 `.page-page-pet__restore`（36px 头像 + “页页”，`aria-label="唤回页页桌宠"`）；唤回写回 `"1"` 并在 380ms 后展示当前时段首条。关闭状态刷新后保持。
+- 默认落位与避让：未手动拖动时普通页面落右下角（右边距 30px、底边距 26px）；`/assistant` 落 `.assistant-sidebar` 右下留白（`sidebar.right - 10`、`bottom - 26`，1366×900 为 `318,684`，1280×720 为 `318,504`）；作答页落 `.exercise-side` 底部、`.exercise-controls--sticky` 上方 8px（`side.right - 6`、`controls.top - 190 - 8`，1366×900 为 `1176,454`，1280×720 为 `1090,454`）；路由切换与缩放时重算，锚点异步加载时用 `MutationObserver` 等待最多 6s。手动拖动后保留用户位置（缩放仅 clamp 在视口内）。专注模式不渲染桌宠。
+- 测试依赖类名与结构：保留 `.page-page-pet`、`.page-page-pet__mover`、`.page-page-pet__sprite`、`.page-page-pet__bubble`、`.page-page-pet__text`、`.page-page-pet__kind`、`.page-page-pet__close`、`.page-page-pet__restore`、`.page-page-pet__restore-avatar`；删除旧 `.home-whisper*` 类名。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2027-01-01 第九轮）：Vitest 82 个文件 / 642 项、Playwright Chromium E2E 31 项（本轮 `home.spec.ts` 已通过）；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.home-whisper`、`.home-whisper__text`、`.home-whisper__sprite`、`.home-whisper__next`、`.home-whisper__close`、`.home-whisper__reopen`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2027-01-01 第十轮）：Vitest 82 个文件 / 647 项、Playwright Chromium E2E 31 项（全部通过）；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.page-page-pet`、`.page-page-pet__mover`、`.page-page-pet__sprite`、`.page-page-pet__bubble`、`.page-page-pet__text`、`.page-page-pet__kind`、`.page-page-pet__close`、`.page-page-pet__restore`、`.page-page-pet__restore-avatar`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。
