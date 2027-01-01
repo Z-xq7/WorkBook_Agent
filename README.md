@@ -358,7 +358,9 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 - 直接文本回复：模型在课程学习范围内可直接用文本回答（功能介绍、概念解释、学习建议等），不调用工具时不创建拒答卡；模型不可用、文本为空、未知工具、参数非法或绕过确认仍走确定性兜底与替代入口。
 - Markdown 渲染：助手历史消息与流式回显由前端安全 Markdown 渲染（标题、列表、粗斜体、行内代码、代码块、引用、表格、白名单协议链接；不保留原始 HTML 与脚本），用户消息保持纯文本。
-- 发送消息：`POST /api/v1/assistant/conversations/{ID}/messages` 返回 `text/event-stream`，事件顺序为 `tool_call`/`confirm_card` → `message_delta` → `done`；先落库后推送。完成事件携带 `turn`、`max_turns`、`status`、`model_source`、`model`、`degraded`、`fallback`，不向学生展示成本金额。
+- 发送消息：`POST /api/v1/assistant/conversations/{ID}/messages` 返回 `text/event-stream`，事件顺序为 `stage`（阶段提示「理解问题 → 查询学情 / 生成练习 → 整理回答」）→ `tool_call`/`confirm_card` → `message_delta`（逐片增量）→ `done`；先落库后推送。完成事件携带 `turn`、`max_turns`、`status`、`model_source`、`model`、`degraded`、`fallback`，不向学生展示成本金额。
+- 真流式与停止：模型最终文本回答由 Provider 的 `chat_stream` 逐片产出（OpenAI 兼容接口使用官方 `stream: true` + `stream_options.include_usage`；确定性假模型按 6 字分片并让出事件循环），工具轮仍为非流式事件。学生点「停止生成」时中断上游流并保留已生成内容，落库 `status=stopped` 并展示「已停止生成，内容已保留」；模型流中途失败时保留已生成片段并标记 `status=interrupted`（「回答中断，以上为已生成内容」）；`assistant_messages.status` 见迁移 `0022_assistant_message_status`。
+- 复制与重新生成：每条回答可复制全文，代码块右上角可单独复制代码；最后一条助手回答可点「重新生成」（`POST /api/v1/assistant/conversations/{会话ID}/messages/{消息ID}/regenerate`），复用同一条消息与序号、不新增用户消息、不增加轮次，旧工具调用记录一并替换，非最后一条或非本人消息返回 `409 ASSISTANT_REGENERATE_UNSUPPORTED`。
 - 确认与幂等：写工具在发送阶段只创建 `awaiting_confirm` 工具调用与确认卡；`POST /api/v1/assistant/tool-calls/{ID}/confirm` 携带 `{"confirm": true|false}`，确认后才调用既有生成、组卷与变式服务，幂等键由工具调用 ID 派生（`assistant-g-*` / `assistant-w-*` / `assistant-e-*` / `assistant-v-*`）；重复确认返回当前结果，取消后反向确认返回 409。会话级与工具调用级使用 `pg_try_advisory_lock` 防并发。
 - 答案伦理：`explain_question` 对未作答题目只进入 `hint` 模式，提示词、缓存卡片与回灌摘要均不包含答案与解析；已作答题目进入 `explain` 模式。检索题目卡片仅返回题干预览、题型、难度与考点，不返回答案。提示词版本、模式、focus、证据摘要与降级标记参与缓存键 `context_hash`。
 - 安全守卫：正文文本可识别“绕过确认”“查看他人数据”等请求并直接拒答；工具执行时按 `user_id` 复核题目、错题、课程、考点与组卷范围；自定义 Provider 失败、参数非法或不在白名单时输出固定中文兜底与跳转入口。
@@ -473,7 +475,7 @@ npm run type-check
 npm run build
 ```
 
-浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 31 项 Chromium E2E（约 3.5 分钟），覆盖登录与角色隔离、生成、作答、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情）、题内提示、题目反馈、审核、题库统计、参考评分与用户设置：
+浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 34 项 Chromium E2E（约 3.6 分钟），覆盖登录与角色隔离、生成、作答、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板（含周报前后期对比卡）、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链、新手三步引导与今日计划口径）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染、复制与重新生成）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情、只读「用量与运行参数」页）、题内提示、题目反馈、审核（挂起确认弹窗）、题库统计、参考评分与用户设置：
 
 ```powershell
 Set-Location frontend
@@ -558,6 +560,9 @@ npm run e2e -- --project=chromium
 - `DELETE /api/v1/assistant/conversations/{会话ID}` 删除本人会话
 - `POST /api/v1/assistant/conversations/{会话ID}/messages` 发送消息并订阅 SSE 事件流
 - `POST /api/v1/assistant/tool-calls/{工具调用ID}/confirm` 确认或取消写工具调用
+- `POST /api/v1/assistant/conversations/{会话ID}/messages/{消息ID}/regenerate` 重新生成最后一条助手回答
+- `GET /api/v1/me/today-plan` 查询今日学习计划（主导行动、今日已答、目标、打卡、到期复习、新手引导）
+- `GET /api/v1/admin/usage?days=30|90` 管理员查看月度用量与只读运行参数
 - `GET /api/v1/me/model-settings` 查看两作用域模型设置
 - `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
 - `DELETE /api/v1/me/model-settings/{scope}` 清除作用域模型配置
@@ -652,3 +657,16 @@ npm run e2e -- --project=chromium
 - 第二步：右键菜单“开始 25 分钟专注”（read 待机 + 计时胶囊、完成伸懒腰并进入 5 分钟休息）、“查看今日任务”；今日挂牌显示真实“今日 x/goal”“待复习 n”（由首页发布、交卷后刷新、无数据隐藏、点击跳转）；到期复习时每日一次的 point 提醒 + “去复习 →”。
 - 第三步：自娱自乐抛纸团可点击接住并解锁书签；书签收集册 9 枚（真实学习/互动/日期事件解锁，Esc 可关）；季节挂件（元旦灯笼、冬雪、春樱、秋枫，夏季留空，可关并记忆）；连续摸头害羞、大幅甩动眩晕。
 - 验证：Vitest 83 文件 / 688 项、`type-check`、`build` 通过；全量 Chromium E2E 31 项通过。
+
+## 2027-01-01 体验与性能收口（第十三轮）
+
+按第三轮产品意见完成六块体验与性能改造，新迁移 `0022_assistant_message_status`（`assistant_messages.status`：`complete` / `stopped` / `interrupted`），设计 `docs/superpowers/specs/2027-01-01-ux-streaming-onboarding-design.md`、计划 `docs/superpowers/plans/2027-01-01-ux-streaming-onboarding.md`、审查 `docs/reviews/2027-01-01-ux-streaming-onboarding-review.md`：
+
+- 助手真流式：`LlmStreamProvider.chat_stream` 端口 + OpenAI 兼容 / 确定性假模型两个实现；服务端每轮按「阶段 → 工具卡 / 确认卡 → 增量文本 → done」推送，停止生成落库 `stopped`，中途失败保留片段并标记 `interrupted`；支持复制回答、复制代码块、重新生成最后一条回答（不新增用户消息与轮次）；取消流时释放会话锁并后台补写落库。
+- 今日计划统一口径：`GET /api/v1/me/today-plan` 由真实作答记录与进行中练习实时推导（不建计划表），主导行动按「进行中练习 → 今日到期复习 → 薄弱点推荐 → 智能出题」取先到者；首页任务卡、桌宠挂牌、助手 `plan_learning` 共用；前端 `stores/todayPlan` 在 `AppShell` 挂载时加载并同步桌宠，失败时首页回退本地口径。
+- 新手引导与概念说明：首页 `.home-onboarding` 三步清单（生成第一套练习 → 练习模式逐题作答并看错题解析 → 今日错题复习），随真实行为自动勾选、可关闭并本地记忆；`ConceptHint` 在练习模式、归因、变式、参考评分、题内提示五处首次出现时给一句说明；智能出题 / 自动组卷 / 预置练习册页头各一句定位，空态补下一步按钮。
+- 学情周报：`GET /api/v1/mastery/report` 增加 `comparison`（本期与上期作答 / 正确率 / 练习天数、掌握度净变化、薄弱点新迁入与已脱离，阈值 0.6 取前 5，按 `scored_answer_filter` 口径）；学生端移除难度标定偏差块，标定观测移至管理端。按决策**不做周报导出**。
+- 管理端：6 处原生 `window.confirm`（审核 4、预置卷管理 1、编排 1）改为站内 `ConfirmDialog`；新增只读「用量与运行参数」页 `GET /api/v1/admin/usage?days=30|90`（本月平台成本与 token、按功能 / 按模型用量、生成成功率、难度标定观测、13 项运行参数只读展示）。
+- 桌面端体验：出题结果摘要可折叠、「开始作答」吸底常显；错题日期筛选改用统一 `AppDateInput`；练习模式隐藏计时、考试保留；辅助文字统一 ≥12px 并提高浅灰对比度；桌宠默认落位新增 `/generate` 避让吸底操作条。
+- 性能：除 `AppShell` 外 24 个以上视图路由改为 `() => import(...)` 按需分包，入口 JS 809.73kB → 199.02kB（gzip 74.78kB）；脚本清理无引用的历史 CSS 规则约 29KB。
+- 验证：见《开发交接文档》§17 本轮基线（后端全量 pytest、Vitest、Chromium E2E 34 项、`ruff`/`mypy`/`type-check`/`build`）。

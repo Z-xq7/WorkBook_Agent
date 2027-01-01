@@ -475,6 +475,22 @@
 - 季节挂件：`.page-page-pet__prop--seasonal` 按北京时间（元旦 1/1–1/3 灯笼、12–2 雪花、3–5 樱花、9–11 枫叶、夏季无），菜单“季节挂件：开/关”存 `workbook.pagePagePet.seasonal`；`desk_lamp`、`earplugs` 已内置在 `focus` 动作不重复叠加。
 - 测试依赖新增：`.page-page-pet__sign`、`.page-page-pet__timer`、`.page-page-pet__ball`、`.page-page-pet__cta`、`.page-page-pet__prop`、`.page-page-pet__prop--seasonal`、`.page-page-pet__book`、`.page-page-pet__book-close`、`.pet-sticker`、`.pet-sticker--locked`、`.page-page-pet--fading`；`data-action` 覆盖 22 个动作名。
 
+## 2027-01-01 体验与性能收口口径（第十三轮）
+
+- 三层容器：页面底色（`--c-bg`）→ 1px 描边纸卡（`.kb-card` / `.home-card`）→ 深色焦点卡（仅首页 `.home-task-card` 一张）；不得新增第二张深色焦点卡或第三种卡片底色。
+- 首页新手引导卡 `.home-onboarding`：标题「新手三步」、三步 `.home-onboarding__step`（未完成序号 / 完成 ✓ 并加 `.is-done`）、右上 `.home-onboarding__dismiss`「关闭引导」写入 `workbook.onboarding.dismissed=1`；不用遮罩、不阻断操作，三步全部完成或手动关闭后不再出现。
+- 首页与桌宠联动：`.home-task-card` 文案取自 `GET /api/v1/me/today-plan` 的 `primary.label` / `primary.reason`，接口未返回时前端本地兜底；桌宠 `.page-page-pet__sign` 与任务卡同源，交卷 / 复习后刷新。
+- 学情周报卡 `.learning-weekly`：标题随窗口为「本周与上周对比」/「近 30 天与前 30 天对比」，四格 `.learning-weekly__metric`（作答、正确率、练习天数、掌握度净变化）+ `.learning-weekly__moves`（新迁入薄弱点 / 已脱离薄弱点）；难度标定偏差块已从学生端移除，只在管理端用量页展示。
+- 概念首次说明 `.concept-hint`：一句解释 + 「知道了」按钮，按 `workbook.concept.<name>` 本地记忆，挂在练习模式、归因、变式、参考评分、题内提示五处首次出现的说明位，不打断操作。
+- 入口定位句 `.page-positioning`：智能出题 / 自动组卷 / 预置练习册三页标题下一行说明各自定位（一句话，13px、`--c-text-3`）；空态统一带下一步按钮。
+- 智能出题结果区：`.ready-question-summary` 摘要行可折叠（`.ready-question-toggle`），折叠后题目列表 `v-show=false`；`.result-action-bar` 吸底常显「共 N 题·已通过校验」与「开始作答」。
+- 管理端用量页 `.admin-usage`：`.usage-summary` 四张 `usage-stat`（本月平台成本、本月 token、生成成功率、统计窗口），`.usage-table` 按功能 / 按模型两张表，`.usage-config__list` 只读运行参数（无任何输入控件），`.usage-calibration` 难度标定观测，窗口切换 `.usage-window-switch`（近 30 天 / 近 90 天）。
+- 日期筛选统一使用 `AppDateInput`（`.app-date-field` / `.app-date-input` + 清除按钮），错题复习筛选条与其它日期字段一致。
+- 辅助文字与对比度：说明性小字不低于 12px；浅灰正文统一 `#5f6a7d` 及以上，不再使用 `#788294/#9aa1bc/#8a91a0` 类低对比灰；正文对比度 ≥ 4.5:1。
+- 练习模式不显示计时（考试模式保留 `.exercise-mode-switch` 旁的计时显示）；侧栏 `1366×650` 内 11 项学生导航不出现滚动条（`.app-sidebar` 上下内边距 14/6、链接高 35、分组间距 12）。
+- 桌宠落位新增 `/generate`：结果区 `.result-action-bar` 出现时停在操作条上方 8px（`actionBar.top - 190 - 8`），锚点未出现时最多等待 120s；手势拖动后仍尊重用户位置。
+- 路由按需加载：除 `AppShell` 外所有视图路由均为 `() => import(...)`；新增页面必须懒加载，不得改回静态导入。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
