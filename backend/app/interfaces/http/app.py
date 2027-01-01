@@ -14,6 +14,7 @@ from app.application.auth_ports import Clock
 from app.core.config import Settings
 from app.core.db import create_engine, create_session_factory
 from app.interfaces.http import (
+    admin_usage,
     assistant,
     auth,
     exercises,
@@ -126,6 +127,7 @@ def create_app(
     app.include_router(question_stats.router, prefix="/api/v1")
     app.include_router(user_settings.router, prefix="/api/v1")
     app.include_router(today_plan.router, prefix="/api/v1")
+    app.include_router(admin_usage.router, prefix="/api/v1")
 
     @app.get("/healthz", response_model=HealthResponse)
     async def health() -> HealthResponse:

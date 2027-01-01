@@ -29,6 +29,7 @@ from app.application.recommendation_service import RecommendationService
 from app.application.reference_grade_service import ReferenceGradeService
 from app.application.review_service import ReviewService
 from app.application.today_plan_service import TodayPlanService
+from app.application.usage_service import AdminUsageService
 from app.application.user_settings_service import UserSettingsService
 from app.application.variant_task_service import VariantTaskService
 from app.application.workbook_service import WorkbookService
@@ -58,6 +59,7 @@ from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStor
 from app.infrastructure.review_store import SqlAlchemyReviewStore
 from app.infrastructure.today_plan_store import SqlAlchemyTodayPlanStore
 from app.infrastructure.token_issuer import JwtAccessTokens
+from app.infrastructure.usage_store import SqlAlchemyAdminUsageStore
 from app.infrastructure.user_export_store import SqlAlchemyUserDataExportStore
 from app.infrastructure.user_settings_store import SqlAlchemyUserSettingsStore
 from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
@@ -339,6 +341,17 @@ async def get_learning_report_service(
 ) -> AsyncIterator[LearningReportService]:
     async with request.app.state.session_factory() as session:
         yield LearningReportService(SqlAlchemyLearningReportStore(session))
+
+
+async def get_admin_usage_service(
+    request: Request,
+) -> AsyncIterator[AdminUsageService]:
+    async with request.app.state.session_factory() as session:
+        yield AdminUsageService(
+            store=SqlAlchemyAdminUsageStore(session),
+            settings=request.app.state.settings,
+            clock=request.app.state.clock,
+        )
 
 
 async def get_today_plan_service(
