@@ -1127,6 +1127,37 @@ describe("作答页专注模式与辅助面板页签", () => {
     wrapper.unmount();
   });
 
+  it("进度轴练习模式不出现计时时钟，考试模式计时位于题目进度与模式切换之间", async () => {
+    const practice = await mountView();
+    const practiceStrip = practice.find(".exercise-progress-strip");
+    expect(practiceStrip.exists()).toBe(true);
+    expect(practiceStrip.find(".exercise-progress-strip__timer").exists()).toBe(false);
+    expect(practiceStrip.findAll("svg")).toHaveLength(0);
+    expect(practiceStrip.text()).not.toContain("用时");
+    practice.unmount();
+
+    vi.mocked(generationApi.getExercise).mockResolvedValue({
+      ...detail,
+      mode: "exam",
+    });
+    const exam = await mountView();
+    const strip = exam.find(".exercise-progress-strip");
+    const timer = strip.find(".exercise-progress-strip__timer");
+    expect(timer.exists()).toBe(true);
+    expect(timer.find("svg").exists()).toBe(true);
+    expect(timer.text()).toContain("用时");
+    const classes = Array.from(strip.element.children).map((node) =>
+      node instanceof HTMLElement ? node.className : "",
+    );
+    const progressIndex = classes.findIndex((name) => name.includes("exercise-progress-strip__progress"));
+    const timerIndex = classes.findIndex((name) => name.includes("exercise-progress-strip__timer"));
+    const switchIndex = classes.findIndex((name) => name.includes("exercise-mode-switch"));
+    expect(progressIndex).toBeGreaterThanOrEqual(0);
+    expect(timerIndex).toBe(progressIndex + 1);
+    expect(switchIndex).toBe(timerIndex + 1);
+    exam.unmount();
+  });
+
   it("右侧面板通过答题卡/提示/反馈页签切换，切换提示自动展开", async () => {
     const wrapper = await mountView();
     expect(wrapper.find("#exercise-aux-tab-card").attributes("aria-selected")).toBe("true");

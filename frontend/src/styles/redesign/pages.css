@@ -2437,3 +2437,42 @@
   font-weight: 640;
 }
 
+
+/* 作答页进度轴：对齐专注栏的单行紧凑结构；计时仅在考试模式出现，位于题目进度与模式切换之间。 */
+.exercise-progress-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  padding: 8px 14px;
+  border: 1px solid #dedbd2;
+  border-radius: 12px;
+  background: #fffdf8;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.exercise-progress-strip__meta { flex: 0 1 auto; min-width: 0; }
+.exercise-progress-strip__progress {
+  flex: 1 1 180px;
+  min-width: 120px;
+  max-width: 420px;
+  margin: 0 auto;
+  gap: 4px;
+}
+.exercise-progress-strip__bar { height: 5px; background: #e4e0d7; }
+.exercise-progress-strip__bar i { background: #2457d6; }
+.exercise-progress-strip__timer {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: #687386;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.exercise-workspace .exercise-progress-strip .exercise-mode-switch {
+  flex: 0 0 auto;
+  width: auto;
+}

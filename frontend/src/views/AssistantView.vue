@@ -29,6 +29,7 @@ import {
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
 import AssistantToolCard from "@/components/AssistantToolCard.vue";
 import { useOptionalPetStore } from "@/stores/pagePet";
+import { formatBeijingReplyTime } from "@/utils/beijingTime";
 import { copyText } from "@/utils/clipboard";
 
 interface PendingStream {
@@ -420,6 +421,10 @@ async function removeAttachment(attachmentId: string): Promise<void> {
   }
 }
 
+function replyTimeLabel(iso: string): string {
+  return formatBeijingReplyTime(iso);
+}
+
 function clearComposer(): void {
   draft.value = "";
   attachments.value = [];
@@ -669,6 +674,7 @@ function fallbackLocalTurn(
     role: "user",
     content,
     created_at: now,
+    model: null,
     attachments: stream.userAttachments,
     tool_calls: [],
   };
@@ -679,6 +685,7 @@ function fallbackLocalTurn(
     content: assistantText,
     status: assistantStatus,
     created_at: now,
+    model: stream.done?.model ?? null,
     tool_calls: stream.cards.map((item, index) => ({ ...item, seq: index + 1 })),
   };
   detail.value = {
@@ -762,6 +769,8 @@ async function sendContent(raw: string): Promise<void> {
   attachmentError.value = "";
   modelMenuOpen.value = false;
   const sendingAttachments = [...attachments.value];
+  // 发送即清空输入框，避免等待期间残留已发送的问题；首包前失败时恢复。
+  draft.value = "";
   const stream: PendingStream = {
     mode: "send",
     userContent: content,
@@ -827,6 +836,7 @@ async function sendContent(raw: string): Promise<void> {
         sendError.value = errorMessage(reason, "回答中断，已保留已生成内容");
       }
     } else {
+      if (!draft.value) draft.value = content;
       sendError.value = errorMessage(reason, "消息发送失败，请稍后重试");
     }
   } finally {
@@ -882,6 +892,7 @@ async function regenerateMessage(message: AssistantMessage): Promise<void> {
         ...message,
         content: stream.assistantContent,
         status: stream.done?.message_status ?? "complete",
+        model: stream.done?.model ?? message.model ?? null,
         tool_calls: stream.cards.map((item, index) => ({ ...item, seq: index + 1 })),
       };
       detail.value = {
@@ -1235,24 +1246,76 @@ onMounted(() => {
                     v-if="message.content.trim()"
                     class="assistant-msg-actions"
                   >
-                    <button
-                      class="assistant-msg-action"
-                      type="button"
-                      :aria-label="copiedId === message.id ? '已复制回答' : '复制回答'"
-                      @click="copyMessage(message)"
+                    <div class="assistant-msg-actions__buttons">
+                      <button
+                        class="assistant-msg-action"
+                        :class="{ 'assistant-msg-action--copied': copiedId === message.id }"
+                        type="button"
+                        :aria-label="copiedId === message.id ? '已复制回答' : '复制回答'"
+                        :title="copiedId === message.id ? '已复制' : '复制回答'"
+                        @click="copyMessage(message)"
+                      >
+                        <svg
+                          v-if="copiedId === message.id"
+                          aria-hidden="true"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.9"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="m5 12.5 4.5 4.5L19 7.5" />
+                        </svg>
+                        <svg
+                          v-else
+                          aria-hidden="true"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <rect x="9" y="9" width="10.5" height="11.5" rx="2" />
+                          <path d="M6.5 15H5.5A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5v1" />
+                        </svg>
+                        <span class="visually-hidden">{{ copiedId === message.id ? "已复制" : "复制" }}</span>
+                      </button>
+                      <button
+                        v-if="isLastAssistant(message.id)"
+                        class="assistant-msg-action"
+                        type="button"
+                        :disabled="sending || isEnded"
+                        aria-label="重新生成回答"
+                        title="重新生成回答"
+                        @click="regenerateMessage(message)"
+                      >
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M19.5 12a7.5 7.5 0 0 1-13.2 4.9" />
+                          <path d="M4.5 12a7.5 7.5 0 0 1 13.2-4.9" />
+                          <path d="M17.7 3.6v3.8h-3.8" />
+                          <path d="M6.3 20.4v-3.8h3.8" />
+                        </svg>
+                        <span class="visually-hidden">重新生成</span>
+                      </button>
+                    </div>
+                    <span
+                      v-if="message.model || message.created_at"
+                      class="assistant-msg-meta"
                     >
-                      {{ copiedId === message.id ? "已复制" : "复制" }}
-                    </button>
-                    <button
-                      v-if="isLastAssistant(message.id)"
-                      class="assistant-msg-action"
-                      type="button"
-                      :disabled="sending || isEnded"
-                      aria-label="重新生成回答"
-                      @click="regenerateMessage(message)"
-                    >
-                      重新生成
-                    </button>
+                      <template v-if="message.model">{{ message.model }}</template>
+                      <template v-if="message.model && message.created_at"> · </template>
+                      <template v-if="message.created_at">{{ replyTimeLabel(message.created_at) }}</template>
+                    </span>
                   </div>
                   <div v-if="records.length" class="assistant-cards">
                     <AssistantToolCard
@@ -1539,21 +1602,21 @@ onMounted(() => {
                 </div>
                 <button
                   v-if="sending"
-                  class="secondary-action assistant-stop"
+                  class="assistant-stop"
                   type="button"
                   aria-label="停止生成"
+                  title="停止生成"
                   @click="stopGeneration"
                 >
                   <svg
                     viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
+                    width="15"
+                    height="15"
                     fill="currentColor"
                     aria-hidden="true"
                   >
-                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                    <rect x="6" y="6" width="12" height="12" rx="2.4" />
                   </svg>
-                  <span>停止生成</span>
                 </button>
                 <button
                   v-else

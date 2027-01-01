@@ -73,6 +73,26 @@ test("练习模式逐题判定解析、刷新恢复、考试模式切换与整�
   const checkButton = page.getByTestId("check-current");
   await expect(checkButton).toBeDisabled();
 
+  // 进度轴：练习模式不显示计时与时钟图标，模式切换胶囊收缩为内容宽度，整条单行紧凑。
+  const strip = page.locator(".exercise-progress-strip");
+  await expect(strip.locator(".exercise-progress-strip__timer")).toHaveCount(0);
+  await expect(strip.locator("svg")).toHaveCount(0);
+  const stripMetrics = await strip.evaluate((element) => {
+    const switchEl = element.querySelector<HTMLElement>(".exercise-mode-switch");
+    const buttons = switchEl ? [...switchEl.querySelectorAll("button")] : [];
+    const last = buttons[buttons.length - 1];
+    return {
+      height: Math.round(element.getBoundingClientRect().height),
+      switchWidth: switchEl ? Math.round(switchEl.getBoundingClientRect().width) : -1,
+      switchRightGap: switchEl && last
+        ? Math.round(switchEl.getBoundingClientRect().right - last.getBoundingClientRect().right)
+        : -1,
+    };
+  });
+  expect(stripMetrics.height).toBeLessThanOrEqual(56);
+  expect(stripMetrics.switchWidth).toBeLessThanOrEqual(180);
+  expect(stripMetrics.switchRightGap).toBeLessThanOrEqual(6);
+
   // 第 1 题答对：提交本题后展示判定结果与解析入口，控件锁定，放弃禁用。
   await page.locator(".exercise-option").first().click();
   await expect(checkButton).toBeEnabled();
@@ -120,6 +140,34 @@ test("练习模式逐题判定解析、刷新恢复、考试模式切换与整�
     "aria-pressed",
     "true",
   );
+  // 考试模式：计时出现在题目进度与模式切换之间，三者同一行。
+  const timer = strip.locator(".exercise-progress-strip__timer");
+  await expect(timer).toBeVisible();
+  await expect(timer).toContainText("用时");
+  await expect(timer.locator("svg")).toHaveCount(1);
+  const stripOrder = await strip.evaluate((element) => {
+    const pick = (selector: string) => {
+      const node = element.querySelector<HTMLElement>(selector);
+      if (!node) return null;
+      const box = node.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: Math.round(box.top) };
+    };
+    return {
+      progress: pick(".exercise-progress-strip__progress"),
+      timer: pick(".exercise-progress-strip__timer"),
+      modeSwitch: pick(".exercise-mode-switch"),
+    };
+  });
+  expect(stripOrder.progress).not.toBeNull();
+  expect(stripOrder.timer).not.toBeNull();
+  expect(stripOrder.modeSwitch).not.toBeNull();
+  expect(stripOrder.progress!.right).toBeLessThanOrEqual(stripOrder.timer!.left + 1);
+  expect(stripOrder.timer!.right).toBeLessThanOrEqual(stripOrder.modeSwitch!.left + 1);
+  expect(Math.abs(stripOrder.progress!.top - stripOrder.modeSwitch!.top)).toBeLessThanOrEqual(12);
+  await page.screenshot({
+    path: "../.local/visual-review/exercise-strip-exam-1366.png",
+  });
+
   await page.locator(".exercise-numbers button").nth(2).click();
   await expect(page.getByRole("heading", { name: "第 3 题", exact: true })).toBeVisible();
   await expect(page.getByTestId("check-current")).toHaveCount(0);

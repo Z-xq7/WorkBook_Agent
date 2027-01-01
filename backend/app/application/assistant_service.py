@@ -768,6 +768,7 @@ class AssistantService:
             assistant_message_id=state.assistant_message_id,
             message_status=state.message_status,
             replace_assistant_message_id=request.replace_message_id,
+            assistant_model=state.model or None,
         )
 
     async def _persist_interrupted(

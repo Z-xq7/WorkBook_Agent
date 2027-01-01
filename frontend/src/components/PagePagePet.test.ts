@@ -184,7 +184,7 @@ function cleanupPetDom(): void {
   while (wrappers.length > 0) wrappers.pop()?.unmount();
   while (mountedRoots.length > 0) mountedRoots.pop()?.remove();
   document
-    .querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky, .result-action-bar, .app-sidebar")
+    .querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky, .result-action-bar, .app-sidebar, .app-main")
     .forEach((node) => node.remove());
 }
 
@@ -265,6 +265,23 @@ describe("PagePagePet 基础展示与位置", () => {
     expect(narrow.get(".page-page-pet").classes()).not.toContain("page-page-pet--docked");
     expect(narrow.get(".page-page-pet").attributes("style")).toContain("left: 1184px");
     expect(narrow.get(".page-page-pet").attributes("style")).toContain("top: 684px");
+  });
+
+  it("错题复习页侧栏放不下时回退正文左下角，不压住卡片右下角的提交按钮", async () => {
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    setViewport(1280, 720);
+    const main = document.createElement("div");
+    main.className = "app-main";
+    stubRect(main, { left: 224, top: 0, right: 1280, bottom: 720 });
+    document.body.appendChild(main);
+    const wrapper = mountPet(() => 0, "/wrong");
+    await wrapper.vm.$nextTick();
+    const root = wrapper.get(".page-page-pet");
+    expect(root.classes()).not.toContain("page-page-pet--docked");
+    expect(root.attributes("style")).toContain("left: 248px");
+    expect(root.attributes("style")).toContain("top: 504px");
+    wrapper.unmount();
+    wrappers.pop();
   });
 
   it("显示范围设为仅首页时只在首页渲染", async () => {

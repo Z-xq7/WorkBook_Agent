@@ -343,7 +343,12 @@ describe("AssistantView", () => {
     // 流式过程中显示临时回答与工具卡，发送按钮替换为停止生成按钮
     expect(wrapper.text()).toContain("正在整理学情");
     expect(wrapper.text()).toContain("已提交练习 1 次");
-    expect(wrapper.find(".assistant-stop").text()).toContain("停止生成");
+    const stopButton = wrapper.find(".assistant-stop");
+    expect(stopButton.attributes("aria-label")).toBe("停止生成");
+    expect(stopButton.attributes("title")).toBe("停止生成");
+    expect(stopButton.find("svg").exists()).toBe(true);
+    expect(stopButton.text()).toBe("");
+    expect(wrapper.find("#assistant-input").element).toHaveProperty("value", "");
     expect(wrapper.find(".assistant-send").exists()).toBe(false);
     expect(wrapper.find(".assistant-thinking").exists()).toBe(false);
 
@@ -369,13 +374,23 @@ describe("AssistantView", () => {
     vi.mocked(assistantApi.getConversation).mockResolvedValue(
       makeDetail(conversation),
     );
-    vi.mocked(assistantApi.streamAssistantMessage).mockRejectedValue(
-      new ApiError(503, "LLM_TEMPORARY_FAILURE", "模型服务暂时不可用，请稍后重试"),
+    let rejectStream: ((reason?: unknown) => void) | undefined;
+    vi.mocked(assistantApi.streamAssistantMessage).mockImplementation(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectStream = reject;
+        }),
     );
     const wrapper = mountView();
     await flushPromises();
     await wrapper.find("#assistant-input").setValue("帮我找一下循环的题");
     await wrapper.find(".assistant-send").trigger("click");
+    await flushPromises();
+    // 点击发送即清空输入框，首包前失败时恢复草稿供重试。
+    expect(wrapper.find("#assistant-input").element).toHaveProperty("value", "");
+    rejectStream?.(
+      new ApiError(503, "LLM_TEMPORARY_FAILURE", "模型服务暂时不可用，请稍后重试"),
+    );
     await flushPromises();
     expect(wrapper.find('[role="alert"]').text()).toContain(
       "模型服务暂时不可用，请稍后重试",
@@ -1121,6 +1136,56 @@ describe("AssistantView 流式交互", () => {
     expect(assistantApi.getConversation).toHaveBeenCalledTimes(2);
   });
 
+  it("助手回答常显图标操作并标注模型与回复时间", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T01:30:00Z"));
+    try {
+      const conversation = makeConversation({ id: "conv-1", title: "元信息" });
+      vi.mocked(assistantApi.listConversations).mockResolvedValue({
+        items: [conversation],
+        total: 1,
+        page: 1,
+        size: 20,
+      });
+      vi.mocked(assistantApi.getConversation).mockResolvedValue(
+        makeDetail(conversation, [
+          makeMessage({ id: "u1", seq: 1, role: "user", content: "你好" }),
+          makeMessage({
+            id: "a1",
+            seq: 2,
+            role: "assistant",
+            content: "第一条回答",
+            model: "deepseek-flash",
+            created_at: "2026-12-24T00:30:00Z",
+          }),
+          makeMessage({
+            id: "a2",
+            seq: 3,
+            role: "assistant",
+            content: "昨天的回答",
+            model: null,
+            created_at: "2026-12-23T12:05:00Z",
+          }),
+        ]),
+      );
+      const wrapper = mountView();
+      await flushPromises();
+      const actions = wrapper.findAll(".assistant-msg-actions");
+      expect(actions).toHaveLength(2);
+      expect(actions[0]!.findAll(".assistant-msg-action")).toHaveLength(1);
+      expect(actions[1]!.findAll(".assistant-msg-action")).toHaveLength(2);
+      const copy = actions[0]!.findAll(".assistant-msg-action")[0]!;
+      expect(copy.find("svg").exists()).toBe(true);
+      expect(copy.attributes("aria-label")).toBe("复制回答");
+      expect(actions[0]!.find(".assistant-msg-meta").text()).toBe(
+        "deepseek-flash · 08:30",
+      );
+      expect(actions[1]!.find(".assistant-msg-meta").text()).toBe("12-23 20:05");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("复制回答会写入剪贴板并短暂显示已复制", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -1148,6 +1213,9 @@ describe("AssistantView 流式交互", () => {
     await flushPromises();
     expect(writeText).toHaveBeenCalledWith(content);
     expect(wrapper.findAll(".assistant-msg-action")[0]!.text()).toBe("已复制");
+    expect(wrapper.findAll(".assistant-msg-action")[0]!.classes()).toContain(
+      "assistant-msg-action--copied",
+    );
   });
 
   it("重新生成会替换最后一条助手回复且不新增用户消息", async () => {

@@ -96,6 +96,7 @@ class AssistantMessageRecord(Base):
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="complete", server_default="complete"
     )
+    model: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

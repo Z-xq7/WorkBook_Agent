@@ -434,6 +434,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div
+          v-if="mode === 'exam'"
+          class="exercise-progress-strip__timer"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+          <span>用时 {{ elapsedLabel }}</span>
+        </div>
+        <div
           class="exercise-mode-switch"
           role="group"
           aria-label="作答模式"
@@ -454,10 +461,6 @@ onBeforeUnmount(() => {
           >
             考试模式
           </button>
-        </div>
-        <div class="exercise-progress-strip__timer">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
-          <span v-if="mode === 'exam'">用时 {{ elapsedLabel }}</span>
         </div>
       </div>
 

@@ -243,6 +243,7 @@ class AssistantRepository:
                     "role": message.role,
                     "content": message.content,
                     "status": message.status,
+                    "model": message.model,
                     "created_at": message.created_at.isoformat(),
                     "attachments": files_by_message.get(message.id, []),
                     "tool_calls": by_message.get(message.id, []),
@@ -454,6 +455,7 @@ class AssistantRepository:
         assistant_message_id: UUID | None = None,
         message_status: str = "complete",
         replace_assistant_message_id: UUID | None = None,
+        assistant_model: str | None = None,
     ) -> TurnSaved:
         """保存一轮对话；replace_assistant_message_id 存在时替换最后一条助手消息（重新生成）。"""
 
@@ -546,6 +548,7 @@ class AssistantRepository:
                     role="assistant",
                     content=assistant_content,
                     status=message_status,
+                    model=assistant_model,
                     created_at=now,
                 )
                 session.add(assistant_message)
@@ -567,6 +570,7 @@ class AssistantRepository:
                     role="assistant",
                     content=assistant_content,
                     status=message_status,
+                    model=assistant_model,
                     created_at=now,
                 )
                 session.add(user_message)

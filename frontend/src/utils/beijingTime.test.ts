@@ -5,6 +5,8 @@ import {
   beijingGreeting,
   beijingHour,
   beijingMinutes,
+  formatBeijingClock,
+  formatBeijingReplyTime,
   formatBeijingTodayText,
 } from "./beijingTime";
 
@@ -67,5 +69,14 @@ describe("beijingTime", () => {
     expect(beijingMinutes(beijingAt("2026-12-30", 0, 0))).toBe(0);
     expect(beijingMinutes(beijingAt("2026-12-30", 7, 30))).toBe(450);
     expect(beijingMinutes(beijingAt("2026-12-30", 23, 59))).toBe(1439);
+  });
+
+  it("助手回复时间当天只显示时分，跨天带日期，跨年带年份，非法值返回空", () => {
+    const now = new Date("2026-12-30T12:30:00Z"); // 北京时间 20:30
+    expect(formatBeijingClock(new Date("2026-12-30T12:05:00Z"))).toBe("20:05");
+    expect(formatBeijingReplyTime("2026-12-30T12:05:00Z", now)).toBe("20:05");
+    expect(formatBeijingReplyTime("2026-12-29T12:05:00Z", now)).toBe("12-29 20:05");
+    expect(formatBeijingReplyTime("2025-12-30T12:10:00Z", now)).toBe("2025-12-30 20:10");
+    expect(formatBeijingReplyTime("not-a-date", now)).toBe("");
   });
 });

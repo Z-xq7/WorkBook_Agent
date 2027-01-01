@@ -272,7 +272,7 @@ function sidebarDockSpot(): { x: number; y: number } | null {
  * 默认落位：
  * 1. 学习助手 / 作答页 / 出题结果吸底条使用页面专属留白；
  * 2. 普通页面优先吸附左侧导航栏空白区（导航与账号卡之间），不遮挡正文内容；
- * 3. 侧栏空间不足时回退右下角。
+ * 3. 侧栏空间不足时，错题复习页回退正文左下角（避免压住卡片右下角的「提交复习」），其余页面回退右下角。
  */
 function defaultSpot(): PetSpot {
   const width = viewportWidth.value;
@@ -312,6 +312,14 @@ function defaultSpot(): PetSpot {
   if (dock) {
     const point = clampPosition(dock.x, dock.y);
     return { ...point, docked: true };
+  }
+
+  if (/^\/wrong(?:\/|$)/.test(path)) {
+    const main = domRect(".app-main");
+    if (main) {
+      const point = clampPosition(main.left + 24, height - PET_HEIGHT - 26);
+      return { ...point, docked: false };
+    }
   }
 
   const point = clampPosition(width - PET_WIDTH - 30, height - PET_HEIGHT - 26);

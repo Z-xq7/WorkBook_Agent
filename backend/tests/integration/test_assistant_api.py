@@ -642,8 +642,10 @@ async def test_conversation_lifecycle_learning_state_and_isolation(
     user_message, assistant_message = payload["messages"]
     assert user_message["role"] == "user"
     assert user_message["content"] == "查一下我的学情"
+    assert user_message["model"] is None
     assert assistant_message["role"] == "assistant"
     assert assistant_message["content"] == text
+    assert assistant_message["model"] == "deepseek-flash"
     assert len(assistant_message["tool_calls"]) == 1
     saved_tool = assistant_message["tool_calls"][0]
     assert saved_tool["tool"] == "query_learning_state"
@@ -1918,6 +1920,8 @@ async def test_assistant_regenerate_replaces_last_assistant_message(
     assert payload["messages"][1]["id"] == first["id"]
     assert payload["messages"][1]["content"] == text
     assert payload["messages"][1]["status"] == "complete"
+    assert payload["messages"][1]["model"] == "deepseek-flash"
+    assert payload["messages"][1]["created_at"] != first["created_at"]
     assert payload["messages"][0]["id"] == detail.json()["messages"][0]["id"]
 
 

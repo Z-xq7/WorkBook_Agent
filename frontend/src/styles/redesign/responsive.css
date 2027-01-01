@@ -306,3 +306,14 @@
   .app-sidebar .topnav.sidebar-nav a { height: 31px; }
   .app-sidebar .account.sidebar-user { margin-top: 4px; padding: 4px 8px; }
 }
+
+@media (max-width: 760px) {
+  .exercise-progress-strip { flex-wrap: wrap; gap: 8px 10px; }
+  .exercise-progress-strip__meta { margin-right: auto; }
+  .exercise-progress-strip__progress {
+    order: 5;
+    flex: 1 1 100%;
+    max-width: none;
+    margin: 0;
+  }
+}

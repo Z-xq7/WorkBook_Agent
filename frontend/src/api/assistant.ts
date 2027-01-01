@@ -26,6 +26,7 @@ export interface AssistantMessage {
   role: "user" | "assistant";
   content: string;
   status?: AssistantMessageStatus;
+  model?: string | null;
   created_at: string;
   attachments?: AssistantAttachment[];
   tool_calls: AssistantToolCallRecord[];

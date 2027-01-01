@@ -61,3 +61,22 @@ export function beijingDateKey(date: Date): string {
   const day = parts.find((part) => part.type === "day")?.value ?? "00";
   return `${year}-${month}-${day}`;
 }
+
+export function formatBeijingClock(date: Date): string {
+  const parts = minuteParts(date);
+  const hour = String(numericPart(parts, "hour") % 24).padStart(2, "0");
+  const minute = String(numericPart(parts, "minute")).padStart(2, "0");
+  return `${hour}:${minute}`;
+}
+
+/** 助手回复时间：当天显示 HH:mm，跨天显示 MM-DD HH:mm，跨年显示 YYYY-MM-DD HH:mm。 */
+export function formatBeijingReplyTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const clock = formatBeijingClock(date);
+  const dayKey = beijingDateKey(date);
+  const nowKey = beijingDateKey(now);
+  if (dayKey === nowKey) return clock;
+  if (dayKey.slice(0, 4) === nowKey.slice(0, 4)) return `${dayKey.slice(5)} ${clock}`;
+  return `${dayKey} ${clock}`;
+}
