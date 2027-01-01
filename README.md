@@ -475,7 +475,7 @@ npm run type-check
 npm run build
 ```
 
-浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 35 项 Chromium E2E（约 4 分钟），覆盖登录与角色隔离、生成、作答（含进度轴：练习模式无计时、考试模式计时位于题目进度与模式切换之间、模式胶囊不拉伸）、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板（含周报前后期对比卡）、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链、新手三步引导与今日计划口径）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染、常显图标操作与模型/时间、发送即清空输入、复制与重新生成）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情、只读「用量与运行参数」页）、题内提示、题目反馈、审核（挂起确认弹窗）、题库统计、参考评分、用户设置与桌宠体验：
+浏览器端到端测试使用 `frontend/playwright.config.ts` 启动项目专用的测试后端、Worker 和 Vite（`-UseTestDatabase -UseFakeEmbedding -UseFakeLlm -Migrate -Wait`，端口 `5173/8000`），`e2e/global-setup.ts` 会读取 `.local/env.local` 的 `TEST_DATABASE_URL` 执行迁移并准备仅供 E2E 使用的账号。当前共 35 项 Chromium E2E（约 6 分钟），覆盖登录与角色隔离、生成、作答（含进度轴：练习模式无计时、考试模式计时位于题目进度与模式切换之间、模式胶囊不拉伸、顶栏上下间距 ≤12px）、练习模式（逐题判定、解析、刷新恢复、考试模式切换与自定义确认弹窗）、组卷、预置卷、练习册与错题集导出（Word/PDF/Markdown）、错题复习与变式、学情看板（含图形化周报对比卡、始终绘制的正确率折线图、过去一年 365 天作答热力图与右侧学习入口）、首页信息架构（侧栏三组、任务卡路由、模型设置入口与错题页深链、新手三步引导与今日计划口径、近 20 周学习热力）、AI 助手（含一周学习计划卡片、纯文本直出与 Markdown 渲染、常显图标操作与模型/时间、发送即清空输入、复制与重新生成、学情摘要图形卡与卡片位于操作条之上）、管理端洞察（待办卡深链、统计趋势与 Top 题直达审核详情、只读「用量与运行参数」页）、题内提示、题目反馈、审核（挂起确认弹窗）、题库统计、参考评分、用户设置与桌宠体验：
 
 ```powershell
 Set-Location frontend
@@ -562,6 +562,7 @@ npm run e2e -- --project=chromium
 - `POST /api/v1/assistant/tool-calls/{工具调用ID}/confirm` 确认或取消写工具调用
 - `POST /api/v1/assistant/conversations/{会话ID}/messages/{消息ID}/regenerate` 重新生成最后一条助手回答
 - `GET /api/v1/me/today-plan` 查询今日学习计划（主导行动、今日已答、目标、打卡、到期复习、新手引导）
+- `GET /api/v1/mastery/activity` 查询过去一年每日作答热力（365 天补零、作答总量、作答天数、连续打卡；可带 `subject_id`）
 - `GET /api/v1/admin/usage?days=30|90` 管理员查看月度用量与只读运行参数
 - `GET /api/v1/me/model-settings` 查看两作用域模型设置
 - `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
@@ -693,3 +694,11 @@ npm run e2e -- --project=chromium
 - 助手输入与停止：发送即清空输入框（失败自动恢复草稿），附件在回复完成后清理；停止生成按钮改为 36px 圆形纯图标（`aria-label="停止生成"`），与发送按钮同尺寸。
 - 桌宠兼容：全量 E2E 在 1280×720 下暴露 `/wrong` 页右侧回退会压住「提交复习」，`PagePagePet.defaultSpot()` 改为在侧栏放不下且路径为 `/wrong` 时落正文左下角。
 - 验证：Vitest 90 文件 / 786 项、`type-check`、`build` 通过；后端全量 pytest 914 passed（15 分 01 秒）、`ruff`/`mypy`（207 源文件）通过；Chromium E2E 35 项分三段全部通过（12 + 11 + 12，独立端口 5273/8100）；1366 截图核对 `exercise-strip-exam-1366.png`、`assistant-actions-1366.png`。
+
+## 2027-01-01 作答页顶栏、学情热力与助手回复条优化（第十六轮）
+
+- 作答页顶栏：非专注态 `.exercise-workspace` 网格间距 10px，标题行与进度轴的 `margin-bottom` 归零，标题→进度轴→题目卡各留 10px（原 36px / 28px），进度轴结构与考试计时位置不变。
+- 学情报告图形化：顶部指标卡去掉描述性小字；正确率趋势在有任何有效作答时统一绘制折线图（取消稀疏天数的文字摘要）；本期 / 上期对比改为双条对比柱 + 差值胶囊 + 掌握度中轴双向条 + 薄弱点迁移区间条；错题本与薄弱点推荐移到趋势卡右侧；移除掌握度概览下方重复说明。
+- 每日作答热力：新增 `GET /api/v1/mastery/activity`（过去 365 天按北京时间补零，返回每日作答数、总量、作答天数、连续打卡，支持 `subject_id`）；新建共享组件 `ActivityHeatmap.vue`（周一为首行、5 档蓝色色阶、月份标签、图例、内部横向滚动）；学情报告新增「每日作答」卡（过去一年 365 天），学习首页「学习热力」卡改为近 20 周热力图（原近 7 天柱状图移除）。
+- 助手回复条：模型名与回复时间移到「重新生成」按钮右侧并收进同一按钮组，去掉 `·` 分隔符，统一 8px 间距；按钮 34px、图标 18px、元信息 13px；工具结果卡片移到 AI 回复之后、回复操作条之前；学情摘要卡改为 KPI 数字块（今日待复习、今日已练、连续打卡、正确率等带进度条）+ 薄弱考点掌握度条 + 紧凑错题 / 今日复习条目，不再堆叠整段文字。
+- 验证：见《开发交接文档》§16 / §17 第十六轮基线（后端全量 pytest、Vitest 91 文件 793 项、Chromium E2E 35 项、`ruff`/`mypy`/`type-check`/`build`）；独立审查 `docs/reviews/2027-01-01-heatmap-layout-review.md`。
