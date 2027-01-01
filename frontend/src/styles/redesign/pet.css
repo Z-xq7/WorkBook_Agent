@@ -186,7 +186,7 @@
   bottom: calc(100% - 26px);
   z-index: 3;
   box-sizing: border-box;
-  width: 292px;
+  width: var(--pet-bubble-width, 292px);
   padding: 10px 12px 11px 13px;
   border: 1px solid #dedbd2;
   border-radius: 5px 14px 14px 14px;
@@ -439,5 +439,114 @@
   }
   .page-page-pet__restore:hover {
     transform: none;
+  }
+}
+
+
+/* 精灵表加载失败时退回头像，避免出现空白角色。 */
+.page-page-pet__fallback {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 9px 8px rgba(17, 47, 59, 0.15));
+}
+
+/* 右键轻量菜单：回默认位置 / 暂停搭话 / 关闭桌宠。 */
+.page-page-pet__menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 4;
+  display: grid;
+  min-width: 152px;
+  padding: 4px;
+  border: 1px solid #dedbd2;
+  border-radius: 10px;
+  gap: 2px;
+  background: #fffdf8;
+  box-shadow: 0 14px 30px -18px rgba(17, 47, 59, 0.45);
+  pointer-events: auto;
+  animation: pagepage-bubble-in 0.16s ease-out both;
+}
+
+.page-page-pet--menu-below .page-page-pet__menu {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
+.page-page-pet__menu button {
+  display: flex;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  align-items: center;
+  color: #344158;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 560;
+  text-align: left;
+  cursor: pointer;
+}
+
+.page-page-pet__menu button:hover:not(:disabled),
+.page-page-pet__menu button:focus-visible {
+  outline: none;
+  color: #1946b8;
+  background: #eef2fa;
+}
+
+.page-page-pet__menu button:disabled {
+  color: #a3a9b4;
+  cursor: not-allowed;
+}
+
+.page-page-pet__menu .page-page-pet__menu-danger {
+  color: #a33a2c;
+}
+
+.page-page-pet__menu .page-page-pet__menu-danger:hover,
+.page-page-pet__menu .page-page-pet__menu-danger:focus-visible {
+  color: #8f2a1d;
+  background: #fbeeea;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-page-pet__menu { animation: none; }
+}
+
+/* 学习助手桌面双栏：在侧栏底部为桌宠预留固定停靠区，历史会话列表在其上方独立滚动。 */
+@media (min-width: 1025px) {
+  .app-shell:has(.page-page-pet) .assistant-view .assistant-sidebar {
+    box-sizing: border-box;
+    padding-bottom: 216px;
+    overflow-y: hidden;
+  }
+  .app-shell:has(.page-page-pet) .assistant-view .assistant-sidebar > * {
+    flex: 0 0 auto;
+  }
+  .app-shell:has(.page-page-pet) .assistant-view .assistant-conv-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    align-content: start;
+  }
+  .app-shell:has(.page-page-pet__restore) .assistant-view .assistant-sidebar {
+    box-sizing: border-box;
+    padding-bottom: 68px;
+    overflow-y: hidden;
+  }
+  .app-shell:has(.page-page-pet__restore) .assistant-view .assistant-sidebar > * {
+    flex: 0 0 auto;
+  }
+  .app-shell:has(.page-page-pet__restore) .assistant-view .assistant-conv-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    align-content: start;
   }
 }

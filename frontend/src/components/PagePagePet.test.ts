@@ -10,6 +10,7 @@ import {
   PET_REACTION_VISIBLE_MS,
   PET_SPEECH_GAP_MIN_MS,
   PET_SPEECH_VISIBLE_MS,
+  PET_STORAGE_CHAT_PAUSED,
   PET_STORAGE_ENABLED,
   PET_STORAGE_POSITION,
 } from "@/utils/pagePagePet";
@@ -101,8 +102,13 @@ describe("PagePagePet", () => {
     document.querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky").forEach((node) => node.remove());
     vi.useRealTimers();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     localStorage.clear();
     Reflect.deleteProperty(window, "matchMedia");
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: false,
+    });
   });
 
   it("首次延迟后在气泡里按时段问候，展示高帧率精灵表且没有换一句", async () => {
@@ -301,5 +307,245 @@ describe("PagePagePet", () => {
     vi.advanceTimersByTime(3_000);
     await tick();
     expect(sprite.attributes("data-frame")).toBe("0");
+  });
+});
+
+
+function setDocumentHidden(hidden: boolean): void {
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    value: hidden,
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+describe("PagePagePet hardening", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    setViewport();
+    Reflect.deleteProperty(window, "matchMedia");
+  });
+
+  afterEach(() => {
+    while (wrappers.length > 0) {
+      wrappers.pop()?.unmount();
+    }
+    document.querySelectorAll(".assistant-sidebar, .exercise-side, .exercise-controls--sticky").forEach((node) => node.remove());
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    Reflect.deleteProperty(window, "matchMedia");
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: false,
+    });
+  });
+
+  function stubTrackedImages(options: { fail?: boolean } = {}) {
+    const created: string[] = [];
+    class TrackedImage {
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      private source = "";
+      get src(): string {
+        return this.source;
+      }
+      set src(value: string) {
+        this.source = value;
+        created.push(value);
+        if (options.fail) this.onerror?.();
+      }
+    }
+    vi.stubGlobal("Image", TrackedImage);
+    return created;
+  }
+
+  it("窄屏与学习助手单栏布局不渲染、不加载素材，回到宽屏后再恢复", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    const created = stubTrackedImages();
+    setViewport(375, 812);
+    const wrapper = mountPet(() => 0, "/");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet").exists()).toBe(false);
+    expect(wrapper.find(".page-page-pet__restore").exists()).toBe(false);
+    vi.advanceTimersByTime(5_000);
+    await wrapper.vm.$nextTick();
+    expect(created).toHaveLength(0);
+
+    setViewport(1366, 900);
+    window.dispatchEvent(new Event("resize"));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet").exists()).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    await wrapper.vm.$nextTick();
+    expect(created.length).toBeGreaterThan(0);
+    expect(wrapper.get(".page-page-pet__text").text()).toBe(
+      "夜猫子，这么晚还不睡是有什么心事吗？",
+    );
+
+    await wrapper.setProps({ path: "/assistant" });
+    setViewport(900, 800);
+    window.dispatchEvent(new Event("resize"));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet").exists()).toBe(false);
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+  });
+
+  it("关闭状态不预加载精灵表，唤回后恢复", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    localStorage.setItem(PET_STORAGE_ENABLED, "0");
+    const created = stubTrackedImages();
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet").exists()).toBe(false);
+    expect(wrapper.find(".page-page-pet__restore").exists()).toBe(true);
+    vi.advanceTimersByTime(5_000);
+    await wrapper.vm.$nextTick();
+    expect(created).toHaveLength(0);
+
+    await wrapper.get(".page-page-pet__restore").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(created.length).toBeGreaterThan(0);
+    vi.advanceTimersByTime(500);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet__text").text()).toContain("夜猫子");
+  });
+
+  it("pointercancel 中断拖动后会恢复自动搭话", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    const wrapper = mountPet(() => 0);
+    vi.advanceTimersByTime(PET_INITIAL_SPEECH_DELAY_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+    vi.advanceTimersByTime(PET_SPEECH_VISIBLE_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+
+    dispatchPointer(wrapper.get(".page-page-pet__mover").element, "pointerdown", {
+      clientX: 1300,
+      clientY: 850,
+      button: 0,
+      pointerId: 4,
+    });
+    dispatchPointer(window, "pointermove", { clientX: 1100, clientY: 760, pointerId: 4 });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).toBe("drag");
+    dispatchPointer(window, "pointercancel", { clientX: 1100, clientY: 760, pointerId: 4 });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".page-page-pet").attributes("data-action")).not.toBe("drag");
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+
+    vi.advanceTimersByTime(PET_SPEECH_GAP_MIN_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+  });
+
+  it("页面隐藏时暂停计时，恢复可见后继续气泡计时", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    const wrapper = mountPet(() => 0);
+    vi.advanceTimersByTime(PET_INITIAL_SPEECH_DELAY_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+
+    setDocumentHidden(true);
+    vi.advanceTimersByTime(30_000);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+
+    setDocumentHidden(false);
+    vi.advanceTimersByTime(PET_SPEECH_VISIBLE_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+  });
+
+  it("鼠标悬停气泡时暂停自动隐藏，移开后继续计时", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    const wrapper = mountPet(() => 0);
+    vi.advanceTimersByTime(PET_INITIAL_SPEECH_DELAY_MS);
+    await wrapper.vm.$nextTick();
+    const bubble = wrapper.get(".page-page-pet__bubble");
+    await bubble.trigger("mouseenter");
+    vi.advanceTimersByTime(20_000);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+
+    await bubble.trigger("mouseleave");
+    vi.advanceTimersByTime(PET_SPEECH_VISIBLE_MS);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+  });
+
+  it("右键菜单支持暂停搭话、继续搭话与回到默认位置", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    await wrapper.get(".page-page-pet__mover").trigger("contextmenu");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__menu").exists()).toBe(true);
+    const menuButtons = () => wrapper.findAll(".page-page-pet__menu button");
+    expect(menuButtons()[0]!.text()).toBe("回到默认位置");
+    expect((menuButtons()[0]!.element as HTMLButtonElement).disabled).toBe(true);
+
+    await menuButtons()[1]!.trigger("click");
+    expect(localStorage.getItem(PET_STORAGE_CHAT_PAUSED)).toBe("1");
+    expect(wrapper.find(".page-page-pet__menu").exists()).toBe(false);
+    vi.advanceTimersByTime(30_000);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(false);
+
+    await wrapper.get(".page-page-pet__mover").trigger("contextmenu");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll(".page-page-pet__menu button")[1]!.text()).toBe("继续搭话");
+    await wrapper.findAll(".page-page-pet__menu button")[1]!.trigger("click");
+    vi.advanceTimersByTime(500);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__bubble").exists()).toBe(true);
+
+    dispatchPointer(wrapper.get(".page-page-pet__mover").element, "pointerdown", {
+      clientX: 1300,
+      clientY: 850,
+      button: 0,
+      pointerId: 2,
+    });
+    dispatchPointer(window, "pointermove", { clientX: 1100, clientY: 760, pointerId: 2 });
+    dispatchPointer(window, "pointerup", { clientX: 1100, clientY: 760, pointerId: 2 });
+    await wrapper.vm.$nextTick();
+    expect(localStorage.getItem(PET_STORAGE_POSITION)).not.toBeNull();
+
+    await wrapper.get(".page-page-pet__mover").trigger("contextmenu");
+    await wrapper.vm.$nextTick();
+    const reset = wrapper.findAll(".page-page-pet__menu button")[0]!;
+    expect((reset.element as HTMLButtonElement).disabled).toBe(false);
+    await reset.trigger("click");
+    expect(localStorage.getItem(PET_STORAGE_POSITION)).toBeNull();
+    expect(wrapper.get(".page-page-pet").attributes("style")).toContain("left: 1184px");
+  });
+
+  it("精灵表加载失败时退回头像而不是空白", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    stubTrackedImages({ fail: true });
+    const wrapper = mountPet(() => 0);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".page-page-pet__fallback").exists()).toBe(true);
+    expect(wrapper.find(".page-page-pet__sprite").exists()).toBe(false);
+  });
+
+  it("关闭后焦点移到唤回按钮，唤回后焦点回到桌宠", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:30:00Z"));
+    const wrapper = mount(PagePagePet, {
+      props: { random: () => 0, path: "/" },
+      attachTo: document.body,
+    });
+    wrappers.push(wrapper);
+    vi.advanceTimersByTime(PET_INITIAL_SPEECH_DELAY_MS);
+    await wrapper.vm.$nextTick();
+    await wrapper.get(".page-page-pet__close").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(document.activeElement).toBe(wrapper.get(".page-page-pet__restore").element);
+    await wrapper.get(".page-page-pet__restore").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(document.activeElement).toBe(wrapper.get(".page-page-pet__mover").element);
   });
 });

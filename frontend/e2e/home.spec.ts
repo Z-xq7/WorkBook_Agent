@@ -336,6 +336,25 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("heading", { name: "个人设置" })).toBeVisible();
 
+  // 学习助手桌面双栏为页页预留侧栏底部停靠区；单栏宽度下不渲染桌宠。
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/assistant");
+  await expect(page.getByRole("heading", { name: "学习助手" })).toBeVisible();
+  await expect(page.locator(".page-page-pet")).toBeVisible();
+  const reservedSidebarBottom = await page.evaluate(() =>
+    Number.parseFloat(
+      getComputedStyle(
+        document.querySelector<HTMLElement>(".assistant-sidebar")!,
+      ).paddingBottom,
+    ),
+  );
+  expect(reservedSidebarBottom).toBeGreaterThanOrEqual(200);
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(page.locator(".page-page-pet")).toHaveCount(0);
+  await expect(page.locator(".page-page-pet__restore")).toHaveCount(0);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await expect(page.locator(".page-page-pet")).toBeVisible();
+
   // 今日复习深链默认选中今日复习标签，并同步真实错题本数量。
   await page.goto("/wrong?tab=today");
   await expect(page.locator("#today-review-tab")).toHaveAttribute(

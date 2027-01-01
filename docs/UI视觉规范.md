@@ -452,11 +452,20 @@
 - 默认落位与避让：未手动拖动时普通页面落右下角（右边距 30px、底边距 26px）；`/assistant` 落 `.assistant-sidebar` 右下留白（`sidebar.right - 10`、`bottom - 26`，1366×900 为 `318,684`，1280×720 为 `318,504`）；作答页落 `.exercise-side` 底部、`.exercise-controls--sticky` 上方 8px（`side.right - 6`、`controls.top - 190 - 8`，1366×900 为 `1176,454`，1280×720 为 `1090,454`）；路由切换与缩放时重算，锚点异步加载时用 `MutationObserver` 等待最多 6s。手动拖动后保留用户位置（缩放仅 clamp 在视口内）。专注模式不渲染桌宠。
 - 测试依赖类名与结构：保留 `.page-page-pet`、`.page-page-pet__mover`、`.page-page-pet__sprite`、`.page-page-pet__bubble`、`.page-page-pet__text`、`.page-page-pet__kind`、`.page-page-pet__close`、`.page-page-pet__restore`、`.page-page-pet__restore-avatar`；删除旧 `.home-whisper*` 类名。
 
+## 2027-01-01 页页桌面宠物加固口径（第十一轮）
+
+- 显示与资源：`isPetSuppressedAt(width, path)` 控制不渲染——任意路由 `≤760px`、`/assistant` 且 `≤1024px` 不渲染本体与唤回胶囊；关闭态（`workbook.pagePagePet.enabled=0`）同样不渲染本体、不预加载。素材按当前动作懒加载，不再挂载后全量预加载；资源路径基于 `BASE_URL`；精灵加载失败退回头像 `.page-page-pet__fallback`，特效破图隐藏。
+- 学习助手停靠：`≥1025px` 侧栏底部为桌宠预留停靠区（`.assistant-sidebar` `padding-bottom:216px`，唤回态 `68px`，列表 `.assistant-conv-list` 在上方独立滚动）；`/assistant ≤1024px` 隐藏桌宠，避免遮挡单栏 Composer。
+- 气泡：`computeBubblePlacement()` 按文本估算高度与视口剩余空间决定上/下、左/右展开；悬停或键盘聚焦气泡时暂停自动隐藏；关闭按钮 `aria-label="关闭桌宠页页（可从右下角重新唤回）"`；关闭后焦点移至 `.page-page-pet__restore`，唤回后回到 `.page-page-pet__mover`。常驻隐藏 `role="status" aria-live="polite"` 仅播报首次/唤回/点击/拖动/生气；`prefers-reduced-motion` 下只保留首次问候、不再自动再弹与环境动作。
+- 拖动：`setPointerCapture` + `pointerId` 校验；`pointercancel` 后恢复自动话语调度；拖动结束 400ms 内忽略误触 click。
+- 后台与菜单：`visibilitychange` 隐藏时暂停帧/话语/环境/生气计时器，恢复后续跑；右键 `contextmenu` 打开“回到默认位置 / 暂停搭话（继续搭话）/ 关闭桌宠”菜单（`role="menu"`、Esc 关闭），暂停搭话存 `workbook.pagePagePet.chatPaused` 且仍可点击互动。
+- 测试依赖新增：`.page-page-pet__fallback`、`.page-page-pet__menu`；保留原有 `.page-page-pet*` 类名。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2027-01-01 第十轮）：Vitest 82 个文件 / 647 项、Playwright Chromium E2E 31 项（全部通过）；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.page-page-pet`、`.page-page-pet__mover`、`.page-page-pet__sprite`、`.page-page-pet__bubble`、`.page-page-pet__text`、`.page-page-pet__kind`、`.page-page-pet__close`、`.page-page-pet__restore`、`.page-page-pet__restore-avatar`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2027-01-01 第十一轮）：Vitest 82 个文件 / 659 项、Playwright Chromium E2E 31 项（全部通过）；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.page-page-pet`、`.page-page-pet__mover`、`.page-page-pet__sprite`、`.page-page-pet__bubble`、`.page-page-pet__text`、`.page-page-pet__kind`、`.page-page-pet__close`、`.page-page-pet__restore`、`.page-page-pet__restore-avatar`、`.page-page-pet__fallback`、`.page-page-pet__menu`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。

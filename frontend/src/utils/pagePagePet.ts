@@ -24,7 +24,9 @@ export interface PetActionMeta {
   readonly loop: boolean;
 }
 
-const PET_SHEET_ROOT = "/assistant/pet";
+const viteEnv = (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env;
+const ASSET_BASE = (viteEnv?.BASE_URL ?? "/").replace(/\/+$/, "");
+const PET_SHEET_ROOT = `${ASSET_BASE}/assistant/pet`;
 
 function sheet(action: string): string {
   return `${PET_SHEET_ROOT}/${action}.webp`;
@@ -45,17 +47,22 @@ export const PET_ACTION_META: Record<PetAction, PetActionMeta> = {
   drag: { src: sheet("drag"), frames: 10, frameMs: 90, durationMs: 900, loop: true },
 };
 
-export const PET_ASSET_ROOT = "/assistant";
+export const PET_ASSET_ROOT = `${ASSET_BASE}/assistant`;
 export const PET_AVATAR_SRC = `${PET_ASSET_ROOT}/avatar.webp`;
 export const PET_FX_SPARKLES = `${PET_ASSET_ROOT}/fx_sparkles.webp`;
 export const PET_FX_CONFETTI = `${PET_ASSET_ROOT}/fx_confetti.webp`;
 
 export const PET_STORAGE_ENABLED = "workbook.pagePagePet.enabled";
 export const PET_STORAGE_POSITION = "workbook.pagePagePet.position";
+export const PET_STORAGE_CHAT_PAUSED = "workbook.pagePagePet.chatPaused";
 
 /** 桌宠尺寸（CSS 像素），与精灵表 340×425 保持 4:5。 */
 export const PET_WIDTH = 152;
 export const PET_HEIGHT = 190;
+export const PET_BUBBLE_WIDTH = 292;
+export const PET_MOBILE_BREAKPOINT = 760;
+export const PET_ASSISTANT_SIDEBAR_BREAKPOINT = 1024;
+export const PET_VIEWPORT_MARGIN = 12;
 
 export const PET_INITIAL_SPEECH_DELAY_MS = 1_500;
 export const PET_SPEECH_VISIBLE_MS = 9_000;
@@ -263,4 +270,74 @@ export function isSpeechHoldAction(action: PetAction): boolean {
     action === "lonely" ||
     action === "angry"
   );
+}
+
+
+export interface PetViewport {
+  readonly width: number;
+  readonly height: number;
+}
+
+export function clampPetPosition(
+  nextX: number,
+  nextY: number,
+  viewport: PetViewport,
+  margin: number = PET_VIEWPORT_MARGIN,
+): { x: number; y: number } {
+  const maxX = Math.max(margin, viewport.width - PET_WIDTH - margin);
+  const maxY = Math.max(margin, viewport.height - PET_HEIGHT - margin);
+  return {
+    x: Math.min(Math.max(nextX, margin), maxX),
+    y: Math.min(Math.max(nextY, margin), maxY),
+  };
+}
+
+/** 窄屏与学习助手单栏布局下不渲染桌宠，避免遮挡输入区。 */
+export function isPetSuppressedAt(width: number, path: string): boolean {
+  if (width <= PET_MOBILE_BREAKPOINT) return true;
+  if (/^\/assistant(?:\/|$)/.test(path) && width <= PET_ASSISTANT_SIDEBAR_BREAKPOINT) {
+    return true;
+  }
+  return false;
+}
+
+export interface PetBubblePlacement {
+  readonly below: boolean;
+  readonly alignLeft: boolean;
+}
+
+/** 根据气泡文字估算高度，选择不会被视口裁切的上/下与左/右展开方向。 */
+export function computeBubblePlacement(options: {
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+}): PetBubblePlacement {
+  const { x, y, text, viewportWidth, viewportHeight } = options;
+  const charsPerLine = Math.max(1, Math.floor((PET_BUBBLE_WIDTH - 26) / 13));
+  const lines = Math.max(1, Math.ceil(Array.from(text).length / charsPerLine));
+  const bubbleHeight = 76 + (lines - 1) * 22;
+  const belowTop = y + PET_HEIGHT - 22;
+  const aboveBottom = y + 26;
+  const fitsBelow = belowTop + bubbleHeight <= viewportHeight - 8;
+  const fitsAbove = aboveBottom - bubbleHeight >= 8;
+  let below: boolean;
+  if (fitsBelow && !fitsAbove) below = true;
+  else if (fitsAbove && !fitsBelow) below = false;
+  else if (!fitsAbove && !fitsBelow) {
+    below = viewportHeight - (y + PET_HEIGHT) > y;
+  } else below = y < 210;
+
+  const rightAlignedLeft = x + PET_WIDTH - 4 - PET_BUBBLE_WIDTH;
+  const leftAlignedRight = x + 4 + PET_BUBBLE_WIDTH;
+  const fitsRightSide = rightAlignedLeft >= 8;
+  const fitsLeftSide = leftAlignedRight <= viewportWidth - 8;
+  let alignLeft: boolean;
+  if (fitsLeftSide && !fitsRightSide) alignLeft = true;
+  else if (fitsRightSide && !fitsLeftSide) alignLeft = false;
+  else if (!fitsLeftSide && !fitsRightSide) {
+    alignLeft = x < viewportWidth - PET_WIDTH - x;
+  } else alignLeft = x < 200;
+  return { below, alignLeft };
 }

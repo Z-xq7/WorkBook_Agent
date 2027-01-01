@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +11,9 @@ import {
   PET_DRAG_SPEECHES,
   PET_SPEECH_KIND_LABELS,
   buildPetSpeechPool,
+  clampPetPosition,
+  computeBubblePlacement,
+  isPetSuppressedAt,
   isSpeechHoldAction,
   pickFrom,
   pickPetSpeech,
@@ -116,6 +122,90 @@ describe("pagePagePet", () => {
     }
     for (const action of ["idle", "greet", "celebrate", "play", "drag"] as const) {
       expect(isSpeechHoldAction(action)).toBe(false);
+    }
+  });
+});
+
+
+describe("pagePagePet placement helpers", () => {
+  it("窄屏与学习助手单栏布局不渲染桌宠", () => {
+    expect(isPetSuppressedAt(375, "/")).toBe(true);
+    expect(isPetSuppressedAt(760, "/assistant")).toBe(true);
+    expect(isPetSuppressedAt(761, "/")).toBe(false);
+    expect(isPetSuppressedAt(900, "/assistant")).toBe(true);
+    expect(isPetSuppressedAt(1024, "/assistant")).toBe(true);
+    expect(isPetSuppressedAt(1025, "/assistant")).toBe(false);
+    expect(isPetSuppressedAt(1366, "/mastery")).toBe(false);
+  });
+
+  it("视口约束保证桌宠始终留在边距内", () => {
+    expect(clampPetPosition(-100, 2000, { width: 1366, height: 900 })).toEqual({
+      x: 12,
+      y: 698,
+    });
+    expect(clampPetPosition(500, 400, { width: 1366, height: 900 })).toEqual({
+      x: 500,
+      y: 400,
+    });
+    expect(clampPetPosition(5000, 5000, { width: 300, height: 240 })).toEqual({
+      x: 136,
+      y: 38,
+    });
+  });
+
+  it("气泡按剩余空间决定上方或下方、左对齐或右对齐", () => {
+    expect(
+      computeBubblePlacement({
+        x: 12,
+        y: 12,
+        text: "早上好",
+        viewportWidth: 1366,
+        viewportHeight: 900,
+      }),
+    ).toEqual({ below: true, alignLeft: true });
+    expect(
+      computeBubblePlacement({
+        x: 1184,
+        y: 684,
+        text: "早上好",
+        viewportWidth: 1366,
+        viewportHeight: 900,
+      }),
+    ).toEqual({ below: false, alignLeft: false });
+    // 顶部但下方空间不足时改为上方，避免小高度窗口被裁切。
+    expect(
+      computeBubblePlacement({
+        x: 400,
+        y: 200,
+        text: "这是一条比较长的提示文案，用来估算多行气泡的高度和翻转位置。",
+        viewportWidth: 1366,
+        viewportHeight: 360,
+      }).below,
+    ).toBe(false);
+  });
+});
+
+
+function webpCanvasSize(path: string): { width: number; height: number } {
+  const buffer = readFileSync(path);
+  if (buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WEBP" || buffer.toString("ascii", 12, 16) !== "VP8X") {
+    throw new Error(`不是 VP8X WebP：${path}`);
+  }
+  const width = 1 + (buffer[24]! | (buffer[25]! << 8) | (buffer[26]! << 16));
+  const height = 1 + (buffer[27]! | (buffer[28]! << 8) | (buffer[29]! << 16));
+  return { width, height };
+}
+
+describe("pagePagePet sprite assets", () => {
+  it("精灵表实际宽度与帧数元数据一致（340×425/帧）", () => {
+    for (const action of PET_ACTIONS) {
+      const file = resolve(
+        process.cwd(),
+        `public/assistant/pet/${action}.webp`,
+      );
+      const size = webpCanvasSize(file);
+      expect(size.width, `${action} 精灵表宽度`).toBe(PET_ACTION_META[action].frames * 340);
+      expect(size.height, `${action} 精灵表高度`).toBe(425);
     }
   });
 });
