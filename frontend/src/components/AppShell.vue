@@ -7,6 +7,7 @@ import UserMenuPanel from "@/components/UserMenuPanel.vue";
 import { ApiError } from "@/api/http";
 import { homeForRole, useAuthStore } from "@/stores/auth";
 import { useUserSettingsStore } from "@/stores/userSettings";
+import { useTodayPlanStore } from "@/stores/todayPlan";
 import { useWorkspaceLayoutStore } from "@/stores/workspaceLayout";
 import { formatBeijingDate } from "@/utils/displayLabels";
 
@@ -156,6 +157,7 @@ const studentNavGroups: NavGroup[] = [
 const auth = useAuthStore();
 const settings = useUserSettingsStore();
 const layout = useWorkspaceLayoutStore();
+const todayPlan = useTodayPlanStore();
 const route = useRoute();
 const router = useRouter();
 const menuOpen = ref(false);
@@ -186,8 +188,14 @@ watch(
     bannerError.value = "";
     if (userId) {
       void settings.load(true);
+      if (auth.user?.role === "student") {
+        void todayPlan.load(true);
+      } else {
+        todayPlan.reset();
+      }
     } else {
       settings.reset();
+      todayPlan.reset();
     }
   },
   { immediate: true },

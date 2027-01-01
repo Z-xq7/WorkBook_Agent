@@ -10,6 +10,8 @@ import type { MyFeedbackPage } from "@/api/feedback";
 import * as masteryApi from "@/api/mastery";
 import type { LearningReport, LearningTrendPoint } from "@/api/mastery";
 import * as recommendationsApi from "@/api/recommendations";
+import * as todayPlanApi from "@/api/todayPlan";
+import type { TodayPlan } from "@/api/todayPlan";
 import * as wrongReviewApi from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
 import { usePetStore } from "@/stores/pagePet";
@@ -32,6 +34,9 @@ vi.mock("@/api/recommendations", () => ({
 }));
 vi.mock("@/api/wrongReview", () => ({
   todayReviews: vi.fn(),
+}));
+vi.mock("@/api/todayPlan", () => ({
+  getTodayPlan: vi.fn(),
 }));
 
 const TREND_DATES = [
@@ -138,6 +143,7 @@ function resetLearningMocks(): void {
   } as never);
   vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue({ items: [] } as never);
   vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
+  vi.mocked(todayPlanApi.getTodayPlan).mockRejectedValue(new Error("offline"));
 }
 
 function page(unread = 1): MyFeedbackPage {
@@ -1047,6 +1053,164 @@ describe("学生首页北京时间与数据加载", () => {
     expect(wrapper.findAll(".primary-action, .primary-link")).toHaveLength(1);
 
     expect(wrapper.find(".home-secondary-links").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+
+describe("学生首页今日计划与新手引导", () => {
+  beforeEach(() => {
+    baseBeforeEach();
+    window.localStorage.clear();
+  });
+
+  function makePlan(overrides: Partial<TodayPlan> = {}): TodayPlan {
+    return {
+      date: "2026-12-30",
+      primary: {
+        action: "recommendation",
+        label: "生成薄弱点练习",
+        reason: "先补强薄弱考点「循环嵌套」",
+        path: "/recommendations",
+        exercise_id: null,
+        kp_code: "loops.nested",
+        kp_name: "循环嵌套",
+      },
+      today_answered: 3,
+      daily_goal: 15,
+      goal_reached: false,
+      streak_days: 2,
+      due_review_count: 0,
+      ongoing: null,
+      weak_point: { kp_code: "loops.nested", kp_name: "循环嵌套", path_label: "攻当前" },
+      status: "in_progress",
+      onboarding: {
+        completed: false,
+        steps: [
+          { key: "generate", title: "生成第一套练习", done: true, path: "/generate" },
+          {
+            key: "practice",
+            title: "练习模式逐题作答并看错题解析",
+            done: false,
+            path: "/history",
+          },
+          { key: "review", title: "完成一次今日错题复习", done: false, path: "/wrong?tab=today" },
+        ],
+      },
+      ...overrides,
+    };
+  }
+
+  it("任务卡优先使用后端今日计划的主行动、文案与去向", async () => {
+    setSettings();
+    // 本地数据会推导出「继续作答」，后端口径优先（此处为到期复习）。
+    vi.mocked(exercisesApi.listExercises).mockResolvedValue({
+      items: [exerciseItem({ id: "ex-local", status: "ongoing" })],
+      total: 1,
+      page: 1,
+      size: 50,
+    } as never);
+    vi.mocked(todayPlanApi.getTodayPlan).mockResolvedValue(
+      makePlan({
+        primary: {
+          action: "review_wrong",
+          label: "开始错题复习",
+          reason: "今天有 4 道错题到期待复习，先巩固错题",
+          path: "/wrong?tab=today",
+          exercise_id: null,
+          kp_code: null,
+          kp_name: null,
+        },
+        due_review_count: 4,
+        today_answered: 7,
+      }),
+    );
+    const { wrapper, router } = await mountHome();
+    await flushPromises();
+
+    expect(wrapper.find(".home-task-card__reason").text()).toBe(
+      "今天有 4 道错题到期待复习，先巩固错题",
+    );
+    const cta = wrapper.find(".home-task-card__cta");
+    expect(cta.text()).toBe("开始错题复习");
+    await cta.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/wrong?tab=today");
+
+    // 桌宠挂牌使用后端计划数据。
+    const pet = usePetStore();
+    expect(pet.todayAnswered).toBe(7);
+    expect(pet.todayReviewCount).toBe(4);
+    wrapper.unmount();
+  });
+
+  it("展示新手三步、自动勾选已完成步骤并可关闭记忆", async () => {
+    setSettings();
+    vi.mocked(todayPlanApi.getTodayPlan).mockResolvedValue(makePlan());
+    const { wrapper } = await mountHome();
+    await flushPromises();
+
+    const card = wrapper.find(".home-onboarding");
+    expect(card.exists()).toBe(true);
+    expect(card.find("h2").text()).toBe("新手三步");
+    const steps = card.findAll(".home-onboarding__step");
+    expect(steps).toHaveLength(3);
+    expect(steps[0]!.classes()).toContain("is-done");
+    expect(steps[0]!.find(".home-onboarding__state").text()).toBe("已完成");
+    expect(steps[1]!.classes()).not.toContain("is-done");
+    expect(steps[1]!.find(".home-onboarding__state").text()).toBe("去完成");
+    expect(steps[1]!.find("a").attributes("data-to")).toBe("/history");
+
+    await card.find(".home-onboarding__dismiss").trigger("click");
+    expect(wrapper.find(".home-onboarding").exists()).toBe(false);
+    expect(window.localStorage.getItem("workbook.onboarding.dismissed")).toBe("1");
+    wrapper.unmount();
+  });
+
+  it("三步全部完成时展示完成态，已关闭引导的用户不再看到卡片", async () => {
+    setSettings();
+    const plan = makePlan({
+      onboarding: {
+        completed: true,
+        steps: [
+          { key: "generate", title: "生成第一套练习", done: true, path: "/generate" },
+          {
+            key: "practice",
+            title: "练习模式逐题作答并看错题解析",
+            done: true,
+            path: "/history",
+          },
+          { key: "review", title: "完成一次今日错题复习", done: true, path: "/wrong?tab=today" },
+        ],
+      },
+    });
+    vi.mocked(todayPlanApi.getTodayPlan).mockResolvedValue(plan);
+    const first = await mountHome();
+    await flushPromises();
+    expect(first.wrapper.find(".home-onboarding__hint").text()).toContain(
+      "三步已完成",
+    );
+    expect(
+      first.wrapper.findAll(".home-onboarding__step.is-done"),
+    ).toHaveLength(3);
+    first.wrapper.unmount();
+
+    window.localStorage.setItem("workbook.onboarding.dismissed", "1");
+    const second = await mountHome();
+    await flushPromises();
+    expect(second.wrapper.find(".home-onboarding").exists()).toBe(false);
+    second.wrapper.unmount();
+  });
+
+  it("今日计划接口失败时回退本地分支推导", async () => {
+    setSettings();
+    vi.mocked(todayPlanApi.getTodayPlan).mockRejectedValue(new Error("offline"));
+    vi.mocked(wrongReviewApi.todayReviews).mockResolvedValue(reviewItems(2));
+    const { wrapper } = await mountHome();
+    await flushPromises();
+
+    expect(wrapper.find(".home-task-card__cta").text()).toBe("开始错题复习");
+    expect(wrapper.find(".home-onboarding").exists()).toBe(false);
     wrapper.unmount();
   });
 });

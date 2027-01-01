@@ -22,7 +22,9 @@ import {
 import { todayReviews } from "@/api/wrongReview";
 import { useAuthStore } from "@/stores/auth";
 import { useOptionalPetStore } from "@/stores/pagePet";
+import { useTodayPlanStore } from "@/stores/todayPlan";
 import { useUserSettingsStore } from "@/stores/userSettings";
+import type { TodayPlanAction } from "@/api/todayPlan";
 import {
   beijingDateKey,
   beijingGreeting,
@@ -34,6 +36,7 @@ import { masteryToneClass } from "@/utils/masteryTone";
 
 const auth = useAuthStore();
 const userSettings = useUserSettingsStore();
+const todayPlan = useTodayPlanStore();
 const pet = useOptionalPetStore();
 const router = useRouter();
 const PATH_LABELS: Record<RecommendationPath, string> = {
@@ -127,7 +130,16 @@ interface NextStep {
   reason: string;
 }
 
-const nextStep = computed<NextStep>(() => {
+const ACTION_KEYS: Record<TodayPlanAction, NextStep["key"]> = {
+  continue_exercise: "ongoing",
+  review_wrong: "review",
+  recommendation: "recommend",
+  generate: "generate",
+};
+
+// 今日主导行动优先来自后端 /me/today-plan（与桌宠挂牌、助手学习计划同口径），
+// 接口不可用时退回本地按既有数据推导。
+const localNextStep = computed<NextStep>(() => {
   const ongoing = ongoingExercise.value;
   if (!recentFailed.value && ongoing) {
     const remaining = Math.max(0, ongoing.item_count - ongoing.answered_count);
@@ -165,6 +177,44 @@ const nextStep = computed<NextStep>(() => {
     reason: "按你的学情生成一组新练习",
   };
 });
+
+const nextStep = computed<NextStep>(() => {
+  const plan = todayPlan.plan;
+  if (plan) {
+    return {
+      key: ACTION_KEYS[plan.primary.action],
+      to: plan.primary.path,
+      action: plan.primary.label,
+      reason: plan.primary.reason,
+    };
+  }
+  return localNextStep.value;
+});
+
+const ONBOARDING_DISMISS_KEY = "workbook.onboarding.dismissed";
+
+function readOnboardingDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const onboardingDismissed = ref(readOnboardingDismissed());
+const onboarding = computed(() => todayPlan.plan?.onboarding ?? null);
+const showOnboarding = computed(() =>
+  Boolean(onboarding.value && !onboardingDismissed.value),
+);
+
+function dismissOnboarding(): void {
+  onboardingDismissed.value = true;
+  try {
+    window.localStorage.setItem(ONBOARDING_DISMISS_KEY, "1");
+  } catch {
+    // 本地存储不可用时仅在当前页面关闭
+  }
+}
 
 const ctaDisabled = computed(
   () => learningLoading.value && !initialLoadDone.value,
@@ -280,6 +330,7 @@ async function markAll(): Promise<void> {
 async function loadLearningData(): Promise<void> {
   const sequence = ++learningSequence;
   learningLoading.value = true;
+  void todayPlan.load(true);
   const [reviews, exercises, recommendations, reportResult] =
     await Promise.allSettled([
       todayReviews(),
@@ -305,13 +356,15 @@ async function loadLearningData(): Promise<void> {
   }
   weeklyReport.value =
     reportResult.status === "fulfilled" ? reportResult.value : null;
-  // 把真实今日数据同步给桌宠挂牌（未成功获取的字段传 null，不沿用旧值）。
+  // 把真实今日数据同步给桌宠挂牌（优先后端今日计划口径；未成功获取的字段传 null）。
+  const plan = todayPlan.plan;
   pet?.setTodayStats({
-    answered:
-      reportResult.status === "fulfilled"
+    answered: plan
+      ? plan.today_answered
+      : reportResult.status === "fulfilled"
         ? reportResult.value.summary.today_answered
         : null,
-    reviewDue: todayReviewCount.value,
+    reviewDue: plan ? plan.due_review_count : todayReviewCount.value,
   });
   initialLoadDone.value = true;
   loadedDateKey.value = beijingDateKey(new Date());
@@ -514,6 +567,50 @@ onBeforeUnmount(() => {
         <button class="text-button" type="button" @click="loadLearningData">重试</button>
       </p>
     </article>
+
+    <section
+      v-if="showOnboarding && onboarding"
+      class="home-card home-onboarding"
+      aria-labelledby="home-onboarding-title"
+    >
+      <header class="home-onboarding__head">
+        <div>
+          <h2 id="home-onboarding-title">新手三步</h2>
+          <p class="home-onboarding__hint">
+            {{
+              onboarding.completed
+                ? "三步已完成，之后按自己的节奏继续练习。"
+                : "按顺序完成三步，快速熟悉个性化练习册。"
+            }}
+          </p>
+        </div>
+        <button
+          class="text-button home-onboarding__dismiss"
+          type="button"
+          @click="dismissOnboarding"
+        >
+          关闭引导
+        </button>
+      </header>
+      <ol class="home-onboarding__steps">
+        <li
+          v-for="(step, index) in onboarding.steps"
+          :key="step.key"
+          class="home-onboarding__step"
+          :class="{ 'is-done': step.done }"
+        >
+          <span class="home-onboarding__mark" aria-hidden="true">
+            {{ step.done ? "✓" : index + 1 }}
+          </span>
+          <RouterLink class="home-onboarding__link" :to="step.path">
+            {{ step.title }}
+          </RouterLink>
+          <span class="home-onboarding__state">
+            {{ step.done ? "已完成" : "去完成" }}
+          </span>
+        </li>
+      </ol>
+    </section>
 
     <section class="home-card home-week-card" aria-labelledby="home-week-title">
       <header class="home-week__head">
