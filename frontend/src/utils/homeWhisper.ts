@@ -49,3 +49,35 @@ export function buildHomeWhispers(date: Date): string[] {
   else timely = EVENING_WHISPERS;
   return [...timely, ...GENERAL_WHISPERS];
 }
+
+export type HomeWhisperKind = "care" | "tip" | "fact";
+
+export type HomeWhisperMood = "greet" | "think" | "celebrate" | "encourage";
+
+export const HOME_WHISPER_KIND_LABELS: Record<HomeWhisperKind, string> = {
+  care: "时段关怀",
+  tip: "学习小技巧",
+  fact: "冷知识",
+};
+
+/** 按固定前缀识别纸条类型，供页页切换标签与动作。 */
+export function classifyHomeWhisper(text: string): HomeWhisperKind {
+  if (text.startsWith("小技巧：")) return "tip";
+  if (text.startsWith("冷知识：")) return "fact";
+  return "care";
+}
+
+/** 页页动作语义：小技巧思考、冷知识庆祝、深夜安慰、其余时段挥手问候。 */
+export function homeWhisperMood(text: string): HomeWhisperMood {
+  const kind = classifyHomeWhisper(text);
+  if (kind === "tip") return "think";
+  if (kind === "fact") return "celebrate";
+  if (
+    text.includes("夜猫子") ||
+    text.includes("凌晨") ||
+    text.includes("夜深人静")
+  ) {
+    return "encourage";
+  }
+  return "greet";
+}

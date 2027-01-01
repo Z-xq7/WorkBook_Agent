@@ -215,8 +215,22 @@ test("student home shows task card, three sidebar groups, model settings entry a
   expect(sidebarSpacing.linkPitch).toBeGreaterThanOrEqual(36);
   expect(sidebarSpacing.groupGap).toBeGreaterThanOrEqual(10);
   expect(sidebarSpacing.logoGap).toBeGreaterThanOrEqual(14);
-  // 首页学习小纸条常驻可关闭，不产生横向溢出。
+  // 首页页页学习小纸条：立绘加载、换一句、可收起为头像小按钮并重新展开。
   await expect(page.locator(".home-whisper")).toBeVisible();
+  await expect(page.locator(".home-whisper__text")).not.toBeEmpty();
+  const whisperSprite = page.locator(".home-whisper__sprite");
+  await expect(whisperSprite).toBeVisible();
+  await expect
+    .poll(() => whisperSprite.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(page.locator(".home-whisper__kind")).not.toBeEmpty();
+  const whisperBefore = await page.locator(".home-whisper__text").innerText();
+  await page.locator(".home-whisper__next").click();
+  await expect(page.locator(".home-whisper__text")).not.toHaveText(whisperBefore);
+  await page.locator(".home-whisper__close").click();
+  await expect(page.locator(".home-whisper__reopen")).toBeVisible();
+  await expect(page.locator(".home-whisper__reopen-avatar")).toBeVisible();
+  await page.locator(".home-whisper__reopen").click();
   await expect(page.locator(".home-whisper__text")).not.toBeEmpty();
 
   // 学生侧栏 11 项在常见笔记本可视高度（1366×650）内完整展示，不出现滚动条。

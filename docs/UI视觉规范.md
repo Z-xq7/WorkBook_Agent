@@ -1,6 +1,6 @@
 # 前端视觉规范
 
-更新日期：2026-12-30
+更新日期：2027-01-01
 
 ## 唯一参考基线
 
@@ -78,6 +78,8 @@
 - 系统 Logo 使用“暖纸配色版”：深墨蓝对话气泡内是一本奶油米白、翻开的练习册，右页四角星为朱砂橙，表达“对话式学习助手 + 个性化练习册”。完整主标保留 `WorkBook` 与副标“个性化练习册”。
 - 资源：透明底图形标 `frontend/public/brand/workbook-mark.png`（512×512）；圆角暖纸底站点图标 `frontend/public/favicon.png`（256×256）与 `frontend/public/apple-touch-icon.png`（180×180）。
 - 侧栏品牌区直接展示图形标（36px，无底板）；登录页深墨蓝品牌区将图形标置于 44px 暖纸圆角小方底（`#f5f1e7`，内边距 4px）中；专注模式侧栏 40px、≤760px 移动端 30px。
+- 学习助手 IP「页页｜折页书狐·轻装原版」：2.2 头身奶油纸页小狐，大书页折角三角耳（左耳外侧钴蓝、内侧朱砂橙；右耳朱砂橙）、额头朱砂橙四角星、珊瑚色腮红与肉垫、深墨蓝轮廓线、钴蓝丝带书签尾；**身体不绘制练习本横线**。角色色沿用深墨蓝 `#112F3B`、奶油米白 `#FBF6ED`、朱砂橙 `#DD4D24`、钴蓝 `#2457D6`。
+- 页页素材位于 `frontend/public/assistant/`（透明底 WebP；角色帧 640×800，头像 512×512）：`idle` / `greet_02` / `greet_03`（挥手问候），`think_01` / `think_02`（思考），`celebrate_01`–`celebrate_03` 与 `fx_confetti`（庆祝），`encourage_01` / `encourage_02` 与 `fx_sparkles`（鼓励），`avatar`（收起态头像与头像场景）。动作映射：时段关怀为挥手问候（0–5 点深夜用捧星鼓励）、学习小技巧为思考、冷知识为庆祝；`prefers-reduced-motion` 下固定在静态首帧并隐藏循环特效。
 - 不再使用深墨圆角方块“习”占位标，也不使用旧蓝紫渐变方形底。
 
 ## 字体与层级
@@ -426,11 +428,19 @@
 - 问候语：按北京时间 0–4 点“晚上好”、5–10 点“上午好”、11–13 点“下午好”、14–17 点“傍晚好”、18–23 点“晚上好”。
 - 学习小纸条（`.home-whisper`）：桌面右下角 300px 浮层、窄屏正文流内卡片；包含头顶图标 / 标题 / 收起按钮、文案、换一句；每 14 秒自动轮换，收起后变“学习小纸条”小按钮可重新展开。文案为本地固定池（时段关怀 + 学习建议 + 冷知识），凌晨 0–5 点首条为夜猫子彩蛋；不伪造新闻。
 
+## 2027-01-01 页页学习助手接入与合并口径（第九轮）
+
+- 首页「学习小纸条」与 Q 版学习助手「页页」合并为同一组件 `.home-whisper`：继续保留 `aria-label="学习小纸条"`、每 14 秒轮换、`换一句`、收起为小按钮再展开、本地固定文案池与凌晨 0–5 点“夜猫子，这么晚还不睡是有什么心事吗？”首条；不接新闻源、不伪造数据。
+- 桌面端为右下角 392px 组合浮层（`right: 20px; bottom: 16px`）：左侧 124×154 页页立绘 + 右侧纸感气泡（`#fffdf8` 底、1px `#dedbd2` 边框、14px 圆角），气泡尾部 SVG 三角锚定立绘脸部高度；≤760px 回到正文流内，立绘缩为 86×108，气泡自适应宽度且隐藏“14 秒自动换一句”小字，仅保留“换一句”。
+- 气泡头部为“页页”小徽标 + “学习小纸条” + 类型标签（时段关怀 / 学习小技巧 / 冷知识，按 `data-kind` 分别使用浅蓝 / 浅琥珀 / 浅珊瑚底）+ 右下角收起按钮；正文 13px / 1.62；底部为自动轮换提示与描边“换一句”按钮。
+- 类型与动作由 `classifyHomeWhisper()` / `homeWhisperMood()` 决定：`小技巧：` → `think`（思考帧 + `fx_sparkles`），`冷知识：` → `celebrate`（庆祝帧 + `fx_confetti`），深夜三条时段关怀 → `encourage`（捧星帧 + `fx_sparkles`），其余时段关怀 → `greet`（挥手帧）。文案切换、收起 / 展开与跨时段刷新时重置动作首帧，帧素材在挂载后预加载；`prefers-reduced-motion` 下停在静态首帧并隐藏特效。
+- 收起态为带 36px `avatar` 的“学习小纸条”胶囊按钮（`aria-label="展开学习小纸条"`），桌面端保持右下角锚定（`width: auto; justify-content: flex-end`）；收起期间跳过 14 秒轮换，展开后继续显示当前文案。第八轮“300px 浮层 / 头顶图标”描述由本节替代，其余小纸条功能口径不变。
+
 ## 后续开发要求
 
 1. 新增/调整样式按职责写入 `redesign/components.css`、`pages.css`、`responsive.css` 或 `base.css` 对应段落；不得继续向 `legacy.css` 堆叠页面补丁或新建第三套主题文件。
 2. 颜色、圆角、阴影引用现有变量；确需新增令牌时先在 `redesign.css` 顶部 `:root` 声明并在本规范登记。
 3. 概念稿中的演示数据不得写入真实页面；没有后端字段支持的统计、预计时间、次数与进度不得伪造。
 4. 每次结构调整后必须在 1366px、375px 与 320px 真实页面截图核对：无横向溢出、无控件遮挡、无文字竖排或截断异常。
-5. 当前回归基线（2027-01-01 第八轮）：Vitest 82 个文件 / 639 项、Playwright Chromium E2E 31 项；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
+5. 当前回归基线（2027-01-01 第九轮）：Vitest 82 个文件 / 642 项、Playwright Chromium E2E 31 项（本轮 `home.spec.ts` 已通过）；允许随文案/结构变化同步更新断言，但不得削弱真实交互覆盖；测试依赖的类名（`.assistant-send`、`.assistant-composer__box`、`.practice-blueprint`、`.paper-preview`、`.mastery-chapter-list`、`.recommendation-card--feature`、`.recommendation-card--compact`、`.wrong-card__study`、`.wrong-list-item`、`.recommendation-alternates`、`.workbook-item`、`.preset-card`、`.stats-kpi`、`.home-feedback-notice`、`.home-whisper`、`.home-whisper__text`、`.home-whisper__sprite`、`.home-whisper__next`、`.home-whisper__close`、`.home-whisper__reopen`、`.result-summary`、`.question-tutor__toggle`、`.question-feedback__toggle`、`.review-detail`、`.exercise-text-answer`、`.exercise-code-editor`、`.exercise-mode-switch`、`.exercise-check-result`、`.confirm-dialog`、`.assistant-md`、`.stats-window-switch`、`.stats-trend`、`.stats-top-item__link`、`.review-pinned`、`.admin-todo-card`、`.assistant-card--plan`、`.reference-progress-card`、`.reference-grade-detail`、`.reference-point-list`、`.result-code-block` 等）与隐藏兼容控件需保留。
 6. 若需再次改变整体风格，先更新本规范与概念稿，再修改实现，避免页面各自漂移。
