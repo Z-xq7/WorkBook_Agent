@@ -619,11 +619,16 @@ async def test_conversation_lifecycle_learning_state_and_isolation(
     assert "薄弱考点" in text or "最近错题" in text
     assert text.strip() != ""
 
-    # SSE 顺序：tool_call 在 message_delta 之前，done 在最后
+    # SSE 顺序：stage 进度可穿插；tool_call 在 message_delta 之前，done 在最后
     kinds = [kind for kind, _ in events]
     assert kinds[-1] == "done"
-    assert kinds[0] == "tool_call"
-    assert all(kind in {"tool_call", "message_delta", "done"} for kind in kinds)
+    assert kinds[0] == "stage"
+    non_stage = [kind for kind in kinds if kind != "stage"]
+    assert non_stage[0] == "tool_call"
+    assert kinds.index("tool_call") < kinds.index("message_delta")
+    assert all(
+        kind in {"stage", "tool_call", "message_delta", "done"} for kind in kinds
+    )
 
     detail = await harness.client.get(
         f"/api/v1/assistant/conversations/{conversation_id}",
@@ -1749,3 +1754,210 @@ async def test_attachment_upload_binding_and_model_source_override(
     assert status == 200
     missing_done = one_event(missing_events, "done")
     assert missing_done["degraded"] is True
+
+
+@pytest.mark.asyncio
+async def test_assistant_streams_answer_in_chunks_with_stage(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    status, headers, body, events = await send_message(
+        harness, conversation_id, "你可以帮我做什么"
+    )
+    assert status == 200
+    assert headers["content-type"].startswith("text/event-stream")
+    kinds = [kind for kind, _ in events]
+    assert kinds[0] == "stage"
+    assert kinds[-1] == "done"
+    deltas = event_of(events, "message_delta")
+    assert len(deltas) > 5
+    assert all(len(str(item["delta"])) <= 6 for item in deltas)
+    text = "".join(str(item["delta"]) for item in deltas)
+    assert "## 我可以帮你" in text
+    message_ids = {str(item["message_id"]) for item in deltas}
+    done = one_event(events, "done")
+    assert message_ids == {done["message_id"]}
+    assert done["message_status"] == "complete"
+    stages = [item["stage"] for item in event_of(events, "stage")]
+    assert stages == ["understanding"]
+    labels = [item["label"] for item in event_of(events, "stage")]
+    assert labels == ["正在理解问题"]
+
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert detail.status_code == 200, detail.text
+    assistant_messages = [
+        message
+        for message in detail.json()["messages"]
+        if message["role"] == "assistant"
+    ]
+    assert len(assistant_messages) == 1
+    assert assistant_messages[0]["id"] == done["message_id"]
+    assert assistant_messages[0]["content"] == text
+    assert assistant_messages[0]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_assistant_stage_sequence_for_tool_question(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    status, _, _, events = await send_message(
+        harness, str(created["id"]), "查一下我的学情"
+    )
+    assert status == 200
+    kinds = [kind for kind, _ in events]
+    stages = [item["stage"] for item in event_of(events, "stage")]
+    assert stages[0] == "understanding"
+    assert "querying" in stages
+    assert stages[-1] == "composing"
+    tool_index = kinds.index("tool_call")
+    first_delta = kinds.index("message_delta")
+    assert tool_index < first_delta
+    assert kinds.index("stage") < tool_index
+    assert event_of(events, "message_delta")[0]["delta"]
+    tool = one_event(events, "tool_call")
+    assert tool["tool"] == "query_learning_state"
+    done = one_event(events, "done")
+    assert done["message_status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_assistant_stop_mid_stream_persists_stopped_message(
+    assistant_api: AssistantHarness,
+) -> None:
+    import asyncio
+
+    from app.application.assistant_service import AssistantService
+
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = UUID(str(created["id"]))
+    service = AssistantService(
+        settings=harness.settings, sessions=harness.sessions
+    )
+    stream = await service.send_message(
+        user_id=harness.scope.student,
+        conversation_id=conversation_id,
+        content="你可以帮我做什么",
+    )
+    text_parts: list[str] = []
+    async for event in stream:
+        if event["event"] == "message_delta":
+            text_parts.append(str(event["data"]["delta"]))
+            if len(text_parts) >= 2:
+                break
+    await stream.aclose()
+    await asyncio.sleep(0)
+
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert detail.status_code == 200, detail.text
+    messages = detail.json()["messages"]
+    assert [item["role"] for item in messages] == ["user", "assistant"]
+    assistant = messages[1]
+    assert assistant["status"] == "stopped"
+    assert assistant["content"] == "".join(text_parts)
+    assert 0 < len(assistant["content"]) < 120
+    assert detail.json()["turn_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_assistant_regenerate_replaces_last_assistant_message(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    status, _, _, _ = await send_message(
+        harness, conversation_id, "你可以帮我做什么"
+    )
+    assert status == 200
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    first = detail.json()["messages"][1]
+    assert first["role"] == "assistant"
+
+    async with harness.client.stream(
+        "POST",
+        f"/api/v1/assistant/conversations/{conversation_id}/messages/{first['id']}/regenerate",
+        headers=harness.student_auth,
+        json={},
+    ) as response:
+        body = (await response.aread()).decode("utf-8")
+        assert response.status_code == 200, body
+    events = parse_sse(body)
+    done = one_event(events, "done")
+    assert done["message_id"] == first["id"]
+    assert done["turn"] == 1
+    assert done["max_turns"] == harness.settings.assistant_max_turns
+    deltas = event_of(events, "message_delta")
+    assert len(deltas) > 5
+    text = "".join(str(item["delta"]) for item in deltas)
+    assert "## 我可以帮你" in text
+
+    after = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    payload = after.json()
+    assert payload["turn_count"] == 1
+    assert [item["role"] for item in payload["messages"]] == [
+        "user",
+        "assistant",
+    ]
+    assert payload["messages"][1]["id"] == first["id"]
+    assert payload["messages"][1]["content"] == text
+    assert payload["messages"][1]["status"] == "complete"
+    assert payload["messages"][0]["id"] == detail.json()["messages"][0]["id"]
+
+
+@pytest.mark.asyncio
+async def test_assistant_regenerate_rejects_non_last_and_other_users(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    await send_message(harness, conversation_id, "你可以帮我做什么")
+    await send_message(harness, conversation_id, "帮我制定一周学习计划")
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assistant_messages = [
+        item
+        for item in detail.json()["messages"]
+        if item["role"] == "assistant"
+    ]
+    assert len(assistant_messages) == 2
+    first_id = assistant_messages[0]["id"]
+    response = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages/{first_id}/regenerate",
+        headers=harness.student_auth,
+        json={},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "ASSISTANT_REGENERATE_UNSUPPORTED"
+
+    last_id = assistant_messages[-1]["id"]
+    other = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages/{last_id}/regenerate",
+        headers=harness.other_auth,
+        json={},
+    )
+    assert other.status_code == 404
+    anonymous = await harness.client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/messages/{last_id}/regenerate",
+        json={},
+    )
+    assert anonymous.status_code == 401

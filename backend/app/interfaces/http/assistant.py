@@ -16,11 +16,26 @@ from app.domain.assistant import MAX_ATTACHMENT_BYTES, AssistantAttachmentTooLar
 from app.domain.model_settings import ModelSource
 from app.interfaces.http.assistant_schemas import (
     AssistantMessageRequest,
+    AssistantRegenerateRequest,
     ToolConfirmRequest,
 )
 from app.interfaces.http.dependencies import get_assistant_service, get_current_user
 
 router = APIRouter(prefix="/assistant", tags=["AI 学习助手"])
+
+_SSE_HEADERS: dict[str, str] = {
+    "Cache-Control": "no-cache, no-transform",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
+
+
+async def _sse_events(
+    events: AsyncIterator[dict[str, object]],
+) -> AsyncIterator[str]:
+    async for event in events:
+        data = json.dumps(event["data"], ensure_ascii=False, separators=(",", ":"))
+        yield f"event: {event['event']}\ndata: {data}\n\n"
 
 
 async def _read_attachment(file: UploadFile) -> bytes:
@@ -118,19 +133,35 @@ async def send_message(
         ),
     )
 
-    async def stream_events() -> AsyncIterator[str]:
-        for event in events:
-            data = json.dumps(event["data"], ensure_ascii=False, separators=(",", ":"))
-            yield f"event: {event['event']}\ndata: {data}\n\n"
-
     return StreamingResponse(
-        stream_events(),
+        _sse_events(events),
         media_type="text/event-stream; charset=utf-8",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers=_SSE_HEADERS,
+    )
+
+
+@router.post("/conversations/{conversation_id}/messages/{message_id}/regenerate")
+async def regenerate_message(
+    conversation_id: UUID,
+    message_id: UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AssistantService, Depends(get_assistant_service)],
+    payload: AssistantRegenerateRequest | None = None,
+) -> StreamingResponse:
+    events = await service.regenerate(
+        user_id=user.id,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        model_source=(
+            ModelSource(payload.model_source)
+            if payload is not None and payload.model_source is not None
+            else None
+        ),
+    )
+    return StreamingResponse(
+        _sse_events(events),
+        media_type="text/event-stream; charset=utf-8",
+        headers=_SSE_HEADERS,
     )
 
 

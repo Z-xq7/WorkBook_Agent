@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -40,7 +42,9 @@ from app.application.generation_task_service import GenerationTaskService
 from app.application.knowledge_base_ports import EmbeddingServiceError
 from app.application.llm_ports import (
     LlmMessage,
+    LlmResult,
     LlmServiceError,
+    stream_provider,
 )
 from app.application.model_gateway import ResolvedLlm, resolve_assistant_llm
 from app.application.model_settings_service import ModelSettingsService
@@ -61,6 +65,7 @@ from app.application.workbook_ports import (
 from app.application.workbook_service import WorkbookService
 from app.core.config import Settings
 from app.domain.assistant import (
+    ASSISTANT_INTERRUPTED_SUFFIX,
     FALLBACK_MESSAGE,
     INVALID_ARGS_MESSAGE,
     KNOWLEDGE_POINT_NOT_FOUND_MESSAGE,
@@ -72,6 +77,7 @@ from app.domain.assistant import (
     PROTECTION_MESSAGE,
     QUESTION_NOT_FOUND_MESSAGE,
     SCOPE_INVALID_MESSAGE,
+    STAGE_LABELS,
     SUBJECT_NOT_FOUND_MESSAGE,
     TOOL_DEFINITIONS,
     UNKNOWN_TOOL_MESSAGE,
@@ -81,6 +87,8 @@ from app.domain.assistant import (
     AssistantAttachmentTooLarge,
     AssistantConversationBusy,
     AssistantConversationNotFound,
+    AssistantMessageStatus,
+    AssistantRegenerateUnsupported,
     AssistantToolCallBusy,
     AssistantToolCallNotFound,
     AssistantToolCallStateInvalid,
@@ -97,6 +105,7 @@ from app.domain.assistant import (
     RefusalReason,
     SearchQuestionsArgs,
     SearchWrongQuestionsArgs,
+    StageName,
     ToolArgsInvalid,
     ToolCallDraft,
     ToolName,
@@ -104,7 +113,6 @@ from app.domain.assistant import (
     exercise_question_counts,
     parse_tool_args,
     refusal_check,
-    split_message_chunks,
     tool_definitions,
     validate_tool_args,
 )
@@ -219,15 +227,132 @@ class WriteExecutionResult:
     latency_ms: int
 
 
+MAX_ASSISTANT_CONTENT = 4000
+
+
 @dataclass(frozen=True, slots=True)
-class _ModelTurnOutcome:
-    assistant_content: str
-    drafts: list[ToolCallDraft]
-    tokens_in: int
-    tokens_out: int
-    cost_yuan: float
-    fallback: bool
-    degraded: bool
+class _TurnRequest:
+    user_id: UUID
+    conversation_id: UUID
+    content: str
+    history: list[dict[str, object]]
+    attachments: list[dict[str, object]]
+    model_source: ModelSource | None
+    now: datetime
+    replace_message_id: UUID | None = None
+    assistant_message_id: UUID | None = None
+
+
+@dataclass(slots=True)
+class _TurnState:
+    assistant_message_id: UUID
+    drafts: list[ToolCallDraft] = field(default_factory=list)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_yuan: float = 0.0
+    fallback: bool = False
+    degraded: bool = False
+    assistant_content: str = ""
+    message_status: str = AssistantMessageStatus.COMPLETE.value
+    model_source: str = ModelSource.OFFICIAL.value
+    model: str = ""
+
+
+def _stage_event(stage: StageName) -> dict[str, object]:
+    return {
+        "event": EventName.STAGE.value,
+        "data": {"stage": stage.value, "label": STAGE_LABELS[stage.value]},
+    }
+
+
+def _delta_event(
+    conversation_id: UUID, message_id: UUID, delta: str
+) -> dict[str, object]:
+    return {
+        "event": EventName.MESSAGE_DELTA.value,
+        "data": {
+            "conversation_id": str(conversation_id),
+            "message_id": str(message_id),
+            "delta": delta,
+        },
+    }
+
+
+def _append_assistant_text(state: _TurnState, delta: str) -> str:
+    remaining = MAX_ASSISTANT_CONTENT - len(state.assistant_content)
+    if remaining <= 0:
+        return ""
+    piece = delta[:remaining]
+    state.assistant_content += piece
+    return piece
+
+
+def _draft_event(draft: ToolCallDraft) -> dict[str, object]:
+    card = draft.card or {}
+    if draft.status is ToolStatus.AWAITING_CONFIRM:
+        return {
+            "event": EventName.CONFIRM_CARD.value,
+            "data": {
+                "tool_call_id": str(draft.id),
+                "tool": draft.tool_name,
+                "status": "awaiting_confirm",
+                "title": card.get("title", ""),
+                "detail": card.get("detail", []),
+                "estimate": card.get("estimate", {}),
+                "card": card,
+            },
+        }
+    return {
+        "event": EventName.TOOL_CALL.value,
+        "data": {
+            "tool_call_id": str(draft.id),
+            "tool": draft.tool_name,
+            "status": draft.status.value,
+            "args": draft.args,
+            "card": draft.card,
+            "error_message": draft.error_message,
+        },
+    }
+
+
+def _no_tool_fallback_events(
+    conversation_id: UUID, state: _TurnState
+) -> tuple[dict[str, object], ...]:
+    events: list[dict[str, object]] = []
+    if not state.drafts:
+        draft = _result_draft(
+            tool_name="none",
+            status=ToolStatus.REFUSED,
+            refusal_reason=RefusalReason.NO_TOOL.value,
+            message=FALLBACK_MESSAGE,
+            alternatives=_ALTERNATIVES,
+        )
+        state.drafts.append(draft)
+        events.append(_draft_event(draft))
+    state.assistant_content = FALLBACK_MESSAGE
+    state.fallback = True
+    events.append(
+        _delta_event(
+            conversation_id, state.assistant_message_id, FALLBACK_MESSAGE
+        )
+    )
+    return tuple(events)
+
+
+async def _release_lock(session: AsyncSession, lock_value: int) -> None:
+    try:
+        await session.execute(
+            text("SELECT pg_advisory_unlock(:lock_key)"),
+            {"lock_key": lock_value},
+        )
+        await session.rollback()
+    except Exception:
+        logger.warning("释放助手会话锁失败", exc_info=True)
+    finally:
+        try:
+            await session.close()
+        except Exception:
+            logger.warning("关闭助手会话锁连接失败", exc_info=True)
 
 
 def _lock_key(value: str) -> int:
@@ -349,7 +474,7 @@ class AssistantService:
             raise AssistantAttachmentNotFound()
 
     # ------------------------------------------------------------------
-    # 消息发送（SSE 事件列表在落库后生成）
+    # 消息发送（真流式：SSE 事件在生成过程中逐条产出）
     # ------------------------------------------------------------------
 
     async def send_message(
@@ -360,267 +485,328 @@ class AssistantService:
         content: str,
         attachment_ids: Sequence[UUID] = (),
         model_source: ModelSource | None = None,
-    ) -> list[dict[str, object]]:
-        lock_value = _lock_key(f"assistant.conversation:{conversation_id}")
-        async with self._sessions() as lock_session:
-            acquired = await lock_session.scalar(
-                text("SELECT pg_try_advisory_lock(:lock_key)"),
-                {"lock_key": lock_value},
-            )
-            if not acquired:
-                raise AssistantConversationBusy()
-            try:
-                return await self._run_turn(
-                    user_id=user_id,
-                    conversation_id=conversation_id,
-                    content=content,
-                    attachment_ids=attachment_ids,
-                    model_source=model_source,
-                )
-            finally:
-                await lock_session.execute(
-                    text("SELECT pg_advisory_unlock(:lock_key)"),
-                    {"lock_key": lock_value},
-                )
-                await lock_session.rollback()
-
-    async def _run_turn(
-        self,
-        *,
-        user_id: UUID,
-        conversation_id: UUID,
-        content: str,
-        attachment_ids: Sequence[UUID] = (),
-        model_source: ModelSource | None = None,
-    ) -> list[dict[str, object]]:
+    ) -> AsyncIterator[dict[str, object]]:
         now = await self._now()
         if len(attachment_ids) > MAX_ATTACHMENT_COUNT:
             raise AssistantAttachmentLimitReached()
         unique_attachment_ids = list(dict.fromkeys(attachment_ids))
-        attachments = await self._repo.prepare_attachments(
-            user_id=user_id, attachment_ids=unique_attachment_ids
+        lock_value = _lock_key(f"assistant.conversation:{conversation_id}")
+        lock_session = self._sessions()
+        acquired = await lock_session.scalar(
+            text("SELECT pg_try_advisory_lock(:lock_key)"),
+            {"lock_key": lock_value},
         )
-        context = await self._repo.load_turn_context(
-            user_id=user_id,
-            conversation_id=conversation_id,
-            max_turns=self._settings.assistant_max_turns,
-        )
-        if context is None:
-            raise AssistantConversationNotFound()
-        history = cast(list[dict[str, object]], context["messages"])
-        model_source_value = ModelSource.OFFICIAL.value
-        model_name = self._settings.assistant_llm_model
-        drafts: list[ToolCallDraft] = []
-        tokens_in = 0
-        tokens_out = 0
-        cost_yuan = 0.0
-        fallback = False
-        degraded = False
-        assistant_content = ""
-        refusal = refusal_check(content)
-        if refusal is not None:
-            message = _refusal_message(refusal)
-            drafts.append(
-                _result_draft(
-                    tool_name="none",
-                    status=ToolStatus.REFUSED,
-                    refusal_reason=refusal.value,
-                    message=message,
-                    alternatives=_ALTERNATIVES,
-                )
+        if not acquired:
+            await lock_session.close()
+            raise AssistantConversationBusy()
+        try:
+            attachments = await self._repo.prepare_attachments(
+                user_id=user_id, attachment_ids=unique_attachment_ids
             )
-            assistant_content = message
-            fallback = True
-            degraded = True
-        else:
-            try:
-                resolved = await resolve_assistant_llm(
-                    settings=self._settings,
-                    sessions=self._sessions,
-                    user_id=user_id,
-                    prefer_source=model_source,
-                )
-            except (CustomModelUnavailable, ModelSettingsInvalid):
-                resolved = None
-            if resolved is None:
-                message = MODEL_UNAVAILABLE_MESSAGE
-                drafts.append(
-                    _result_draft(
-                        tool_name="none",
-                        status=ToolStatus.REFUSED,
-                        refusal_reason=RefusalReason.MODEL_UNAVAILABLE.value,
-                        message=message,
-                        alternatives=_ALTERNATIVES,
-                    )
-                )
-                assistant_content = f"{message} {FALLBACK_MESSAGE}"
-                fallback = True
-                degraded = True
-            else:
-                model_source_value = resolved.source.value
-                model_name = resolved.model
-                try:
-                    protected = await self._protection_triggered(
-                        user_id=user_id, resolved=resolved, now=now
-                    )
-                    if protected:
-                        drafts.append(
-                            _result_draft(
-                                tool_name="none",
-                                status=ToolStatus.REFUSED,
-                                refusal_reason=RefusalReason.PROTECTION.value,
-                                message=PROTECTION_MESSAGE,
-                                alternatives=_PROTECTION_ALTERNATIVES,
-                            )
-                        )
-                        assistant_content = PROTECTION_MESSAGE
-                        fallback = True
-                        degraded = True
-                    else:
-                        summary_inputs = await self._prompt_inputs(user_id)
-                        system_prompt = build_system_prompt(
-                            catalog=cast(
-                                list[dict[str, object]],
-                                summary_inputs["catalog"],
-                            ),
-                            weak_points=cast(
-                                list[dict[str, object]],
-                                summary_inputs["weak_points"],
-                            ),
-                            recent_wrongs=cast(
-                                list[dict[str, object]],
-                                summary_inputs["recent_wrongs"],
-                            ),
-                        )
-                        history_messages: list[dict[str, object]] = []
-                        for item in history:
-                            item_content = str(item.get("content", ""))
-                            item_attachments = item.get("attachments")
-                            if isinstance(item_attachments, list) and item_attachments:
-                                item_content = build_attachment_prompt(
-                                    item_content,
-                                    cast(list[dict[str, object]], item_attachments),
-                                )
-                            history_messages.append(
-                                {"role": item.get("role", ""), "content": item_content}
-                            )
-                        base_messages = build_assistant_messages(
-                            system_prompt=system_prompt,
-                            history=history_messages,
-                            user_content=build_attachment_prompt(content, attachments),
-                        )
-                        outcome = await self._run_model_turn(
-                            user_id=user_id,
-                            resolved=resolved,
-                            base_messages=base_messages,
-                            now=now,
-                        )
-                        drafts = outcome.drafts
-                        tokens_in += outcome.tokens_in
-                        tokens_out += outcome.tokens_out
-                        cost_yuan += outcome.cost_yuan
-                        fallback = fallback or outcome.fallback
-                        degraded = degraded or outcome.degraded
-                        assistant_content = outcome.assistant_content
-                finally:
-                    await resolved.close()
-        saved = await self._repo.save_turn(
+            context = await self._repo.load_turn_context(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                max_turns=self._settings.assistant_max_turns,
+            )
+            if context is None:
+                raise AssistantConversationNotFound()
+        except BaseException:
+            await _release_lock(lock_session, lock_value)
+            raise
+        request = _TurnRequest(
             user_id=user_id,
             conversation_id=conversation_id,
-            user_content=content,
-            assistant_content=assistant_content,
-            tool_calls=drafts,
+            content=content,
+            history=cast(list[dict[str, object]], context["messages"]),
             attachments=attachments,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_yuan=cost_yuan,
-            max_turns=self._settings.assistant_max_turns,
+            model_source=model_source,
             now=now,
         )
-        return self._build_events(
-            saved=saved,
-            drafts=drafts,
-            assistant_content=assistant_content,
-            model_source=model_source_value,
-            model=model_name,
-            degraded=degraded,
-            fallback=fallback,
-        )
+        return self._stream_turn_with_lock(request, lock_session, lock_value)
 
-    def _build_events(
+    async def regenerate(
         self,
         *,
-        saved: TurnSaved,
-        drafts: Sequence[ToolCallDraft],
-        assistant_content: str,
-        model_source: str,
-        model: str,
-        degraded: bool,
-        fallback: bool,
-    ) -> list[dict[str, object]]:
-        events: list[dict[str, object]] = []
-        for draft in drafts:
-            card = draft.card or {}
-            if draft.status is ToolStatus.AWAITING_CONFIRM:
-                events.append(
-                    {
-                        "event": EventName.CONFIRM_CARD.value,
-                        "data": {
-                            "tool_call_id": str(draft.id),
-                            "tool": draft.tool_name,
-                            "status": "awaiting_confirm",
-                            "title": card.get("title", ""),
-                            "detail": card.get("detail", []),
-                            "estimate": card.get("estimate", {}),
-                            "card": card,
-                        },
-                    }
-                )
-            else:
-                events.append(
-                    {
-                        "event": EventName.TOOL_CALL.value,
-                        "data": {
-                            "tool_call_id": str(draft.id),
-                            "tool": draft.tool_name,
-                            "status": draft.status.value,
-                            "args": draft.args,
-                            "card": draft.card,
-                            "error_message": draft.error_message,
-                        },
-                    }
-                )
-        for chunk in split_message_chunks(assistant_content):
-            events.append(
-                {
-                    "event": EventName.MESSAGE_DELTA.value,
-                    "data": {
-                        "conversation_id": str(saved.conversation_id),
-                        "message_id": str(saved.assistant_message_id),
-                        "delta": chunk,
-                    },
-                }
-            )
-        events.append(
-            {
-                "event": EventName.DONE.value,
-                "data": {
-                    "conversation_id": str(saved.conversation_id),
-                    "message_id": str(saved.assistant_message_id),
-                    "turn": saved.turn,
-                    "max_turns": saved.max_turns,
-                    "status": saved.status,
-                    "tokens_in": saved.tokens_in,
-                    "tokens_out": saved.tokens_out,
-                    "cost_yuan": saved.cost_yuan,
-                    "model_source": model_source,
-                    "model": model,
-                    "degraded": degraded,
-                    "fallback": fallback,
-                },
-            }
+        user_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        model_source: ModelSource | None = None,
+    ) -> AsyncIterator[dict[str, object]]:
+        """重新生成最后一条助手回复：不新增用户消息、不多占轮次。"""
+
+        detail = await self._repo.get_conversation(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            max_turns=self._settings.assistant_max_turns,
+            with_messages=True,
         )
-        return events
+        if detail is None:
+            raise AssistantConversationNotFound()
+        messages = cast(list[dict[str, object]], detail["messages"])
+        assistant_ids = [
+            str(item.get("id"))
+            for item in messages
+            if item.get("role") == "assistant"
+        ]
+        if not assistant_ids or assistant_ids[-1] != str(message_id):
+            raise AssistantRegenerateUnsupported()
+        last_user_content = ""
+        for item in messages:
+            if item.get("role") == "user":
+                last_user_content = str(item.get("content") or "")
+        now = await self._now()
+        lock_value = _lock_key(f"assistant.conversation:{conversation_id}")
+        lock_session = self._sessions()
+        acquired = await lock_session.scalar(
+            text("SELECT pg_try_advisory_lock(:lock_key)"),
+            {"lock_key": lock_value},
+        )
+        if not acquired:
+            await lock_session.close()
+            raise AssistantConversationBusy()
+        try:
+            context = await self._repo.load_turn_context(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                max_turns=self._settings.assistant_max_turns,
+                exclude_message_id=message_id,
+                allow_ended=True,
+            )
+            if context is None:
+                raise AssistantConversationNotFound()
+        except BaseException:
+            await _release_lock(lock_session, lock_value)
+            raise
+        history = cast(list[dict[str, object]], context["messages"])
+        if not history or history[-1].get("role") != "user":
+            await _release_lock(lock_session, lock_value)
+            raise AssistantRegenerateUnsupported()
+        request = _TurnRequest(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            content=last_user_content,
+            history=history,
+            attachments=[],
+            model_source=model_source,
+            now=now,
+            replace_message_id=message_id,
+            assistant_message_id=message_id,
+        )
+        return self._stream_turn_with_lock(request, lock_session, lock_value)
+
+    async def _stream_turn_with_lock(
+        self,
+        request: _TurnRequest,
+        lock_session: AsyncSession,
+        lock_value: int,
+    ) -> AsyncIterator[dict[str, object]]:
+        state = _TurnState(
+            assistant_message_id=request.assistant_message_id or uuid4()
+        )
+        saved: TurnSaved | None = None
+        producer = self._produce_events(request, state)
+        try:
+            try:
+                async for event in producer:
+                    yield event
+                saved = await self._save_turn(request, state)
+            except (asyncio.CancelledError, GeneratorExit):
+                if saved is None:
+                    with contextlib.suppress(asyncio.CancelledError, RuntimeError):
+                        await producer.aclose()
+                    await self._persist_interrupted(request, state)
+                raise
+            yield self._done_event(request, state, saved)
+        finally:
+            release_task = asyncio.ensure_future(
+                _release_lock(lock_session, lock_value)
+            )
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.shield(release_task)
+
+    async def _produce_events(
+        self, request: _TurnRequest, state: _TurnState
+    ) -> AsyncGenerator[dict[str, object], None]:
+        refusal = refusal_check(request.content)
+        if refusal is not None:
+            message = _refusal_message(refusal)
+            draft = _result_draft(
+                tool_name="none",
+                status=ToolStatus.REFUSED,
+                refusal_reason=refusal.value,
+                message=message,
+                alternatives=_ALTERNATIVES,
+            )
+            state.drafts.append(draft)
+            state.assistant_content = message
+            state.fallback = True
+            state.degraded = True
+            yield _draft_event(draft)
+            yield _delta_event(
+                request.conversation_id, state.assistant_message_id, message
+            )
+            return
+        try:
+            resolved = await resolve_assistant_llm(
+                settings=self._settings,
+                sessions=self._sessions,
+                user_id=request.user_id,
+                prefer_source=request.model_source,
+            )
+        except (CustomModelUnavailable, ModelSettingsInvalid):
+            resolved = None
+        if resolved is None:
+            message = MODEL_UNAVAILABLE_MESSAGE
+            draft = _result_draft(
+                tool_name="none",
+                status=ToolStatus.REFUSED,
+                refusal_reason=RefusalReason.MODEL_UNAVAILABLE.value,
+                message=message,
+                alternatives=_ALTERNATIVES,
+            )
+            state.drafts.append(draft)
+            state.assistant_content = f"{message} {FALLBACK_MESSAGE}"
+            state.fallback = True
+            state.degraded = True
+            yield _draft_event(draft)
+            yield _delta_event(
+                request.conversation_id,
+                state.assistant_message_id,
+                state.assistant_content,
+            )
+            return
+        state.model_source = resolved.source.value
+        state.model = resolved.model
+        try:
+            protected = await self._protection_triggered(
+                user_id=request.user_id, resolved=resolved, now=request.now
+            )
+            if protected:
+                draft = _result_draft(
+                    tool_name="none",
+                    status=ToolStatus.REFUSED,
+                    refusal_reason=RefusalReason.PROTECTION.value,
+                    message=PROTECTION_MESSAGE,
+                    alternatives=_PROTECTION_ALTERNATIVES,
+                )
+                state.drafts.append(draft)
+                state.assistant_content = PROTECTION_MESSAGE
+                state.fallback = True
+                state.degraded = True
+                yield _draft_event(draft)
+                yield _delta_event(
+                    request.conversation_id,
+                    state.assistant_message_id,
+                    PROTECTION_MESSAGE,
+                )
+                return
+            yield _stage_event(StageName.UNDERSTANDING)
+            summary_inputs = await self._prompt_inputs(request.user_id)
+            system_prompt = build_system_prompt(
+                catalog=cast(
+                    list[dict[str, object]],
+                    summary_inputs["catalog"],
+                ),
+                weak_points=cast(
+                    list[dict[str, object]],
+                    summary_inputs["weak_points"],
+                ),
+                recent_wrongs=cast(
+                    list[dict[str, object]],
+                    summary_inputs["recent_wrongs"],
+                ),
+            )
+            history_messages: list[dict[str, object]] = []
+            for item in request.history:
+                item_content = str(item.get("content", ""))
+                item_attachments = item.get("attachments")
+                if isinstance(item_attachments, list) and item_attachments:
+                    item_content = build_attachment_prompt(
+                        item_content,
+                        cast(list[dict[str, object]], item_attachments),
+                    )
+                history_messages.append(
+                    {"role": item.get("role", ""), "content": item_content}
+                )
+            base_messages = build_assistant_messages(
+                system_prompt=system_prompt,
+                history=history_messages,
+                user_content=build_attachment_prompt(
+                    request.content, request.attachments
+                ),
+            )
+            async for event in self._run_model_turn(
+                user_id=request.user_id,
+                resolved=resolved,
+                base_messages=base_messages,
+                now=request.now,
+                state=state,
+                conversation_id=request.conversation_id,
+            ):
+                yield event
+        finally:
+            await resolved.close()
+
+    async def _save_turn(
+        self, request: _TurnRequest, state: _TurnState
+    ) -> TurnSaved:
+        replacing = request.replace_message_id is not None
+        return await self._repo.save_turn(
+            user_id=request.user_id,
+            conversation_id=request.conversation_id,
+            user_content=None if replacing else request.content,
+            assistant_content=state.assistant_content,
+            tool_calls=state.drafts,
+            attachments=() if replacing else request.attachments,
+            tokens_in=state.tokens_in,
+            tokens_out=state.tokens_out,
+            cost_yuan=state.cost_yuan,
+            max_turns=self._settings.assistant_max_turns,
+            now=request.now,
+            assistant_message_id=state.assistant_message_id,
+            message_status=state.message_status,
+            replace_assistant_message_id=request.replace_message_id,
+        )
+
+    async def _persist_interrupted(
+        self, request: _TurnRequest, state: _TurnState
+    ) -> None:
+        if not state.assistant_content.strip():
+            return
+        state.message_status = AssistantMessageStatus.STOPPED.value
+        task = asyncio.ensure_future(self._save_turn_quietly(request, state))
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.shield(task)
+
+    async def _save_turn_quietly(
+        self, request: _TurnRequest, state: _TurnState
+    ) -> None:
+        try:
+            await self._save_turn(request, state)
+        except Exception:
+            logger.exception("保存被停止的助手回复失败")
+
+    def _done_event(
+        self, request: _TurnRequest, state: _TurnState, saved: TurnSaved
+    ) -> dict[str, object]:
+        return {
+            "event": EventName.DONE.value,
+            "data": {
+                "conversation_id": str(saved.conversation_id),
+                "message_id": str(saved.assistant_message_id),
+                "turn": saved.turn,
+                "max_turns": saved.max_turns,
+                "status": saved.status,
+                "tokens_in": saved.tokens_in,
+                "tokens_out": saved.tokens_out,
+                "cost_yuan": saved.cost_yuan,
+                "model_source": state.model_source,
+                "model": state.model,
+                "degraded": state.degraded,
+                "fallback": state.fallback,
+                "message_status": state.message_status,
+            },
+        }
 
     async def _protection_triggered(
         self, *, user_id: UUID, resolved: ResolvedLlm, now: datetime
@@ -644,32 +830,57 @@ class AssistantService:
         resolved: ResolvedLlm,
         base_messages: tuple[LlmMessage, ...],
         now: datetime,
-    ) -> _ModelTurnOutcome:
+        state: _TurnState,
+        conversation_id: UUID,
+    ) -> AsyncIterator[dict[str, object]]:
         messages = list(base_messages)
-        drafts: list[ToolCallDraft] = []
-        tokens_in = 0
-        tokens_out = 0
-        cost_yuan = 0.0
-        fallback = False
-        degraded = False
-        assistant_content = ""
         model_calls = 0
         read_tool_count = 0
         arg_retry_used = False
+        stream_fn = stream_provider(resolved.provider)
         while model_calls < 4:
             model_calls += 1
+            if model_calls > 1:
+                yield _stage_event(StageName.COMPOSING)
             started = time.perf_counter()
+            result: LlmResult | None = None
             try:
-                result = await resolved.provider.chat(
-                    feature="assistant",
-                    messages=tuple(messages),
-                    temperature=0.2,
-                    response_format=None,
-                    timeout_seconds=resolved.timeout_seconds,
-                    tools=tool_definitions(),
-                    tool_choice="auto",
-                    max_tokens=self._settings.assistant_max_output_tokens,
-                )
+                if stream_fn is not None:
+                    async for chunk in stream_fn.chat_stream(
+                        feature="assistant",
+                        messages=tuple(messages),
+                        temperature=0.2,
+                        response_format=None,
+                        timeout_seconds=resolved.timeout_seconds,
+                        tools=tool_definitions(),
+                        tool_choice="auto",
+                        max_tokens=self._settings.assistant_max_output_tokens,
+                    ):
+                        if chunk.delta:
+                            piece = _append_assistant_text(
+                                state, chunk.delta
+                            )
+                            if piece:
+                                yield _delta_event(
+                                    conversation_id,
+                                    state.assistant_message_id,
+                                    piece,
+                                )
+                        if chunk.result is not None:
+                            result = chunk.result
+                    if result is None:
+                        raise LlmServiceError("LLM 流式响应缺少终止块")
+                else:
+                    result = await resolved.provider.chat(
+                        feature="assistant",
+                        messages=tuple(messages),
+                        temperature=0.2,
+                        response_format=None,
+                        timeout_seconds=resolved.timeout_seconds,
+                        tools=tool_definitions(),
+                        tool_choice="auto",
+                        max_tokens=self._settings.assistant_max_output_tokens,
+                    )
             except LlmServiceError as error:
                 latency_ms = max(0, round((time.perf_counter() - started) * 1000))
                 await self._record_llm_usage(
@@ -684,28 +895,43 @@ class AssistantService:
                     error_code=error.code,
                     now=now,
                 )
+                if state.assistant_content.strip():
+                    # 已推送给用户的文本保留下来，并标注回答中断。
+                    state.assistant_content = (
+                        state.assistant_content + ASSISTANT_INTERRUPTED_SUFFIX
+                    )[:MAX_ASSISTANT_CONTENT]
+                    state.message_status = (
+                        AssistantMessageStatus.INTERRUPTED.value
+                    )
+                    state.degraded = True
+                    return
                 message = (
                     MODEL_UNAVAILABLE_MESSAGE
                     if resolved.source is ModelSource.CUSTOM
                     else "模型服务暂时不可用，请稍后重试。"
                 )
-                drafts.append(
-                    _result_draft(
-                        tool_name="none",
-                        status=ToolStatus.FAILED,
-                        refusal_reason=(
-                            RefusalReason.MODEL_UNAVAILABLE.value
-                            if resolved.source is ModelSource.CUSTOM
-                            else None
-                        ),
-                        message=message,
-                        alternatives=_ALTERNATIVES,
-                    )
+                draft = _result_draft(
+                    tool_name="none",
+                    status=ToolStatus.FAILED,
+                    refusal_reason=(
+                        RefusalReason.MODEL_UNAVAILABLE.value
+                        if resolved.source is ModelSource.CUSTOM
+                        else None
+                    ),
+                    message=message,
+                    alternatives=_ALTERNATIVES,
                 )
-                assistant_content = f"{message} {FALLBACK_MESSAGE}"
-                fallback = True
-                degraded = True
-                break
+                state.drafts.append(draft)
+                state.assistant_content = f"{message} {FALLBACK_MESSAGE}"
+                state.fallback = True
+                state.degraded = True
+                yield _draft_event(draft)
+                yield _delta_event(
+                    conversation_id,
+                    state.assistant_message_id,
+                    state.assistant_content,
+                )
+                return
             latency_ms = max(0, round((time.perf_counter() - started) * 1000))
             usage = result.usage
             call_in = (
@@ -731,68 +957,81 @@ class AssistantService:
                 error_code=None,
                 now=now,
             )
-            tokens_in += call_in
-            tokens_out += call_out
-            cost_yuan += call_cost
+            state.tokens_in += call_in
+            state.tokens_out += call_out
+            state.cost_yuan += call_cost
             tool_calls = result.tool_calls
             if not tool_calls:
+                if stream_fn is not None:
+                    if not state.assistant_content.strip():
+                        state.assistant_content = ""
+                        for event in _no_tool_fallback_events(
+                            conversation_id, state
+                        ):
+                            yield event
+                    break
                 text = result.text.strip()
                 if text:
-                    assistant_content = text[:4000]
-                elif not drafts:
-                    drafts.append(
-                        _result_draft(
-                            tool_name="none",
-                            status=ToolStatus.REFUSED,
-                            refusal_reason=RefusalReason.NO_TOOL.value,
-                            message=FALLBACK_MESSAGE,
-                            alternatives=_ALTERNATIVES,
-                        )
+                    state.assistant_content = text[:MAX_ASSISTANT_CONTENT]
+                    yield _delta_event(
+                        conversation_id,
+                        state.assistant_message_id,
+                        state.assistant_content,
                     )
-                    assistant_content = FALLBACK_MESSAGE
-                    fallback = True
                 else:
-                    assistant_content = FALLBACK_MESSAGE
-                    fallback = True
+                    for event in _no_tool_fallback_events(
+                        conversation_id, state
+                    ):
+                        yield event
                 break
             if len(tool_calls) != 1:
-                drafts.append(
-                    _result_draft(
-                        tool_name="none",
-                        status=ToolStatus.REFUSED,
-                        refusal_reason=RefusalReason.INVALID_ARGS.value,
-                        message="本轮只能处理一个工具调用，请拆分问题后重试。",
-                        alternatives=_ALTERNATIVES,
-                    )
+                draft = _result_draft(
+                    tool_name="none",
+                    status=ToolStatus.REFUSED,
+                    refusal_reason=RefusalReason.INVALID_ARGS.value,
+                    message="本轮只能处理一个工具调用，请拆分问题后重试。",
+                    alternatives=_ALTERNATIVES,
                 )
-                assistant_content = f"{INVALID_ARGS_MESSAGE} {FALLBACK_MESSAGE}"
-                fallback = True
-                break
+                state.drafts.append(draft)
+                yield _draft_event(draft)
+                message = f"{INVALID_ARGS_MESSAGE} {FALLBACK_MESSAGE}"
+                state.assistant_content = message
+                state.fallback = True
+                yield _delta_event(
+                    conversation_id, state.assistant_message_id, message
+                )
+                return
             tool_call = tool_calls[0]
             try:
                 tool_name = ToolName(tool_call.name)
             except ValueError:
-                drafts.append(
-                    _result_draft(
-                        tool_name=tool_call.name[:48] or "none",
-                        status=ToolStatus.REFUSED,
-                        refusal_reason=RefusalReason.UNKNOWN_TOOL.value,
-                        message=UNKNOWN_TOOL_MESSAGE,
-                        alternatives=_ALTERNATIVES,
-                        args={},
-                        error_message=UNKNOWN_TOOL_MESSAGE,
-                    )
+                draft = _result_draft(
+                    tool_name=tool_call.name[:48] or "none",
+                    status=ToolStatus.REFUSED,
+                    refusal_reason=RefusalReason.UNKNOWN_TOOL.value,
+                    message=UNKNOWN_TOOL_MESSAGE,
+                    alternatives=_ALTERNATIVES,
+                    args={},
+                    error_message=UNKNOWN_TOOL_MESSAGE,
                 )
-                assistant_content = f"{UNKNOWN_TOOL_MESSAGE} {FALLBACK_MESSAGE}"
-                fallback = True
-                break
+                state.drafts.append(draft)
+                yield _draft_event(draft)
+                message = f"{UNKNOWN_TOOL_MESSAGE} {FALLBACK_MESSAGE}"
+                state.assistant_content = message
+                state.fallback = True
+                yield _delta_event(
+                    conversation_id, state.assistant_message_id, message
+                )
+                return
             try:
                 parsed_args = parse_tool_args(tool_name, tool_call.arguments)
             except ToolArgsInvalid as error:
                 if not arg_retry_used and model_calls < 4:
                     arg_retry_used = True
                     messages.append(
-                        LlmMessage(role="assistant", content="", tool_calls=(tool_call,))
+                        LlmMessage(
+                            role="assistant", content="", tool_calls=(tool_call,)
+                        )
                     )
                     messages.append(
                         LlmMessage(
@@ -802,57 +1041,70 @@ class AssistantService:
                         )
                     )
                     continue
-                drafts.append(
-                    _result_draft(
-                        tool_name=tool_name.value,
-                        status=ToolStatus.REFUSED,
-                        refusal_reason=RefusalReason.INVALID_ARGS.value,
-                        message=INVALID_ARGS_MESSAGE,
-                        alternatives=_ALTERNATIVES,
-                        args={},
-                        error_message=error.message,
-                    )
+                draft = _result_draft(
+                    tool_name=tool_name.value,
+                    status=ToolStatus.REFUSED,
+                    refusal_reason=RefusalReason.INVALID_ARGS.value,
+                    message=INVALID_ARGS_MESSAGE,
+                    alternatives=_ALTERNATIVES,
+                    args={},
+                    error_message=error.message,
                 )
-                assistant_content = f"{INVALID_ARGS_MESSAGE} {FALLBACK_MESSAGE}"
-                fallback = True
-                break
+                state.drafts.append(draft)
+                yield _draft_event(draft)
+                message = f"{INVALID_ARGS_MESSAGE} {FALLBACK_MESSAGE}"
+                state.assistant_content = message
+                state.fallback = True
+                yield _delta_event(
+                    conversation_id, state.assistant_message_id, message
+                )
+                return
             definition = TOOL_DEFINITIONS[tool_name]
             if not definition.read_only:
+                yield _stage_event(StageName.GENERATING)
                 try:
                     preparation = await self._prepare_write_tool(
                         user_id=user_id, tool_name=tool_name, args=parsed_args
                     )
                 except AssistantToolPrepareError as error:
-                    drafts.append(
-                        _result_draft(
-                            tool_name=tool_name.value,
-                            status=ToolStatus.FAILED,
-                            refusal_reason=None,
-                            message=error.message,
-                            alternatives=_ALTERNATIVES,
-                            args=parsed_args,
-                            error_message=error.message,
-                        )
+                    draft = _result_draft(
+                        tool_name=tool_name.value,
+                        status=ToolStatus.FAILED,
+                        refusal_reason=None,
+                        message=error.message,
+                        alternatives=_ALTERNATIVES,
+                        args=parsed_args,
+                        error_message=error.message,
                     )
-                    assistant_content = f"{error.message} {FALLBACK_MESSAGE}"
-                    fallback = True
-                    break
+                    state.drafts.append(draft)
+                    yield _draft_event(draft)
+                    message = f"{error.message} {FALLBACK_MESSAGE}"
+                    state.assistant_content = message
+                    state.fallback = True
+                    yield _delta_event(
+                        conversation_id, state.assistant_message_id, message
+                    )
+                    return
                 except (CustomModelUnavailable, ModelSettingsInvalid):
-                    drafts.append(
-                        _result_draft(
-                            tool_name=tool_name.value,
-                            status=ToolStatus.FAILED,
-                            refusal_reason=None,
-                            message=MODEL_UNAVAILABLE_MESSAGE,
-                            alternatives=_ALTERNATIVES,
-                            args=parsed_args,
-                            error_message=MODEL_UNAVAILABLE_MESSAGE,
-                        )
+                    draft = _result_draft(
+                        tool_name=tool_name.value,
+                        status=ToolStatus.FAILED,
+                        refusal_reason=None,
+                        message=MODEL_UNAVAILABLE_MESSAGE,
+                        alternatives=_ALTERNATIVES,
+                        args=parsed_args,
+                        error_message=MODEL_UNAVAILABLE_MESSAGE,
                     )
-                    assistant_content = f"{MODEL_UNAVAILABLE_MESSAGE} {FALLBACK_MESSAGE}"
-                    fallback = True
-                    degraded = True
-                    break
+                    state.drafts.append(draft)
+                    yield _draft_event(draft)
+                    message = f"{MODEL_UNAVAILABLE_MESSAGE} {FALLBACK_MESSAGE}"
+                    state.assistant_content = message
+                    state.fallback = True
+                    state.degraded = True
+                    yield _delta_event(
+                        conversation_id, state.assistant_message_id, message
+                    )
+                    return
                 confirm_card: dict[str, object] = {
                     "type": "confirm",
                     "status": "awaiting_confirm",
@@ -860,42 +1112,52 @@ class AssistantService:
                     "detail": preparation.detail,
                     "estimate": preparation.estimate,
                 }
-                drafts.append(
-                    ToolCallDraft(
-                        id=uuid4(),
-                        tool_name=tool_name.value,
-                        args=parsed_args,
-                        status=ToolStatus.AWAITING_CONFIRM,
-                        refusal_reason=None,
-                        card=confirm_card,
-                        result_summary=None,
-                        error_message=None,
-                        latency_ms=None,
-                        cost_yuan=Decimal("0"),
-                    )
+                draft = ToolCallDraft(
+                    id=uuid4(),
+                    tool_name=tool_name.value,
+                    args=parsed_args,
+                    status=ToolStatus.AWAITING_CONFIRM,
+                    refusal_reason=None,
+                    card=confirm_card,
+                    result_summary=None,
+                    error_message=None,
+                    latency_ms=None,
+                    cost_yuan=Decimal("0"),
                 )
-                assistant_content = (
+                state.drafts.append(draft)
+                yield _draft_event(draft)
+                message = (
                     f"请确认是否执行“{preparation.title}”。"
                     "确认后系统才会执行，取消不会创建任务。"
                 )
-                break
+                state.assistant_content = message
+                yield _delta_event(
+                    conversation_id, state.assistant_message_id, message
+                )
+                return
             if read_tool_count >= 3:
                 message = "本轮查询工具调用次数已达上限，请缩小问题范围后重试。"
-                drafts.append(
-                    _result_draft(
-                        tool_name=tool_name.value,
-                        status=ToolStatus.REFUSED,
-                        refusal_reason=RefusalReason.TURN_LIMIT.value,
-                        message=message,
-                        alternatives=_ALTERNATIVES,
-                        args=parsed_args,
-                        error_message=message,
-                    )
+                draft = _result_draft(
+                    tool_name=tool_name.value,
+                    status=ToolStatus.REFUSED,
+                    refusal_reason=RefusalReason.TURN_LIMIT.value,
+                    message=message,
+                    alternatives=_ALTERNATIVES,
+                    args=parsed_args,
+                    error_message=message,
                 )
-                assistant_content = f"{message} {FALLBACK_MESSAGE}"
-                fallback = True
-                break
+                state.drafts.append(draft)
+                yield _draft_event(draft)
+                state.assistant_content = f"{message} {FALLBACK_MESSAGE}"
+                state.fallback = True
+                yield _delta_event(
+                    conversation_id,
+                    state.assistant_message_id,
+                    state.assistant_content,
+                )
+                return
             read_tool_count += 1
+            yield _stage_event(StageName.QUERYING)
             started = time.perf_counter()
             try:
                 output = await self._execute_read_tool(
@@ -914,44 +1176,49 @@ class AssistantService:
                     "alternatives": _ALTERNATIVES,
                     **error.extra_card,
                 }
-                drafts.append(
-                    ToolCallDraft(
-                        id=uuid4(),
-                        tool_name=tool_name.value,
-                        args=parsed_args,
-                        status=ToolStatus.FAILED,
-                        refusal_reason=None,
-                        card=card_payload,
-                        result_summary=None,
-                        error_message=error.message,
-                        latency_ms=latency_ms,
-                        cost_yuan=Decimal("0"),
-                    )
-                )
-                assistant_content = f"{error.message} {FALLBACK_MESSAGE}"
-                fallback = True
-                break
-            latency_ms = output.latency_ms or max(
-                0, round((time.perf_counter() - started) * 1000)
-            )
-            tokens_in += output.tokens_in
-            tokens_out += output.tokens_out
-            cost_yuan += output.cost_yuan
-            summary = output.summary[:500]
-            drafts.append(
-                ToolCallDraft(
+                draft = ToolCallDraft(
                     id=uuid4(),
                     tool_name=tool_name.value,
                     args=parsed_args,
-                    status=ToolStatus.SUCCEEDED,
+                    status=ToolStatus.FAILED,
                     refusal_reason=None,
-                    card=output.card,
-                    result_summary=summary,
-                    error_message=None,
+                    card=card_payload,
+                    result_summary=None,
+                    error_message=error.message,
                     latency_ms=latency_ms,
-                    cost_yuan=Decimal(str(round(output.cost_yuan, 6))),
+                    cost_yuan=Decimal("0"),
                 )
+                state.drafts.append(draft)
+                yield _draft_event(draft)
+                state.assistant_content = f"{error.message} {FALLBACK_MESSAGE}"
+                state.fallback = True
+                yield _delta_event(
+                    conversation_id,
+                    state.assistant_message_id,
+                    state.assistant_content,
+                )
+                return
+            latency_ms = output.latency_ms or max(
+                0, round((time.perf_counter() - started) * 1000)
             )
+            state.tokens_in += output.tokens_in
+            state.tokens_out += output.tokens_out
+            state.cost_yuan += output.cost_yuan
+            summary = output.summary[:500]
+            draft = ToolCallDraft(
+                id=uuid4(),
+                tool_name=tool_name.value,
+                args=parsed_args,
+                status=ToolStatus.SUCCEEDED,
+                refusal_reason=None,
+                card=output.card,
+                result_summary=summary,
+                error_message=None,
+                latency_ms=latency_ms,
+                cost_yuan=Decimal(str(round(output.cost_yuan, 6))),
+            )
+            state.drafts.append(draft)
+            yield _draft_event(draft)
             messages.append(
                 LlmMessage(role="assistant", content="", tool_calls=(tool_call,))
             )
@@ -962,18 +1229,14 @@ class AssistantService:
                     tool_call_id=tool_call.id,
                 )
             )
-        if not assistant_content:
-            assistant_content = FALLBACK_MESSAGE
-            fallback = True
-        return _ModelTurnOutcome(
-            assistant_content=assistant_content,
-            drafts=drafts,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_yuan=cost_yuan,
-            fallback=fallback,
-            degraded=degraded,
-        )
+        if not state.assistant_content:
+            state.assistant_content = FALLBACK_MESSAGE
+            state.fallback = True
+            yield _delta_event(
+                conversation_id,
+                state.assistant_message_id,
+                FALLBACK_MESSAGE,
+            )
 
     async def _record_llm_usage(
         self,

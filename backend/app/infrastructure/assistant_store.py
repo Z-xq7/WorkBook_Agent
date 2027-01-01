@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,6 +19,7 @@ from app.domain.assistant import (
     AssistantConversationEnded,
     AssistantConversationNotFound,
     AssistantDailyLimitReached,
+    AssistantRegenerateUnsupported,
     ToolCallDraft,
 )
 from app.domain.questions import QuestionType
@@ -241,6 +242,7 @@ class AssistantRepository:
                     "seq": message.seq,
                     "role": message.role,
                     "content": message.content,
+                    "status": message.status,
                     "created_at": message.created_at.isoformat(),
                     "attachments": files_by_message.get(message.id, []),
                     "tool_calls": by_message.get(message.id, []),
@@ -275,6 +277,8 @@ class AssistantRepository:
         conversation_id: UUID,
         max_turns: int,
         recent_limit: int = 10,
+        exclude_message_id: UUID | None = None,
+        allow_ended: bool = False,
     ) -> dict[str, object] | None:
         async with self._sessions() as session:
             conversation = await session.scalar(
@@ -286,17 +290,20 @@ class AssistantRepository:
             )
             if conversation is None:
                 return None
-            if (
+            if not allow_ended and (
                 conversation.status != "active"
                 or conversation.turn_count >= max_turns
             ):
                 raise AssistantConversationEnded()
+            conditions = [
+                AssistantMessageRecord.conversation_id == conversation.id
+            ]
+            if exclude_message_id is not None:
+                conditions.append(AssistantMessageRecord.id != exclude_message_id)
             rows = list(
                 await session.scalars(
                     select(AssistantMessageRecord)
-                    .where(
-                        AssistantMessageRecord.conversation_id == conversation.id
-                    )
+                    .where(*conditions)
                     .order_by(AssistantMessageRecord.seq.desc())
                     .limit(recent_limit)
                 )
@@ -434,7 +441,7 @@ class AssistantRepository:
         *,
         user_id: UUID,
         conversation_id: UUID,
-        user_content: str,
+        user_content: str | None,
         assistant_content: str,
         tool_calls: Sequence[ToolCallDraft],
         attachments: Sequence[dict[str, object]] = (),
@@ -443,7 +450,13 @@ class AssistantRepository:
         cost_yuan: float,
         max_turns: int,
         now: datetime,
+        user_message_id: UUID | None = None,
+        assistant_message_id: UUID | None = None,
+        message_status: str = "complete",
+        replace_assistant_message_id: UUID | None = None,
     ) -> TurnSaved:
+        """保存一轮对话；replace_assistant_message_id 存在时替换最后一条助手消息（重新生成）。"""
+
         async with self._sessions() as session, session.begin():
             conversation = await session.scalar(
                 select(AssistantConversationRecord)
@@ -456,7 +469,8 @@ class AssistantRepository:
             )
             if conversation is None:
                 raise AssistantConversationNotFound()
-            if conversation.status != "active":
+            replacing = replace_assistant_message_id is not None
+            if not replacing and conversation.status != "active":
                 raise AssistantConversationEnded()
             max_message_seq = int(
                 await session.scalar(
@@ -476,42 +490,108 @@ class AssistantRepository:
                 )
                 or 0
             )
-            user_message = AssistantMessageRecord(
-                id=uuid4(),
-                conversation_id=conversation.id,
-                seq=max_message_seq + 1,
-                role="user",
-                content=user_content,
-                created_at=now,
-            )
-            assistant_message = AssistantMessageRecord(
-                id=uuid4(),
-                conversation_id=conversation.id,
-                seq=max_message_seq + 2,
-                role="assistant",
-                content=assistant_content,
-                created_at=now,
-            )
-            session.add(user_message)
-            session.add(assistant_message)
-            await session.flush()
-            if attachments:
-                attachment_ids = [attachment["id"] for attachment in attachments]
-                rows = list(
-                    await session.scalars(
-                        select(AssistantAttachmentRecord)
-                        .where(
-                            AssistantAttachmentRecord.id.in_(attachment_ids),
-                            AssistantAttachmentRecord.user_id == user_id,
-                            AssistantAttachmentRecord.message_id.is_(None),
+            resolved_user_id = user_message_id
+            if replacing:
+                assert replace_assistant_message_id is not None
+                target = await session.scalar(
+                    select(AssistantMessageRecord)
+                    .where(
+                        AssistantMessageRecord.id == replace_assistant_message_id,
+                        AssistantMessageRecord.conversation_id == conversation.id,
+                        AssistantMessageRecord.role == "assistant",
+                    )
+                    .with_for_update()
+                )
+                latest_assistant_seq = int(
+                    await session.scalar(
+                        select(
+                            func.coalesce(
+                                func.max(AssistantMessageRecord.seq), 0
+                            )
+                        ).where(
+                            AssistantMessageRecord.conversation_id
+                            == conversation.id,
+                            AssistantMessageRecord.role == "assistant",
                         )
-                        .with_for_update()
+                    )
+                    or 0
+                )
+                if target is None or target.seq != latest_assistant_seq:
+                    raise AssistantRegenerateUnsupported()
+                await session.execute(
+                    delete(ToolCallRecord).where(
+                        ToolCallRecord.message_id == target.id
                     )
                 )
-                if len(rows) != len(attachment_ids):
-                    raise AssistantAttachmentNotFound()
-                for row in rows:
-                    row.message_id = user_message.id
+                assistant_seq = target.seq
+                await session.delete(target)
+                await session.flush()
+                last_user_id = await session.scalar(
+                    select(AssistantMessageRecord.id)
+                    .where(
+                        AssistantMessageRecord.conversation_id
+                        == conversation.id,
+                        AssistantMessageRecord.role == "user",
+                    )
+                    .order_by(AssistantMessageRecord.seq.desc())
+                    .limit(1)
+                )
+                if last_user_id is None:
+                    raise AssistantRegenerateUnsupported()
+                resolved_user_id = last_user_id
+                assistant_message = AssistantMessageRecord(
+                    id=assistant_message_id or uuid4(),
+                    conversation_id=conversation.id,
+                    seq=assistant_seq,
+                    role="assistant",
+                    content=assistant_content,
+                    status=message_status,
+                    created_at=now,
+                )
+                session.add(assistant_message)
+                await session.flush()
+            else:
+                user_message = AssistantMessageRecord(
+                    id=user_message_id or uuid4(),
+                    conversation_id=conversation.id,
+                    seq=max_message_seq + 1,
+                    role="user",
+                    content=user_content or "",
+                    status="complete",
+                    created_at=now,
+                )
+                assistant_message = AssistantMessageRecord(
+                    id=assistant_message_id or uuid4(),
+                    conversation_id=conversation.id,
+                    seq=max_message_seq + 2,
+                    role="assistant",
+                    content=assistant_content,
+                    status=message_status,
+                    created_at=now,
+                )
+                session.add(user_message)
+                session.add(assistant_message)
+                await session.flush()
+                resolved_user_id = user_message.id
+                if attachments:
+                    attachment_ids = [
+                        attachment["id"] for attachment in attachments
+                    ]
+                    rows = list(
+                        await session.scalars(
+                            select(AssistantAttachmentRecord)
+                            .where(
+                                AssistantAttachmentRecord.id.in_(attachment_ids),
+                                AssistantAttachmentRecord.user_id == user_id,
+                                AssistantAttachmentRecord.message_id.is_(None),
+                            )
+                            .with_for_update()
+                        )
+                    )
+                    if len(rows) != len(attachment_ids):
+                        raise AssistantAttachmentNotFound()
+                    for row in rows:
+                        row.message_id = user_message.id
             for index, draft in enumerate(tool_calls, start=1):
                 session.add(
                     ToolCallRecord(
@@ -535,11 +615,12 @@ class AssistantRepository:
                         confirmed_at=draft.confirmed_at,
                     )
                 )
-            if conversation.turn_count == 0:
-                from app.domain.assistant import conversation_title
+            if not replacing:
+                if conversation.turn_count == 0:
+                    from app.domain.assistant import conversation_title
 
-                conversation.title = conversation_title(user_content)
-            conversation.turn_count += 1
+                    conversation.title = conversation_title(user_content or "")
+                conversation.turn_count += 1
             conversation.tokens_in += max(0, tokens_in)
             conversation.tokens_out += max(0, tokens_out)
             conversation.cost_yuan = conversation.cost_yuan + Decimal(
@@ -547,14 +628,16 @@ class AssistantRepository:
             )
             conversation.updated_at = now
             status = "active"
-            if conversation.turn_count >= max_turns:
+            if not replacing and conversation.turn_count >= max_turns:
                 status = "ended"
                 conversation.status = "ended"
                 conversation.ended_at = now
+            elif conversation.status == "ended":
+                status = "ended"
             await session.flush()
             return TurnSaved(
                 conversation_id=conversation.id,
-                user_message_id=user_message.id,
+                user_message_id=resolved_user_id,
                 assistant_message_id=assistant_message.id,
                 turn=conversation.turn_count,
                 max_turns=max_turns,

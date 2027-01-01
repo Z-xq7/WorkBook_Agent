@@ -50,6 +50,20 @@ MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 MAX_ATTACHMENT_STORED_CHARS = 20_000
 
 
+ASSISTANT_INTERRUPTED_SUFFIX = "\n\n（回答中断：模型服务暂时不可用，以上为已生成内容。）"
+ASSISTANT_REGENERATE_UNSUPPORTED_MESSAGE = "只能重新生成最后一条助手回复。"
+
+
+class AssistantRegenerateUnsupported(Exception):
+    code = "ASSISTANT_REGENERATE_UNSUPPORTED"
+
+    def __init__(
+        self, message: str = ASSISTANT_REGENERATE_UNSUPPORTED_MESSAGE
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+
+
 class AssistantConversationNotFound(Exception):
     code = "ASSISTANT_CONVERSATION_NOT_FOUND"
     message = "会话不存在"
@@ -139,10 +153,32 @@ class RefusalReason(StrEnum):
 
 
 class EventName(StrEnum):
+    STAGE = "stage"
     TOOL_CALL = "tool_call"
     CONFIRM_CARD = "confirm_card"
     MESSAGE_DELTA = "message_delta"
     DONE = "done"
+
+
+class StageName(StrEnum):
+    UNDERSTANDING = "understanding"
+    QUERYING = "querying"
+    GENERATING = "generating"
+    COMPOSING = "composing"
+
+
+STAGE_LABELS: dict[str, str] = {
+    StageName.UNDERSTANDING.value: "正在理解问题",
+    StageName.QUERYING.value: "正在查询学习数据",
+    StageName.GENERATING.value: "正在准备操作确认",
+    StageName.COMPOSING.value: "正在整理回答",
+}
+
+
+class AssistantMessageStatus(StrEnum):
+    COMPLETE = "complete"
+    STOPPED = "stopped"
+    INTERRUPTED = "interrupted"
 
 
 class ToolArgsInvalid(ValueError):

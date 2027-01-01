@@ -86,6 +86,7 @@ from app.domain.assistant import (
     AssistantConversationEnded,
     AssistantConversationNotFound,
     AssistantDailyLimitReached,
+    AssistantRegenerateUnsupported,
     AssistantToolCallBusy,
     AssistantToolCallNotFound,
     AssistantToolCallStateInvalid,
@@ -738,6 +739,12 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AssistantConversationEnded)
     async def handle_assistant_conversation_ended(
         request: Request, error: AssistantConversationEnded
+    ) -> JSONResponse:
+        return error_response(request, 409, error.code, error.message)
+
+    @app.exception_handler(AssistantRegenerateUnsupported)
+    async def handle_assistant_regenerate_unsupported(
+        request: Request, error: AssistantRegenerateUnsupported
     ) -> JSONResponse:
         return error_response(request, 409, error.code, error.message)
 

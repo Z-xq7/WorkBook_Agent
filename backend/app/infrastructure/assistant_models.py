@@ -72,6 +72,10 @@ class AssistantMessageRecord(Base):
     __table_args__ = (
         CheckConstraint("seq >= 1", name="ck_assistant_messages_seq"),
         CheckConstraint("role IN ('user','assistant')", name="ck_assistant_messages_role"),
+        CheckConstraint(
+            "status IN ('complete','stopped','interrupted')",
+            name="ck_assistant_messages_status",
+        ),
         UniqueConstraint("conversation_id", "seq", name="uq_assistant_messages_conv_seq"),
         Index("ix_assistant_messages_conv", "conversation_id", "seq"),
     )
@@ -89,6 +93,9 @@ class AssistantMessageRecord(Base):
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="complete", server_default="complete"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -43,5 +43,9 @@ class AssistantMessageRequest(AssistantStrictRequest):
         return clean
 
 
+class AssistantRegenerateRequest(AssistantStrictRequest):
+    model_source: Literal["official", "custom"] | None = None
+
+
 class ToolConfirmRequest(AssistantStrictRequest):
     confirm: StrictBool
