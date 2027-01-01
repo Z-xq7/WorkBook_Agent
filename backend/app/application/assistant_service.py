@@ -48,6 +48,7 @@ from app.application.llm_ports import (
 )
 from app.application.model_gateway import ResolvedLlm, resolve_assistant_llm
 from app.application.model_settings_service import ModelSettingsService
+from app.application.today_plan_service import TodayPlanService
 from app.application.variant_ports import (
     CreateVariantTaskCommand,
     VariantCauseRequired,
@@ -146,6 +147,7 @@ from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
 from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
 from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
+from app.infrastructure.today_plan_store import SqlAlchemyTodayPlanStore
 from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
 from app.infrastructure.workbook_store import SqlAlchemyWorkbookStore
 
@@ -1761,12 +1763,19 @@ class AssistantService:
         points = build_plan_points(recommendations, weak_points)
         due = await self._repo.today_review(user_id, _beijing_today(now))
         daily_goal = await self._repo.daily_goal(user_id)
+        primary = None
+        if subject_id is None:
+            today_plan = TodayPlanService(
+                SqlAlchemyTodayPlanStore(self._sessions), clock=self._clock
+            )
+            primary = await today_plan.primary_step(user_id)
         plan = build_learning_plan(
             today=_beijing_today(now),
             days=parsed.days,
             points=points,
             due_review_count=int(str(due.get("due_count", 0))),
             daily_goal=daily_goal,
+            primary=primary,
         )
         card: dict[str, object] = {
             "type": "learning_plan",

@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from app.domain.today_plan import PrimaryAction, PrimaryStep
+
 MAX_PLAN_POINTS = 5
 
 
@@ -80,15 +82,34 @@ def build_learning_plan(
     points: Sequence[PlanPoint],
     due_review_count: int,
     daily_goal: int,
+    primary: PrimaryStep | None = None,
 ) -> tuple[PlanDay, ...]:
-    """生成 3—7 天学习计划：到期复习优先、考点轮转、最后一天复盘。"""
+    """生成 3—7 天学习计划：进行中练习优先、到期复习、考点轮转、最后一天复盘。"""
 
     target = min(max(daily_goal, 5), 20)
     first_point = points[0] if points else None
     plan: list[PlanDay] = []
 
-    # 第 1 天：到期复习 > 考点攻坚 > 智能出题。
-    if due_review_count > 0:
+    # 第 1 天与首页今日计划同口径：进行中练习 > 到期复习 > 考点攻坚 > 智能出题。
+    if primary is not None and primary.action is PrimaryAction.CONTINUE_EXERCISE:
+        tasks = [primary.reason]
+        if due_review_count > 0:
+            tasks.append(f"完成今日到期错题复习 {due_review_count} 题")
+        if first_point is not None:
+            tasks.append(f"攻克「{first_point.kp_name}」专项 10 题")
+        plan.append(
+            PlanDay(
+                day=1,
+                date=today.isoformat(),
+                label="今天",
+                focus="继续完成进行中的练习",
+                tasks=tuple(tasks),
+                kp_code=first_point.kp_code if first_point else None,
+                mastery=first_point.mastery if first_point else None,
+                path_label=(first_point.path_label or None) if first_point else None,
+            )
+        )
+    elif due_review_count > 0:
         tasks = [f"完成今日到期错题复习 {due_review_count} 题"]
         if first_point is not None:
             tasks.append(f"复习后攻克「{first_point.kp_name}」专项 10 题")

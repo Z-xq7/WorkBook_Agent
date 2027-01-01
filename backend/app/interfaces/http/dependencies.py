@@ -28,6 +28,7 @@ from app.application.question_tutor_service import QuestionTutorService
 from app.application.recommendation_service import RecommendationService
 from app.application.reference_grade_service import ReferenceGradeService
 from app.application.review_service import ReviewService
+from app.application.today_plan_service import TodayPlanService
 from app.application.user_settings_service import UserSettingsService
 from app.application.variant_task_service import VariantTaskService
 from app.application.workbook_service import WorkbookService
@@ -55,6 +56,7 @@ from app.infrastructure.question_feedback_store import (
 from app.infrastructure.question_stats_store import SqlAlchemyQuestionStatsStore
 from app.infrastructure.recommendation_store import SqlAlchemyRecommendationStore
 from app.infrastructure.review_store import SqlAlchemyReviewStore
+from app.infrastructure.today_plan_store import SqlAlchemyTodayPlanStore
 from app.infrastructure.token_issuer import JwtAccessTokens
 from app.infrastructure.user_export_store import SqlAlchemyUserDataExportStore
 from app.infrastructure.user_settings_store import SqlAlchemyUserSettingsStore
@@ -337,6 +339,15 @@ async def get_learning_report_service(
 ) -> AsyncIterator[LearningReportService]:
     async with request.app.state.session_factory() as session:
         yield LearningReportService(SqlAlchemyLearningReportStore(session))
+
+
+async def get_today_plan_service(
+    request: Request,
+) -> AsyncIterator[TodayPlanService]:
+    yield TodayPlanService(
+        store=SqlAlchemyTodayPlanStore(request.app.state.session_factory),
+        clock=request.app.state.clock,
+    )
 
 
 async def get_question_tutor_service(
