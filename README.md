@@ -376,7 +376,7 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 
 - 接口：`GET /api/v1/me/models`（返回 `models`、`limit=10`、`defaults` 平台默认模型名与 `assignments.generation/assistant`）、`POST /api/v1/me/models` 添加配置、`PUT /api/v1/me/models/{配置ID}` 修改配置（`name/api_base/model/api_key` 均可选，留空保持原值，密钥留空保持原密钥）、`DELETE /api/v1/me/models/{配置ID}` 删除配置、`POST /api/v1/me/models/{配置ID}/test` 测试连接、`PUT /api/v1/me/model-assignments/{scope}` 保存用途分配（`{"model_id": "..."}` 或 `{"model_id": null}` 恢复平台默认）。
 - 校验：配置名称 1—40 字符、同一用户内不区分大小写唯一；接口地址必须为 HTTPS 公网域名（拒绝 userinfo、query、fragment、IP 字面量、`localhost`、内网/本地后缀与解析到回环/私网/保留地址的主机）；模型名与 API Key 有独立长度与字符校验（中文错误统一 `422 MODEL_SETTINGS_INVALID`）；超过 10 个配置返回 `422 MODEL_SETTINGS_INVALID` 并提示先删除不用的配置；不存在或不属于当前用户的配置返回 `404 MODEL_CONFIG_NOT_FOUND`。
-- API Key 使用 Fernet 加密落库，密钥来自 `MODEL_SETTINGS_ENCRYPTION_KEY`（至少 32 字节，留空时由 `JWT_SECRET` 派生）；模型列表仅返回 `api_key_configured` 布尔值（始终为 true），不回显明文或密文；页面文案与接口响应不出现金额、余额、免费或付费字样。
+- API Key 使用 Fernet 加密落库，密钥来自 `MODEL_SETTINGS_ENCRYPTION_KEY`（至少 32 字节；开发/测试环境留空时回退由 `JWT_SECRET` 派生，生产环境 `APP_ENV=production` 必须显式配置，否则启动校验失败，避免轮换 `JWT_SECRET` 后已保存的 API Key 无法解密）；模型列表仅返回 `api_key_configured` 布尔值（始终为 true），不回显明文或密文；页面文案与接口响应不出现金额、余额、免费或付费字样。
 - 生成任务 Worker、AI 助手与题内追问每轮按任务所属用户的**用途分配**选择 Provider：对应作用域未分配模型时使用平台默认 `deepseek-flash`（助手/题内追问使用独立 `ASSISTANT_LLM_*`，题目生成使用 `LLM_*`）；分配了自定义模型时使用该配置的 OpenAI 兼容 HTTPS 接口（不发送 DeepSeek 专有 `thinking`，禁用重定向与代理、响应体上限 1 MiB）；自定义模型用量 `model_source='custom'` 且 `cost_yuan=0`，题目来源模型、任务记录与用量记录写入实际模型名。删除正被分配的配置时，相关用途自动恢复平台默认。
 - 测试连接只对已保存的配置调用最小 `ping` 请求：成功返回 `200 {ok:true, model, latency_ms}` 并更新 `last_tested_at`；上游失败返回 `ok:false` 中文原因（不暴露上游正文或密钥）；修改接口地址、模型名或 API Key 会重置最近测试时间；使用 `model_usages`（`feature='model_test'`）按最近 60 秒限制每分钟次数（默认 5，超限 `429 MODEL_TEST_RATE_LIMITED`）。测试模式（`deterministic_fake`）不访问外网。
 - Embedding 始终使用平台固定豆包 `doubao-embedding-vision-251215` 1024 维配置，不受用户自定义模型影响。
@@ -737,3 +737,12 @@ npm run e2e -- --project=chromium
 - 迁移 `0025_assistant_context_summary`：`assistant_conversations` 新增 `context_summary TEXT NULL` 与 `context_summary_through_seq INTEGER NOT NULL DEFAULT 0`（含非负与 ≤800 字检查约束）。
 - 前端：轮次标签取接口 `max_turns`（默认显示「第 N / 50 轮」），剩余 ≤3 轮时在输入区上方提示「接近本轮会话上限（还可提问 N 轮），需要更多内容可新建任务。」，结束态提示显示最大轮数；`done` 事件同步更新 `max_turns`。
 - 本轮无其他业务模块改动；独立审查 `docs/reviews/2027-01-02-assistant-turns-memory-review.md`。
+
+## 2027-01-02 QA 安全加固（第二十一轮）
+
+- 助手附件解析线程化：`AssistantService.upload_attachment` 的 `validate_upload` 与 `parse_document` 经 `asyncio.to_thread` 在工作线程执行，不再占用 API 事件循环；解析阶段新增页数上限 100 页与字符上限 200000 字（命中即停止继续提取，`parse_document` 新增可选 `max_pages` / `max_chars` 参数，知识库资料解析不传上限保持全量）；入库仍保留前 20000 字。
+- 登录限流来源维度：由「按来源 IP 全局计数」改为「同一来源 IP 对同一账号」5 次/分钟组合键（常量 `SOURCE_ACCOUNT_RULE`；`is_locked`、`failure_times` 与事务咨询锁 `source-account:{ip}:{login}` 同步调整），跨 IP 的同账号 10 次/小时与 15 分钟锁定保持不变；共享出口（校园网 NAT / 反向代理）下单个攻击者不会再锁死整站其他账号。
+- 上传请求体预检：中间件在 multipart 解析之前按 `Content-Length` 拦截 `POST /api/v1/assistant/attachments`（上限 `MAX_ATTACHMENT_BYTES + 1 MiB`，超限 `413 ASSISTANT_ATTACHMENT_TOO_LARGE`）与 `POST /api/v1/admin/knowledge-base/documents`（上限 `MAX_DOCUMENT_BYTES + 1 MiB`，超限 `413 DOCUMENT_TOO_LARGE`）；上传路径缺少 `Content-Length` 返回 `411 LENGTH_REQUIRED`，仅对 POST 生效，GET 列表等接口不受影响；原有登录 16 KiB 请求体限制保留。
+- 模型加密密钥：`APP_ENV=production` 时必须显式配置至少 32 字节的 `MODEL_SETTINGS_ENCRYPTION_KEY`，与 `COOKIE_SECURE`、非假 LLM 一并由 `Settings` 启动校验；开发/测试环境留空仍回退由 `JWT_SECRET` 派生。`.env.example` 同步注释并将 `ASSISTANT_MAX_TURNS` 示例值改为 50。
+- 部署清单（Docker Compose 落地时执行）：Nginx 反向代理设置 `proxy_set_header X-Forwarded-For $remote_addr`；API 启动参数加 `--proxy-headers --forwarded-allow-ips=<nginx 固定地址或网段>`（uvicorn 默认只信任 `127.0.0.1`，容器网络下若不配置所有请求会被视为来自同一 IP）；Nginx 设置 `client_max_body_size 6m`（`/api/v1/assistant/attachments`）与 `21m`（`/api/v1/admin/knowledge-base/documents`）作为应用层预检之外的第二道防线。
+- 验证：见《开发交接文档》§16 / §17 第二十一轮基线；独立审查 `docs/reviews/2027-01-02-qa-security-hardening-review.md`。
