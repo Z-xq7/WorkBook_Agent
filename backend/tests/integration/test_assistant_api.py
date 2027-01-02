@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -14,14 +15,21 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+import pymupdf
 import pytest
 from sqlalchemy import func, select
 
+from app.application import assistant_service as assistant_service_module
 from app.application.export_ports import WorkbookSourceInvalid
+from app.application.knowledge_base_ports import MediaType
 from app.application.llm_ports import LlmServiceError
 from app.core.config import Settings
 from app.core.security import PasswordHasher
-from app.domain.assistant import PROTECTION_MESSAGE
+from app.domain.assistant import (
+    MAX_ATTACHMENT_PAGES,
+    MAX_ATTACHMENT_PARSED_CHARS,
+    PROTECTION_MESSAGE,
+)
 from app.infrastructure.assistant_models import (
     AiResponseCacheRecord,
     AssistantConversationRecord,
@@ -1811,6 +1819,48 @@ async def test_attachment_upload_binding_and_model_source_override(
     assert status == 200
     missing_done = one_event(missing_events, "done")
     assert missing_done["degraded"] is True
+
+
+@pytest.mark.asyncio
+async def test_attachment_parsing_runs_off_the_event_loop_with_limits(
+    assistant_api: AssistantHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = assistant_api
+    document = pymupdf.open()
+    for index in range(3):
+        page = document.new_page()
+        page.insert_text((72, 72), f"for loop page {index + 1}")
+    pdf_bytes = document.tobytes()
+    document.close()
+
+    worker_threads: list[int] = []
+    real_parse = assistant_service_module.parse_document
+
+    def recording_parse(
+        media: MediaType, content: bytes, **kwargs: int | None
+    ) -> tuple[object, ...]:
+        worker_threads.append(threading.get_ident())
+        assert kwargs == {
+            "max_pages": MAX_ATTACHMENT_PAGES,
+            "max_chars": MAX_ATTACHMENT_PARSED_CHARS,
+        }
+        return real_parse(media, content, **kwargs)
+
+    monkeypatch.setattr(assistant_service_module, "parse_document", recording_parse)
+    loop_thread = threading.get_ident()
+
+    response = await harness.client.post(
+        "/api/v1/assistant/attachments",
+        headers=harness.student_auth,
+        files={"file": ("notes.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert response.status_code == 201, response.text
+    attachment = response.json()
+    assert attachment["media_type"] == "application/pdf"
+    assert "for loop page" in attachment["preview"]
+    assert worker_threads
+    assert loop_thread not in worker_threads
 
 
 @pytest.mark.asyncio

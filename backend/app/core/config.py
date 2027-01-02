@@ -312,6 +312,10 @@ class Settings(BaseSettings):
             raise ValueError("production deployment requires COOKIE_SECURE=true")
         if self.app_env == "production" and self.llm_provider == "deterministic_fake":
             raise ValueError("production deployment cannot use deterministic_fake LLM")
+        if self.app_env == "production" and self.model_settings_encryption_key is None:
+            raise ValueError(
+                "production deployment requires MODEL_SETTINGS_ENCRYPTION_KEY"
+            )
         return self
 
     @property

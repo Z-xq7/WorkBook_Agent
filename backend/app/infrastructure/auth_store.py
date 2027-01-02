@@ -36,7 +36,7 @@ class SqlAlchemyAuthStore:
         lock_keys = sorted(
             {
                 _advisory_key(f"login:{login}"),
-                _advisory_key(f"source-ip:{source_ip}"),
+                _advisory_key(f"source-account:{source_ip}:{login}"),
             }
         )
         async with self._session.begin():
@@ -142,7 +142,8 @@ class SqlAlchemyAuthStore:
                     & (LoginFailureRecord.login_locked_until > now)
                 )
                 | (
-                    (LoginFailureRecord.source_ip == source_ip)
+                    (LoginFailureRecord.login_name == login)
+                    & (LoginFailureRecord.source_ip == source_ip)
                     & (LoginFailureRecord.source_ip_locked_until > now)
                 )
             )
@@ -164,6 +165,7 @@ class SqlAlchemyAuthStore:
             await self._session.scalars(
                 select(LoginFailureRecord.occurred_at)
                 .where(
+                    LoginFailureRecord.login_name == login,
                     LoginFailureRecord.source_ip == source_ip,
                     LoginFailureRecord.occurred_at > since,
                 )

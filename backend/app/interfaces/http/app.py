@@ -42,7 +42,11 @@ from app.interfaces.http.errors import (
     error_response,
     install_error_handlers,
 )
-from app.interfaces.http.schemas import LOGIN_BODY_LIMIT, HealthResponse
+from app.interfaces.http.schemas import (
+    LOGIN_BODY_LIMIT,
+    UPLOAD_BODY_LIMITS,
+    HealthResponse,
+)
 
 
 class SystemClock:
@@ -81,10 +85,30 @@ def create_app(
     ) -> Response:
         supplied = request.headers.get("X-Trace-ID", "")
         request.state.trace_id = supplied if TRACE_PATTERN.fullmatch(supplied) else uuid4().hex
+        path = request.url.path
+        raw_length = request.headers.get("content-length")
+        try:
+            content_length = int(raw_length) if raw_length is not None else None
+        except ValueError:
+            content_length = None
+        upload_limit = (
+            UPLOAD_BODY_LIMITS.get(path) if request.method == "POST" else None
+        )
         response: Response
-        if (
-            request.url.path == "/api/v1/auth/login"
-            and int(request.headers.get("content-length", "0")) > LOGIN_BODY_LIMIT
+        if upload_limit is not None and content_length is None:
+            response = error_response(
+                request, 411, "LENGTH_REQUIRED", "上传请求必须携带 Content-Length"
+            )
+        elif (
+            upload_limit is not None
+            and content_length is not None
+            and content_length > upload_limit[0]
+        ):
+            response = error_response(request, 413, upload_limit[1], upload_limit[2])
+        elif (
+            path == "/api/v1/auth/login"
+            and content_length is not None
+            and content_length > LOGIN_BODY_LIMIT
         ):
             response = error_response(request, 413, "REQUEST_TOO_LARGE", "请求内容过大")
         else:

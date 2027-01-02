@@ -43,7 +43,7 @@ from app.application.generation_ports import (
     IdempotencyKeyConflict,
 )
 from app.application.generation_task_service import GenerationTaskService
-from app.application.knowledge_base_ports import EmbeddingServiceError
+from app.application.knowledge_base_ports import EmbeddingServiceError, ValidatedUpload
 from app.application.llm_ports import (
     LlmMessage,
     LlmResult,
@@ -76,6 +76,8 @@ from app.domain.assistant import (
     KNOWLEDGE_POINT_NOT_FOUND_MESSAGE,
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENT_COUNT,
+    MAX_ATTACHMENT_PAGES,
+    MAX_ATTACHMENT_PARSED_CHARS,
     MAX_ATTACHMENT_STORED_CHARS,
     MODEL_UNAVAILABLE_MESSAGE,
     PRESET_PAPER_EMPTY_MESSAGE,
@@ -383,6 +385,21 @@ def _month_start_beijing(now: datetime) -> datetime:
     return start - timedelta(hours=8)
 
 
+def _extract_attachment(
+    filename: str, media_type: str, content: bytes
+) -> tuple[ValidatedUpload, str]:
+    """同步校验并解析附件文本；由调用方放进工作线程执行，避免阻塞事件循环。"""
+
+    validated = validate_upload(filename, media_type, content)
+    pages = parse_document(
+        validated.media,
+        content,
+        max_pages=MAX_ATTACHMENT_PAGES,
+        max_chars=MAX_ATTACHMENT_PARSED_CHARS,
+    )
+    return validated, "\n".join(page.text for page in pages).strip()
+
+
 class AssistantService:
     def __init__(
         self,
@@ -462,9 +479,9 @@ class AssistantService:
         )
         if len(content) > MAX_ATTACHMENT_BYTES:
             raise AssistantAttachmentTooLarge()
-        validated = validate_upload(clean_name, media_type, content)
-        pages = parse_document(validated.media, content)
-        extracted = "\n".join(page.text for page in pages).strip()
+        validated, extracted = await asyncio.to_thread(
+            _extract_attachment, clean_name, media_type, content
+        )
         stored = extracted[:MAX_ATTACHMENT_STORED_CHARS]
         now = await self._now()
         return await self._repo.create_attachment(

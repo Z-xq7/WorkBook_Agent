@@ -4,9 +4,25 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.application.knowledge_base_ports import MAX_DOCUMENT_BYTES
 from app.domain.accounts import User
+from app.domain.assistant import MAX_ATTACHMENT_BYTES
 
 LOGIN_BODY_LIMIT = 16_384
+# multipart 边界、表单字段与文件头开销留 1 MiB 余量；超过此上限的请求在路由解析前直接拒绝。
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+UPLOAD_BODY_LIMITS: dict[str, tuple[int, str, str]] = {
+    "/api/v1/assistant/attachments": (
+        MAX_ATTACHMENT_BYTES + MULTIPART_OVERHEAD_BYTES,
+        "ASSISTANT_ATTACHMENT_TOO_LARGE",
+        "单个附件不能超过 5 MiB",
+    ),
+    "/api/v1/admin/knowledge-base/documents": (
+        MAX_DOCUMENT_BYTES + MULTIPART_OVERHEAD_BYTES,
+        "DOCUMENT_TOO_LARGE",
+        "资料文件不能超过 20 MiB",
+    ),
+}
 
 
 class LoginRequest(BaseModel):

@@ -84,3 +84,24 @@ def test_empty_pdf_fails_with_chinese_reason() -> None:
     with pytest.raises(DocumentParseError) as raised:
         parse_document(MediaType.PDF, pdf)
     assert "文本" in raised.value.message
+
+
+def test_parse_document_stops_at_page_and_character_limits() -> None:
+    pdf = make_pdf(["page one content", "page two content", "page three content"])
+    limited_pages = parse_document(MediaType.PDF, pdf, max_pages=2)
+    assert [page.page for page in limited_pages] == [1, 2]
+
+    limited_chars = parse_document(MediaType.PDF, pdf, max_chars=8)
+    assert len(limited_chars) == 1
+    assert len(limited_chars[0].text) == 8
+
+    docx = make_docx()
+    full = "\n".join(page.text for page in parse_document(MediaType.DOCX, docx))
+    truncated = "\n".join(
+        page.text for page in parse_document(MediaType.DOCX, docx, max_chars=4)
+    )
+    assert len(full) > 4
+    assert truncated == full[:4]
+
+    text = "循环结构".encode()
+    assert parse_document(MediaType.TXT, text, max_chars=2)[0].text == "循环"

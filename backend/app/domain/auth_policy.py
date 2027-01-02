@@ -13,7 +13,9 @@ class ThrottleRule:
 
 
 ACCOUNT_RULE = ThrottleRule(limit=10, window_seconds=3600, lockout_seconds=900)
-SOURCE_IP_RULE = ThrottleRule(limit=5, window_seconds=60, lockout_seconds=900)
+# 同一来源 IP 对同一账号的失败限制：按“来源 IP + 账号”组合计数，
+# 避免共享出口（校园网 NAT、反向代理）下单个攻击者把整站账号一起锁死。
+SOURCE_ACCOUNT_RULE = ThrottleRule(limit=5, window_seconds=60, lockout_seconds=900)
 REFRESH_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 

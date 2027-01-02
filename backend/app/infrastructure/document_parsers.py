@@ -73,28 +73,44 @@ def validate_upload(filename: str, media_type: str, content: bytes) -> Validated
     )
 
 
-def parse_document(media: MediaType, content: bytes) -> tuple[ParsedTextPage, ...]:
+def parse_document(
+    media: MediaType,
+    content: bytes,
+    *,
+    max_pages: int | None = None,
+    max_chars: int | None = None,
+) -> tuple[ParsedTextPage, ...]:
+    """解析文档文本；传入 max_pages/max_chars 时提前停止提取以约束耗时。"""
+
     try:
         if media is MediaType.PDF:
             pdf_document = pymupdf.open(  # type: ignore[no-untyped-call]
                 stream=content, filetype="pdf"
             )
-            if pdf_document.needs_pass:
-                pdf_document.close()  # type: ignore[no-untyped-call]
-                raise DocumentParseError("PDF 已加密，无法读取文本")
-            pages = tuple(
-                ParsedTextPage(
-                    index + 1,
-                    pdf_document.load_page(index).get_text(  # type: ignore[no-untyped-call]
+            try:
+                if pdf_document.needs_pass:
+                    raise DocumentParseError("PDF 已加密，无法读取文本")
+                page_count = pdf_document.page_count
+                if max_pages is not None:
+                    page_count = min(page_count, max_pages)
+                pages: list[ParsedTextPage] = []
+                collected = 0
+                for index in range(page_count):
+                    text = pdf_document.load_page(index).get_text(  # type: ignore[no-untyped-call]
                         "text"
-                    ),
-                )
-                for index in range(pdf_document.page_count)
-            )
-            pdf_document.close()  # type: ignore[no-untyped-call]
+                    )
+                    if max_chars is not None:
+                        remaining = max_chars - collected
+                        if remaining <= 0:
+                            break
+                        text = text[:remaining]
+                    pages.append(ParsedTextPage(index + 1, text))
+                    collected += len(text)
+            finally:
+                pdf_document.close()  # type: ignore[no-untyped-call]
             if not any(page.text.strip() for page in pages):
                 raise DocumentParseError("PDF 中没有可提取文本")
-            return pages
+            return tuple(pages)
         if media is MediaType.DOCX:
             docx_document = Document(io.BytesIO(content))
             parts = [paragraph.text for paragraph in docx_document.paragraphs]
@@ -104,10 +120,14 @@ def parse_document(media: MediaType, content: bytes) -> tuple[ParsedTextPage, ..
             text = "\n".join(part for part in parts if part.strip())
             if not text.strip():
                 raise DocumentParseError("DOCX 中没有可提取文本")
+            if max_chars is not None:
+                text = text[:max_chars]
             return (ParsedTextPage(None, text),)
         text = content.decode("utf-8-sig")
         if not text.strip():
             raise DocumentParseError("文本文件内容为空")
+        if max_chars is not None:
+            text = text[:max_chars]
         return (ParsedTextPage(None, text),)
     except DocumentParseError:
         raise

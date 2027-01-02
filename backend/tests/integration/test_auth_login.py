@@ -291,6 +291,31 @@ async def test_five_ip_failures_lock_the_source_until_time_advances(auth_client)
 
 
 @pytest.mark.asyncio
+async def test_ip_pair_failures_do_not_lock_another_account_from_the_same_source(
+    auth_client,
+) -> None:
+    client, _, _ = auth_client
+    for _ in range(5):
+        failed = await client.post(
+            "/api/v1/auth/login",
+            json={"login": "student@example.com", "password": "wrong password value"},
+        )
+        assert failed.status_code == 401
+
+    student_locked = await client.post(
+        "/api/v1/auth/login",
+        json={"login": "student@example.com", "password": STUDENT_PASSWORD},
+    )
+    assert student_locked.status_code == 429
+
+    admin_allowed = await client.post(
+        "/api/v1/auth/login",
+        json={"login": "admin@example.com", "password": ADMIN_PASSWORD},
+    )
+    assert admin_allowed.status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_concurrent_failures_cannot_bypass_the_ip_limit(auth_client) -> None:
     client, _, _ = auth_client
     responses = await asyncio.gather(

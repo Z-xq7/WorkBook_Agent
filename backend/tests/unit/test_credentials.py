@@ -69,3 +69,19 @@ def test_production_requires_secure_cookies(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("COOKIE_SECURE", "false")
     with pytest.raises(ConfigurationError):
         Settings.load()
+
+
+def test_production_requires_explicit_model_encryption_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("COOKIE_SECURE", "true")
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek_flash")
+    monkeypatch.setenv("MODEL_SETTINGS_ENCRYPTION_KEY", "")
+    with pytest.raises(ConfigurationError):
+        Settings.load()
+
+    monkeypatch.setenv("MODEL_SETTINGS_ENCRYPTION_KEY", "k" * 32)
+    settings = Settings.load()
+    assert settings.app_env == "production"
+    assert settings.model_settings_encryption_key is not None

@@ -27,7 +27,7 @@ from app.domain.accounts import (
 )
 from app.domain.auth_policy import (
     ACCOUNT_RULE,
-    SOURCE_IP_RULE,
+    SOURCE_ACCOUNT_RULE,
     RefreshSessionState,
     is_refresh_token_format,
     lock_expiry,
@@ -136,7 +136,9 @@ class AuthService:
         since = now - timedelta(seconds=ACCOUNT_RULE.window_seconds)
         times = await attempt.failure_times(login, source_ip, since)
         login_locked_until = lock_expiry([*times.account, now], now, ACCOUNT_RULE)
-        source_ip_locked_until = lock_expiry([*times.source_ip, now], now, SOURCE_IP_RULE)
+        source_ip_locked_until = lock_expiry(
+            [*times.source_ip, now], now, SOURCE_ACCOUNT_RULE
+        )
         await attempt.record_failure(
             login,
             source_ip,
