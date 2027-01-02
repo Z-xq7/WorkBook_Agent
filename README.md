@@ -364,8 +364,8 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 - 确认与幂等：写工具在发送阶段只创建 `awaiting_confirm` 工具调用与确认卡；`POST /api/v1/assistant/tool-calls/{ID}/confirm` 携带 `{"confirm": true|false}`，确认后才调用既有生成、组卷与变式服务，幂等键由工具调用 ID 派生（`assistant-g-*` / `assistant-w-*` / `assistant-e-*` / `assistant-v-*`）；重复确认返回当前结果，取消后反向确认返回 409。会话级与工具调用级使用 `pg_try_advisory_lock` 防并发。
 - 答案伦理：`explain_question` 对未作答题目只进入 `hint` 模式，提示词、缓存卡片与回灌摘要均不包含答案与解析；已作答题目进入 `explain` 模式。检索题目卡片仅返回题干预览、题型、难度与考点，不返回答案。提示词版本、模式、focus、证据摘要与降级标记参与缓存键 `context_hash`。
 - 安全守卫：正文文本可识别“绕过确认”“查看他人数据”等请求并直接拒答；工具执行时按 `user_id` 复核题目、错题、课程、考点与组卷范围；自定义 Provider 失败、参数非法或不在白名单时输出固定中文兜底与跳转入口。
-- 限额与保护：默认单会话 5 轮、每日新建会话 10 个、单轮输出 800 token；平台默认模型月度内部成本达到 `ASSISTANT_MONTHLY_PROTECTION_YUAN`（默认 50，0 表示关闭）后，未启用自定义模型的助手请求不再调用平台模型，返回固定提示与“前往模型设置”入口；启用自定义模型的用户不受该阈值限制。
-- 页面：`/assistant`（≥1025px 整屏工作区，页面无整页纵向滚动，消息区内部滚动、输入区贴底）左侧栏为“学习助手”标题、浅色“＋ 新建任务”按钮与历史会话（inline 删除确认），右侧为流式气泡、工具卡片与确认卡片；欢迎卡与轮次上限提示同步使用“新建任务”文案。模型配置统一在 `/settings/model` 完成；智能出题页与助手页不再显示模型来源提示，助手与题目生成使用用户在个人设置中配置的自定义模型或平台默认模型。
+- 限额与保护：默认单会话 50 轮（可配 1—200，迁移 `0025_assistant_context_summary`）、每日新建会话 10 个、单轮输出 800 token；上下文为最近 16 条消息 + 会话早期摘要（≤800 字，首次超出窗口生成、其后每累计 4 条移出窗口的消息增量更新，失败沿用旧摘要），总预算约 24000 字符；平台默认模型月度内部成本达到 `ASSISTANT_MONTHLY_PROTECTION_YUAN`（默认 50，0 表示关闭）后，未启用自定义模型的助手请求不再调用平台模型，返回固定提示与“前往模型设置”入口；启用自定义模型的用户不受该阈值限制。
+- 页面：`/assistant`（≥1025px 整屏工作区，页面无整页纵向滚动，消息区内部滚动、输入区贴底）左侧栏为“学习助手”标题、浅色“＋ 新建任务”按钮与历史会话（inline 删除确认），右侧为流式气泡、工具卡片与确认卡片；欢迎卡与轮次提示同步使用“新建任务”文案；轮次标签按接口 `max_turns` 显示「第 N / M 轮」，剩余 ≤3 轮时出现接近上限提示（`.assistant-turn-limit`），会话结束提示「本轮会话已达 M 轮上限，请新建任务继续。」。模型配置统一在 `/settings/model` 完成；智能出题页与助手页不再显示模型来源提示，助手与题目生成使用用户在个人设置中配置的自定义模型或平台默认模型。
 - 消息附件（迁移 `0021_assistant_attachments`，表 `assistant_attachments`）：`POST /api/v1/assistant/attachments` 上传 PDF / DOCX / Markdown / TXT（单个 ≤ 5 MiB、每条消息 ≤ 3 个），服务端解析文本（保留前 20000 字）并返回 `id/filename/media_type/file_size/char_count/preview`；`DELETE /api/v1/assistant/attachments/{id}` 清理尚未发送的附件。发送消息可带 `attachment_ids`，附件绑定到用户消息并随会话详情返回；提示词按单文件 ≤ 4000 字、总量 ≤ 8000 字拼入附件摘录并标注为不可信数据（历史回合同样生效），附件仅本人可用且不可重复绑定。
 - 模型选择：发送消息可选 `model_source`（`official` 强制平台默认 `deepseek-flash`，`custom` 使用学习助手用途分配的自定义模型，未分配或模型已删除时走既有模型不可用兜底）；前端在输入区读取 `/api/v1/me/models` 的用途分配提供平台默认/自定义模型菜单，默认跟随分配结果并本地记忆，未分配自定义模型时提供“配置自定义模型”入口。
 - 迁移 `0013_user_model_settings` 新增 `user_model_settings` 并给 `model_usages` 增加 `model_source`（`official`/`custom`）与 `(feature, model_source, created_at)` 索引；迁移 `0024_user_model_configs` 将每作用域单条配置改为 `user_models`（每用户最多 10 条模型配置）与 `user_model_assignments`（题目生成 / 学习助手各自指向一条配置或 NULL 表示平台默认），旧配置自动迁移为模型条目并保留原启用作用域的分配。
@@ -730,3 +730,10 @@ npm run e2e -- --project=chromium
 - 个人设置「数据与隐私」：注销确认密码框下方与「申请注销账号」按钮之间留 12px 间距，不再贴边重叠。
 - 本轮无前端视觉大改；E2E 第一段（助手模型设置）改为多模型添加、分配、测试与行内确认删除，参考题 E2E 增加代码编辑器行号 / 高亮 / Tab 断言，个人设置 E2E 增加注销按钮间距断言。
 - 验证：见《开发交接文档》§16 / §17 第十九轮基线；独立审查 `docs/reviews/2027-01-02-model-configs-code-editor-review.md`。
+
+## 2027-01-02 学习助手长会话轮次与上下文摘要（第二十轮）
+
+- 默认单会话轮次上限由 5 提高到 50（可配 1—200）；上下文窗口由 10 条扩为 16 条消息，窗口外较早消息增量压缩为不超过 800 字的「会话早期摘要」，随系统提示注入（每次摘要调用超时 10 秒，失败沿用旧摘要、不阻塞回答，用量计入 `model_usages` 的 `assistant`）；总上下文预算约 24000 字符，超预算从最旧消息丢弃并保留最近 4 条历史消息与最新用户消息；不做跨会话长期记忆。
+- 迁移 `0025_assistant_context_summary`：`assistant_conversations` 新增 `context_summary TEXT NULL` 与 `context_summary_through_seq INTEGER NOT NULL DEFAULT 0`（含非负与 ≤800 字检查约束）。
+- 前端：轮次标签取接口 `max_turns`（默认显示「第 N / 50 轮」），剩余 ≤3 轮时在输入区上方提示「接近本轮会话上限（还可提问 N 轮），需要更多内容可新建任务。」，结束态提示显示最大轮数；`done` 事件同步更新 `max_turns`。
+- 本轮无其他业务模块改动；独立审查 `docs/reviews/2027-01-02-assistant-turns-memory-review.md`。
