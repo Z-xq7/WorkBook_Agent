@@ -49,7 +49,7 @@ from app.infrastructure.knowledge_formats import CourseImportParser
 from app.infrastructure.knowledge_store import SqlAlchemyKnowledgeRepository
 from app.infrastructure.learning_report_store import SqlAlchemyLearningReportStore
 from app.infrastructure.mastery_store import SqlAlchemyMasteryStore
-from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
+from app.infrastructure.model_settings_store import SqlAlchemyUserModelStore
 from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
 from app.infrastructure.question_feedback_store import (
     SqlAlchemyQuestionFeedbackStore,
@@ -379,7 +379,7 @@ async def get_model_settings_service(
     async with request.app.state.session_factory() as session:
         yield ModelSettingsService(
             settings=request.app.state.settings,
-            store=SqlAlchemyUserModelSettingsStore(session),
+            store=SqlAlchemyUserModelStore(session),
             clock=request.app.state.clock,
             sessions=request.app.state.session_factory,
         )

@@ -1,4 +1,4 @@
-"""用户自定义模型设置 HTTP 接口的集成测试。"""
+"""用户自定义模型配置与用途分配 HTTP 接口的集成测试。"""
 
 from __future__ import annotations
 
@@ -19,13 +19,18 @@ from app.core.security import PasswordHasher
 from app.infrastructure.db import UserRecord
 from app.infrastructure.generation_models import ModelUsageRecord
 from app.infrastructure.model_crypto import decrypt_api_key
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 from app.interfaces.http.app import create_app
 
 BACKEND = Path(__file__).resolve().parents[2]
 PASSWORD = "model settings integration password"
 ENCRYPTION_KEY = "model-settings-integration-encryption-key-32bytes"
 TEST_LIMIT = 3
+BASE = "/api/v1/me/models"
+ASSIGNMENTS = "/api/v1/me/model-assignments"
 
 
 def migrate(test_database_url: str) -> None:
@@ -124,43 +129,77 @@ async def model_settings_api(
     await app.state.engine.dispose()
 
 
-EXPECTED_VIEW_KEYS = {
-    "scope",
-    "enabled",
+EXPECTED_CONFIG_KEYS = {
+    "id",
+    "name",
     "api_base",
     "model",
     "api_key_configured",
     "last_tested_at",
     "updated_at",
+}
+EXPECTED_ASSIGNMENT_KEYS = {
+    "scope",
+    "model_id",
+    "model_name",
     "effective",
     "effective_model",
 }
 
 
+async def _create_model(
+    harness: ModelSettingsHarness,
+    *,
+    name: str,
+    api_base: str = "https://api.example.com/v1",
+    model: str = "my-model",
+    api_key: str = "sk-model-secret",
+    headers: dict[str, str] | None = None,
+) -> dict[str, object]:
+    response = await harness.client.post(
+        BASE,
+        headers=headers or harness.student_auth,
+        json={
+            "name": name,
+            "api_base": api_base,
+            "model": model,
+            "api_key": api_key,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 @pytest.mark.asyncio
-async def test_defaults_auth_and_scope_views(
+async def test_defaults_auth_and_config_create_validation(
     model_settings_api: ModelSettingsHarness,
 ) -> None:
     harness = model_settings_api
-    unauthorized = await harness.client.get("/api/v1/me/model-settings")
-    assert unauthorized.status_code == 401
+    headers = harness.student_auth
 
-    response = await harness.client.get(
-        "/api/v1/me/model-settings", headers=harness.student_auth
+    unauthorized = await harness.client.get(BASE)
+    assert unauthorized.status_code == 401
+    unauthorized_put = await harness.client.put(
+        f"{ASSIGNMENTS}/generation", json={"model_id": None}
     )
+    assert unauthorized_put.status_code == 401
+
+    response = await harness.client.get(BASE, headers=headers)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body["scopes"]) == {"generation", "assistant"}
-    for scope, view in body["scopes"].items():
-        assert set(view) == EXPECTED_VIEW_KEYS
+    assert body["models"] == []
+    assert body["limit"] == 10
+    assert body["defaults"] == {
+        "generation": "deepseek-flash",
+        "assistant": "deepseek-flash",
+    }
+    assert set(body["assignments"]) == {"generation", "assistant"}
+    for scope, view in body["assignments"].items():
+        assert set(view) == EXPECTED_ASSIGNMENT_KEYS
         assert view == {
             "scope": scope,
-            "enabled": False,
-            "api_base": None,
-            "model": None,
-            "api_key_configured": False,
-            "last_tested_at": None,
-            "updated_at": None,
+            "model_id": None,
+            "model_name": None,
             "effective": "official",
             "effective_model": "deepseek-flash",
         }
@@ -168,192 +207,317 @@ async def test_defaults_auth_and_scope_views(
     for forbidden in ("api_key_ciphertext", "ciphertext", "sk-", "价格", "费用", "付费"):
         assert forbidden not in response.text
 
-
-@pytest.mark.asyncio
-async def test_update_validation_and_key_protection(
-    model_settings_api: ModelSettingsHarness,
-) -> None:
-    harness = model_settings_api
-    base_url = "/api/v1/me/model-settings"
-    headers = harness.student_auth
-
-    async def put(scope: str, payload: dict[str, object]) -> httpx.Response:
-        return await harness.client.put(
-            f"{base_url}/{scope}", headers=headers, json=payload
-        )
-
-    # 启用但缺少字段
-    incomplete = await put("generation", {"enabled": True})
-    assert incomplete.status_code == 422
-    assert incomplete.json()["code"] == "MODEL_SETTINGS_INVALID"
-    assert "接口地址、模型名与 API Key" in incomplete.json()["message"]
-
     valid = "https://api.example.com/v1"
     invalid_payloads: list[dict[str, object]] = [
-        {"enabled": True, "api_base": "http://api.example.com", "model": "m", "api_key": "k"},
-        {"enabled": True, "api_base": "https://localhost/v1", "model": "m", "api_key": "k"},
-        {"enabled": True, "api_base": "https://10.0.0.1/v1", "model": "m", "api_key": "k"},
-        {"enabled": True, "api_base": f"{valid}?x=1", "model": "m", "api_key": "k"},
-        {"enabled": True, "api_base": valid, "model": "bad model", "api_key": "k"},
-        {"enabled": True, "api_base": valid, "model": "m", "api_key": "bad\nkey"},
-        {"enabled": True, "api_base": valid, "model": "m", "api_key": "k", "extra": 1},
+        {"name": "m", "api_base": "http://api.example.com", "model": "m", "api_key": "k"},
+        {"name": "m", "api_base": "https://localhost/v1", "model": "m", "api_key": "k"},
+        {"name": "m", "api_base": "https://10.0.0.1/v1", "model": "m", "api_key": "k"},
+        {"name": "m", "api_base": f"{valid}?x=1", "model": "m", "api_key": "k"},
+        {"name": "m", "api_base": valid, "model": "bad model", "api_key": "k"},
+        {"name": "m", "api_base": valid, "model": "m", "api_key": "bad\nkey"},
+        {"name": "m", "api_base": valid, "model": "m", "api_key": "k", "extra": 1},
+        {"name": "", "api_base": valid, "model": "m", "api_key": "k"},
+        {"name": "a" * 41, "api_base": valid, "model": "m", "api_key": "k"},
+        {"name": "bad\nname", "api_base": valid, "model": "m", "api_key": "k"},
+        {"name": "m", "api_base": valid, "model": "m"},
+        {"name": "m", "api_base": valid, "model": "m", "api_key": 12},
     ]
     for payload in invalid_payloads:
-        response = await put("generation", payload)
-        assert response.status_code == 422, (payload, response.text)
-
-    extra = await put(
-        "generation",
-        {"enabled": False, "api_base": "https://api.example.com/v1", "model": "m", "x": 1},
-    )
-    assert extra.status_code == 422
-    bad_scope = await put(
-        "other",
-        {"enabled": False, "api_base": "https://api.example.com/v1", "model": "m"},
-    )
-    assert bad_scope.status_code == 422
-    no_auth_put = await harness.client.put(
-        f"{base_url}/generation",
-        json={"enabled": False},
-    )
-    assert no_auth_put.status_code == 401
+        bad = await harness.client.post(BASE, headers=headers, json=payload)
+        assert bad.status_code == 422, (payload, bad.text)
 
     # 非法请求不落库
-    after_invalid = await harness.client.get(base_url, headers=headers)
-    assert after_invalid.json()["scopes"]["generation"]["enabled"] is False
-    assert after_invalid.json()["scopes"]["generation"]["effective"] == "official"
     async with harness.sessions() as session:
         rows = list(
             await session.scalars(
-                select(UserModelSettingRecord).where(
-                    UserModelSettingRecord.user_id == harness.student
+                select(UserModelRecord).where(
+                    UserModelRecord.user_id == harness.student
                 )
             )
         )
     assert rows == []
 
-    # 保存未启用的部分配置：允许暂不填密钥
-    partial = await put(
-        "generation",
-        {
-            "enabled": False,
+    secret = "sk-super-secret-value-123456"
+    created = await harness.client.post(
+        BASE,
+        headers=headers,
+        json={
+            "name": "  主力模型  ",
             "api_base": "  https://API.Example.com/v1/  ",
             "model": " my-model ",
-        },
-    )
-    assert partial.status_code == 200, partial.text
-    partial_body = partial.json()
-    assert partial_body["enabled"] is False
-    assert partial_body["api_base"] == "https://api.example.com/v1"
-    assert partial_body["model"] == "my-model"
-    assert partial_body["api_key_configured"] is False
-    assert partial_body["effective"] == "official"
-
-    without_key = await put(
-        "generation",
-        {
-            "enabled": True,
-            "api_base": "https://api.example.com/v1",
-            "model": "my-model",
-        },
-    )
-    assert without_key.status_code == 422
-
-    secret = "sk-super-secret-value-123456"
-    saved = await put(
-        "generation",
-        {
-            "enabled": True,
-            "api_base": "https://api.example.com/v1",
-            "model": "my-model",
             "api_key": f"  {secret}  ",
         },
     )
-    assert saved.status_code == 200, saved.text
-    saved_body = saved.json()
-    assert saved_body["enabled"] is True
-    assert saved_body["api_key_configured"] is True
-    assert saved_body["effective"] == "custom"
-    assert saved_body["effective_model"] == "my-model"
-    assert saved_body["last_tested_at"] is None
-    assert saved_body["updated_at"] is not None
-    assert secret not in saved.text
-    assert "api_key" not in saved_body
+    assert created.status_code == 201, created.text
+    saved = created.json()
+    assert set(saved) == EXPECTED_CONFIG_KEYS
+    assert saved["name"] == "主力模型"
+    assert saved["api_base"] == "https://api.example.com/v1"
+    assert saved["model"] == "my-model"
+    assert saved["api_key_configured"] is True
+    assert saved["last_tested_at"] is None
+    assert saved["updated_at"] is not None
+    assert secret not in created.text
 
     # 落库为密文，可解密回原值；接口与 GET 均不泄露密钥
     async with harness.sessions() as session:
         row = await session.scalar(
-            select(UserModelSettingRecord).where(
-                UserModelSettingRecord.user_id == harness.student,
-                UserModelSettingRecord.scope == "generation",
+            select(UserModelRecord).where(
+                UserModelRecord.id == UUID(str(saved["id"]))
             )
         )
     assert row is not None
-    assert row.api_key_ciphertext is not None
     assert secret.encode() not in row.api_key_ciphertext
     assert decrypt_api_key(harness.settings, row.api_key_ciphertext) == secret
-    fetched = await harness.client.get(base_url, headers=headers)
+    fetched = await harness.client.get(BASE, headers=headers)
     assert secret not in fetched.text
-    assert fetched.json()["scopes"]["generation"]["effective"] == "custom"
-    assert fetched.json()["scopes"]["generation"]["api_key_configured"] is True
-    # 两个作用域相互独立
-    assert fetched.json()["scopes"]["assistant"]["effective"] == "official"
+    assert fetched.json()["models"][0]["api_key_configured"] is True
+    assert fetched.json()["models"][0]["name"] == "主力模型"
 
-    # 已保存配置后，非法更新必须保持原配置不变
-    rejected = await put(
-        "generation",
-        {
-            "enabled": True,
+    # 名称不区分大小写唯一
+    duplicate = await harness.client.post(
+        BASE,
+        headers=headers,
+        json={
+            "name": " MAIN ",
+            "api_base": valid,
+            "model": "other",
+            "api_key": "sk-other",
+        },
+    )
+    assert duplicate.status_code == 201
+    dup_name = await harness.client.post(
+        BASE,
+        headers=headers,
+        json={
+            "name": "主力模型",
+            "api_base": valid,
+            "model": "third",
+            "api_key": "sk-third",
+        },
+    )
+    assert dup_name.status_code == 422
+    assert dup_name.json()["code"] == "MODEL_SETTINGS_INVALID"
+    assert "名称已存在" in dup_name.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_model_update_assignment_and_limit(
+    model_settings_api: ModelSettingsHarness,
+) -> None:
+    harness = model_settings_api
+    headers = harness.student_auth
+    first = await _create_model(
+        harness,
+        name="模型 A",
+        api_base="https://api.example.com/v1",
+        model="model-a",
+        api_key="  sk-secret-a  ",
+    )
+    first_id = str(first["id"])
+    second = await _create_model(
+        harness,
+        name="模型 B",
+        api_base="https://api.example.com/v2",
+        model="model-b",
+        api_key="sk-secret-b",
+    )
+    second_id = str(second["id"])
+
+    # 未知配置与非法更新
+    unknown_id = str(uuid4())
+    missing = await harness.client.put(
+        f"{BASE}/{unknown_id}", headers=headers, json={"name": "x"}
+    )
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "MODEL_CONFIG_NOT_FOUND"
+    malformed_id = await harness.client.put(
+        f"{BASE}/not-a-uuid", headers=headers, json={"name": "x"}
+    )
+    assert malformed_id.status_code == 422
+
+    rejected = await harness.client.put(
+        f"{BASE}/{first_id}",
+        headers=headers,
+        json={
+            "name": "改名",
             "api_base": "http://api.example.com/v1",
             "model": "changed-model",
             "api_key": "new-key",
         },
     )
     assert rejected.status_code == 422
-    unchanged = await harness.client.get(base_url, headers=headers)
-    generation = unchanged.json()["scopes"]["generation"]
-    assert generation["api_base"] == "https://api.example.com/v1"
-    assert generation["model"] == "my-model"
-    assert generation["effective"] == "custom"
+    unchanged = await harness.client.get(BASE, headers=headers)
+    unchanged_first = unchanged.json()["models"][0]
+    assert unchanged_first["name"] == "模型 A"
+    assert unchanged_first["api_base"] == "https://api.example.com/v1"
+    assert unchanged_first["model"] == "model-a"
 
-    # 不传 key 再次保存：保留旧密钥；改 base/model 会重置已测试状态
-    changed = await put(
-        "generation",
-        {
-            "enabled": True,
-            "api_base": "https://api.example.com/v2",
-            "model": "my-model-2",
+    # 重名更新被拒绝（与另一条配置重名）
+    rename_clash = await harness.client.put(
+        f"{BASE}/{first_id}", headers=headers, json={"name": "模型 B"}
+    )
+    assert rename_clash.status_code == 422
+    assert "名称已存在" in rename_clash.json()["message"]
+    # 保持自身名称不算重名
+    same_name = await harness.client.put(
+        f"{BASE}/{first_id}", headers=headers, json={"name": "模型 A"}
+    )
+    assert same_name.status_code == 200
+
+    # 不传 key：保留旧密钥；修改 base/model 会重置已测试状态
+    async with harness.sessions() as session:
+        row = await session.scalar(
+            select(UserModelRecord).where(UserModelRecord.id == UUID(first_id))
+        )
+    assert row is not None
+    original_cipher = bytes(row.api_key_ciphertext)
+
+    changed = await harness.client.put(
+        f"{BASE}/{first_id}",
+        headers=headers,
+        json={
+            "name": "模型 A2",
+            "api_base": "https://api.example.com/v3",
+            "model": "model-a2",
         },
     )
     assert changed.status_code == 200, changed.text
     changed_body = changed.json()
+    assert changed_body["name"] == "模型 A2"
+    assert changed_body["api_base"] == "https://api.example.com/v3"
+    assert changed_body["model"] == "model-a2"
     assert changed_body["api_key_configured"] is True
-    assert changed_body["effective"] == "custom"
-    assert changed_body["effective_model"] == "my-model-2"
     assert changed_body["last_tested_at"] is None
     async with harness.sessions() as session:
         row = await session.scalar(
-            select(UserModelSettingRecord).where(
-                UserModelSettingRecord.user_id == harness.student,
-                UserModelSettingRecord.scope == "generation",
-            )
+            select(UserModelRecord).where(UserModelRecord.id == UUID(first_id))
         )
-    assert row is not None and row.api_key_ciphertext is not None
-    assert decrypt_api_key(harness.settings, row.api_key_ciphertext) == secret
+    assert row is not None
+    assert bytes(row.api_key_ciphertext) == original_cipher
+    assert decrypt_api_key(harness.settings, row.api_key_ciphertext) == "sk-secret-a"
 
-    # 停用：恢复平台默认模型但保留配置，可再次启用且无需重复输入 key
-    disabled = await put("generation", {"enabled": False})
-    assert disabled.status_code == 200
-    disabled_body = disabled.json()
-    assert disabled_body["enabled"] is False
-    assert disabled_body["effective"] == "official"
-    assert disabled_body["effective_model"] == "deepseek-flash"
-    assert disabled_body["api_key_configured"] is True
-    assert disabled_body["api_base"] == "https://api.example.com/v2"
-    reenabled = await put("generation", {"enabled": True})
-    assert reenabled.status_code == 200
-    assert reenabled.json()["effective"] == "custom"
-    assert reenabled.json()["effective_model"] == "my-model-2"
+    # 传入新 key 会重新加密
+    rekeyed = await harness.client.put(
+        f"{BASE}/{first_id}", headers=headers, json={"api_key": "  sk-new-key  "}
+    )
+    assert rekeyed.status_code == 200
+    async with harness.sessions() as session:
+        row = await session.scalar(
+            select(UserModelRecord).where(UserModelRecord.id == UUID(first_id))
+        )
+    assert row is not None
+    assert decrypt_api_key(harness.settings, row.api_key_ciphertext) == "sk-new-key"
+
+    # 用途分配：各自独立，可指向不同配置，也可恢复平台默认
+    assign_gen = await harness.client.put(
+        f"{ASSIGNMENTS}/generation",
+        headers=headers,
+        json={"model_id": first_id},
+    )
+    assert assign_gen.status_code == 200, assign_gen.text
+    assert assign_gen.json() == {
+        "scope": "generation",
+        "model_id": first_id,
+        "model_name": "模型 A2",
+        "effective": "custom",
+        "effective_model": "model-a2",
+    }
+    assign_assistant = await harness.client.put(
+        f"{ASSIGNMENTS}/assistant",
+        headers=headers,
+        json={"model_id": second_id},
+    )
+    assert assign_assistant.status_code == 200, assign_assistant.text
+    assert assign_assistant.json()["effective"] == "custom"
+    assert assign_assistant.json()["model_name"] == "模型 B"
+    assert assign_assistant.json()["effective_model"] == "model-b"
+
+    state = (await harness.client.get(BASE, headers=headers)).json()
+    assert state["assignments"]["generation"]["model_id"] == first_id
+    assert state["assignments"]["assistant"]["model_id"] == second_id
+    assert state["assignments"]["generation"]["effective_model"] == "model-a2"
+
+    bad_assign = await harness.client.put(
+        f"{ASSIGNMENTS}/other", headers=headers, json={"model_id": None}
+    )
+    assert bad_assign.status_code == 422
+    unknown_assign = await harness.client.put(
+        f"{ASSIGNMENTS}/generation",
+        headers=headers,
+        json={"model_id": unknown_id},
+    )
+    assert unknown_assign.status_code == 404
+    assert unknown_assign.json()["code"] == "MODEL_CONFIG_NOT_FOUND"
+    extra_assign = await harness.client.put(
+        f"{ASSIGNMENTS}/generation",
+        headers=headers,
+        json={"model_id": None, "extra": 1},
+    )
+    assert extra_assign.status_code == 422
+    missing_field = await harness.client.put(
+        f"{ASSIGNMENTS}/generation", headers=headers, json={}
+    )
+    assert missing_field.status_code == 422
+
+    reset = await harness.client.put(
+        f"{ASSIGNMENTS}/generation", headers=headers, json={"model_id": None}
+    )
+    assert reset.status_code == 200
+    assert reset.json()["effective"] == "official"
+    assert reset.json()["model_id"] is None
+    assert reset.json()["effective_model"] == "deepseek-flash"
+    # 只改 generation，assistant 仍保留
+    state = (await harness.client.get(BASE, headers=headers)).json()
+    assert state["assignments"]["assistant"]["model_id"] == second_id
+
+    # 删除被分配的配置：自动回到平台默认；再删返回 404
+    deleted = await harness.client.delete(f"{BASE}/{second_id}", headers=headers)
+    assert deleted.status_code == 204
+    state = (await harness.client.get(BASE, headers=headers)).json()
+    assert [item["id"] for item in state["models"]] == [first_id]
+    assert state["assignments"]["assistant"] == {
+        "scope": "assistant",
+        "model_id": None,
+        "model_name": None,
+        "effective": "official",
+        "effective_model": "deepseek-flash",
+    }
+    deleted_again = await harness.client.delete(
+        f"{BASE}/{second_id}", headers=headers
+    )
+    assert deleted_again.status_code == 404
+    async with harness.sessions() as session:
+        assignment_row = await session.get(
+            UserModelAssignmentRecord, harness.student
+        )
+    assert assignment_row is not None
+    assert assignment_row.generation_model_id is None
+    assert assignment_row.assistant_model_id is None
+
+    # 最多 10 个配置
+    for index in range(2, 11):
+        await _create_model(
+            harness,
+            name=f"模型 {index}",
+            model=f"model-{index}",
+            api_key=f"sk-extra-{index}",
+        )
+    state = (await harness.client.get(BASE, headers=headers)).json()
+    assert len(state["models"]) == 10
+    over = await harness.client.post(
+        BASE,
+        headers=headers,
+        json={
+            "name": "第 11 个",
+            "api_base": "https://api.example.com/v1",
+            "model": "model-11",
+            "api_key": "sk-extra-11",
+        },
+    )
+    assert over.status_code == 422
+    assert over.json()["code"] == "MODEL_SETTINGS_INVALID"
+    assert "10" in over.json()["message"]
 
 
 @pytest.mark.asyncio
@@ -361,28 +525,24 @@ async def test_test_connection_rate_limit_reset_and_delete(
     model_settings_api: ModelSettingsHarness,
 ) -> None:
     harness = model_settings_api
-    base_url = "/api/v1/me/model-settings"
     headers = harness.student_auth
 
     missing = await harness.client.post(
-        f"{base_url}/assistant/test", headers=headers
+        f"{BASE}/{uuid4()}/test", headers=headers
     )
-    assert missing.status_code == 409
-    assert missing.json()["code"] == "MODEL_SETTINGS_INCOMPLETE"
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "MODEL_CONFIG_NOT_FOUND"
 
-    saved = await harness.client.put(
-        f"{base_url}/assistant",
-        headers=headers,
-        json={
-            "enabled": True,
-            "api_base": "https://api.example.com/v1",
-            "model": "assistant-model",
-            "api_key": "sk-assistant-test-key",
-        },
+    created = await _create_model(
+        harness,
+        name="助手模型",
+        model="assistant-model",
+        api_key="sk-assistant-test-key",
     )
-    assert saved.status_code == 200, saved.text
+    model_id = str(created["id"])
+    model_url = f"{BASE}/{model_id}"
 
-    first = await harness.client.post(f"{base_url}/assistant/test", headers=headers)
+    first = await harness.client.post(f"{model_url}/test", headers=headers)
     assert first.status_code == 200, first.text
     payload = first.json()
     assert payload == {
@@ -391,33 +551,31 @@ async def test_test_connection_rate_limit_reset_and_delete(
         "model": "assistant-model",
         "latency_ms": 0,
     }
-    after_test = await harness.client.get(base_url, headers=headers)
-    assert after_test.json()["scopes"]["assistant"]["last_tested_at"] is not None
+    after_test = (await harness.client.get(BASE, headers=headers)).json()
+    assert after_test["models"][0]["last_tested_at"] is not None
 
     # 修改模型名重置已测试标记，但保留密钥
     renamed = await harness.client.put(
-        f"{base_url}/assistant",
-        headers=headers,
-        json={"enabled": True, "model": "assistant-model-2"},
+        model_url, headers=headers, json={"model": "assistant-model-2"}
     )
     assert renamed.status_code == 200
     renamed_body = renamed.json()
     assert renamed_body["api_key_configured"] is True
     assert renamed_body["last_tested_at"] is None
-    assert renamed_body["effective_model"] == "assistant-model-2"
+    assert renamed_body["model"] == "assistant-model-2"
 
-    second = await harness.client.post(f"{base_url}/assistant/test", headers=headers)
+    second = await harness.client.post(f"{model_url}/test", headers=headers)
     assert second.status_code == 200
     assert second.json()["model"] == "assistant-model-2"
-    third = await harness.client.post(f"{base_url}/assistant/test", headers=headers)
+    third = await harness.client.post(f"{model_url}/test", headers=headers)
     assert third.status_code == 200
-    limited = await harness.client.post(f"{base_url}/assistant/test", headers=headers)
+    limited = await harness.client.post(f"{model_url}/test", headers=headers)
     assert limited.status_code == 429
     assert limited.json()["code"] == "MODEL_TEST_RATE_LIMITED"
     assert str(TEST_LIMIT) in limited.json()["message"]
     # 429 不应把连接标记为已测试或写入额外失败用量
-    after_limit = await harness.client.get(base_url, headers=headers)
-    assert after_limit.json()["scopes"]["assistant"]["last_tested_at"] is not None
+    after_limit = (await harness.client.get(BASE, headers=headers)).json()
+    assert after_limit["models"][0]["last_tested_at"] is not None
 
     async with harness.sessions() as session:
         usages = list(
@@ -435,24 +593,15 @@ async def test_test_connection_rate_limit_reset_and_delete(
         assert usage.cost_yuan == 0
         assert usage.input_tokens == 0 and usage.output_tokens == 0
 
-    # 删除配置恢复平台默认
-    deleted = await harness.client.delete(f"{base_url}/assistant", headers=headers)
+    # 测试连接无需先分配；删除后配置消失，再测试返回 404
+    deleted = await harness.client.delete(model_url, headers=headers)
     assert deleted.status_code == 204
-    after_delete = await harness.client.get(base_url, headers=headers)
-    view = after_delete.json()["scopes"]["assistant"]
-    assert view["effective"] == "official"
-    assert view["effective_model"] == "deepseek-flash"
-    assert view["api_base"] is None
-    assert view["model"] is None
-    assert view["api_key_configured"] is False
-    assert view["last_tested_at"] is None
-    again = await harness.client.post(f"{base_url}/assistant/test", headers=headers)
-    assert again.status_code == 409
-    assert again.json()["code"] == "MODEL_SETTINGS_INCOMPLETE"
-    deleted_again = await harness.client.delete(
-        f"{base_url}/assistant", headers=headers
-    )
-    assert deleted_again.status_code == 204
+    after_delete = (await harness.client.get(BASE, headers=headers)).json()
+    assert after_delete["models"] == []
+    assert after_delete["assignments"]["assistant"]["effective"] == "official"
+    again = await harness.client.post(f"{model_url}/test", headers=headers)
+    assert again.status_code == 404
+    assert again.json()["code"] == "MODEL_CONFIG_NOT_FOUND"
 
 
 @pytest.mark.asyncio
@@ -460,49 +609,71 @@ async def test_settings_are_isolated_per_user(
     model_settings_api: ModelSettingsHarness,
 ) -> None:
     harness = model_settings_api
-    base_url = "/api/v1/me/model-settings"
 
-    first = await harness.client.put(
-        f"{base_url}/generation",
-        headers=harness.student_auth,
-        json={
-            "enabled": True,
-            "api_base": "https://student.example.com/v1",
-            "model": "student-model",
-            "api_key": "sk-student-secret",
-        },
+    student_model = await _create_model(
+        harness,
+        name="学生模型",
+        api_base="https://student.example.com/v1",
+        model="student-model",
+        api_key="sk-student-secret",
     )
-    assert first.status_code == 200, first.text
-    second = await harness.client.put(
-        f"{base_url}/generation",
+    other_model = await _create_model(
+        harness,
+        name="其他模型",
+        api_base="https://other.example.com/v1",
+        model="other-model",
+        api_key="sk-other-secret",
         headers=harness.other_auth,
-        json={
-            "enabled": True,
-            "api_base": "https://other.example.com/v1",
-            "model": "other-model",
-            "api_key": "sk-other-secret",
-        },
     )
-    assert second.status_code == 200, second.text
+    student_model_id = str(student_model["id"])
+    other_model_id = str(other_model["id"])
 
-    student_view = await harness.client.get(base_url, headers=harness.student_auth)
-    other_view = await harness.client.get(base_url, headers=harness.other_auth)
-    assert student_view.json()["scopes"]["generation"]["api_base"] == (
-        "https://student.example.com/v1"
-    )
-    assert student_view.json()["scopes"]["generation"]["model"] == "student-model"
-    assert student_view.json()["scopes"]["assistant"]["effective"] == "official"
-    assert other_view.json()["scopes"]["generation"]["api_base"] == (
-        "https://other.example.com/v1"
-    )
-    assert other_view.json()["scopes"]["generation"]["model"] == "other-model"
-    assert other_view.json()["scopes"]["assistant"]["effective"] == "official"
+    student_view = await harness.client.get(BASE, headers=harness.student_auth)
+    other_view = await harness.client.get(BASE, headers=harness.other_auth)
+    assert [item["id"] for item in student_view.json()["models"]] == [student_model_id]
+    assert [item["id"] for item in other_view.json()["models"]] == [other_model_id]
+    assert student_view.json()["models"][0]["api_base"] == "https://student.example.com/v1"
+    assert student_view.json()["models"][0]["model"] == "student-model"
+    assert other_view.json()["models"][0]["api_base"] == "https://other.example.com/v1"
+    assert other_view.json()["models"][0]["model"] == "other-model"
+    assert student_view.json()["assignments"]["generation"]["effective"] == "official"
+    assert other_view.json()["assignments"]["assistant"]["effective"] == "official"
     assert "sk-student-secret" not in student_view.text
     assert "sk-other-secret" not in other_view.text
 
-    # 其他用户的测试连接只记录在自己的账下
+    # 尝试操作/分配别人的模型一律 404，不会泄露或改动
+    cross_update = await harness.client.put(
+        f"{BASE}/{other_model_id}",
+        headers=harness.student_auth,
+        json={"model": "hijacked"},
+    )
+    assert cross_update.status_code == 404
+    cross_delete = await harness.client.delete(
+        f"{BASE}/{other_model_id}", headers=harness.student_auth
+    )
+    assert cross_delete.status_code == 404
+    cross_test = await harness.client.post(
+        f"{BASE}/{other_model_id}/test", headers=harness.student_auth
+    )
+    assert cross_test.status_code == 404
+    cross_assign = await harness.client.put(
+        f"{ASSIGNMENTS}/generation",
+        headers=harness.student_auth,
+        json={"model_id": other_model_id},
+    )
+    assert cross_assign.status_code == 404
+
+    # 分配只影响自己；其他用户的测试连接只记录在自己的账下
+    own_assign = await harness.client.put(
+        f"{ASSIGNMENTS}/generation",
+        headers=harness.student_auth,
+        json={"model_id": student_model_id},
+    )
+    assert own_assign.status_code == 200
+    other_state = (await harness.client.get(BASE, headers=harness.other_auth)).json()
+    assert other_state["assignments"]["generation"]["effective"] == "official"
     tested = await harness.client.post(
-        f"{base_url}/generation/test", headers=harness.student_auth
+        f"{BASE}/{student_model_id}/test", headers=harness.student_auth
     )
     assert tested.status_code == 200
     async with harness.sessions() as session:

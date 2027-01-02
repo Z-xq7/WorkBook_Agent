@@ -196,7 +196,33 @@ test("student answers reference questions and sees AI grading and wrong book", a
   );
   await expectNoHorizontalOverflow(page, [375, 320]);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.getByLabel("代码编写题作答").fill("不知道");
+  // 代码编辑器：行号、Python 高亮、加高输入区、占位提示与 Tab 缩进
+  const codingEditor = page.getByLabel("代码编写题作答");
+  await expect(page.locator(".code-editor--editor .code-editor__lineno").first()).toHaveText("1");
+  await expect(page.locator(".code-editor__placeholder")).toContainText(
+    "在这里编写 Python 代码",
+  );
+  const editorBox = await page.locator(".code-editor--editor").boundingBox();
+  expect(editorBox).not.toBeNull();
+  expect(editorBox!.height).toBeGreaterThanOrEqual(320);
+  await codingEditor.fill("if True:\n    return 1");
+  await expect(page.locator(".code-editor--editor .code-editor__lineno")).toHaveCount(2);
+  await expect(
+    page.locator(".code-editor--editor .code-editor__token--keyword"),
+  ).toHaveText(["if", "return"]);
+  await expect(
+    page.locator(".code-editor--editor .code-editor__token--constant"),
+  ).toHaveText(["True"]);
+  await expect(page.locator(".code-editor--editor .code-editor__token--number")).toHaveText(
+    ["1"],
+  );
+  await expect(page.locator(".code-editor__placeholder")).toHaveCount(0);
+  await codingEditor.fill("if True:");
+  await codingEditor.focus();
+  await codingEditor.press("End");
+  await codingEditor.press("Tab");
+  await expect(codingEditor).toHaveValue("if True:    ");
+  await codingEditor.fill("不知道");
 
   await page.getByRole("button", { name: "提交整卷" }).click();
   await expect(page).toHaveURL(/\/exercises\/[^/]+\/result/);

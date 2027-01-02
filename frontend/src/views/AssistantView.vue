@@ -23,7 +23,7 @@ import {
 import { ApiError } from "@/api/http";
 import {
   getModelSettings,
-  type ModelSettingView,
+  type ModelAssignmentView,
   type ModelSource,
 } from "@/api/modelSettings";
 import AssistantMarkdown from "@/components/AssistantMarkdown.vue";
@@ -87,7 +87,9 @@ const uploadingCount = ref(0);
 const attachmentError = ref("");
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
-const modelSetting = ref<ModelSettingView | null>(null);
+const OFFICIAL_MODEL_FALLBACK = "deepseek-flash";
+const modelSetting = ref<ModelAssignmentView | null>(null);
+const officialModel = ref(OFFICIAL_MODEL_FALLBACK);
 const selectedModelSource = ref<ModelSource>("official");
 const modelMenuOpen = ref(false);
 
@@ -99,28 +101,25 @@ const MAX_ATTACHMENT_COUNT = 3;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const ATTACHMENT_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".txt"];
 const MODEL_STORAGE_KEY = "workbook.assistant.model-source";
-const OFFICIAL_MODEL_FALLBACK = "deepseek-flash";
 
-const customModelReady = computed(() => {
-  const setting = modelSetting.value;
-  return Boolean(
-    setting && setting.api_base && setting.model && setting.api_key_configured,
-  );
-});
+const customModelReady = computed(
+  () => modelSetting.value?.effective === "custom",
+);
 
 const modelOptions = computed<
   Array<{ value: ModelSource; label: string; hint: string }>
 >(() => {
   const setting = modelSetting.value;
-  const officialModel =
-    setting && setting.effective === "official"
-      ? setting.effective_model
-      : OFFICIAL_MODEL_FALLBACK;
+  const officialLabel = officialModel.value || OFFICIAL_MODEL_FALLBACK;
   const options: Array<{ value: ModelSource; label: string; hint: string }> = [
-    { value: "official", label: officialModel, hint: "平台默认" },
+    { value: "official", label: officialLabel, hint: "平台默认" },
   ];
-  if (customModelReady.value && setting?.model) {
-    options.push({ value: "custom", label: setting.model, hint: "自定义模型" });
+  if (customModelReady.value && setting) {
+    options.push({
+      value: "custom",
+      label: setting.effective_model,
+      hint: "自定义模型",
+    });
   }
   return options;
 });
@@ -326,22 +325,21 @@ function readStoredModelSource(): ModelSource | null {
 async function loadModelSetting(): Promise<void> {
   try {
     const response = await getModelSettings();
-    const setting = response.scopes.assistant;
+    const setting = response.assignments.assistant;
+    officialModel.value = response.defaults.assistant || OFFICIAL_MODEL_FALLBACK;
     modelSetting.value = setting;
-    const customAvailable = Boolean(
-      setting.api_base && setting.model && setting.api_key_configured,
-    );
+    const customAvailable = setting.effective === "custom";
     const stored = readStoredModelSource();
     if (stored === "custom" && customAvailable) {
       selectedModelSource.value = "custom";
     } else if (stored === "official") {
       selectedModelSource.value = "official";
     } else {
-      selectedModelSource.value =
-        setting.effective === "custom" && customAvailable ? "custom" : "official";
+      selectedModelSource.value = customAvailable ? "custom" : "official";
     }
   } catch {
     modelSetting.value = null;
+    officialModel.value = OFFICIAL_MODEL_FALLBACK;
     selectedModelSource.value = "official";
   }
 }

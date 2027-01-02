@@ -18,7 +18,7 @@ from app.domain.model_settings import (
     validate_public_host,
 )
 from app.infrastructure.deterministic_llm import DeterministicLlmProvider
-from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
+from app.infrastructure.model_settings_store import SqlAlchemyUserModelStore
 from app.infrastructure.openai_compatible_llm import OpenAICompatibleLlmProvider
 
 
@@ -46,7 +46,7 @@ async def resolve_generation_llm(
     shared_llm: LlmProvider,
 ) -> ResolvedLlm:
     async with sessions() as session:
-        credentials = await SqlAlchemyUserModelSettingsStore(session).enabled_credentials(
+        credentials = await SqlAlchemyUserModelStore(session).assigned_credentials(
             user_id, ModelScope.GENERATION, settings
         )
     if credentials is None:
@@ -102,15 +102,14 @@ async def resolve_assistant_llm(
     """解析助手使用的模型；传入 prefer_source 时按本次消息选择覆盖默认启用开关。"""
 
     async with sessions() as session:
-        store = SqlAlchemyUserModelSettingsStore(session)
+        store = SqlAlchemyUserModelStore(session)
         if prefer_source is ModelSource.OFFICIAL:
             credentials = None
         else:
-            credentials = await store.enabled_credentials(
+            credentials = await store.assigned_credentials(
                 user_id,
                 ModelScope.ASSISTANT,
                 settings,
-                require_enabled=prefer_source is None,
             )
     if prefer_source is ModelSource.CUSTOM and credentials is None:
         raise CustomModelUnavailable("自定义模型尚未配置")

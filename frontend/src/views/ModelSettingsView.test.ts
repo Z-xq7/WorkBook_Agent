@@ -4,17 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import * as settingsApi from "@/api/modelSettings";
 import type {
+  ModelAssignmentView,
+  ModelConfigView,
   ModelScope,
-  ModelSettingView,
   ModelSettingsResponse,
 } from "@/api/modelSettings";
 import ModelSettingsView from "./ModelSettingsView.vue";
 
 vi.mock("@/api/modelSettings", () => ({
   getModelSettings: vi.fn(),
-  saveModelSetting: vi.fn(),
-  clearModelSetting: vi.fn(),
-  testModelSetting: vi.fn(),
+  createModelConfig: vi.fn(),
+  updateModelConfig: vi.fn(),
+  deleteModelConfig: vi.fn(),
+  testModelConfig: vi.fn(),
+  updateModelAssignment: vi.fn(),
 }));
 
 const RouterLinkStub = {
@@ -22,32 +25,45 @@ const RouterLinkStub = {
   template: "<a :data-to='typeof to === \"string\" ? to : \"\"'><slot /></a>",
 };
 
-function makeView(
-  scope: ModelScope,
-  overrides: Partial<ModelSettingView> = {},
-): ModelSettingView {
+function makeModel(overrides: Partial<ModelConfigView> = {}): ModelConfigView {
   return {
-    scope,
-    enabled: false,
-    api_base: null,
-    model: null,
-    api_key_configured: false,
+    id: "model-1",
+    name: "主力模型",
+    api_base: "https://api.example.com/v1",
+    model: "my-model",
+    api_key_configured: true,
     last_tested_at: null,
-    updated_at: null,
-    effective: "official",
-    effective_model: "deepseek-flash",
+    updated_at: "2026-12-24T00:00:00Z",
     ...overrides,
   };
 }
 
-function makeResponse(
-  generation: Partial<ModelSettingView> = {},
-  assistant: Partial<ModelSettingView> = {},
+function makeAssignment(
+  scope: ModelScope,
+  model: ModelConfigView | null,
+): ModelAssignmentView {
+  return {
+    scope,
+    model_id: model?.id ?? null,
+    model_name: model?.name ?? null,
+    effective: model ? "custom" : "official",
+    effective_model: model?.model ?? "deepseek-flash",
+  };
+}
+
+function makeSettings(
+  models: ModelConfigView[] = [],
+  generation: ModelConfigView | null = null,
+  assistant: ModelConfigView | null = null,
+  limit = 10,
 ): ModelSettingsResponse {
   return {
-    scopes: {
-      generation: makeView("generation", generation),
-      assistant: makeView("assistant", assistant),
+    models,
+    limit,
+    defaults: { generation: "deepseek-flash", assistant: "deepseek-flash" },
+    assignments: {
+      generation: makeAssignment("generation", generation),
+      assistant: makeAssignment("assistant", assistant),
     },
   };
 }
@@ -61,282 +77,365 @@ function mountView() {
 describe("ModelSettingsView", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(makeResponse());
+    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(makeSettings());
   });
 
-  it("加载并展示两个作用域的当前生效模型、表单字段与说明，不回显密钥也不含价格文案", async () => {
-    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(
-      makeResponse(
-        {},
-        {
-          enabled: true,
-          api_base: "https://api.example.com/v1",
-          model: "assistant-model",
-          api_key_configured: true,
-          effective: "custom",
-          effective_model: "assistant-model",
-          updated_at: "2026-12-24T00:00:00Z",
-          last_tested_at: "2026-12-24T00:01:00Z",
-        },
-      ),
-    );
+  it("加载后展示用途分配、我的模型空态与上限，说明不回显密钥且无价格文案", async () => {
     const wrapper = mountView();
     await flushPromises();
     const text = wrapper.text();
     expect(text).toContain("模型设置");
-    expect(text).toContain("题目生成");
-    expect(text).toContain("学习助手");
-    expect(text).toContain("平台默认模型 deepseek-flash");
-    expect(text).toContain("自定义模型 assistant-model");
+    expect(text).toContain("模型用途分配");
     expect(text).toContain("题目生成模型");
     expect(text).toContain("学习助手模型");
-    expect(text).toContain("密钥保存后不再回显");
+    expect(text).toContain("平台默认模型 deepseek-flash");
+    expect(text).toContain("我的模型");
+    expect(text).toContain("0 / 10");
+    expect(text).toContain("还没有添加模型配置");
+    expect(text).toContain("密钥只写不回显");
     expect(text).not.toMatch(/费用|价格|付费|免费|余额/);
-    expect(wrapper.findAll(".model-settings-card")).toHaveLength(2);
+    expect(wrapper.find("a[data-to='/settings']").text()).toContain("返回个人设置");
     expect(wrapper.find("a[data-to='/assistant']").exists()).toBe(false);
-    expect(wrapper.find("a[data-to='/generate']").exists()).toBe(false);
-    const back = wrapper.find("a[data-to='/settings']");
-    expect(back.exists()).toBe(true);
-    expect(back.text()).toContain("返回个人设置");
-
-    const baseInput = wrapper.find("#model-base-generation");
-    expect(baseInput.exists()).toBe(false);
-    const assistantBase = wrapper.find("#model-base-assistant");
-    expect((assistantBase.element as HTMLInputElement).value).toBe(
-      "https://api.example.com/v1",
-    );
-    const assistantKey = wrapper.find("#model-key-assistant");
-    expect(assistantKey.attributes("type")).toBe("password");
-    expect(assistantKey.attributes("placeholder")).toBe("留空保持已保存密钥");
-    expect((assistantKey.element as HTMLInputElement).value).toBe("");
-    expect(wrapper.find("#model-enabled-assistant").element).toHaveProperty(
-      "checked",
-      true,
-    );
-    expect(wrapper.find("#model-enabled-generation").element).toHaveProperty(
-      "checked",
-      false,
-    );
-    // 默认平台状态下只显示开关，不再出现重复语义的“使用平台默认”按钮。
-    const generationCard = wrapper.findAll(".model-settings-card")[0]!;
+    // 没有模型时用途下拉禁用
     expect(
-      generationCard.findAll("button").some((button) => button.text().includes("使用平台默认")),
-    ).toBe(false);
+      (wrapper.find("#model-assign-generation").element as HTMLSelectElement).disabled,
+    ).toBe(true);
+    expect(wrapper.find(".model-config-form").exists()).toBe(false);
+    expect(wrapper.find(".model-library-empty").exists()).toBe(true);
+    expect(wrapper.find(".model-settings-card").exists()).toBe(true);
   });
 
-  it("保存时提交两作用域独立配置，成功后更新视图并清空密钥输入", async () => {
-    const savedGeneration = makeView("generation", {
-      enabled: true,
-      api_base: "https://api.example.com/v1",
-      model: "my-model",
-      api_key_configured: true,
-      effective: "custom",
-      effective_model: "my-model",
-      updated_at: "2026-12-24T00:02:00Z",
+  it("添加模型前先做本地必填校验，保存时提交去除首尾空格的配置并刷新列表", async () => {
+    const created = makeModel({
+      id: "model-new",
+      name: "备用模型",
+      api_base: "https://api.example.com/v2",
+      model: "my-model-2",
     });
-    vi.mocked(settingsApi.saveModelSetting).mockResolvedValue(savedGeneration);
+    vi.mocked(settingsApi.createModelConfig).mockResolvedValue(created);
+    vi.mocked(settingsApi.getModelSettings)
+      .mockResolvedValueOnce(makeSettings())
+      .mockResolvedValueOnce(makeSettings([created], null, created));
     const wrapper = mountView();
     await flushPromises();
 
-    await wrapper.find("#model-enabled-generation").setValue(true);
-    await wrapper.find("#model-base-generation").setValue(" https://api.example.com/v1 ");
-    await wrapper.find("#model-name-generation").setValue(" my-model ");
-    await wrapper.find("#model-key-generation").setValue("  sk-secret-key  ");
-    await wrapper.findAll(".model-settings-form")[0]!.trigger("submit");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加模型")!
+      .trigger("click");
+    expect(wrapper.find(".model-config-form-card").exists()).toBe(true);
+    expect(wrapper.find("#model-config-form-title").text()).toBe("添加模型配置");
+
+    await wrapper.find(".model-config-form").trigger("submit");
+    expect(wrapper.find(".model-config-form-card .form-notice").text()).toBe(
+      "请输入模型名称",
+    );
+    expect(settingsApi.createModelConfig).not.toHaveBeenCalled();
+
+    await wrapper.find("#model-config-name").setValue(" 备用模型 ");
+    await wrapper.find(".model-config-form").trigger("submit");
+    expect(wrapper.find(".model-config-form-card .form-notice").text()).toBe(
+      "请输入接口地址",
+    );
+
+    await wrapper.find("#model-config-base").setValue(" https://api.example.com/v2 ");
+    await wrapper.find("#model-config-model").setValue(" my-model-2 ");
+    await wrapper.find(".model-config-form").trigger("submit");
+    expect(wrapper.find(".model-config-form-card .form-notice").text()).toBe(
+      "请输入 API Key",
+    );
+    expect(
+      wrapper.find("#model-config-key").attributes("aria-invalid"),
+    ).toBe("true");
+
+    await wrapper.find("#model-config-key").setValue("  sk-secret-key  ");
+    await wrapper.find(".model-config-form").trigger("submit");
     await flushPromises();
 
-    expect(settingsApi.saveModelSetting).toHaveBeenCalledWith("generation", {
-      enabled: true,
-      api_base: "https://api.example.com/v1",
-      model: "my-model",
+    expect(settingsApi.createModelConfig).toHaveBeenCalledWith({
+      name: "备用模型",
+      api_base: "https://api.example.com/v2",
+      model: "my-model-2",
       api_key: "sk-secret-key",
     });
-    const text = wrapper.text();
-    expect(text).toContain("已保存");
-    expect(text).toContain("自定义模型 my-model");
-    const keyInput = wrapper.find("#model-key-generation");
-    expect((keyInput.element as HTMLInputElement).value).toBe("");
-    expect(keyInput.attributes("placeholder")).toBe("留空保持已保存密钥");
-    expect(wrapper.find("#model-base-generation").element).toHaveProperty(
-      "value",
-      "https://api.example.com/v1",
-    );
-    // 停用提交 enabled=false 且未填写时传 null 字段
-    vi.mocked(settingsApi.saveModelSetting).mockResolvedValue(
-      makeView("generation", {
-        enabled: false,
-        api_base: "https://api.example.com/v1",
-        model: "my-model",
-        api_key_configured: true,
-        effective: "official",
-        effective_model: "deepseek-flash",
-      }),
-    );
-    await wrapper.find("#model-enabled-generation").setValue(false);
-    await wrapper.findAll(".model-settings-form")[0]!.trigger("submit");
-    await flushPromises();
-    expect(settingsApi.saveModelSetting).toHaveBeenLastCalledWith("generation", {
-      enabled: false,
-      api_base: "https://api.example.com/v1",
-      model: "my-model",
-      api_key: null,
-    });
-    expect(wrapper.text()).toContain("平台默认模型 deepseek-flash");
+    expect(wrapper.find(".model-config-form").exists()).toBe(false);
+    expect(wrapper.find(".model-library-count").text()).toBe("1 / 10");
+    expect(wrapper.text()).toContain("已添加模型配置");
+    expect(wrapper.text()).toContain("备用模型");
+    expect(wrapper.text()).toContain("my-model-2");
+    expect(wrapper.text()).toContain("已保存（不回显）");
+    expect(wrapper.find(".model-config-tag").text()).toBe("学习助手");
+    // 保存成功后的选择器未被重置
+    expect(settingsApi.getModelSettings).toHaveBeenCalledTimes(2);
   });
 
-  it("保存失败时以 alert 展示服务端原因并标记对应字段", async () => {
-    vi.mocked(settingsApi.saveModelSetting).mockRejectedValue(
+  it("编辑模型时回显名称、接口地址与模型名，密钥留空则省略 api_key", async () => {
+    const model = makeModel({
+      last_tested_at: "2026-12-24T00:01:00Z",
+    });
+    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(makeSettings([model], model));
+    const updated = makeModel({
+      name: "改名模型",
+      model: "my-model-2",
+      last_tested_at: null,
+    });
+    vi.mocked(settingsApi.updateModelConfig).mockResolvedValue(updated);
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find(".model-config-card__meta").text()).toContain(
+      "2026-12-24 08:01",
+    );
+    await wrapper
+      .findAll(".model-config-card button")
+      .find((button) => button.text() === "编辑")!
+      .trigger("click");
+    expect(wrapper.find("#model-config-form-title").text()).toBe("编辑模型配置");
+    expect((wrapper.find("#model-config-name").element as HTMLInputElement).value).toBe(
+      "主力模型",
+    );
+    expect((wrapper.find("#model-config-base").element as HTMLInputElement).value).toBe(
+      "https://api.example.com/v1",
+    );
+    expect((wrapper.find("#model-config-model").element as HTMLInputElement).value).toBe(
+      "my-model",
+    );
+    const keyInput = wrapper.find("#model-config-key");
+    expect((keyInput.element as HTMLInputElement).value).toBe("");
+    expect(keyInput.attributes("placeholder")).toBe("留空保持已保存密钥");
+    expect(keyInput.attributes("type")).toBe("password");
+
+    await wrapper.find("#model-config-name").setValue(" 改名模型 ");
+    await wrapper.find("#model-config-model").setValue(" my-model-2 ");
+    await wrapper.find(".model-config-form").trigger("submit");
+    await flushPromises();
+    expect(settingsApi.updateModelConfig).toHaveBeenCalledWith("model-1", {
+      name: "改名模型",
+      api_base: "https://api.example.com/v1",
+      model: "my-model-2",
+    });
+    expect(wrapper.text()).toContain("已保存模型配置");
+
+    // 填写新密钥时会提交 api_key
+    await wrapper
+      .findAll(".model-config-card button")
+      .find((button) => button.text() === "编辑")!
+      .trigger("click");
+    await wrapper.find("#model-config-key").setValue("  sk-new-key  ");
+    await wrapper.find(".model-config-form").trigger("submit");
+    await flushPromises();
+    expect(settingsApi.updateModelConfig).toHaveBeenLastCalledWith("model-1", {
+      name: "主力模型",
+      api_base: "https://api.example.com/v1",
+      model: "my-model",
+      api_key: "sk-new-key",
+    });
+  });
+
+  it("保存失败展示后端错误并把字段标记为 aria-invalid", async () => {
+    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(makeSettings());
+    vi.mocked(settingsApi.createModelConfig).mockRejectedValue(
       new ApiError(422, "MODEL_SETTINGS_INVALID", "接口地址必须使用 HTTPS"),
     );
     const wrapper = mountView();
     await flushPromises();
-    await wrapper.find("#model-enabled-generation").setValue(true);
-    await wrapper.find("#model-base-generation").setValue("http://api.example.com/v1");
-    await wrapper.findAll(".model-settings-form")[0]!.trigger("submit");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加模型")!
+      .trigger("click");
+    await wrapper.find("#model-config-name").setValue("测试");
+    await wrapper.find("#model-config-base").setValue("http://api.example.com");
+    await wrapper.find("#model-config-model").setValue("m");
+    await wrapper.find("#model-config-key").setValue("k");
+    await wrapper.find(".model-config-form").trigger("submit");
     await flushPromises();
-    const alert = wrapper.findAll('[role="alert"]').find((item) =>
-      item.text().includes("接口地址必须使用 HTTPS"),
+    expect(wrapper.find(".model-config-form-card .form-notice").text()).toBe(
+      "接口地址必须使用 HTTPS",
     );
-    expect(alert).toBeTruthy();
-    expect(
-      wrapper.find("#model-base-generation").attributes("aria-invalid"),
-    ).toBe("true");
-    expect(
-      wrapper.find("#model-name-generation").attributes("aria-invalid"),
-    ).toBe("false");
-    expect((wrapper.find("#model-base-generation").element as HTMLInputElement).value).toBe(
-      "http://api.example.com/v1",
+    expect(wrapper.find("#model-config-base").attributes("aria-invalid")).toBe(
+      "true",
     );
+    expect(wrapper.find(".model-config-form").exists()).toBe(true);
   });
 
-  it("测试连接展示成功结果、失败原因与限流提示", async () => {
-    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(
-      makeResponse(
-        {},
-        {
-          enabled: true,
-          api_base: "https://api.example.com/v1",
-          model: "assistant-model",
-          api_key_configured: true,
-          effective: "custom",
-          effective_model: "assistant-model",
-        },
-      ),
-    );
-    vi.mocked(settingsApi.testModelSetting).mockResolvedValueOnce({
+  it("测试连接成功显示耗时并刷新最近测试时间，失败显示原因", async () => {
+    const model = makeModel();
+    const tested = makeModel({ last_tested_at: "2026-12-24T00:02:00Z" });
+    vi.mocked(settingsApi.getModelSettings)
+      .mockResolvedValueOnce(makeSettings([model]))
+      .mockResolvedValueOnce(makeSettings([tested]));
+    vi.mocked(settingsApi.testModelConfig).mockResolvedValue({
       ok: true,
       message: "测试环境已完成配置校验",
-      model: "assistant-model",
+      model: "my-model",
       latency_ms: 0,
     });
     const wrapper = mountView();
     await flushPromises();
-    const assistantCard = wrapper.findAll(".model-settings-card")[1]!;
-    await assistantCard
-      .findAll("button")
+    await wrapper
+      .findAll(".model-config-card button")
       .find((button) => button.text() === "测试连接")!
       .trigger("click");
     await flushPromises();
-    expect(settingsApi.testModelSetting).toHaveBeenCalledWith("assistant");
-    expect(assistantCard.text()).toContain("连接成功（模型 assistant-model，0 毫秒）");
-    expect(assistantCard.text()).toContain("测试环境已完成配置校验");
+    expect(settingsApi.testModelConfig).toHaveBeenCalledWith("model-1");
+    expect(wrapper.find(".model-config-card").text()).toContain(
+      "连接成功（模型 my-model，0 毫秒）",
+    );
+    expect(wrapper.find(".model-config-card__meta").text()).toContain(
+      "2026-12-24 08:02",
+    );
 
-    vi.mocked(settingsApi.testModelSetting).mockResolvedValueOnce({
+    vi.mocked(settingsApi.testModelConfig).mockResolvedValue({
       ok: false,
-      message: "密钥无效或接口地址、模型名不正确",
+      message: "连接模型服务超时，请检查接口地址与网络",
     });
     await wrapper
-      .findAll(".model-settings-card")[1]!
-      .findAll("button")
+      .findAll(".model-config-card button")
       .find((button) => button.text() === "测试连接")!
       .trigger("click");
     await flushPromises();
-    expect(
-      wrapper.findAll('[role="alert"]').some((item) =>
-        item.text().includes("密钥无效或接口地址、模型名不正确"),
-      ),
-    ).toBe(true);
-
-    vi.mocked(settingsApi.testModelSetting).mockRejectedValueOnce(
-      new ApiError(429, "MODEL_TEST_RATE_LIMITED", "测试连接过于频繁，请稍后再试"),
+    expect(wrapper.find(".model-config-card .form-notice").text()).toBe(
+      "连接模型服务超时，请检查接口地址与网络",
     );
-    await wrapper
-      .findAll(".model-settings-card")[1]!
-      .findAll("button")
-      .find((button) => button.text() === "测试连接")!
-      .trigger("click");
-    await flushPromises();
-    expect(
-      wrapper.findAll('[role="alert"]').some((item) =>
-        item.text().includes("测试连接过于频繁"),
-      ),
-    ).toBe(true);
   });
 
-  it("恢复平台默认需要行内二次确认，确认后恢复默认状态并清空表单", async () => {
-    const custom = makeResponse(
-      {},
-      {
-        enabled: true,
-        api_base: "https://api.example.com/v1",
-        model: "assistant-model",
-        api_key_configured: true,
-        effective: "custom",
-        effective_model: "assistant-model",
+  it("用途分配可分别指向不同模型或恢复平台默认，失败时回滚下拉框", async () => {
+    const first = makeModel({ id: "model-1", name: "主力模型", model: "model-a" });
+    const second = makeModel({
+      id: "model-2",
+      name: "备用模型",
+      model: "model-b",
+      api_base: "https://api.example.com/v2",
+    });
+    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(
+      makeSettings([first, second], first, null),
+    );
+    vi.mocked(settingsApi.updateModelAssignment).mockImplementation(
+      async (scope, modelId) => {
+        const chosen = modelId === "model-2" ? second : null;
+        return {
+          scope,
+          model_id: chosen?.id ?? null,
+          model_name: chosen?.name ?? null,
+          effective: chosen ? "custom" : "official",
+          effective_model: chosen?.model ?? "deepseek-flash",
+        };
       },
     );
-    vi.mocked(settingsApi.getModelSettings)
-      .mockResolvedValueOnce(custom)
-      .mockResolvedValue(makeResponse());
-    vi.mocked(settingsApi.clearModelSetting).mockResolvedValue();
     const wrapper = mountView();
     await flushPromises();
-    const assistantCard = wrapper.findAll(".model-settings-card")[1]!;
 
-    await assistantCard
-      .findAll("button")
-      .find((button) => button.text() === "恢复平台默认")!
-      .trigger("click");
-    expect(settingsApi.clearModelSetting).not.toHaveBeenCalled();
-    expect(wrapper.find(".model-clear-confirm").text()).toContain("确认清除");
-    await wrapper
-      .findAll(".model-clear-confirm button")
-      .find((button) => button.text() === "取消")!
-      .trigger("click");
-    expect(wrapper.find(".model-clear-confirm").exists()).toBe(false);
+    const generation = wrapper.find("#model-assign-generation");
+    expect((generation.element as HTMLSelectElement).value).toBe("model-1");
+    expect(wrapper.find(".model-assignment-row").text()).toContain(
+      "当前模型：自定义模型 主力模型（model-a）",
+    );
+    // 学习助手初始为平台默认，下拉为平台默认项
+    const assistant = wrapper.find("#model-assign-assistant");
+    expect((assistant.element as HTMLSelectElement).value).toBe("");
 
-    await wrapper
-      .findAll(".model-settings-card")[1]!
-      .findAll("button")
-      .find((button) => button.text() === "恢复平台默认")!
-      .trigger("click");
-    await wrapper
-      .findAll(".model-clear-confirm button")
-      .find((button) => button.text() === "确认清除")!
-      .trigger("click");
+    await assistant.setValue("model-2");
     await flushPromises();
-    expect(settingsApi.clearModelSetting).toHaveBeenCalledWith("assistant");
-    const text = wrapper.text();
-    expect(text).toContain("已清除配置，已恢复平台默认模型");
-    expect(wrapper.find("#model-base-assistant").exists()).toBe(false);
-    expect(wrapper.find("#model-enabled-assistant").element).toHaveProperty(
-      "checked",
-      false,
+    expect(settingsApi.updateModelAssignment).toHaveBeenCalledWith(
+      "assistant",
+      "model-2",
+    );
+    expect(wrapper.text()).toContain("当前模型：自定义模型 备用模型（model-b）");
+    expect(wrapper.findAll(".model-config-tag").map((tag) => tag.text())).toEqual([
+      "题目生成",
+      "学习助手",
+    ]);
+
+    // 恢复平台默认
+    await wrapper.find("#model-assign-generation").setValue("");
+    await flushPromises();
+    expect(settingsApi.updateModelAssignment).toHaveBeenLastCalledWith(
+      "generation",
+      null,
+    );
+    expect(wrapper.text()).toContain("当前模型：平台默认模型 deepseek-flash");
+
+    // 失败回滚到原选项
+    vi.mocked(settingsApi.updateModelAssignment).mockRejectedValue(
+      new ApiError(404, "MODEL_CONFIG_NOT_FOUND", "所选模型配置不存在"),
+    );
+    await wrapper.find("#model-assign-assistant").setValue("");
+    await flushPromises();
+    expect(
+      (wrapper.find("#model-assign-assistant").element as HTMLSelectElement).value,
+    ).toBe("model-2");
+    expect(wrapper.find(".model-assignment-row .form-notice").text()).toBe(
+      "所选模型配置不存在",
     );
   });
 
-  it("加载失败展示错误并支持重新加载", async () => {
+  it("删除模型需行内二次确认，删除后刷新并显示结果", async () => {
+    const model = makeModel();
     vi.mocked(settingsApi.getModelSettings)
-      .mockRejectedValueOnce(new ApiError(500, "INTERNAL_ERROR", "模型设置加载失败"))
-      .mockResolvedValueOnce(makeResponse());
+      .mockResolvedValueOnce(makeSettings([model], model))
+      .mockResolvedValueOnce(makeSettings());
+    vi.mocked(settingsApi.deleteModelConfig).mockResolvedValue();
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.find('[role="alert"]').text()).toContain("模型设置加载失败");
+
     await wrapper
+      .findAll(".model-config-card button")
+      .find((button) => button.text() === "删除")!
+      .trigger("click");
+    const confirm = wrapper.find(".model-config-confirm");
+    expect(confirm.exists()).toBe(true);
+    expect(confirm.text()).toContain("确认删除「主力模型」？");
+    await confirm.findAll("button").find((b) => b.text() === "取消")!.trigger("click");
+    expect(wrapper.find(".model-config-confirm").exists()).toBe(false);
+    expect(settingsApi.deleteModelConfig).not.toHaveBeenCalled();
+
+    await wrapper
+      .findAll(".model-config-card button")
+      .find((button) => button.text() === "删除")!
+      .trigger("click");
+    await wrapper.find(".model-config-confirm .secondary-action").trigger("click");
+    await flushPromises();
+    expect(settingsApi.deleteModelConfig).toHaveBeenCalledWith("model-1");
+    expect(wrapper.text()).toContain("已删除模型配置「主力模型」");
+    expect(wrapper.find(".model-library-empty").exists()).toBe(true);
+    expect(wrapper.find(".model-library-count").text()).toBe("0 / 10");
+  });
+
+  it("达到数量上限时禁用添加并提示，加载失败可重试", async () => {
+    const models = Array.from({ length: 10 }, (_, index) =>
+      makeModel({
+        id: `model-${index + 1}`,
+        name: `模型 ${index + 1}`,
+        model: `model-${index + 1}`,
+      }),
+    );
+    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(makeSettings(models));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".model-library-count").text()).toBe("10 / 10");
+    const add = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "添加模型")!;
+    expect(add.attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".model-library-limit").text()).toContain(
+      "已达到 10 个模型配置上限",
+    );
+    wrapper.unmount();
+
+    vi.mocked(settingsApi.getModelSettings).mockRejectedValueOnce(
+      new Error("down"),
+    );
+    const failed = mountView();
+    await flushPromises();
+    expect(failed.find(".model-settings__load-error").text()).toContain(
+      "模型设置加载失败",
+    );
+    vi.mocked(settingsApi.getModelSettings).mockResolvedValue(makeSettings());
+    await failed
       .findAll("button")
       .find((button) => button.text() === "重新加载")!
       .trigger("click");
     await flushPromises();
-    expect(wrapper.findAll(".model-settings-card")).toHaveLength(2);
+    expect(failed.find(".model-library-empty").exists()).toBe(true);
   });
 });

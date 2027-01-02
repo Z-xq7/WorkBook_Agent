@@ -121,26 +121,31 @@ function mountView() {
 
 function okModelSettings(assistantModel = "assistant-model") {
   return {
-    scopes: {
-      generation: {
-        scope: "generation" as const,
-        enabled: false,
-        api_base: null,
-        model: null,
-        api_key_configured: false,
-        last_tested_at: null,
-        updated_at: null,
-        effective: "official" as const,
-        effective_model: "deepseek-flash",
-      },
-      assistant: {
-        scope: "assistant" as const,
-        enabled: true,
+    models: [
+      {
+        id: "model-1",
+        name: "助手模型",
         api_base: "https://api.example.com/v1",
         model: assistantModel,
         api_key_configured: true,
         last_tested_at: null,
         updated_at: "2026-12-24T00:00:00Z",
+      },
+    ],
+    limit: 10,
+    defaults: { generation: "deepseek-flash", assistant: "deepseek-flash" },
+    assignments: {
+      generation: {
+        scope: "generation" as const,
+        model_id: null,
+        model_name: null,
+        effective: "official" as const,
+        effective_model: "deepseek-flash",
+      },
+      assistant: {
+        scope: "assistant" as const,
+        model_id: "model-1",
+        model_name: "助手模型",
         effective: "custom" as const,
         effective_model: assistantModel,
       },
@@ -736,15 +741,16 @@ describe("AssistantView 输入区附件与模型选择", () => {
   });
 
   it("输入区包含附件按钮与模型选择器，无自定义模型时只显示平台默认", async () => {
+    const base = okModelSettings();
     vi.mocked(modelSettingsApi.getModelSettings).mockResolvedValue({
-      scopes: {
-        ...okModelSettings().scopes,
+      ...base,
+      models: [],
+      assignments: {
+        ...base.assignments,
         assistant: {
-          ...okModelSettings().scopes.assistant,
-          enabled: false,
-          api_base: null,
-          model: null,
-          api_key_configured: false,
+          scope: "assistant" as const,
+          model_id: null,
+          model_name: null,
           effective: "official" as const,
           effective_model: "deepseek-flash",
         },

@@ -237,6 +237,16 @@ test("student manages menu, profile, preferences, export, password and deletion"
     // 导出 JSON 附件并核对关键内容与脱敏。
     await page.goto("/settings");
     await page.getByRole("tab", { name: "数据与隐私" }).click();
+    // 「当前密码」输入框与「申请注销账号」按钮留出间距，不再贴边或重叠。
+    const deletionPasswordBox = await page
+      .locator("#settings-deletion-password")
+      .boundingBox();
+    const deleteAccountBox = await page
+      .getByRole("button", { name: "申请注销账号", exact: true })
+      .boundingBox();
+    expect(deletionPasswordBox).not.toBeNull();
+    expect(deleteAccountBox).not.toBeNull();
+    expect(deleteAccountBox!.y - (deletionPasswordBox!.y + deletionPasswordBox!.height)).toBeGreaterThanOrEqual(10);
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "导出我的数据（JSON）" }).click();
     const download = await downloadPromise;

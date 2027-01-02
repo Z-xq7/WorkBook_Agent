@@ -391,57 +391,90 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     "帮我找一下循环的题",
   );
 
-  // 模型设置：独立配置两个作用域、密钥不回显、测试连接、跨页来源提示与恢复默认
+  // 模型设置：添加多个 API 配置、用途分配、密钥不回显、测试连接、删除与跨页来源提示
   await page.goto("/settings/model");
   await expect(
     page.getByRole("heading", { name: "模型设置", exact: true }),
   ).toBeVisible();
   const settingsText = await page.locator("body").innerText();
   expect(settingsText).not.toMatch(/费用|价格|付费|免费|余额/);
-  const generationCard = page.locator(".model-settings-card").nth(0);
-  const assistantCard = page.locator(".model-settings-card").nth(1);
+  await expect(page.locator(".model-library-empty")).toBeVisible();
+  await expect(page.locator(".model-library-count")).toHaveText("0 / 10");
 
-  await generationCard.locator("#model-enabled-generation").check();
-  await generationCard
-    .locator("#model-base-generation")
-    .fill("https://api.example.com/v1");
-  await generationCard.locator("#model-name-generation").fill("e2e-gen-model");
-  await generationCard
-    .locator("#model-key-generation")
-    .fill("sk-e2e-gen-secret");
-  await generationCard
-    .getByRole("button", { name: "保存配置", exact: true })
+  await page.getByRole("button", { name: "添加模型", exact: true }).click();
+  await page.locator("#model-config-name").fill("E2E 生成模型");
+  await page.locator("#model-config-base").fill("https://api.example.com/v1");
+  await page.locator("#model-config-model").fill("e2e-gen-model");
+  await page.locator("#model-config-key").fill("sk-e2e-gen-secret");
+  await page
+    .locator(".model-config-form")
+    .getByRole("button", { name: "保存模型", exact: true })
     .click();
-  await expect(generationCard.getByText("已保存", { exact: true })).toBeVisible();
-  await expect(
-    generationCard.getByText("自定义模型 e2e-gen-model").first(),
-  ).toBeVisible();
+  await expect(page.locator(".model-library-count")).toHaveText("1 / 10");
+  await expect(page.locator(".model-settings__page-status")).toContainText("已添加模型配置");
 
-  await assistantCard.locator("#model-enabled-assistant").check();
-  await assistantCard
-    .locator("#model-base-assistant")
-    .fill("https://api.example.com/v1");
-  await assistantCard
-    .locator("#model-name-assistant")
-    .fill("e2e-assistant-model");
-  await assistantCard
-    .locator("#model-key-assistant")
-    .fill("sk-e2e-assistant-secret");
-  await assistantCard.getByRole("button", { name: "保存配置", exact: true }).click();
-  await expect(assistantCard.getByText("已保存", { exact: true })).toBeVisible();
-  await assistantCard
-    .getByRole("button", { name: "测试连接", exact: true })
+  await page.getByRole("button", { name: "添加模型", exact: true }).click();
+  await page.locator("#model-config-name").fill("E2E 助手模型");
+  await page.locator("#model-config-base").fill("https://api.example.com/v1");
+  await page.locator("#model-config-model").fill("e2e-assistant-model");
+  await page.locator("#model-config-key").fill("sk-e2e-assistant-secret");
+  await page
+    .locator(".model-config-form")
+    .getByRole("button", { name: "保存模型", exact: true })
     .click();
+  await expect(page.locator(".model-library-count")).toHaveText("2 / 10");
+  await expect(page.locator(".model-config-card")).toHaveCount(2);
+
+  const generationCard = page
+    .locator(".model-config-card")
+    .filter({ hasText: "E2E 生成模型" });
+  const assistantCard = page
+    .locator(".model-config-card")
+    .filter({ hasText: "E2E 助手模型" });
+  await expect(generationCard).toContainText("已保存（不回显）");
+  await expect(generationCard.locator(".model-config-card__meta")).toContainText(
+    "尚未测试",
+  );
+  await assistantCard.getByRole("button", { name: "测试连接", exact: true }).click();
+  await expect(assistantCard).toContainText(
+    "连接成功（模型 e2e-assistant-model，0 毫秒）",
+  );
+  await expect(assistantCard.locator(".model-config-card__meta")).not.toContainText(
+    "尚未测试",
+  );
+
+  // 用途分配：题目生成与学习助手分别指向不同模型
+  const generationValue = await page
+    .locator("#model-assign-generation option")
+    .filter({ hasText: "E2E 生成模型" })
+    .getAttribute("value");
+  const assistantValue = await page
+    .locator("#model-assign-assistant option")
+    .filter({ hasText: "E2E 助手模型" })
+    .getAttribute("value");
+  expect(generationValue).toBeTruthy();
+  expect(assistantValue).toBeTruthy();
+  await page.locator("#model-assign-generation").selectOption(generationValue!);
   await expect(
-    assistantCard.getByText("连接成功（模型 e2e-assistant-model，0 毫秒）"),
-  ).toBeVisible();
+    page.locator(".model-assignment-row").filter({ hasText: "题目生成模型" }),
+  ).toContainText("当前模型：自定义模型 E2E 生成模型（e2e-gen-model）");
+  await expect(
+    page.locator(".model-assignment-row").filter({ hasText: "题目生成模型" }),
+  ).toContainText("已保存");
+  await page.locator("#model-assign-assistant").selectOption(assistantValue!);
+  await expect(
+    page.locator(".model-assignment-row").filter({ hasText: "学习助手模型" }),
+  ).toContainText("当前模型：自定义模型 E2E 助手模型（e2e-assistant-model）");
+  await expect(generationCard.locator(".model-config-tag")).toHaveText("题目生成");
+  await expect(assistantCard.locator(".model-config-tag")).toHaveText("学习助手");
+
   const bodyAfterSave = await page.locator("body").innerText();
   expect(bodyAfterSave).not.toContain("sk-e2e-gen-secret");
   expect(bodyAfterSave).not.toContain("sk-e2e-assistant-secret");
-  await expect(assistantCard.locator("#model-key-assistant")).toHaveValue("");
 
   await page.goto("/assistant");
   await expect(page.locator(".assistant-model-line")).toHaveCount(0);
+  await expect(page.locator(".assistant-model-btn")).toContainText("e2e-assistant-model");
   await expectNoHorizontalOverflow(page, "AI 助手页");
   await page.goto("/generate");
   await expect(page.locator(".model-source-notice")).toHaveCount(0);
@@ -456,29 +489,39 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     page.getByRole("heading", { name: "模型设置", exact: true }),
   ).toBeVisible();
   await expectNoHorizontalOverflow(page, "模型设置页");
-  const assistantCardAgain = page.locator(".model-settings-card").nth(1);
+  await page.locator("#model-assign-generation").selectOption("");
+  await expect(
+    page.locator(".model-assignment-row").filter({ hasText: "题目生成模型" }),
+  ).toContainText("当前模型：平台默认模型 deepseek-flash");
+  await page.locator("#model-assign-assistant").selectOption("");
+  await expect(
+    page.locator(".model-assignment-row").filter({ hasText: "学习助手模型" }),
+  ).toContainText("当前模型：平台默认模型 deepseek-flash");
+
+  // 删除模型配置：行内二次确认后列表与计数同步收敛
+  const assistantCardAgain = page
+    .locator(".model-config-card")
+    .filter({ hasText: "E2E 助手模型" });
+  await assistantCardAgain.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(assistantCardAgain.locator(".model-config-confirm")).toContainText(
+    "确认删除「E2E 助手模型」？",
+  );
   await assistantCardAgain
-    .getByRole("button", { name: "恢复平台默认", exact: true })
+    .locator(".model-config-confirm")
+    .getByRole("button", { name: "确认删除", exact: true })
     .click();
-  await assistantCardAgain
-    .getByRole("button", { name: "确认清除", exact: true })
-    .click();
-  await expect(
-    assistantCardAgain.getByText("已清除配置，已恢复平台默认模型"),
-  ).toBeVisible();
-  await expect(
-    assistantCardAgain.getByText("平台默认模型 deepseek-flash").first(),
-  ).toBeVisible();
-  const generationCardAgain = page.locator(".model-settings-card").nth(0);
+  await expect(page.locator(".model-library-count")).toHaveText("1 / 10");
+  const generationCardAgain = page
+    .locator(".model-config-card")
+    .filter({ hasText: "E2E 生成模型" });
+  await generationCardAgain.getByRole("button", { name: "删除", exact: true }).click();
   await generationCardAgain
-    .getByRole("button", { name: "恢复平台默认", exact: true })
+    .locator(".model-config-confirm")
+    .getByRole("button", { name: "确认删除", exact: true })
     .click();
-  await generationCardAgain
-    .getByRole("button", { name: "确认清除", exact: true })
-    .click();
-  await expect(
-    generationCardAgain.getByText("已清除配置，已恢复平台默认模型"),
-  ).toBeVisible();
+  await expect(page.locator(".model-library-count")).toHaveText("0 / 10");
+  await expect(page.locator(".model-library-empty")).toBeVisible();
+  await expect(page.locator(".model-settings__page-status")).toContainText("已删除模型配置");
 
   await page.goto("/generate");
   await expect(page.locator(".model-source-notice")).toHaveCount(0);

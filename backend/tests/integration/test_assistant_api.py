@@ -510,16 +510,22 @@ async def test_platform_official_cost_protection_and_custom_model_bypass(
         )
     assert official_count == 1  # 保护触发后不再调用平台默认模型
 
-    # 启用自定义模型不受平台默认模型保护阈值限制
-    updated = await harness.client.put(
-        "/api/v1/me/model-settings/assistant",
+    # 添加自定义模型并分配给学习助手，不受平台默认模型保护阈值限制
+    created_model = await harness.client.post(
+        "/api/v1/me/models",
         headers=harness.student_auth,
         json={
-            "enabled": True,
+            "name": "助手模型",
             "api_base": "https://api.example.com/v1",
             "model": "my-assistant-model",
             "api_key": "sk-protection-bypass-secret",
         },
+    )
+    assert created_model.status_code == 201, created_model.text
+    updated = await harness.client.put(
+        "/api/v1/me/model-assignments/assistant",
+        headers=harness.student_auth,
+        json={"model_id": created_model.json()["id"]},
     )
     assert updated.status_code == 200, updated.text
     second = await create_conversation(harness)
@@ -1293,16 +1299,22 @@ async def test_generate_variants_confirm_and_custom_model_source(
     assistant_api: AssistantHarness,
 ) -> None:
     harness = assistant_api
-    # 启用助手自定义模型：确定性模式只走配置解析与来源标记，不访问外网
-    updated = await harness.client.put(
-        "/api/v1/me/model-settings/assistant",
+    # 分配助手自定义模型：确定性模式只走配置解析与来源标记，不访问外网
+    created_model = await harness.client.post(
+        "/api/v1/me/models",
         headers=harness.student_auth,
         json={
-            "enabled": True,
+            "name": "助手模型",
             "api_base": "https://api.example.com/v1",
             "model": "my-assistant-model",
             "api_key": "sk-custom-assistant-secret",
         },
+    )
+    assert created_model.status_code == 201, created_model.text
+    updated = await harness.client.put(
+        "/api/v1/me/model-assignments/assistant",
+        headers=harness.student_auth,
+        json={"model_id": created_model.json()["id"]},
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["effective"] == "custom"
@@ -1707,16 +1719,22 @@ async def test_attachment_upload_binding_and_model_source_override(
     )
     assert status == 404
 
-    # 启用自定义模型后默认使用自定义模型；本次消息指定 official 时回到平台默认模型
-    saved_setting = await harness.client.put(
-        "/api/v1/me/model-settings/assistant",
+    # 分配自定义模型后默认使用自定义模型；本次消息指定 official 时回到平台默认模型
+    saved_model = await harness.client.post(
+        "/api/v1/me/models",
         headers=harness.student_auth,
         json={
-            "enabled": True,
+            "name": "助手模型",
             "api_base": "https://api.example.com/v1",
             "model": "my-assistant-model",
             "api_key": "sk-attachment-test-secret",
         },
+    )
+    assert saved_model.status_code == 201, saved_model.text
+    saved_setting = await harness.client.put(
+        "/api/v1/me/model-assignments/assistant",
+        headers=harness.student_auth,
+        json={"model_id": saved_model.json()["id"]},
     )
     assert saved_setting.status_code == 200, saved_setting.text
     created_custom = await create_conversation(harness)
@@ -1740,9 +1758,9 @@ async def test_attachment_upload_binding_and_model_source_override(
     assert official_done["model_source"] == "official"
     assert official_done["model"] == harness.settings.assistant_llm_model
 
-    # 未配置自定义模型却指定 custom 时降级为模型不可用兜底，而不是静默改用平台模型
+    # 删除分配的自定义模型却指定 custom 时降级为模型不可用兜底，而不是静默改用平台模型
     cleared = await harness.client.delete(
-        "/api/v1/me/model-settings/assistant",
+        f"/api/v1/me/models/{saved_model.json()['id']}",
         headers=harness.student_auth,
     )
     assert cleared.status_code == 204, cleared.text

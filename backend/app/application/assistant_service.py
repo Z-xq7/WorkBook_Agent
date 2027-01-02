@@ -145,7 +145,7 @@ from app.infrastructure.document_storage import LocalDocumentStorage
 from app.infrastructure.embedding_providers import create_embedding_provider
 from app.infrastructure.generation_store import SqlAlchemyGenerationTaskStore
 from app.infrastructure.knowledge_base_store import SqlAlchemyDocumentStore
-from app.infrastructure.model_settings_store import SqlAlchemyUserModelSettingsStore
+from app.infrastructure.model_settings_store import SqlAlchemyUserModelStore
 from app.infrastructure.preset_paper_store import SqlAlchemyPresetPaperStore
 from app.infrastructure.today_plan_store import SqlAlchemyTodayPlanStore
 from app.infrastructure.workbook_export_store import SqlAlchemyWorkbookExportStore
@@ -2085,10 +2085,10 @@ class AssistantService:
         async with self._sessions() as session:
             service = ModelSettingsService(
                 settings=self._settings,
-                store=SqlAlchemyUserModelSettingsStore(session),
+                store=SqlAlchemyUserModelStore(session),
                 clock=self._clock,
             )
-            view = await service.get_view(user_id, ModelScope.GENERATION)
+            view = await service.get_assignment_view(user_id, ModelScope.GENERATION)
         if view.effective is ModelSource.CUSTOM:
             return (
                 ModelSource.CUSTOM.value,

@@ -36,7 +36,10 @@ from app.infrastructure.knowledge_models import (
     SubjectRecord,
 )
 from app.infrastructure.model_crypto import encrypt_api_key
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
@@ -1076,12 +1079,12 @@ async def test_tutor_custom_model_and_protection(tutor_api: TutorHarness) -> Non
 
     # 启用自定义模型后不受平台保护限制，并记录 custom 用量与 0 成本
     async with harness.sessions() as session, session.begin():
+        model_id = uuid4()
         session.add(
-            UserModelSettingRecord(
-                id=uuid4(),
+            UserModelRecord(
+                id=model_id,
                 user_id=scope.student,
-                scope="assistant",
-                enabled=True,
+                name="助手模型",
                 api_base="https://api.example.com/v1",
                 model="custom-tutor-model",
                 api_key_ciphertext=encrypt_api_key(
@@ -1089,6 +1092,15 @@ async def test_tutor_custom_model_and_protection(tutor_api: TutorHarness) -> Non
                 ),
                 last_tested_at=None,
                 created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.flush()
+        session.add(
+            UserModelAssignmentRecord(
+                user_id=scope.student,
+                generation_model_id=None,
+                assistant_model_id=model_id,
                 updated_at=now,
             )
         )
@@ -1121,8 +1133,8 @@ async def test_tutor_custom_model_and_protection(tutor_api: TutorHarness) -> Non
     # 自定义配置解密失败：503 中文提示且不扣次
     async with harness.sessions() as session, session.begin():
         await session.execute(
-            update(UserModelSettingRecord)
-            .where(UserModelSettingRecord.user_id == scope.student)
+            update(UserModelRecord)
+            .where(UserModelRecord.user_id == scope.student)
             .values(api_key_ciphertext=b"broken-cipher")
         )
     broken_qid = scope.questions["ongoing_b"]

@@ -1,4 +1,4 @@
-"""用户自定义模型配置与测试连接用量的持久化。"""
+"""用户自定义模型配置、用途分配与测试连接用量的持久化。"""
 
 from __future__ import annotations
 
@@ -11,119 +11,221 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.domain.model_settings import (
-    CustomModelUnavailable,
-    ModelScope,
-)
+from app.domain.model_settings import ModelScope
 from app.infrastructure.generation_models import ModelUsageRecord
 from app.infrastructure.model_crypto import decrypt_api_key
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class CustomModelCredentials:
-    scope: ModelScope
+    model_id: UUID
     api_base: str
     model: str
     api_key: str
 
 
-class SqlAlchemyUserModelSettingsStore:
+class SqlAlchemyUserModelStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_records(self, user_id: UUID) -> list[UserModelSettingRecord]:
+    async def list_models(self, user_id: UUID) -> list[UserModelRecord]:
         return list(
             await self._session.scalars(
-                select(UserModelSettingRecord).where(
-                    UserModelSettingRecord.user_id == user_id
-                )
+                select(UserModelRecord)
+                .where(UserModelRecord.user_id == user_id)
+                .order_by(UserModelRecord.created_at, UserModelRecord.id)
             )
         )
 
-    async def get_record(
-        self, user_id: UUID, scope: ModelScope
-    ) -> UserModelSettingRecord | None:
+    async def get_model(
+        self, user_id: UUID, model_id: UUID
+    ) -> UserModelRecord | None:
         return await self._session.scalar(
-            select(UserModelSettingRecord).where(
-                UserModelSettingRecord.user_id == user_id,
-                UserModelSettingRecord.scope == scope.value,
+            select(UserModelRecord).where(
+                UserModelRecord.id == model_id,
+                UserModelRecord.user_id == user_id,
             )
+        )
+
+    async def count_models(self, user_id: UUID) -> int:
+        return int(
+            await self._session.scalar(
+                select(func.count())
+                .select_from(UserModelRecord)
+                .where(UserModelRecord.user_id == user_id)
+            )
+            or 0
         )
 
     async def _end_read_transaction(self) -> None:
         if self._session.in_transaction():
             await self._session.rollback()
 
-    async def save_record(
+    async def create_model(
         self,
         *,
         user_id: UUID,
-        scope: ModelScope,
-        enabled: bool,
-        api_base: str | None,
-        model: str | None,
-        api_key_ciphertext: bytes | None,
+        name: str,
+        api_base: str,
+        model: str,
+        api_key_ciphertext: bytes,
+        now: datetime,
+    ) -> UserModelRecord:
+        await self._end_read_transaction()
+        async with self._session.begin():
+            record = UserModelRecord(
+                id=uuid4(),
+                user_id=user_id,
+                name=name,
+                api_base=api_base,
+                model=model,
+                api_key_ciphertext=api_key_ciphertext,
+                last_tested_at=None,
+                created_at=now,
+                updated_at=now,
+            )
+            self._session.add(record)
+            await self._session.flush()
+            return record
+
+    async def update_model(
+        self,
+        *,
+        user_id: UUID,
+        model_id: UUID,
+        name: str,
+        api_base: str,
+        model: str,
+        api_key_ciphertext: bytes,
         now: datetime,
         reset_tested: bool,
-    ) -> UserModelSettingRecord:
+    ) -> UserModelRecord | None:
         await self._end_read_transaction()
         async with self._session.begin():
             record = await self._session.scalar(
-                select(UserModelSettingRecord)
+                select(UserModelRecord)
                 .where(
-                    UserModelSettingRecord.user_id == user_id,
-                    UserModelSettingRecord.scope == scope.value,
+                    UserModelRecord.id == model_id,
+                    UserModelRecord.user_id == user_id,
                 )
                 .with_for_update()
             )
             if record is None:
-                record = UserModelSettingRecord(
-                    id=uuid4(),
-                    user_id=user_id,
-                    scope=scope.value,
-                    enabled=enabled,
-                    api_base=api_base,
-                    model=model,
-                    api_key_ciphertext=api_key_ciphertext,
-                    last_tested_at=None,
-                    created_at=now,
-                    updated_at=now,
-                )
-                self._session.add(record)
-            else:
-                record.enabled = enabled
-                record.api_base = api_base
-                record.model = model
-                record.api_key_ciphertext = api_key_ciphertext
-                record.updated_at = now
-                if reset_tested:
-                    record.last_tested_at = None
+                return None
+            record.name = name
+            record.api_base = api_base
+            record.model = model
+            record.api_key_ciphertext = api_key_ciphertext
+            record.updated_at = now
+            if reset_tested:
+                record.last_tested_at = None
             await self._session.flush()
             return record
 
-    async def delete_record(self, user_id: UUID, scope: ModelScope) -> None:
+    async def delete_model(self, user_id: UUID, model_id: UUID) -> bool:
         await self._end_read_transaction()
         async with self._session.begin():
             record = await self._session.scalar(
-                select(UserModelSettingRecord)
+                select(UserModelRecord)
                 .where(
-                    UserModelSettingRecord.user_id == user_id,
-                    UserModelSettingRecord.scope == scope.value,
+                    UserModelRecord.id == model_id,
+                    UserModelRecord.user_id == user_id,
                 )
                 .with_for_update()
             )
-            if record is not None:
-                await self._session.delete(record)
+            if record is None:
+                return False
+            assignment = await self._session.scalar(
+                select(UserModelAssignmentRecord)
+                .where(UserModelAssignmentRecord.user_id == user_id)
+                .with_for_update()
+            )
+            if assignment is not None:
+                if assignment.generation_model_id == model_id:
+                    assignment.generation_model_id = None
+                if assignment.assistant_model_id == model_id:
+                    assignment.assistant_model_id = None
+            await self._session.delete(record)
+            return True
 
-    async def mark_tested(
-        self, record_id: UUID, tested_at: datetime
+    async def mark_model_tested(
+        self, model_id: UUID, tested_at: datetime
     ) -> None:
         await self._end_read_transaction()
         async with self._session.begin():
-            record = await self._session.get(UserModelSettingRecord, record_id)
+            record = await self._session.get(UserModelRecord, model_id)
             if record is not None:
                 record.last_tested_at = tested_at
+
+    async def get_assignment(
+        self, user_id: UUID
+    ) -> UserModelAssignmentRecord | None:
+        return await self._session.get(UserModelAssignmentRecord, user_id)
+
+    async def save_assignment(
+        self,
+        *,
+        user_id: UUID,
+        scope: ModelScope,
+        model_id: UUID | None,
+        now: datetime,
+    ) -> UserModelAssignmentRecord:
+        await self._end_read_transaction()
+        async with self._session.begin():
+            assignment = await self._session.get(
+                UserModelAssignmentRecord, user_id, with_for_update=True
+            )
+            if assignment is None:
+                assignment = UserModelAssignmentRecord(
+                    user_id=user_id,
+                    generation_model_id=None,
+                    assistant_model_id=None,
+                    updated_at=now,
+                )
+                self._session.add(assignment)
+            if scope is ModelScope.GENERATION:
+                assignment.generation_model_id = model_id
+            else:
+                assignment.assistant_model_id = model_id
+            assignment.updated_at = now
+            await self._session.flush()
+            return assignment
+
+    async def assigned_model(
+        self, user_id: UUID, scope: ModelScope
+    ) -> UserModelRecord | None:
+        assignment = await self.get_assignment(user_id)
+        if assignment is None:
+            return None
+        model_id = (
+            assignment.generation_model_id
+            if scope is ModelScope.GENERATION
+            else assignment.assistant_model_id
+        )
+        if model_id is None:
+            return None
+        return await self.get_model(user_id, model_id)
+
+    async def assigned_credentials(
+        self,
+        user_id: UUID,
+        scope: ModelScope,
+        settings: Settings,
+    ) -> CustomModelCredentials | None:
+        record = await self.assigned_model(user_id, scope)
+        if record is None:
+            return None
+        api_key = decrypt_api_key(settings, record.api_key_ciphertext)
+        return CustomModelCredentials(
+            model_id=record.id,
+            api_base=record.api_base,
+            model=record.model,
+            api_key=api_key,
+        )
 
     async def count_test_attempts(self, user_id: UUID, since: datetime) -> int:
         return int(
@@ -172,28 +274,3 @@ class SqlAlchemyUserModelSettingsStore:
                     created_at=now,
                 )
             )
-
-    async def enabled_credentials(
-        self,
-        user_id: UUID,
-        scope: ModelScope,
-        settings: Settings,
-        *,
-        require_enabled: bool = True,
-    ) -> CustomModelCredentials | None:
-        record = await self.get_record(user_id, scope)
-        if record is None or (require_enabled and not record.enabled):
-            return None
-        if (
-            record.api_base is None
-            or record.model is None
-            or record.api_key_ciphertext is None
-        ):
-            raise CustomModelUnavailable("自定义模型配置不完整")
-        api_key = decrypt_api_key(settings, record.api_key_ciphertext)
-        return CustomModelCredentials(
-            scope=scope,
-            api_base=record.api_base,
-            model=record.model,
-            api_key=api_key,
-        )

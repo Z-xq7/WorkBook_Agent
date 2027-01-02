@@ -31,7 +31,10 @@ from app.infrastructure.generation_models import (
     ModelUsageRecord,
 )
 from app.infrastructure.mastery_models import MasteryHistoryRecord, MasteryRecord
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 from app.infrastructure.preset_models import PresetPaperAttemptRecord
 from app.infrastructure.question_feedback_models import QuestionFeedbackRecord
 from app.infrastructure.question_models import ExerciseRecord
@@ -159,9 +162,12 @@ class SqlAlchemyUserPurgeStore:
                 delete(GenerationTaskRecord).where(GenerationTaskRecord.user_id == user_id)
             )
             await self._session.execute(
-                delete(UserModelSettingRecord).where(
-                    UserModelSettingRecord.user_id == user_id
+                delete(UserModelAssignmentRecord).where(
+                    UserModelAssignmentRecord.user_id == user_id
                 )
+            )
+            await self._session.execute(
+                delete(UserModelRecord).where(UserModelRecord.user_id == user_id)
             )
             # 仅删除无他人引用（含子题引用）的私有题目；已公开题与仍被引用题保留。
             await self._session.execute(

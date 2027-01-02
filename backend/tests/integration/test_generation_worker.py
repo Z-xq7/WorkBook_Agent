@@ -50,7 +50,10 @@ from app.infrastructure.knowledge_models import (
     SubjectRecord,
 )
 from app.infrastructure.model_crypto import encrypt_api_key
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
     ExerciseRecord,
@@ -528,17 +531,26 @@ async def test_custom_generation_model_recorded_on_task_questions_and_usage(
     harness = worker_harness
     now = datetime.now(UTC)
     async with harness.sessions() as session, session.begin():
+        model_id = uuid4()
         session.add(
-            UserModelSettingRecord(
-                id=uuid4(),
+            UserModelRecord(
+                id=model_id,
                 user_id=harness.user_id,
-                scope="generation",
-                enabled=True,
+                name="生成模型",
                 api_base="https://api.example.com/v1",
                 model="custom-generation-model",
                 api_key_ciphertext=encrypt_api_key(harness.settings, "sk-custom"),
                 last_tested_at=None,
                 created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.flush()
+        session.add(
+            UserModelAssignmentRecord(
+                user_id=harness.user_id,
+                generation_model_id=model_id,
+                assistant_model_id=None,
                 updated_at=now,
             )
         )
@@ -1076,17 +1088,26 @@ async def test_supplement_uses_custom_generation_model_and_records_it(
     harness = worker_harness
     now = datetime.now(UTC)
     async with harness.sessions() as session, session.begin():
+        model_id = uuid4()
         session.add(
-            UserModelSettingRecord(
-                id=uuid4(),
+            UserModelRecord(
+                id=model_id,
                 user_id=harness.user_id,
-                scope="generation",
-                enabled=True,
+                name="生成模型",
                 api_base="https://api.example.com/v1",
                 model="custom-supplement-model",
                 api_key_ciphertext=encrypt_api_key(harness.settings, "sk-custom"),
                 last_tested_at=None,
                 created_at=now,
+                updated_at=now,
+            )
+        )
+        await session.flush()
+        session.add(
+            UserModelAssignmentRecord(
+                user_id=harness.user_id,
+                generation_model_id=model_id,
+                assistant_model_id=None,
                 updated_at=now,
             )
         )

@@ -9,8 +9,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from urllib.parse import urlsplit
+from uuid import UUID
 
 MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$")
+MAX_USER_MODELS = 10
+CONFIG_NAME_MAX_LENGTH = 40
 _LOCAL_SUFFIXES = (".local", ".internal", ".localhost", ".localdomain")
 
 
@@ -36,26 +39,31 @@ class ModelTestRateLimited(Exception):
     code = "MODEL_TEST_RATE_LIMITED"
 
 
+class ModelConfigNotFound(Exception):
+    code = "MODEL_CONFIG_NOT_FOUND"
+
+    def __init__(self, message: str = "模型配置不存在") -> None:
+        super().__init__(message)
+
+
 class CustomModelUnavailable(Exception):
     code = "CUSTOM_MODEL_UNAVAILABLE"
 
 
 @dataclass(frozen=True, slots=True)
-class ModelSettingView:
-    scope: ModelScope
-    enabled: bool
-    api_base: str | None
-    model: str | None
+class ModelConfigView:
+    id: UUID
+    name: str
+    api_base: str
+    model: str
     api_key_configured: bool
     last_tested_at: datetime | None
     updated_at: datetime | None
-    effective: ModelSource
-    effective_model: str
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "scope": self.scope.value,
-            "enabled": self.enabled,
+            "id": str(self.id),
+            "name": self.name,
             "api_base": self.api_base,
             "model": self.model,
             "api_key_configured": self.api_key_configured,
@@ -65,8 +73,45 @@ class ModelSettingView:
             "updated_at": (
                 self.updated_at.isoformat() if self.updated_at is not None else None
             ),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ModelAssignmentView:
+    scope: ModelScope
+    model_id: UUID | None
+    model_name: str | None
+    effective: ModelSource
+    effective_model: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "scope": self.scope.value,
+            "model_id": str(self.model_id) if self.model_id is not None else None,
+            "model_name": self.model_name,
             "effective": self.effective.value,
             "effective_model": self.effective_model,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSettingsView:
+    models: tuple[ModelConfigView, ...]
+    limit: int
+    defaults: dict[ModelScope, str]
+    assignments: dict[ModelScope, ModelAssignmentView]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "models": [model.to_dict() for model in self.models],
+            "limit": self.limit,
+            "defaults": {
+                scope.value: self.defaults[scope] for scope in ModelScope
+            },
+            "assignments": {
+                scope.value: self.assignments[scope].to_dict()
+                for scope in ModelScope
+            },
         }
 
 
@@ -168,3 +213,13 @@ def validate_scope(value: str) -> ModelScope:
         return ModelScope(value)
     except ValueError:
         raise ModelSettingsInvalid("模型配置作用域无效") from None
+
+def normalize_config_name(value: str) -> str:
+    clean = value.strip()
+    if not clean:
+        raise ModelSettingsInvalid("模型名称不能为空")
+    if len(clean) > CONFIG_NAME_MAX_LENGTH:
+        raise ModelSettingsInvalid("模型名称不能超过 40 个字符")
+    if any(ord(character) < 32 or ord(character) == 127 for character in clean):
+        raise ModelSettingsInvalid("模型名称包含无效字符")
+    return clean

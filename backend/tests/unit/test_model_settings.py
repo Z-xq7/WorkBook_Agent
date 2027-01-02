@@ -14,12 +14,14 @@ from app.application.model_settings_service import _test_failure_message
 from app.core.config import Settings
 from app.domain.model_settings import (
     CustomModelUnavailable,
+    ModelAssignmentView,
+    ModelConfigView,
     ModelScope,
     ModelSettingsInvalid,
-    ModelSettingView,
     ModelSource,
     normalize_api_base,
     normalize_api_key,
+    normalize_config_name,
     normalize_model_name,
     validate_public_host,
     validate_scope,
@@ -115,6 +117,14 @@ def test_normalize_api_key_strips_and_bounds_length() -> None:
             normalize_api_key(raw)
 
 
+def test_normalize_config_name_accepts_display_names_and_rejects_invalid() -> None:
+    assert normalize_config_name("  DeepSeek 主力  ") == "DeepSeek 主力"
+    assert normalize_config_name("a" * 40) == "a" * 40
+    for raw in ["", "   ", "a" * 41, "bad\nname", "tab\tname", "bell\x07"]:
+        with pytest.raises(ModelSettingsInvalid):
+            normalize_config_name(raw)
+
+
 def test_validate_scope_and_view_serialization_do_not_leak_secret() -> None:
     assert validate_scope("generation") is ModelScope.GENERATION
     assert validate_scope("assistant") is ModelScope.ASSISTANT
@@ -122,46 +132,53 @@ def test_validate_scope_and_view_serialization_do_not_leak_secret() -> None:
         validate_scope("payments")
 
     now = datetime(2026, 12, 24, 8, 0, tzinfo=UTC)
-    view = ModelSettingView(
-        scope=ModelScope.ASSISTANT,
-        enabled=True,
+    model_id = uuid4()
+    view = ModelConfigView(
+        id=model_id,
+        name="主力模型",
         api_base="https://api.example.com/v1",
         model="my-model",
         api_key_configured=True,
         last_tested_at=now,
         updated_at=now,
-        effective=ModelSource.CUSTOM,
-        effective_model="my-model",
     )
     payload = view.to_dict()
     assert payload == {
-        "scope": "assistant",
-        "enabled": True,
+        "id": str(model_id),
+        "name": "主力模型",
         "api_base": "https://api.example.com/v1",
         "model": "my-model",
         "api_key_configured": True,
         "last_tested_at": now.isoformat(),
         "updated_at": now.isoformat(),
-        "effective": "custom",
-        "effective_model": "my-model",
     }
     assert "api_key" not in payload
     assert "ciphertext" not in payload
 
-    empty = ModelSettingView(
+    assignment = ModelAssignmentView(
+        scope=ModelScope.ASSISTANT,
+        model_id=model_id,
+        model_name="主力模型",
+        effective=ModelSource.CUSTOM,
+        effective_model="my-model",
+    ).to_dict()
+    assert assignment == {
+        "scope": "assistant",
+        "model_id": str(model_id),
+        "model_name": "主力模型",
+        "effective": "custom",
+        "effective_model": "my-model",
+    }
+    default = ModelAssignmentView(
         scope=ModelScope.GENERATION,
-        enabled=False,
-        api_base=None,
-        model=None,
-        api_key_configured=False,
-        last_tested_at=None,
-        updated_at=None,
+        model_id=None,
+        model_name=None,
         effective=ModelSource.OFFICIAL,
         effective_model="deepseek-flash",
     ).to_dict()
-    assert empty["last_tested_at"] is None
-    assert empty["updated_at"] is None
-    assert empty["effective"] == "official"
+    assert default["model_id"] is None
+    assert default["model_name"] is None
+    assert default["effective"] == "official"
 
 
 def test_encrypt_decrypt_round_trip_and_failure_modes() -> None:

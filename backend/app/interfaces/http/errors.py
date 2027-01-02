@@ -94,6 +94,7 @@ from app.domain.assistant import (
 from app.domain.grading import UnsupportedGradingType
 from app.domain.knowledge import InvalidKnowledgeValue
 from app.domain.model_settings import (
+    ModelConfigNotFound,
     ModelSettingsIncomplete,
     ModelSettingsInvalid,
     ModelTestRateLimited,
@@ -844,6 +845,12 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, error: ModelSettingsInvalid
     ) -> JSONResponse:
         return error_response(request, 422, error.code, str(error))
+
+    @app.exception_handler(ModelConfigNotFound)
+    async def handle_model_config_not_found(
+        request: Request, error: ModelConfigNotFound
+    ) -> JSONResponse:
+        return error_response(request, 404, error.code, str(error))
 
     @app.exception_handler(ModelSettingsIncomplete)
     async def handle_model_settings_incomplete(

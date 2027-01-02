@@ -41,7 +41,10 @@ from app.infrastructure.knowledge_models import (
     SubjectRecord,
 )
 from app.infrastructure.mastery_models import MasteryHistoryRecord, MasteryRecord
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 from app.infrastructure.question_feedback_models import QuestionFeedbackRecord
 from app.infrastructure.question_models import (
     ExerciseItemRecord,
@@ -723,6 +726,7 @@ async def test_export_endpoint_defaults_headers_and_event(
         "preset_paper_attempts",
     ):
         assert payload[key] == []
+    assert payload["model_assignments"] == {"generation": None, "assistant": None}
     text = response.text
     assert "password_hash" not in text
     assert "api_key" not in text
@@ -1150,14 +1154,16 @@ async def _seed_full_activity(harness: SettingsHarness) -> SeedIds:
                     snapshot={"items": []},
                     task_id=task_id,
                 ),
-                UserModelSettingRecord(
+                UserModelRecord(
                     id=model_setting_id,
                     user_id=s1,
-                    scope="generation",
-                    enabled=True,
+                    name="生成模型",
                     api_base="https://api.example.com/v1",
                     model="custom-model",
                     api_key_ciphertext=b"cipher-secret",
+                    last_tested_at=None,
+                    created_at=now,
+                    updated_at=now,
                 ),
                 IdempotencyRecord(
                     id=idempotency_id,
@@ -1173,6 +1179,14 @@ async def _seed_full_activity(harness: SettingsHarness) -> SeedIds:
             ]
         )
         await session.flush()
+        session.add(
+            UserModelAssignmentRecord(
+                user_id=s1,
+                generation_model_id=model_setting_id,
+                assistant_model_id=None,
+                updated_at=now,
+            )
+        )
         session.add(
             WorkbookFileRecord(
                 id=workbook_file_id,
@@ -1252,8 +1266,8 @@ async def test_export_contains_only_own_data_and_redacts_secrets(
     assert "storage_key" not in exported_workbook["files"][0]
     assert payload["model_settings"] == [
         {
-            "scope": "generation",
-            "enabled": True,
+            "id": payload["model_settings"][0]["id"],
+            "name": "生成模型",
             "api_base": "https://api.example.com/v1",
             "model": "custom-model",
             "last_tested_at": None,
@@ -1261,6 +1275,10 @@ async def test_export_contains_only_own_data_and_redacts_secrets(
             "updated_at": payload["model_settings"][0]["updated_at"],
         }
     ]
+    assert payload["model_assignments"] == {
+        "generation": payload["model_settings"][0]["id"],
+        "assistant": None,
+    }
     text = response.text
     for forbidden in (
         "password_hash",
@@ -1328,7 +1346,8 @@ async def test_due_account_purge_removes_learning_data_and_tombstones_user(
         for model in (
             UserSettingsRecord,
             RefreshSessionRecord,
-            UserModelSettingRecord,
+            UserModelAssignmentRecord,
+            UserModelRecord,
             ExerciseRecord,
             AnswerDraftRecord,
             AnswerRecord,

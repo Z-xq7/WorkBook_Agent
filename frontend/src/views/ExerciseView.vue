@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 import { QUESTION_TYPE_LABELS } from "@/api/generation";
 import { PRESET_SOURCE_LABELS } from "@/api/presetPapers";
 import AttributionPanel from "@/components/attribution/AttributionPanel.vue";
+import CodeEditor from "@/components/CodeEditor.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import QuestionFeedback from "@/components/QuestionFeedback.vue";
 import QuestionStem from "@/components/QuestionStem.vue";
@@ -653,15 +654,16 @@ onBeforeUnmount(() => {
               <legend class="visually-hidden">请填写答案</legend>
               <label v-for="index in current.blank_count ?? 1" :key="index">
                 第 {{ index }} 空
-                <textarea
+                <CodeEditor
                   v-if="current.type === 'code_fill'"
-                  :value="answer.blanks[index - 1] ?? ''"
-                  :aria-label="`第 ${index} 空`"
+                  :key="`code-fill-${current.id}-${index}`"
+                  :model-value="answer.blanks[index - 1] ?? ''"
+                  :label="`第 ${index} 空`"
                   :disabled="Boolean(checkedResult)"
-                  class="exercise-code-input"
-                  rows="4"
-                  spellcheck="false"
-                  @input="setBlank(index - 1, ($event.target as HTMLTextAreaElement).value)"
+                  variant="inline"
+                  input-class="exercise-code-input"
+                  placeholder="填写代码片段"
+                  @update:model-value="setBlank(index - 1, $event)"
                 />
                 <input
                   v-else
@@ -681,15 +683,16 @@ onBeforeUnmount(() => {
               </legend>
               <label>
                 {{ current.type === "coding" ? "代码作答" : "你的回答" }}
-                <textarea
+                <CodeEditor
                   v-if="current.type === 'coding'"
-                  :value="answer.text ?? ''"
-                  aria-label="代码编写题作答"
+                  :key="`coding-${current.id}`"
+                  :model-value="answer.text ?? ''"
+                  label="代码编写题作答"
                   :disabled="Boolean(checkedResult)"
-                  class="exercise-code-editor"
-                  rows="10"
-                  spellcheck="false"
-                  @input="setText(($event.target as HTMLTextAreaElement).value)"
+                  variant="editor"
+                  input-class="exercise-code-editor"
+                  placeholder="在这里编写 Python 代码…"
+                  @update:model-value="setText"
                 />
                 <textarea
                   v-else

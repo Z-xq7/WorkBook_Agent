@@ -22,7 +22,10 @@ from app.infrastructure.attempt_models import (
     ReferenceGradeRecord,
 )
 from app.infrastructure.mastery_models import MasteryHistoryRecord, MasteryRecord
-from app.infrastructure.model_settings_models import UserModelSettingRecord
+from app.infrastructure.model_settings_models import (
+    UserModelAssignmentRecord,
+    UserModelRecord,
+)
 from app.infrastructure.preset_models import PresetPaperAttemptRecord
 from app.infrastructure.question_feedback_models import QuestionFeedbackRecord
 from app.infrastructure.question_models import ExerciseItemRecord, ExerciseRecord
@@ -160,25 +163,38 @@ class SqlAlchemyUserDataExportStore:
                 }
             )
 
-        model_settings = list(
+        model_records = list(
             await self._session.scalars(
-                select(UserModelSettingRecord)
-                .where(UserModelSettingRecord.user_id == user_id)
-                .order_by(UserModelSettingRecord.scope)
+                select(UserModelRecord)
+                .where(UserModelRecord.user_id == user_id)
+                .order_by(UserModelRecord.created_at, UserModelRecord.id)
             )
         )
         model_setting_payload = [
             {
-                "scope": record.scope,
-                "enabled": record.enabled,
+                "id": str(record.id),
+                "name": record.name,
                 "api_base": record.api_base,
                 "model": record.model,
                 "last_tested_at": _jsonable(record.last_tested_at),
                 "created_at": _jsonable(record.created_at),
                 "updated_at": _jsonable(record.updated_at),
             }
-            for record in model_settings
+            for record in model_records
         ]
+        assignment = await self._session.get(UserModelAssignmentRecord, user_id)
+        model_assignment_payload = {
+            "generation": (
+                str(assignment.generation_model_id)
+                if assignment is not None and assignment.generation_model_id is not None
+                else None
+            ),
+            "assistant": (
+                str(assignment.assistant_model_id)
+                if assignment is not None and assignment.assistant_model_id is not None
+                else None
+            ),
+        }
 
         wrong_rows = await self._list(
             WrongQuestionRecord, WrongQuestionRecord.user_id == user_id
@@ -220,5 +236,6 @@ class SqlAlchemyUserDataExportStore:
             "tutor_turns": [dump_record(row) for row in tutor_rows],
             "workbook_exports": workbook_payload,
             "model_settings": model_setting_payload,
+            "model_assignments": model_assignment_payload,
             "preset_paper_attempts": [dump_record(row) for row in attempt_rows],
         }
