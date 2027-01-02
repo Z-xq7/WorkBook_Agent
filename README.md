@@ -746,3 +746,11 @@ npm run e2e -- --project=chromium
 - 模型加密密钥：`APP_ENV=production` 时必须显式配置至少 32 字节的 `MODEL_SETTINGS_ENCRYPTION_KEY`，与 `COOKIE_SECURE`、非假 LLM 一并由 `Settings` 启动校验；开发/测试环境留空仍回退由 `JWT_SECRET` 派生。`.env.example` 同步注释并将 `ASSISTANT_MAX_TURNS` 示例值改为 50。
 - 部署清单（Docker Compose 落地时执行）：Nginx 反向代理设置 `proxy_set_header X-Forwarded-For $remote_addr`；API 启动参数加 `--proxy-headers --forwarded-allow-ips=<nginx 固定地址或网段>`（uvicorn 默认只信任 `127.0.0.1`，容器网络下若不配置所有请求会被视为来自同一 IP）；Nginx 设置 `client_max_body_size 6m`（`/api/v1/assistant/attachments`）与 `21m`（`/api/v1/admin/knowledge-base/documents`）作为应用层预检之外的第二道防线。
 - 验证：见《开发交接文档》§16 / §17 第二十一轮基线；独立审查 `docs/reviews/2027-01-02-qa-security-hardening-review.md`。
+
+## 2027-01-02 知识地图与出题页考点预填（第二十二轮）
+
+- 统一命名「知识地图」，纯前端实现，**无后端接口改动、无数据库迁移**（最新迁移仍 `0025_assistant_context_summary`），复用 `GET /api/v1/kp/tree`、`GET /api/v1/mastery`、`GET /api/v1/recommendations?subject_id=`。
+- 学情报告 `/mastery`：在「正确率趋势」之后、「平均掌握度」之前新增 `h2`「知识点掌握度」（与「学习总览」同级）与完整版知识地图（`#knowledge-map`）。节点 = 启用考点，连线 = 前驱关系（箭头由前驱指向后继），三态着色为已掌握（已作答且总掌握度 ≥ 0.6）/ 待加强（已作答且 < 0.6）/ 未学习（未作答），节点同时显示中文状态与百分比，并配图例；推荐 Top 3 派生 2—4 步「建议路线」（补前驱项展开为前置 → 当前），仅相邻两步存在真实前驱边时高亮该连线，不伪造关系。点击节点打开右侧详情抽屉（编码、章节、难度、认知层次、描述、总掌握度与各层次条、已作答数、前置 / 后继考点、所属路线步骤与理由），主按钮「练这个考点」跳转 `/generate?subject=<课程ID>&kp=<考点ID>`；Esc、遮罩、关闭按钮可关闭，关闭后焦点回到节点；支持悬停 / 聚焦提示与键盘操作。窄屏（≤640px）画布在卡片内横向滑动并提示「左右滑动查看完整地图」，不缩小到不可读。
+- 学习首页 `/`：在「学习热力」卡之后、「薄弱点推荐 / 最近练习」双栏之前新增整宽精简版知识地图（只画建议路线节点及其 1 跳邻接点、最多 6 个节点；左侧路线步骤、右侧小图；≤960px 上下排列），带「查看完整地图 ›」跳转 `/mastery#knowledge-map`（学情页在数据稳定后滚动到该区块）；无推荐时显示空态与去智能出题入口。
+- 智能出题页预填：`/generate?subject=&kp=` 自动选中所属课程与考点并展开所属章节，用户确认题型配比后再点击生成；`GenerationForm` 切换课程清空已选考点时不会覆盖同一轮传入的预填考点。
+- 独立审查 `docs/reviews/2027-01-02-knowledge-map-review.md`；验证见《开发交接文档》§16 / §17 第二十二轮基线（Vitest 96 文件 / 841 项、E2E 相关 2 项通过、类型检查与构建通过）。
