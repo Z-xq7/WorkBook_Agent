@@ -556,17 +556,26 @@ describe("学情报告页", () => {
     expect(metrics[3].text()).toContain("57%");
     expect(metrics[3].text()).not.toContain("已掌握");
 
-    // 看板头部小标签改为「过去一年作答 N 题」，不再显示「学习总览」。
+    // 看板头部标题恢复「学习总览」；热力卡标签为「过去一年作答 N 题」并位于头部（近 7 天/近 30 天）上方。
     const boardHead = wrapper.find(".learning-board__head");
-    expect(boardHead.find(".learning-board__total").text()).toBe("过去一年作答 8 题");
-    expect(boardHead.text()).not.toContain("学习总览");
-
-    // 每日作答热力卡位于学习总览指标卡上方，点击格子下钻到练习记录日期筛选。
+    expect(boardHead.find("h2").text()).toBe("学习总览");
+    const controls = wrapper.find(".learning-board__controls");
+    expect(controls.text()).toContain("近 7 天");
+    expect(controls.text()).toContain("近 30 天");
     const activityCard = wrapper.find(".learning-activity");
     expect(activityCard.exists()).toBe(true);
-    expect(activityCard.text()).toContain("每日作答");
+    expect(activityCard.find(".learning-board__total").text()).toBe("过去一年作答 8 题");
+    expect(activityCard.text()).not.toContain("每日作答");
     expect(activityCard.text()).toContain("作答 2 天");
     expect(activityCard.text()).toContain("连续打卡 1 天");
+    expect(
+      activityCard.element.compareDocumentPosition(boardHead.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      activityCard.element.compareDocumentPosition(controls.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const metricsStrip = wrapper.find(".learning-metrics");
     expect(
       activityCard.element.compareDocumentPosition(metricsStrip.element) &

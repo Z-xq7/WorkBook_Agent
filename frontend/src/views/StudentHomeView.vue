@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { listExercises, type ExerciseHistory } from "@/api/exercises";
@@ -10,11 +10,13 @@ import {
 } from "@/api/feedback";
 import { ApiError } from "@/api/http";
 import ActivityHeatmap from "@/components/ActivityHeatmap.vue";
+import HomeWeekTrend from "@/components/HomeWeekTrend.vue";
 import {
   getLearningActivity,
   getLearningReport,
   type LearningActivity,
   type LearningReport,
+  type LearningTrendPoint,
 } from "@/api/mastery";
 import {
   getRecommendations,
@@ -251,40 +253,90 @@ const activityDays = computed(() => activity.value?.days ?? []);
 const hasActivity = computed(() =>
   activityDays.value.some((day) => day.answered > 0),
 );
+const HOME_HEATMAP_WEEKS = 16;
+const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+const WEEKDAY_SHORTS = ["一", "二", "三", "四", "五", "六", "日"];
 
-// 学习热力卡两栏布局：右列可用宽度决定显示周数（每格 12px + 间距 3px，另留 24px 周标签列）。
-const HEATMAP_WEEK_PX = 15;
-const HEATMAP_WEEKDAY_PX = 24;
-const HEATMAP_MIN_WEEKS = 20;
-const HEATMAP_MAX_WEEKS = 52;
-const heatmapEl = ref<HTMLElement | null>(null);
-const heatmapWidth = ref(0);
-let heatmapObserver: ResizeObserver | undefined;
-const heatmapWeeks = computed(() => {
-  const usable = Math.max(0, heatmapWidth.value - HEATMAP_WEEKDAY_PX);
-  const fit = Math.floor(usable / HEATMAP_WEEK_PX);
-  return Math.min(HEATMAP_MAX_WEEKS, Math.max(HEATMAP_MIN_WEEKS, fit));
-});
-
-watch(heatmapEl, (element, _previous) => {
-  heatmapObserver?.disconnect();
-  heatmapObserver = undefined;
-  if (!element) {
-    heatmapWidth.value = 0;
-    return;
-  }
-  heatmapWidth.value = element.clientWidth;
-  if (typeof ResizeObserver === "undefined") return;
-  heatmapObserver = new ResizeObserver((entries) => {
-    const width = entries[0]?.contentRect.width ?? 0;
-    if (width > 0) heatmapWidth.value = width;
-  });
-  heatmapObserver.observe(element);
-});
+const trendPoints = computed<LearningTrendPoint[]>(
+  () => weeklyReport.value?.trend.points ?? [],
+);
+const trendMaxAnswered = computed(() =>
+  trendPoints.value.reduce((max, point) => Math.max(max, point.answered), 0),
+);
+const trendIsEmpty = computed(
+  () => weeklyReport.value !== null && trendMaxAnswered.value === 0,
+);
 
 function openHistoryDate(date: string): void {
   void router.push({ path: "/history", query: { date } });
 }
+
+function shiftDateKey(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(
+    Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) + days),
+  );
+  return value.toISOString().slice(0, 10);
+}
+
+function mondayIndexOf(date: string): number {
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1));
+  return (value.getUTCDay() + 6) % 7;
+}
+
+const todayKey = computed(() => beijingDateKey(nowDate.value));
+// 与热力图组件相同的 16 周整周列窗口（末列所在周的周一向前 15 周），汇总只统计窗口内日期。
+const heatWindowTotal = computed(() => {
+  const days = activityDays.value;
+  if (days.length === 0) return 0;
+  const last = days[days.length - 1]!;
+  const firstDate = shiftDateKey(
+    last.date,
+    -mondayIndexOf(last.date) - (HOME_HEATMAP_WEEKS - 1) * 7,
+  );
+  return days
+    .filter((day) => day.date >= firstDate)
+    .reduce((sum, day) => sum + day.answered, 0);
+});
+const answeredByDate = computed(() => {
+  const counts = new Map<string, number>();
+  for (const day of activityDays.value) counts.set(day.date, day.answered);
+  for (const point of trendPoints.value) counts.set(point.date, point.answered);
+  return counts;
+});
+const weekDays = computed(() => {
+  const today = todayKey.value;
+  const monday = shiftDateKey(today, -mondayIndexOf(today));
+  const counts = answeredByDate.value;
+  return WEEKDAY_LABELS.map((label, index) => {
+    const date = shiftDateKey(monday, index);
+    const answered = counts.get(date) ?? 0;
+    return {
+      date,
+      label,
+      short: WEEKDAY_SHORTS[index] ?? "",
+      answered,
+      active: answered > 0,
+      today: date === today,
+      future: date > today,
+    };
+  });
+});
+const weekDotsLabel = computed(() => {
+  const parts = weekDays.value.map(
+    (day) => `${day.label}${day.active ? `已作答 ${day.answered} 题` : "未作答"}`,
+  );
+  return `本周打卡：${parts.join("，")}`;
+});
+const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * 20;
+const goalDash = computed(
+  () => `${Math.round((goalPercent.value / 100) * GOAL_RING_CIRCUMFERENCE * 10) / 10}`,
+);
+const goalAriaLabel = computed(() => {
+  const done = todayAnswered.value ?? 0;
+  return `今日目标 ${done} / ${dailyGoal.value} 题，已完成 ${goalPercent.value}%`;
+});
 
 const weeklyCorrectRate = computed(() => {
   const summary = reportSummary.value;
@@ -413,8 +465,6 @@ onBeforeUnmount(() => {
   if (clockTimer !== undefined) {
     window.clearInterval(clockTimer);
   }
-  heatmapObserver?.disconnect();
-  heatmapObserver = undefined;
 });
 </script>
 
@@ -637,24 +687,26 @@ onBeforeUnmount(() => {
         近 7 天数据加载失败，请重试
         <button class="text-button" type="button" @click="loadLearningData">重试</button>
       </p>
-      <p v-else-if="learningLoading && !weeklyReport" class="helper-copy home-week-card__loading">
-        正在加载近 7 天数据…
-      </p>
-      <template v-else-if="weeklyReport && reportSummary">
-        <div class="home-week__body">
-          <div
-            class="home-week-card__metrics home-week-metrics"
-            role="group"
-            aria-label="近 7 天学习概览"
-          >
-            <span class="home-week-metric"><span class="home-week-metric__label">近 7 天作答</span> <span class="home-week-metric__value"><strong>{{ reportSummary.window_answered }}</strong><small> 题</small></span></span>
-            <span class="home-week-metric"><span class="home-week-metric__label">正确率</span> <span class="home-week-metric__value"><strong>{{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}</strong></span></span>
-            <span class="home-week-metric"><span class="home-week-metric__label">练习天数</span> <span class="home-week-metric__value"><strong>{{ reportSummary.practice_days }}</strong><small> / 7 天</small></span></span>
-          </div>
-          <div ref="heatmapEl" class="home-week-heatmap">
-            <p v-if="activityFailed" class="helper-copy home-week-card__empty home-week-card__activity-error">
+      <div class="home-week__body">
+        <section
+          class="home-week__block home-week__block--heat"
+          aria-labelledby="home-week-heat-title"
+        >
+          <header class="home-week__block-head">
+            <h3 id="home-week-heat-title">近 16 周</h3>
+            <span v-if="activity" class="home-week__block-meta">
+              共作答 {{ heatWindowTotal }} 题
+            </span>
+          </header>
+          <div class="home-week-heatmap">
+            <p
+              v-if="activityFailed"
+              class="helper-copy home-week-card__empty home-week-card__activity-error"
+            >
               每日作答热力加载失败
-              <button class="text-button" type="button" @click="loadLearningData">重试</button>
+              <button class="text-button" type="button" @click="loadLearningData">
+                重试
+              </button>
             </p>
             <p v-else-if="!activity" class="helper-copy home-week-card__empty">
               正在加载每日作答…
@@ -666,13 +718,109 @@ onBeforeUnmount(() => {
             <ActivityHeatmap
               v-else
               :days="activity.days"
-              :weeks="heatmapWeeks"
-              :label="`近 ${heatmapWeeks} 周每日作答热力图`"
+              :weeks="HOME_HEATMAP_WEEKS"
+              label="近 16 周每日作答热力图"
               @select="openHistoryDate"
             />
           </div>
-        </div>
-      </template>
+        </section>
+
+        <section
+          class="home-week__block home-week__block--trend"
+          aria-labelledby="home-week-trend-title"
+        >
+          <header class="home-week__block-head">
+            <h3 id="home-week-trend-title">近 7 天作答与正确率</h3>
+            <span v-if="weeklyReport && reportSummary" class="home-week__block-meta">
+              近 7 天作答 {{ reportSummary.window_answered }} 题 · 正确率
+              {{ weeklyCorrectRate === null ? "—" : percent(weeklyCorrectRate) }}
+            </span>
+          </header>
+          <p v-if="reportFailed" class="helper-copy home-week-card__empty">
+            近 7 天数据加载失败
+          </p>
+          <p
+            v-else-if="learningLoading && !weeklyReport"
+            class="helper-copy home-week-card__loading"
+          >
+            正在加载近 7 天数据…
+          </p>
+          <template v-else-if="weeklyReport && reportSummary">
+            <div v-if="trendIsEmpty" class="home-week-empty">
+              <p class="helper-copy home-week-card__empty">近 7 天还没有作答记录</p>
+              <RouterLink class="quiet-link" to="/generate">去智能出题 ›</RouterLink>
+            </div>
+            <div v-else class="home-week-trend-wrap">
+              <HomeWeekTrend
+                :points="trendPoints"
+                :window-end="weeklyReport.scope.window_end"
+              />
+            </div>
+          </template>
+        </section>
+
+        <section
+          class="home-week__block home-week__block--checkin"
+          aria-labelledby="home-week-checkin-title"
+        >
+          <header class="home-week__block-head">
+            <h3 id="home-week-checkin-title">本周打卡</h3>
+          </header>
+          <p
+            v-if="reportFailed || (learningLoading && !weeklyReport)"
+            class="helper-copy home-week-card__empty"
+          >
+            {{ reportFailed ? "本周打卡加载失败" : "正在加载本周打卡…" }}
+          </p>
+          <div v-else-if="weeklyReport && reportSummary" class="home-week-checkin">
+            <ol class="home-week-dots" role="img" :aria-label="weekDotsLabel">
+              <li
+                v-for="day in weekDays"
+                :key="day.date"
+                class="home-week-dot"
+                :class="{
+                  'is-done': day.active,
+                  'is-today': day.today,
+                  'is-future': day.future,
+                }"
+              >
+                <i aria-hidden="true"></i>
+                <span>{{ day.short }}</span>
+              </li>
+            </ol>
+            <div class="home-week-checkin__meta">
+              <p class="home-week-streak">
+                连续打卡
+                <strong>{{ streakDays === null ? "—" : streakDays }}</strong> 天
+              </p>
+              <div class="home-week-goal" role="img" :aria-label="goalAriaLabel">
+                <span class="home-week-goal__ring">
+                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                    <circle
+                      class="home-week-goal__track"
+                      cx="24"
+                      cy="24"
+                      r="20"
+                    />
+                    <circle
+                      v-if="goalPercent > 0"
+                      class="home-week-goal__fill"
+                      :class="{ 'is-reached': goalReached }"
+                      cx="24"
+                      cy="24"
+                      r="20"
+                      :stroke-dasharray="`${goalDash} ${GOAL_RING_CIRCUMFERENCE}`"
+                      transform="rotate(-90 24 24)"
+                    />
+                  </svg>
+                  <b>{{ todayAnswered ?? 0 }}/{{ dailyGoal }}</b>
+                </span>
+                <span class="home-week-goal__label">今日目标</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
     </section>
 
     <div class="home-board">

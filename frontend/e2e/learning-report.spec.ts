@@ -110,9 +110,11 @@ test("student sees learning report metrics, trend and entries after answering", 
   const board = page.locator(".learning-board");
   await expect(board.locator(".learning-metrics")).toBeVisible();
   await expect(board.locator(".learning-metric")).toHaveCount(4);
-  // 看板头部小标签改为「过去一年作答 N 题」，不再显示「学习总览」。
-  await expect(board.locator(".learning-board__total")).toHaveText(/^过去一年作答 \d+ 题$/);
-  await expect(board.locator(".learning-board__head")).not.toContainText("学习总览");
+  // 热力卡标签改为「过去一年作答 N 题」；看板头部恢复「学习总览」，且热力卡位于头部（近 7 天/近 30 天）上方。
+  await expect(board.locator(".learning-activity .learning-board__total")).toHaveText(
+    /^过去一年作答 \d+ 题$/,
+  );
+  await expect(board.locator(".learning-board__head h2")).toHaveText("学习总览");
 
   const totalAfter = before.summary.total_answered + 5;
   const windowAfter = before.summary.window_answered + 5;
@@ -133,15 +135,22 @@ test("student sees learning report metrics, trend and entries after answering", 
   await expect(board.locator(".learning-weekly__moves")).toContainText("新迁入薄弱点");
   await expect(board.locator(".learning-weekly__moves")).toContainText("已脱离薄弱点");
 
-  // 每日作答热力：位于学习总览指标上方，过去一年 365 天格子，今天有作答且颜色分级高于 0。
+  // 热力卡位于「学习总览」标题与近 7 天/近 30 天选项上方，也在学习总览指标上方；过去一年 365 天格子，今天有作答。
   const activity = board.locator(".learning-activity");
   await expect(activity).toBeVisible();
-  await expect(activity).toContainText("每日作答");
+  await expect(activity).not.toContainText("每日作答");
+  await expect(activity).toContainText(/过去一年作答 \d+ 题/);
   await expect(activity).toContainText(/作答 \d+ 天 · 连续打卡 \d+ 天/);
   const activityBox = await activity.boundingBox();
+  const headBox = await board.locator(".learning-board__head").boundingBox();
+  const rangeBox = await board.locator(".learning-range").boundingBox();
   const metricsBox = await board.locator(".learning-metrics").boundingBox();
   expect(activityBox).not.toBeNull();
+  expect(headBox).not.toBeNull();
+  expect(rangeBox).not.toBeNull();
   expect(metricsBox).not.toBeNull();
+  expect(activityBox!.y + activityBox!.height).toBeLessThanOrEqual(headBox!.y + 1);
+  expect(activityBox!.y + activityBox!.height).toBeLessThan(rangeBox!.y);
   expect(activityBox!.y).toBeLessThan(metricsBox!.y);
   await expect(activity.locator(".activity-heatmap__cell[data-date]")).toHaveCount(365);
   // 格子随容器放大，热力图主体占卡片宽度八成以上（不再留 400px 空白）。

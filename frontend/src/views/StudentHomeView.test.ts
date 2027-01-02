@@ -535,7 +535,11 @@ describe("学生首页今日任务卡", () => {
 });
 
 describe("学生首页学习热力卡", () => {
-  beforeEach(baseBeforeEach);
+  beforeEach(() => {
+    baseBeforeEach();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-30T04:00:00Z"));
+  });
 
   it("把今日已答与待复习数量发布给桌宠挂牌", async () => {
     setSettings();
@@ -556,7 +560,7 @@ describe("学生首页学习热力卡", () => {
     wrapper.unmount();
   });
 
-  it("指标来自学情报告，每日作答以热力图格子呈现并随数据变化", async () => {
+  it("三段并列：近 16 周热力、近 7 天作答与正确率、本周打卡", async () => {
     setSettings();
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(
       makeReport({
@@ -572,20 +576,34 @@ describe("学生首页学习热力卡", () => {
     const { wrapper, router } = await mountHome();
     await flushPromises();
     expect(masteryApi.getLearningReport).toHaveBeenCalledWith(7);
-    expect(wrapper.find(".home-week-card__metrics").text()).toContain(
-      "近 7 天作答 18 题",
-    );
-    expect(wrapper.find(".home-week-card__metrics").text()).toContain("正确率 100%");
-    expect(wrapper.find(".home-week-card__metrics").text()).toContain(
-      "练习天数 4 / 7 天",
-    );
     expect(wrapper.find(".home-week__icon svg").exists()).toBe(true);
     expect(wrapper.find(".home-week__heading p").exists()).toBe(false);
+
+    // 三段顺序：热力 → 近 7 天趋势 → 本周打卡。
+    const blocks = wrapper.findAll(".home-week__block");
+    expect(
+      blocks.map((block) =>
+        block.classes().find((name) => name.startsWith("home-week__block--")),
+      ),
+    ).toEqual([
+      "home-week__block--heat",
+      "home-week__block--trend",
+      "home-week__block--checkin",
+    ]);
+
+    // 近 16 周热力：格子随段宽 14px，点击仍下钻练习记录日期。
+    expect(
+      wrapper.find(".home-week__block--heat .home-week__block-meta").text(),
+    ).toBe("共作答 18 题");
     const heatmap = wrapper.find(".home-week-heatmap .activity-heatmap");
     expect(heatmap.exists()).toBe(true);
+    expect(heatmap.attributes("role")).toBe("group");
+    expect(heatmap.attributes("aria-label")).toContain("近 16 周每日作答热力图");
+    expect(heatmap.attributes("aria-label")).toContain("共作答 18 题");
     expect(heatmap.find(".activity-heatmap__legend").exists()).toBe(true);
-    const cells = wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]");
-    expect(cells).toHaveLength(7);
+    const cells = wrapper.findAll(
+      ".home-week-heatmap .activity-heatmap__cell[data-date]",
+    );
     expect(cells.map((cell) => cell.attributes("data-answered"))).toEqual([
       "0",
       "1",
@@ -597,11 +615,6 @@ describe("学生首页学习热力卡", () => {
     ]);
     expect(cells[6]!.classes()).toContain("activity-heatmap__cell--level-3");
     expect(cells[0]!.classes()).toContain("activity-heatmap__cell--level-0");
-    expect(cells[1]!.classes()).toContain("activity-heatmap__cell--level-1");
-    expect(cells[3]!.classes()).toContain("activity-heatmap__cell--level-2");
-    expect(heatmap.attributes("role")).toBe("group");
-    expect(heatmap.attributes("aria-label")).toContain("共作答 18 题");
-    expect(heatmap.attributes("aria-label")).toContain("近 20 周每日作答热力图");
     const lastCell = wrapper.find(
       '.home-week-heatmap .activity-heatmap__cell[data-date="2026-12-30"]',
     );
@@ -613,13 +626,88 @@ describe("学生首页学习热力卡", () => {
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/history");
     expect(router.currentRoute.value.query.date).toBe("2026-12-30");
+
+    // 近 7 天作答柱 + 正确率折线：有作答日画柱，连续有正确率日连线。
+    expect(
+      wrapper
+        .find(".home-week__block--trend .home-week__block-meta")
+        .text()
+        .replace(/\s+/g, " "),
+    ).toBe("近 7 天作答 18 题 · 正确率 100%");
+    const trendSvg = wrapper.find(".home-week-trend__svg");
+    expect(trendSvg.attributes("role")).toBe("img");
+    expect(trendSvg.attributes("aria-label")).toBe(
+      "近 7 天作答与正确率：作答 18 题，正确率 100%",
+    );
+    expect(wrapper.findAll(".home-week-trend__bar-mark")).toHaveLength(4);
+    expect(
+      wrapper
+        .findAll(".home-week-trend__value-label")
+        .map((label) => label.text()),
+    ).toEqual(["1", "2", "5", "10"]);
+    expect(wrapper.findAll(".home-week-trend__rate-dot")).toHaveLength(4);
+    expect(wrapper.findAll(".home-week-trend__rate-line")).toHaveLength(1);
+    const dayLabels = wrapper.findAll(".home-week-trend__day-label");
+    expect(dayLabels.map((label) => label.text())).toEqual([
+      "四",
+      "五",
+      "六",
+      "日",
+      "一",
+      "二",
+      "今天",
+    ]);
+    expect(dayLabels[6]!.classes()).toContain("is-today");
+    const hits = wrapper.findAll(".home-week-trend__hit");
+    expect(hits).toHaveLength(7);
+    expect(hits[0]!.attributes("aria-label")).toBe("周四，未作答");
+    expect(hits[6]!.attributes("aria-label")).toBe(
+      "周三，作答 10 题，正确率 100%",
+    );
+    expect(hits[0]!.find(".home-week-trend__tip").text()).toBe("周四 · 未作答");
+    expect(hits[6]!.find(".home-week-trend__tip").text()).toBe(
+      "周三 · 10 题 · 100%",
+    );
+
+    // 本周打卡：7 个圆点 + 连续打卡 + 今日目标环。
+    const dots = wrapper.findAll(".home-week-dot");
+    expect(dots).toHaveLength(7);
+    expect(dots.map((dot) => dot.text())).toEqual([
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六",
+      "日",
+    ]);
+    expect(dots.filter((dot) => dot.classes().includes("is-done"))).toHaveLength(1);
+    expect(dots[2]!.classes()).toEqual(expect.arrayContaining(["is-done", "is-today"]));
+    expect(dots[3]!.classes()).toContain("is-future");
+    expect(wrapper.find(".home-week-dots").attributes("aria-label")).toContain(
+      "周三已作答 10 题",
+    );
+    expect(wrapper.find(".home-week-streak").text().replace(/\s+/g, " ")).toBe(
+      "连续打卡 2 天",
+    );
+    expect(wrapper.find(".home-week-goal").attributes("aria-label")).toBe(
+      "今日目标 10 / 15 题，已完成 67%",
+    );
+    expect(wrapper.find(".home-week-goal__ring b").text()).toBe("10/15");
+    expect(
+      wrapper.find(".home-week-goal__fill").attributes("stroke-dasharray"),
+    ).toMatch(/^84\.2 /);
     wrapper.unmount();
 
+    // 数据随接口变化：热力汇总与格子同步更新。
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
       activityFixture([3, 0, 0, 0, 0, 0, 6]),
     );
     const second = await mountHome();
     await flushPromises();
+    expect(
+      second.wrapper.find(".home-week__block--heat .home-week__block-meta").text(),
+    ).toBe("共作答 9 题");
     const secondCells = second.wrapper.findAll(
       ".home-week-heatmap .activity-heatmap__cell[data-date]",
     );
@@ -635,46 +723,12 @@ describe("学生首页学习热力卡", () => {
     second.wrapper.unmount();
   });
 
-  it("近 20 周日历只显示最近 140 天的热力格子", async () => {
-    setSettings();
-    const days = Array.from({ length: 160 }, (_, index) => {
-      const date = new Date(Date.UTC(2026, 6, 1) + index * 86400000);
-      const answered = index === 159 ? 12 : 0;
-      return {
-        date: date.toISOString().slice(0, 10),
-        answered,
-        correct_rate: answered > 0 ? 1 : null,
-      };
-    });
-    vi.mocked(masteryApi.getLearningActivity).mockResolvedValue({
-      start: days[0]!.date,
-      end: days[days.length - 1]!.date,
-      days,
-      total_answered: 12,
-      active_days: 1,
-      streak_days: 1,
-    });
-    const { wrapper } = await mountHome();
-    await flushPromises();
-    const cells = wrapper.findAll(
-      ".home-week-heatmap .activity-heatmap__cell[data-date]",
-    );
-    expect(cells.length).toBeLessThanOrEqual(140);
-    expect(cells.length).toBeGreaterThan(120);
-    expect(cells[cells.length - 1]!.attributes("data-date")).toBe(
-      days[days.length - 1]!.date,
-    );
-    expect(
-      wrapper.find('.home-week-heatmap .activity-heatmap__cell[data-date="' + days[0]!.date + '"]').exists(),
-    ).toBe(false);
-    wrapper.unmount();
-  });
-
-  it("右列宽度自适应决定热力图周数（20—52 周）", async () => {
+  it("固定显示近 16 周：按整周列裁剪，不随容器宽度扩展", async () => {
     setSettings();
     const days = Array.from({ length: 365 }, (_, index) => {
-      const date = new Date(Date.UTC(2026, 0, 1) + index * 86400000);
-      const answered = index === 364 ? 8 : 0;
+      const date = new Date(Date.UTC(2025, 11, 31) + index * 86400000);
+      // 窗口外的 2025-12-31 也记 99 题，用来验证段头汇总只统计近 16 周。
+      const answered = index === 364 ? 8 : index === 0 ? 99 : 0;
       return {
         date: date.toISOString().slice(0, 10),
         answered,
@@ -685,94 +739,57 @@ describe("学生首页学习热力卡", () => {
       start: days[0]!.date,
       end: days[days.length - 1]!.date,
       days,
-      total_answered: 8,
-      active_days: 1,
+      total_answered: 107,
+      active_days: 2,
       streak_days: 1,
     });
-    const originalWidth = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "clientWidth",
+    const { wrapper } = await mountHome();
+    await flushPromises();
+    expect(
+      wrapper.find(".home-week__block--heat .home-week__block-meta").text(),
+    ).toBe("共作答 8 题");
+    const cells = wrapper.findAll(
+      ".home-week-heatmap .activity-heatmap__cell[data-date]",
     );
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.classList.contains("home-week-heatmap") ? 966 : 0;
-      },
-    });
-    try {
-      let observed: HTMLElement | null = null;
-      const OriginalObserver = globalThis.ResizeObserver;
-      class FakeResizeObserver {
-        private readonly callback: ResizeObserverCallback;
-        constructor(callback: ResizeObserverCallback) {
-          this.callback = callback;
-          observers.push(this);
-        }
-        observe(target: Element): void {
-          observed = target as HTMLElement;
-        }
-        unobserve(): void {}
-        disconnect(): void {}
-        emit(width: number): void {
-          this.callback(
-            [{ target: observed, contentRect: { width } } as unknown as ResizeObserverEntry],
-            this as unknown as ResizeObserver,
-          );
-        }
-      }
-      const observers: FakeResizeObserver[] = [];
-      globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
-      try {
-        const { wrapper } = await mountHome();
-        await flushPromises();
-        // 966 - 24 = 942，942 / 15 = 62 周，封顶 52 列（2026-01-05 至 12-31，共 361 天）。
-        expect(
-          wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]"),
-        ).toHaveLength(361);
-        expect(wrapper.find(".home-week-heatmap .activity-heatmap").attributes("aria-label")).toContain(
-          "近 52 周每日作答热力图",
-        );
-        observers[0]!.emit(480);
-        await flushPromises();
-        // 480 - 24 = 456，456 / 15 = 30 列（2026-06-08 至 12-31，共 207 天）。
-        expect(
-          wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]"),
-        ).toHaveLength(207);
-        expect(wrapper.find(".home-week-heatmap .activity-heatmap").attributes("aria-label")).toContain(
-          "近 30 周每日作答热力图",
-        );
-        observers[0]!.emit(260);
-        await flushPromises();
-        // 260 - 24 = 236，236 / 15 = 15 周，取下限 20 列（2026-08-17 至 12-31，共 137 天）。
-        expect(
-          wrapper.findAll(".home-week-heatmap .activity-heatmap__cell[data-date]"),
-        ).toHaveLength(137);
-        wrapper.unmount();
-      } finally {
-        if (OriginalObserver) globalThis.ResizeObserver = OriginalObserver;
-        else delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
-      }
-    } finally {
-      if (originalWidth) {
-        Object.defineProperty(HTMLElement.prototype, "clientWidth", originalWidth);
-      } else {
-        delete (HTMLElement.prototype as unknown as { clientWidth?: number }).clientWidth;
-      }
-    }
+    // 2026-12-30 是周三，末列所在周的周一是 12-28，向前 15 周为 09-14，共 16 列 108 个日期格。
+    expect(cells).toHaveLength(108);
+    expect(cells[0]!.attributes("data-date")).toBe("2026-09-14");
+    expect(cells[cells.length - 1]!.attributes("data-date")).toBe("2026-12-30");
+    expect(
+      wrapper.findAll(".home-week-heatmap .activity-heatmap__column"),
+    ).toHaveLength(16);
+    expect(
+      wrapper
+        .find('.home-week-heatmap .activity-heatmap__cell[data-date="2026-09-13"]')
+        .exists(),
+    ).toBe(false);
+    expect(
+      wrapper.find(".home-week-heatmap .activity-heatmap").attributes("aria-label"),
+    ).toContain("近 16 周每日作答热力图");
+    wrapper.unmount();
   });
 
-  it("没有任何作答时显示空态说明与去出题入口", async () => {
+  it("没有任何作答时三段分别显示空态说明", async () => {
     setSettings();
     const { wrapper } = await mountHome();
     await flushPromises();
-    expect(wrapper.find(".home-week-card__empty").text()).toBe(
-      "还没有作答记录",
-    );
+    expect(
+      wrapper.find(".home-week__block--heat .home-week-card__empty").text(),
+    ).toBe("还没有作答记录");
     expect(wrapper.find(".home-week-heatmap .activity-heatmap").exists()).toBe(false);
-    expect(wrapper.find(".home-week-empty").exists()).toBe(true);
-    expect(wrapper.find(".home-week-card__metrics").text()).toContain(
-      "正确率 —",
-    );
+    expect(wrapper.findAll(".home-week-empty")).toHaveLength(2);
+    expect(
+      wrapper.find(".home-week__block--trend .home-week-card__empty").text(),
+    ).toBe("近 7 天还没有作答记录");
+    expect(
+      wrapper
+        .find(".home-week__block--trend .home-week__block-meta")
+        .text()
+        .replace(/\s+/g, " "),
+    ).toBe("近 7 天作答 0 题 · 正确率 —");
+    expect(wrapper.find(".home-week-trend__svg").exists()).toBe(false);
+    expect(wrapper.find(".home-week-dots .home-week-dot.is-done").exists()).toBe(false);
+    expect(wrapper.find(".home-week-goal__ring b").text()).toBe("0/15");
     wrapper.unmount();
   });
 
@@ -784,8 +801,14 @@ describe("学生首页学习热力卡", () => {
     expect(wrapper.find(".home-week-card__activity-error").text()).toContain(
       "每日作答热力加载失败",
     );
-    // 学情报告正常时指标仍展示。
-    expect(wrapper.find(".home-week-card__metrics").text()).toContain("近 7 天作答 0 题");
+    // 学情报告正常时近 7 天趋势与本周打卡仍展示。
+    expect(
+      wrapper
+        .find(".home-week__block--trend .home-week__block-meta")
+        .text()
+        .replace(/\s+/g, " "),
+    ).toBe("近 7 天作答 0 题 · 正确率 —");
+    expect(wrapper.find(".home-week-checkin").exists()).toBe(true);
     expect(wrapper.find(".home-week-card [role='alert']").exists()).toBe(false);
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(
       activityFixture([0, 0, 0, 0, 0, 0, 2]),
@@ -817,6 +840,12 @@ describe("学生首页学习热力卡", () => {
     expect(mounted.wrapper.find(".home-week-card [role='alert']").text()).toContain(
       "近 7 天数据加载失败，请重试",
     );
+    expect(
+      mounted.wrapper.find(".home-week__block--trend .home-week-card__empty").text(),
+    ).toBe("近 7 天数据加载失败");
+    expect(
+      mounted.wrapper.find(".home-week__block--checkin .home-week-card__empty").text(),
+    ).toBe("本周打卡加载失败");
     expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("—");
     expect(mounted.wrapper.find(".home-task-stat--streak dd").text()).toBe("—");
     // 报告失败不阻塞主按钮，仍可按其余数据路由。
@@ -840,10 +869,16 @@ describe("学生首页学习热力卡", () => {
       .trigger("click");
     await flushPromises();
     expect(mounted.wrapper.find(".home-week-card [role='alert']").exists()).toBe(false);
-    expect(mounted.wrapper.find(".home-week-card__metrics").text()).toContain(
-      "近 7 天作答 3 题",
+    expect(
+      mounted.wrapper
+        .find(".home-week__block--trend .home-week__block-meta")
+        .text()
+        .replace(/\s+/g, " "),
+    ).toBe("近 7 天作答 3 题 · 正确率 100%");
+    expect(mounted.wrapper.find(".home-week-heatmap .activity-heatmap").exists()).toBe(
+      true,
     );
-    expect(mounted.wrapper.find(".home-week-heatmap .activity-heatmap").exists()).toBe(true);
+    expect(mounted.wrapper.find(".home-week-goal__ring b").text()).toBe("3/15");
     expect(mounted.wrapper.find(".home-task-stat--goal dd").text()).toBe("3 / 15 题");
     mounted.wrapper.unmount();
   });

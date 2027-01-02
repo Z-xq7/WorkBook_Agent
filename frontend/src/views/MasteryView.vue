@@ -529,9 +529,29 @@ onBeforeUnmount(() => {
     </header>
 
     <section class="learning-board" aria-labelledby="learning-board-title">
+      <article
+        v-if="activity || activityError"
+        class="kb-card learning-activity"
+        aria-labelledby="learning-activity-title"
+      >
+        <header class="learning-card__head learning-activity__head">
+          <h3 id="learning-activity-title" class="learning-board__total">{{ activityTotalText }}</h3>
+          <p v-if="activity" class="learning-activity__meta">
+            作答 {{ activity.active_days }} 天 · 连续打卡 {{ activity.streak_days }} 天
+          </p>
+        </header>
+        <p v-if="activityError" class="helper-copy learning-activity__error">{{ activityError }}</p>
+        <ActivityHeatmap
+          v-else-if="activity"
+          :days="activity.days"
+          label="过去一年每日作答热力图"
+          @select="openHistoryDate"
+        />
+      </article>
+
       <header class="learning-board__head">
         <div class="learning-board__summary">
-          <h2 id="learning-board-title" class="learning-board__total">{{ activityTotalText }}</h2>
+          <h2 id="learning-board-title">学习总览</h2>
         </div>
         <div class="learning-board__controls">
           <label class="learning-course">
@@ -579,26 +599,6 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="report" class="learning-board__body">
-        <article
-          v-if="activity || activityError"
-          class="kb-card learning-activity"
-          aria-labelledby="learning-activity-title"
-        >
-          <header class="learning-card__head learning-activity__head">
-            <h3 id="learning-activity-title">每日作答</h3>
-            <p v-if="activity" class="learning-activity__meta">
-              作答 {{ activity.active_days }} 天 · 连续打卡 {{ activity.streak_days }} 天
-            </p>
-          </header>
-          <p v-if="activityError" class="helper-copy learning-activity__error">{{ activityError }}</p>
-          <ActivityHeatmap
-            v-else-if="activity"
-            :days="activity.days"
-            label="过去一年每日作答热力图"
-            @select="openHistoryDate"
-          />
-        </article>
-
         <div class="kb-card learning-metrics learning-metrics--strip">
           <article class="learning-metric">
             <span class="learning-metric__label">练习天数</span>

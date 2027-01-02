@@ -256,6 +256,12 @@
 }
 .learning-activity__head { align-items: baseline; }
 .learning-activity__head h3 { margin-bottom: 0; }
+.learning-card__head .learning-board__total {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+}
 /* 正确率趋势卡按折线图宽度收窄（700px），其余宽度交给右侧学习入口，避免图两侧大片留白。 */
 .learning-board .learning-board__grid {
   grid-template-columns: minmax(0, 700px) minmax(0, 1fr);
@@ -546,43 +552,190 @@ button.activity-heatmap__cell:focus-visible {
 .activity-heatmap__legend i { display: inline-block; }
 .activity-heatmap__legend .activity-heatmap__cell { width: 11px; height: 11px; }
 
-/* 学习首页热力卡：左列 220px 三格指标，右列按容器宽度自适应的热力图（20—52 周）。 */
+/* 学习热力卡：三段（近 16 周热力 / 近 7 天作答与正确率 / 本周打卡），填满卡片宽度。 */
 .student-home .home-week__body {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 16px 18px;
+  grid-template-columns: 300px minmax(0, 1fr) minmax(220px, 260px);
+  gap: 12px 20px;
   align-items: stretch;
 }
-.student-home .home-week__body .home-week-card__metrics {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  align-items: stretch;
-  justify-content: stretch;
+.student-home .home-week__block {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
   gap: 8px;
-  grid-template-columns: minmax(0, 1fr);
 }
-.student-home .home-week__body .home-week-metric {
-  padding: 9px 12px;
-  border: 1px solid #e6e2d9;
-  border-radius: 10px;
-  background: #f9f7f2;
-}
-.student-home .home-week__body .home-week-metric:first-child {
-  padding-left: 12px;
+.student-home .home-week__block + .home-week__block {
+  padding-left: 20px;
   border-left: 1px solid #e6e2d9;
 }
+.student-home .home-week__block-head {
+  display: flex;
+  min-height: 18px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.student-home .home-week__block-head h3 {
+  margin: 0;
+  color: #344158;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.student-home .home-week__block-meta {
+  color: #687386;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .student-home .home-week-heatmap { min-width: 0; }
-.student-home .home-week-heatmap .activity-heatmap { --hm-cell: 12px; --hm-gap: 3px; }
+.student-home .home-week-heatmap .activity-heatmap { --hm-cell: 14px; --hm-gap: 3px; }
+.student-home .home-week-heatmap .activity-heatmap__weekdays { font-size: 9.5px; }
 .student-home .home-week-card__activity-error { display: flex; align-items: center; gap: 6px; }
-@media (max-width: 900px) {
-  .student-home .home-week__body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .student-home .home-week__body .home-week-card__metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* 近 7 天作答柱 + 正确率折线 */
+.student-home .home-week-trend-wrap { min-width: 0; }
+.student-home .home-week-trend {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0;
 }
-@media (max-width: 560px) {
-  .student-home .home-week__body .home-week-card__metrics { gap: 6px; }
-  .student-home .home-week__body .home-week-metric { padding: 8px 9px; }
+.home-week-trend__svg { display: block; width: 100%; height: auto; overflow: visible; }
+.home-week-trend__axis-line { stroke: #d8d4c9; stroke-width: 1; }
+.home-week-trend__bar-mark { fill: #b6c7e9; }
+.home-week-trend__bar-mark.is-today { fill: #2457d6; }
+.home-week-trend__value-label {
+  fill: #344158;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
+.home-week-trend__value-label.is-today { fill: #1946b8; }
+.home-week-trend__day-label { fill: #687386; font-size: 10.5px; font-weight: 550; }
+.home-week-trend__day-label.is-today { fill: #1946b8; font-weight: 700; }
+.home-week-trend__rate-line {
+  fill: none;
+  stroke: #d9822b;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-week-trend__rate-dot { fill: #fffdf8; stroke: #d9822b; stroke-width: 1.8; }
+.home-week-trend__hits {
+  position: absolute;
+  top: 0;
+  right: 2%;
+  bottom: 20px;
+  left: 2%;
+  display: grid;
+}
+.home-week-trend__hit {
+  position: relative;
+  display: block;
+  border-radius: 6px;
+  outline: none;
+}
+.home-week-trend__hit:hover { background: rgba(36, 87, 214, 0.055); }
+.home-week-trend__hit:focus-visible {
+  background: rgba(36, 87, 214, 0.07);
+  box-shadow: inset 0 0 0 1px #9bb1de;
+}
+.home-week-trend__tip {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  z-index: 4;
+  display: none;
+  padding: 4px 8px;
+  border: 1px solid #d8d2c4;
+  border-radius: 7px;
+  background: #fffdf8;
+  box-shadow: 0 6px 16px rgba(23, 32, 51, 0.14);
+  color: #172033;
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.home-week-trend__hit:hover .home-week-trend__tip,
+.home-week-trend__hit:focus-visible .home-week-trend__tip { display: block; }
+.home-week-trend__hit:first-child .home-week-trend__tip { left: 0; transform: none; }
+.home-week-trend__hit:last-child .home-week-trend__tip { right: 0; left: auto; transform: none; }
+
+/* 本周打卡：7 个圆点 + 连续打卡与今日目标环 */
+.home-week-checkin { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: space-between; gap: 10px; }
+.home-week-dots {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-week-dot { display: grid; justify-items: center; gap: 4px; min-width: 0; }
+.home-week-dot i {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  background: #e6e2d9;
+}
+.home-week-dot span { color: #8a93a5; font-size: 10.5px; line-height: 1; }
+.home-week-dot.is-done i { background: #2457d6; }
+.home-week-dot.is-done span { color: #344158; font-weight: 600; }
+.home-week-dot.is-today i { box-shadow: 0 0 0 2px #fffdf8, 0 0 0 3.5px #2457d6; }
+.home-week-dot.is-today:not(.is-done) i { border-color: #2457d6; background: #edf2fb; }
+.home-week-dot.is-today span { color: #1946b8; font-weight: 700; }
+.home-week-dot.is-future i { background: #f1eee7; }
+.home-week-dot.is-future span { color: #b3b9c4; }
+.home-week-checkin__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.home-week-streak { margin: 0; color: #5f6a7d; font-size: 12px; white-space: nowrap; }
+.home-week-streak strong { color: #172033; font-size: 16px; font-weight: 680; font-variant-numeric: tabular-nums; }
+.home-week-goal { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.home-week-goal__ring { position: relative; display: inline-grid; width: 48px; height: 48px; place-items: center; flex: none; }
+.home-week-goal__ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.home-week-goal__track { fill: none; stroke: #e6e2d9; stroke-width: 4; }
+.home-week-goal__fill { fill: none; stroke: #2457d6; stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray 0.2s ease; }
+.home-week-goal__fill.is-reached { stroke: #1f7a53; }
+.home-week-goal__ring b { position: relative; color: #172033; font-size: 11px; font-weight: 680; font-variant-numeric: tabular-nums; line-height: 1; }
+.home-week-goal__label { color: #5f6a7d; font-size: 12px; white-space: nowrap; }
+@media (max-width: 1120px) {
+  .student-home .home-week__body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .student-home .home-week__body .home-week__block--checkin {
+    grid-column: 1 / -1;
+    padding-top: 12px;
+    padding-left: 0;
+    border-top: 1px solid #e6e2d9;
+    border-left: 0;
+  }
+  .student-home .home-week__body .home-week__block--checkin .home-week-checkin__meta { justify-content: flex-start; gap: 20px; }
+}
+@media (max-width: 760px) {
+  .student-home .home-week__body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .student-home .home-week__body .home-week__block + .home-week__block {
+    padding-top: 12px;
+    padding-left: 0;
+    border-top: 1px solid #e6e2d9;
+    border-left: 0;
+  }
+}
+
+/* 首页头部与首条内容间距收紧：横幅上方与下方留白一致。 */
+.student-home .home-hero--board { padding-bottom: 0; margin-bottom: 18px; }
+.student-home .home-hero__date { margin: 6px 0 0; }
 
 /* ---------- 助手学情摘要卡：KPI 数字块 + 进度条 ---------- */
 .assistant-card--learning { gap: 10px; }

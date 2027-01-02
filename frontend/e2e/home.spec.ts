@@ -371,29 +371,38 @@ test("student home shows task card, three sidebar groups, model settings entry a
   // 刚提交的 5 道作答（全部答错）计入今日已练与连续打卡。
   await expect(page.locator(".home-task-stat--goal")).toContainText("5 / 15 题");
   await expect(page.locator(".home-task-stat--streak")).toContainText("1 天");
-  await expect(page.locator(".home-week-card__metrics")).toContainText(
-    "近 7 天作答 5 题",
-  );
+  // 学习热力卡三段并排：近 16 周热力（固定约 300px）→ 近 7 天作答与正确率 → 本周打卡，填满卡片。
+  await expect(page.locator(".home-week__block")).toHaveCount(3);
+  const heatBlockBox = await page.locator(".home-week__block--heat").boundingBox();
+  const trendBlockBox = await page.locator(".home-week__block--trend").boundingBox();
+  const checkinBlockBox = await page.locator(".home-week__block--checkin").boundingBox();
+  const weekCardBox = await page.locator(".home-week-card").boundingBox();
+  expect(heatBlockBox).not.toBeNull();
+  expect(trendBlockBox).not.toBeNull();
+  expect(checkinBlockBox).not.toBeNull();
+  expect(weekCardBox).not.toBeNull();
+  expect(trendBlockBox!.x).toBeGreaterThanOrEqual(heatBlockBox!.x + heatBlockBox!.width);
+  expect(checkinBlockBox!.x).toBeGreaterThanOrEqual(trendBlockBox!.x + trendBlockBox!.width);
+  expect(heatBlockBox!.width).toBeGreaterThanOrEqual(280);
+  expect(heatBlockBox!.width).toBeLessThanOrEqual(310);
+  expect(trendBlockBox!.width).toBeGreaterThan(380);
+  expect(
+    weekCardBox!.x + weekCardBox!.width - (checkinBlockBox!.x + checkinBlockBox!.width),
+  ).toBeLessThanOrEqual(48);
+
   const heatmap = page.locator(".home-week-heatmap .activity-heatmap");
   await expect(heatmap).toBeVisible();
-  // 学习热力卡两栏：左列三格指标竖排，右列热力图按容器自适应周数（20—52 周）填满宽度。
-  const metricsBox = await page.locator(".home-week-card__metrics").boundingBox();
+  await expect(heatmap).toHaveAttribute("aria-label", /^近 16 周每日作答热力图：/);
   const heatmapBox = await page.locator(".home-week-heatmap").boundingBox();
-  expect(metricsBox).not.toBeNull();
   expect(heatmapBox).not.toBeNull();
-  expect(heatmapBox!.x).toBeGreaterThanOrEqual(metricsBox!.x + metricsBox!.width - 1);
-  expect(heatmapBox!.width).toBeGreaterThan(500);
-  await expect(heatmap).toHaveAttribute("aria-label", /近 (?:2\d|[345]\d) 周每日作答热力图/);
+  expect(heatmapBox!.width).toBeGreaterThanOrEqual(270);
+  expect(heatmapBox!.width).toBeLessThanOrEqual(305);
   const heatCells = heatmap.locator(".activity-heatmap__cell[data-date]");
   await expect(heatCells.last()).toBeVisible();
-  // 1280/1366 宽下自适应超过 20 周（上限 52 周），不再只有固定 20 周留出大片空白。
-  expect(await heatCells.count()).toBeGreaterThan(140);
-  expect(
-    await page.locator(".home-week-heatmap").evaluate((element) => {
-      const body = element.querySelector(".activity-heatmap__body");
-      return body ? body.getBoundingClientRect().width / element.getBoundingClientRect().width : 0;
-    }),
-  ).toBeGreaterThan(0.85);
+  // 固定 16 周（按整周列裁剪）：最多 112 个日期格，不再按容器宽度铺回全年。
+  const heatCount = await heatCells.count();
+  expect(heatCount).toBeGreaterThan(98);
+  expect(heatCount).toBeLessThanOrEqual(112);
   await expect
     .poll(async () =>
       Number(await heatCells.last().getAttribute("data-answered")),
@@ -403,6 +412,27 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await heatCells.last().hover();
   await expect(page.locator(".activity-heatmap__tooltip")).toBeVisible();
   await expect(page.locator(".activity-heatmap__tooltip")).toContainText(/作答 \d+ 题 · 正确率 \d+%/);
+
+  // 近 7 天作答柱 + 正确率折线：7 根命中区对应 7 天，悬停显示「周X · N 题 · X%」。
+  await expect(page.locator(".home-week__block--trend .home-week__block-meta")).toContainText(
+    "近 7 天作答 5 题",
+  );
+  const trendChart = page.locator(".home-week-trend");
+  await expect(trendChart.locator(".home-week-trend__svg")).toBeVisible();
+  await expect(trendChart.locator(".home-week-trend__hit")).toHaveCount(7);
+  expect(await trendChart.locator(".home-week-trend__bar-mark").count()).toBeGreaterThanOrEqual(1);
+  expect(await trendChart.locator(".home-week-trend__rate-dot").count()).toBeGreaterThanOrEqual(1);
+  await trendChart.locator(".home-week-trend__hit").last().hover();
+  const trendTip = trendChart.locator(".home-week-trend__hit").last().locator(".home-week-trend__tip");
+  await expect(trendTip).toBeVisible();
+  await expect(trendTip).toHaveText(/^周[日一二三四五六] · 5 题 · 0%$/);
+
+  // 本周打卡：7 个圆点、今日已打卡、连续打卡与今日目标环。
+  await expect(page.locator(".home-week-dots .home-week-dot")).toHaveCount(7);
+  await expect(page.locator(".home-week-dot.is-today.is-done")).toHaveCount(1);
+  await expect(page.locator(".home-week-streak")).toContainText(/连续打卡\s*1\s*天/);
+  await expect(page.locator(".home-week-goal__ring b")).toHaveText("5/15");
+  await expect(page.locator(".home-week-goal")).toBeVisible();
   await expect(
     page.locator(".home-today, .home-quick, .home-assistant, .home-kpi-card"),
   ).toHaveCount(0);
@@ -478,7 +508,8 @@ test("student home shows task card, three sidebar groups, model settings entry a
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     await expect(page.locator(".home-task-card")).toBeVisible();
-    await expect(page.locator(".home-week-card__metrics")).toBeVisible();
+    await expect(page.locator(".home-week__block")).toHaveCount(3);
+    await expect(page.locator(".home-week__block--heat")).toBeVisible();
     if (width <= 760) {
       await expect(page.locator(".page-page-pet")).toBeHidden();
       await expect(page.locator(".page-page-pet__restore")).toHaveCount(0);
