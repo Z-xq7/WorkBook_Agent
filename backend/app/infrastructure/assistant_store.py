@@ -277,7 +277,7 @@ class AssistantRepository:
         user_id: UUID,
         conversation_id: UUID,
         max_turns: int,
-        recent_limit: int = 10,
+        recent_limit: int = 16,
         exclude_message_id: UUID | None = None,
         allow_ended: bool = False,
     ) -> dict[str, object] | None:
@@ -337,6 +337,31 @@ class AssistantRepository:
                             "content_text": attachment.content_text,
                         }
                     )
+            summary_messages: list[dict[str, object]] = []
+            if rows:
+                window_first_seq = rows[0].seq
+                if window_first_seq > 1:
+                    older_rows = list(
+                        await session.scalars(
+                            select(AssistantMessageRecord)
+                            .where(
+                                AssistantMessageRecord.conversation_id
+                                == conversation.id,
+                                AssistantMessageRecord.seq < window_first_seq,
+                                AssistantMessageRecord.seq
+                                > conversation.context_summary_through_seq,
+                            )
+                            .order_by(AssistantMessageRecord.seq)
+                        )
+                    )
+                    summary_messages = [
+                        {
+                            "seq": row.seq,
+                            "role": row.role,
+                            "content": row.content,
+                        }
+                        for row in older_rows
+                    ]
             return {
                 "id": conversation.id,
                 "title": conversation.title,
@@ -345,6 +370,9 @@ class AssistantRepository:
                 "tokens_in": conversation.tokens_in,
                 "tokens_out": conversation.tokens_out,
                 "cost_yuan": conversation.cost_yuan,
+                "context_summary": conversation.context_summary or "",
+                "context_summary_through_seq": conversation.context_summary_through_seq,
+                "summary_messages": summary_messages,
                 "messages": [
                     {
                         "role": row.role,
@@ -354,6 +382,34 @@ class AssistantRepository:
                     for row in rows
                 ],
             }
+
+    async def save_context_summary(
+        self,
+        *,
+        user_id: UUID,
+        conversation_id: UUID,
+        summary: str,
+        through_seq: int,
+    ) -> bool:
+        """写入会话内早期摘要；仅允许覆盖序号向前推进，不改变会话活跃时间。"""
+
+        async with self._sessions() as session, session.begin():
+            conversation = await session.scalar(
+                select(AssistantConversationRecord)
+                .where(
+                    AssistantConversationRecord.id == conversation_id,
+                    AssistantConversationRecord.user_id == user_id,
+                    AssistantConversationRecord.deleted_at.is_(None),
+                )
+                .with_for_update()
+            )
+            if conversation is None:
+                return False
+            if through_seq <= conversation.context_summary_through_seq:
+                return False
+            conversation.context_summary = summary
+            conversation.context_summary_through_seq = through_seq
+            return True
 
     # ------------------------------------------------------------------
     # 消息附件

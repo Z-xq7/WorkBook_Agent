@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     assistant_llm_api_key: SecretStr | None = None
     assistant_llm_model: str = "deepseek-flash"
     assistant_llm_timeout_seconds: float = 30.0
-    assistant_max_turns: int = 5
+    assistant_max_turns: int = 50
     assistant_daily_session_limit: int = 10
     assistant_max_output_tokens: int = 800
     assistant_monthly_protection_yuan: float = 50.0
@@ -204,8 +204,8 @@ class Settings(BaseSettings):
     @field_validator("assistant_max_turns")
     @classmethod
     def require_assistant_max_turns(cls, value: int) -> int:
-        if not 1 <= value <= 10:
-            raise ValueError("助手单会话轮次必须在 1 到 10 之间")
+        if not 1 <= value <= 200:
+            raise ValueError("助手单会话轮次必须在 1 到 200 之间")
         return value
 
     @field_validator("assistant_daily_session_limit")

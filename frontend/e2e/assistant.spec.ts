@@ -346,10 +346,11 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
     page.getByRole("link", { name: "查看生成进度", exact: true }).last(),
   ).toBeVisible();
   await waitIdle(page);
-  await expect(
-    page.getByText("本轮会话已达上限，请新建任务继续。"),
-  ).toBeVisible();
-  await expect(page.locator("#assistant-input")).toBeDisabled();
+  // 默认单会话上限 50 轮：第 5 轮后会话仍可继续提问，不再提前结束
+  await expect(page.locator(".assistant-turn")).toHaveText("第 5 / 50 轮");
+  await expect(page.locator(".assistant-ended-note")).toHaveCount(0);
+  await expect(page.locator(".assistant-turn-limit")).toHaveCount(0);
+  await expect(page.locator("#assistant-input")).toBeEnabled();
 
   // 结果卡可跳转到导出记录
   await page
@@ -362,7 +363,7 @@ test("AI 学习助手端到端：工具卡、讲解提示、确认卡、历史�
 
   // 新建任务、回看历史与行内确认删除旧会话
   await page.goto("/assistant");
-  await expect(page.locator(".assistant-turn")).toHaveText("第 5 / 5 轮");
+  await expect(page.locator(".assistant-turn")).toHaveText("第 5 / 50 轮");
   await page.locator(".assistant-new-btn").click();
   await expect(page.locator(".assistant-chat__title-wrap h2")).toHaveText(
     "新会话",

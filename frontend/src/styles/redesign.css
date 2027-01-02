@@ -961,3 +961,15 @@ button.activity-heatmap__cell:focus-visible {
   .code-editor--editor { height: 300px; }
   .code-editor--inline { height: 126px; }
 }
+
+/* ---------- 学习助手：接近单会话轮次上限提示 ---------- */
+.assistant-composer .assistant-turn-limit {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #f0dcb8;
+  border-radius: 8px;
+  background: #fdf6ea;
+  color: #7a5a24;
+  font-size: 12px;
+  line-height: 1.5;
+}

@@ -278,6 +278,17 @@ const turnLabel = computed(() =>
     : "",
 );
 const statusLabel = computed(() => (isEnded.value ? "已结束" : "进行中"));
+const remainingTurns = computed(() => {
+  const conversation = activeConversation.value;
+  if (!conversation || conversation.status === "ended") return null;
+  return Math.max(0, conversation.max_turns - conversation.turn_count);
+});
+const nearTurnLimit = computed(
+  () =>
+    remainingTurns.value !== null &&
+    remainingTurns.value > 0 &&
+    remainingTurns.value <= 3,
+);
 const showWelcome = computed(
   () =>
     !listLoading.value &&
@@ -613,6 +624,7 @@ function applyDone(done: AssistantDoneEventData): void {
       ? {
           ...item,
           turn_count: done.turn,
+          max_turns: done.max_turns,
           status: done.status,
           tokens_in: done.tokens_in,
           tokens_out: done.tokens_out,
@@ -624,6 +636,7 @@ function applyDone(done: AssistantDoneEventData): void {
     detail.value = {
       ...detail.value,
       turn_count: done.turn,
+      max_turns: done.max_turns,
       status: done.status,
       tokens_in: done.tokens_in,
       tokens_out: done.tokens_out,
@@ -1399,8 +1412,11 @@ onMounted(() => {
           <p v-if="attachmentError" class="form-notice" role="alert">
             {{ attachmentError }}
           </p>
+          <p v-if="nearTurnLimit" class="assistant-turn-limit" role="status">
+            接近本轮会话上限（还可提问 {{ remainingTurns }} 轮），需要更多内容可新建任务。
+          </p>
           <p v-if="isEnded" class="assistant-ended-note" role="status">
-            本轮会话已达上限，请新建任务继续。
+            本轮会话已达 {{ activeConversation?.max_turns }} 轮上限，请新建任务继续。
           </p>
           <label class="visually-hidden" for="assistant-input">输入学习问题</label>
           <div class="assistant-composer__box">

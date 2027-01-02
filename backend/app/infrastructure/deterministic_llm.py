@@ -93,6 +93,20 @@ class DeterministicLlmProvider:
                 provider_request_id=f"fake-{digest[:12]}",
                 tool_calls=tool_calls,
             )
+        if feature == "assistant_summary":
+            text = self._summary_result(joined, digest)
+            input_tokens = max(1, len(joined) // 2)
+            output_tokens = max(1, len(text) // 2)
+            return LlmResult(
+                text=text,
+                model=self._settings.assistant_llm_model,
+                usage=LlmUsage(
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                ),
+                latency_ms=0,
+                provider_request_id=f"fake-{digest[:12]}",
+            )
         if feature == "explain":
             text = self._explain_result(joined, digest)
         elif feature in {"tutor_hint", "tutor_explain", "tutor_ask"}:
@@ -172,6 +186,21 @@ class DeterministicLlmProvider:
             yield LlmStreamChunk(delta=text[start : start + STREAM_CHUNK_CHARS])
         await asyncio.sleep(0)
         yield LlmStreamChunk(result=result)
+
+    @staticmethod
+    def _summary_result(joined: str, digest: str) -> str:
+        continued = "【已有摘要】" in joined
+        pending = (
+            joined.split("【待压缩的早期会话】", 1)[1]
+            if "【待压缩的早期会话】" in joined
+            else ""
+        )
+        user_lines = [line for line in pending.splitlines() if line.startswith("用户：")]
+        prefix = "延续既有摘要继续跟进" if continued else "开始记录"
+        return (
+            f"会话纪要：用户围绕课程学习与练习提问，{prefix}薄弱考点与待办练习；"
+            f"已整理 {len(user_lines)} 条早期用户消息（摘要 {digest[:8]}）。"
+        )
 
     @staticmethod
     def _tutor_result(feature: str, joined: str, digest: str) -> str:

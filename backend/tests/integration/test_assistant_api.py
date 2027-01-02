@@ -18,16 +18,19 @@ import pytest
 from sqlalchemy import func, select
 
 from app.application.export_ports import WorkbookSourceInvalid
+from app.application.llm_ports import LlmServiceError
 from app.core.config import Settings
 from app.core.security import PasswordHasher
 from app.domain.assistant import PROTECTION_MESSAGE
 from app.infrastructure.assistant_models import (
     AiResponseCacheRecord,
     AssistantConversationRecord,
+    AssistantMessageRecord,
 )
 from app.infrastructure.attempt_models import AnswerRecord
 from app.infrastructure.db import UserRecord
 from app.infrastructure.deterministic_embeddings import DeterministicEmbeddingProvider
+from app.infrastructure.deterministic_llm import DeterministicLlmProvider
 from app.infrastructure.generation_models import (
     GenerationTaskRecord,
     ModelUsageRecord,
@@ -446,6 +449,40 @@ def message_text(events: list[tuple[str, dict[str, object]]]) -> str:
 async def count_rows(harness: AssistantHarness, statement) -> int:
     async with harness.sessions() as session:
         return int(await session.scalar(statement) or 0)
+
+
+async def seed_early_history(
+    harness: AssistantHarness,
+    conversation_id: str,
+    *,
+    message_count: int,
+    turn_count: int = 1,
+    summary: str | None = None,
+    through_seq: int = 0,
+) -> None:
+    now = datetime.now(UTC)
+    async with harness.sessions() as session, session.begin():
+        conversation = await session.get(
+            AssistantConversationRecord, UUID(conversation_id)
+        )
+        assert conversation is not None
+        conversation.turn_count = turn_count
+        conversation.context_summary = summary
+        conversation.context_summary_through_seq = through_seq
+        for seq in range(1, message_count + 1):
+            role = "user" if seq % 2 == 1 else "assistant"
+            session.add(
+                AssistantMessageRecord(
+                    id=uuid4(),
+                    conversation_id=UUID(conversation_id),
+                    seq=seq,
+                    role=role,
+                    content=f"早期消息 {seq}",
+                    status="complete",
+                    model="deepseek-flash" if role == "assistant" else None,
+                    created_at=now,
+                )
+            )
 
 
 @pytest.mark.asyncio
@@ -1983,3 +2020,108 @@ async def test_assistant_regenerate_rejects_non_last_and_other_users(
         json={},
     )
     assert anonymous.status_code == 401
+
+@pytest.mark.asyncio
+async def test_context_summary_covers_messages_outside_recent_window(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    # 预置 20 条历史（10 轮）：最近窗口只取 16 条，窗口外 seq 1—4 应被摘要覆盖
+    await seed_early_history(harness, conversation_id, message_count=20)
+    status, _, _, events = await send_message(harness, conversation_id, "查一下我的学情")
+    assert status == 200
+    done = one_event(events, "done")
+    assert done["status"] == "active"
+    assert done["turn"] == 2
+    async with harness.sessions() as session:
+        row = await session.get(AssistantConversationRecord, UUID(conversation_id))
+        assert row is not None
+        assert row.context_summary is not None
+        assert row.context_summary.startswith("会话纪要：")
+        assert "已整理 2 条早期用户消息" in row.context_summary
+        assert len(row.context_summary) <= 800
+        assert row.context_summary_through_seq == 4
+    usage = await count_rows(
+        harness,
+        select(func.count())
+        .select_from(ModelUsageRecord)
+        .where(ModelUsageRecord.feature == "assistant"),
+    )
+    # 摘要 1 次 + 学情工具轮 2 次模型调用
+    assert usage == 3
+    detail = await harness.client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=harness.student_auth,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["turn_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_context_summary_waits_for_enough_pending_messages(
+    assistant_api: AssistantHarness,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    # 22 条历史：窗口为 seq 7—22，窗口外 seq 1—6；已摘要到 4，只剩 2 条未摘要（< 4 条阈值）
+    await seed_early_history(
+        harness,
+        conversation_id,
+        message_count=22,
+        summary="已有摘要",
+        through_seq=4,
+    )
+    status, _, _, events = await send_message(harness, conversation_id, "查一下我的学情")
+    assert status == 200
+    assert one_event(events, "done")["status"] == "active"
+    async with harness.sessions() as session:
+        row = await session.get(AssistantConversationRecord, UUID(conversation_id))
+        assert row is not None
+        assert row.context_summary == "已有摘要"
+        assert row.context_summary_through_seq == 4
+    usage = await count_rows(
+        harness,
+        select(func.count())
+        .select_from(ModelUsageRecord)
+        .where(ModelUsageRecord.feature == "assistant"),
+    )
+    # 未触发摘要调用，只有学情工具轮 2 次模型调用
+    assert usage == 2
+
+
+@pytest.mark.asyncio
+async def test_context_summary_failure_does_not_block_reply(
+    assistant_api: AssistantHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = assistant_api
+    created = await create_conversation(harness)
+    conversation_id = str(created["id"])
+    await seed_early_history(harness, conversation_id, message_count=20)
+    original_chat = DeterministicLlmProvider.chat
+
+    async def failing_chat(self, *, feature, **kwargs):
+        if feature == "assistant_summary":
+            raise LlmServiceError("summary unavailable", input_tokens=11)
+        return await original_chat(self, feature=feature, **kwargs)
+
+    monkeypatch.setattr(DeterministicLlmProvider, "chat", failing_chat)
+    status, _, _, events = await send_message(harness, conversation_id, "查一下我的学情")
+    assert status == 200
+    done = one_event(events, "done")
+    assert done["status"] == "active"
+    assert message_text(events).strip() != ""
+    async with harness.sessions() as session:
+        row = await session.get(AssistantConversationRecord, UUID(conversation_id))
+        assert row is not None
+        assert row.context_summary is None
+        assert row.context_summary_through_seq == 0
+        failed = await session.scalar(
+            select(ModelUsageRecord).where(ModelUsageRecord.status == "failed")
+        )
+        assert failed is not None
+        assert failed.feature == "assistant"
+        assert failed.input_tokens == 11

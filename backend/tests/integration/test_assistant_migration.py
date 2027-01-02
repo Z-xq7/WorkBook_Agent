@@ -273,3 +273,65 @@ async def test_model_settings_and_assistant_migrations_round_trip_and_preserve_d
         assert "ai_response_cache" in await table_names(connection)
     finally:
         await connection.close()
+
+@pytest.mark.asyncio
+async def test_context_summary_migration_adds_columns_constraints_and_downgrades(
+    empty_test_database: None,
+    test_database_url: str,
+) -> None:
+    migrate(test_database_url, "upgrade", "head")
+    connection = await asyncpg.connect(asyncpg_url(test_database_url))
+    try:
+        columns = await column_names(connection, "assistant_conversations")
+        assert {"context_summary", "context_summary_through_seq"} <= columns
+        user_id = uuid4()
+        conversation_id = uuid4()
+        await connection.execute(
+            "INSERT INTO users (id, login, password_hash, role, status) "
+            "VALUES ($1, $2, $3, 'student', 'active')",
+            user_id,
+            "migration-summary@example.com",
+            "hash",
+        )
+        await connection.execute(
+            "INSERT INTO assistant_conversations "
+            "(id, user_id, title, status, turn_count) "
+            "VALUES ($1, $2, '摘要迁移', 'active', 0)",
+            conversation_id,
+            user_id,
+        )
+        row = await connection.fetchrow(
+            "SELECT context_summary, context_summary_through_seq "
+            "FROM assistant_conversations WHERE id = $1",
+            conversation_id,
+        )
+        assert row is not None
+        assert row["context_summary"] is None
+        assert row["context_summary_through_seq"] == 0
+        with pytest.raises(asyncpg.CheckViolationError):
+            await connection.execute(
+                "UPDATE assistant_conversations "
+                "SET context_summary_through_seq = -1 WHERE id = $1",
+                conversation_id,
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await connection.execute(
+                "UPDATE assistant_conversations "
+                "SET context_summary = $2 WHERE id = $1",
+                conversation_id,
+                "长" * 801,
+            )
+        await connection.execute(
+            "UPDATE assistant_conversations "
+            "SET context_summary = $2, context_summary_through_seq = 4 "
+            "WHERE id = $1",
+            conversation_id,
+            "长" * 800,
+        )
+
+        migrate(test_database_url, "downgrade", "0024_user_model_configs")
+        columns = await column_names(connection, "assistant_conversations")
+        assert "context_summary" not in columns
+        assert "context_summary_through_seq" not in columns
+    finally:
+        await connection.close()

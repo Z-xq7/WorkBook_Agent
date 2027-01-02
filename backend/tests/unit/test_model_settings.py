@@ -276,6 +276,9 @@ def test_settings_validates_assistant_and_model_encryption_configuration() -> No
     with pytest.raises(ValidationError):
         Settings.model_validate({**base, "assistant_max_turns": 0})
     with pytest.raises(ValidationError):
+        Settings.model_validate({**base, "assistant_max_turns": 201})
+    assert Settings.model_validate({**base, "assistant_max_turns": 200}).assistant_max_turns == 200
+    with pytest.raises(ValidationError):
         Settings.model_validate({**base, "assistant_daily_session_limit": 0})
     with pytest.raises(ValidationError):
         Settings.model_validate({**base, "assistant_max_output_tokens": 0})
@@ -300,7 +303,7 @@ def test_settings_validates_assistant_and_model_encryption_configuration() -> No
             "assistant_llm_model": "deepseek-flash",
         }
     )
-    assert configured.assistant_max_turns == 5
+    assert configured.assistant_max_turns == 50
     assert configured.assistant_daily_session_limit == 10
     assert configured.assistant_max_output_tokens == 800
     assert configured.assistant_monthly_protection_yuan == 50.0

@@ -559,11 +559,59 @@ describe("AssistantView", () => {
     );
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.text()).toContain("本轮会话已达上限，请新建任务继续。");
+    expect(wrapper.text()).toContain("本轮会话已达 5 轮上限，请新建任务继续。");
     expect(wrapper.text()).toContain("第 5 / 5 轮");
+    expect(wrapper.find(".assistant-turn-limit").exists()).toBe(false);
     expect(wrapper.find("#assistant-input").attributes("disabled")).toBeDefined();
     expect(wrapper.find(".assistant-send").attributes("disabled")).toBeDefined();
     expect(wrapper.text()).toContain("历史回答");
+  });
+
+  it("接近轮次上限时提示剩余轮数，结束态不再显示接近提示", async () => {
+    const active = makeConversation({
+      id: "conv-1",
+      title: "接近上限",
+      status: "active",
+      turn_count: 2,
+      max_turns: 5,
+    });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [active],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(active, []),
+    );
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find(".assistant-turn-limit").text()).toBe(
+      "接近本轮会话上限（还可提问 3 轮），需要更多内容可新建任务。",
+    );
+    expect(wrapper.find("#assistant-input").attributes("disabled")).toBeUndefined();
+    wrapper.unmount();
+
+    const mid = makeConversation({
+      id: "conv-2",
+      title: "轮次充足",
+      status: "active",
+      turn_count: 1,
+      max_turns: 5,
+    });
+    vi.mocked(assistantApi.listConversations).mockResolvedValue({
+      items: [mid],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(assistantApi.getConversation).mockResolvedValue(
+      makeDetail(mid, []),
+    );
+    const second = mountView();
+    await flushPromises();
+    expect(second.find(".assistant-turn-limit").exists()).toBe(false);
+    second.unmount();
   });
 
   it("新建会话达到每日上限时展示 alert 错误", async () => {

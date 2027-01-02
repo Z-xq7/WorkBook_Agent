@@ -34,6 +34,14 @@ class AssistantConversationRecord(Base):
         CheckConstraint("tokens_in >= 0", name="ck_assistant_conversations_tokens_in"),
         CheckConstraint("tokens_out >= 0", name="ck_assistant_conversations_tokens_out"),
         CheckConstraint("cost_yuan >= 0", name="ck_assistant_conversations_cost"),
+        CheckConstraint(
+            "context_summary_through_seq >= 0",
+            name="ck_assistant_conversations_summary_seq",
+        ),
+        CheckConstraint(
+            "context_summary IS NULL OR char_length(context_summary) <= 800",
+            name="ck_assistant_conversations_summary_len",
+        ),
         Index(
             "ix_assistant_conversations_user_time",
             "user_id",
@@ -65,6 +73,10 @@ class AssistantConversationRecord(Base):
     )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    context_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    context_summary_through_seq: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
 
 class AssistantMessageRecord(Base):

@@ -18,8 +18,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.application.assistant_prompts import (
+    ASSISTANT_RECENT_WINDOW_MESSAGES,
+    MAX_CONTEXT_SUMMARY_CHARS,
+    SUMMARY_UPDATE_MIN_MESSAGES,
     build_assistant_messages,
     build_attachment_prompt,
+    build_context_summary_prompt,
     build_explain_messages,
     build_knowledge_point_messages,
     build_system_prompt,
@@ -241,8 +245,14 @@ class _TurnRequest:
     attachments: list[dict[str, object]]
     model_source: ModelSource | None
     now: datetime
+    context_summary: str = ""
+    summary_through_seq: int = 0
+    summary_messages: tuple[dict[str, object], ...] = ()
     replace_message_id: UUID | None = None
     assistant_message_id: UUID | None = None
+
+
+SUMMARY_TIMEOUT_SECONDS = 10.0
 
 
 @dataclass(slots=True)
@@ -509,6 +519,7 @@ class AssistantService:
                 user_id=user_id,
                 conversation_id=conversation_id,
                 max_turns=self._settings.assistant_max_turns,
+                recent_limit=ASSISTANT_RECENT_WINDOW_MESSAGES,
             )
             if context is None:
                 raise AssistantConversationNotFound()
@@ -523,6 +534,13 @@ class AssistantService:
             attachments=attachments,
             model_source=model_source,
             now=now,
+            context_summary=str(context.get("context_summary") or ""),
+            summary_through_seq=int(
+                cast(int, context.get("context_summary_through_seq") or 0)
+            ),
+            summary_messages=tuple(
+                cast(list[dict[str, object]], context.get("summary_messages", []))
+            ),
         )
         return self._stream_turn_with_lock(request, lock_session, lock_value)
 
@@ -571,6 +589,7 @@ class AssistantService:
                 user_id=user_id,
                 conversation_id=conversation_id,
                 max_turns=self._settings.assistant_max_turns,
+                recent_limit=ASSISTANT_RECENT_WINDOW_MESSAGES,
                 exclude_message_id=message_id,
                 allow_ended=True,
             )
@@ -591,6 +610,13 @@ class AssistantService:
             attachments=[],
             model_source=model_source,
             now=now,
+            context_summary=str(context.get("context_summary") or ""),
+            summary_through_seq=int(
+                cast(int, context.get("context_summary_through_seq") or 0)
+            ),
+            summary_messages=tuple(
+                cast(list[dict[str, object]], context.get("summary_messages", []))
+            ),
             replace_message_id=message_id,
             assistant_message_id=message_id,
         )
@@ -703,6 +729,9 @@ class AssistantService:
                 )
                 return
             yield _stage_event(StageName.UNDERSTANDING)
+            context_summary = await self._ensure_context_summary(
+                request=request, resolved=resolved
+            )
             summary_inputs = await self._prompt_inputs(request.user_id)
             system_prompt = build_system_prompt(
                 catalog=cast(
@@ -717,6 +746,7 @@ class AssistantService:
                     list[dict[str, object]],
                     summary_inputs["recent_wrongs"],
                 ),
+                context_summary=context_summary,
             )
             history_messages: list[dict[str, object]] = []
             for item in request.history:
@@ -748,6 +778,170 @@ class AssistantService:
                 yield event
         finally:
             await resolved.close()
+
+    async def _ensure_context_summary(
+        self, *, request: _TurnRequest, resolved: ResolvedLlm
+    ) -> str:
+        """在窗口外有未摘要的早期消息时增量更新会话纪要；失败时沿用旧摘要不阻塞回答。"""
+
+        pending = list(request.summary_messages)
+        if not pending:
+            return request.context_summary
+        if (
+            request.summary_through_seq > 0
+            and len(pending) < SUMMARY_UPDATE_MIN_MESSAGES
+        ):
+            return request.context_summary
+        summary = await self._summarize_context(
+            user_id=request.user_id,
+            resolved=resolved,
+            previous_summary=request.context_summary,
+            messages=pending,
+            now=request.now,
+        )
+        if not summary:
+            return request.context_summary
+        last_seq = int(cast(int, pending[-1].get("seq", 0)))
+        if last_seq <= request.summary_through_seq:
+            return request.context_summary
+        try:
+            saved = await self._repo.save_context_summary(
+                user_id=request.user_id,
+                conversation_id=request.conversation_id,
+                summary=summary,
+                through_seq=last_seq,
+            )
+        except Exception:
+            logger.exception("保存助手会话摘要失败")
+            return request.context_summary
+        return summary if saved else request.context_summary
+
+    async def _summarize_context(
+        self,
+        *,
+        user_id: UUID,
+        resolved: ResolvedLlm,
+        previous_summary: str,
+        messages: list[dict[str, object]],
+        now: datetime,
+    ) -> str:
+        prompt = build_context_summary_prompt(
+            previous_summary=previous_summary, messages=messages
+        )
+        started = time.perf_counter()
+        timeout = min(SUMMARY_TIMEOUT_SECONDS, resolved.timeout_seconds)
+        try:
+            result = await asyncio.wait_for(
+                resolved.provider.chat(
+                    feature="assistant_summary",
+                    messages=prompt,
+                    temperature=0.2,
+                    response_format=None,
+                    timeout_seconds=timeout,
+                    tools=None,
+                    tool_choice=None,
+                    max_tokens=self._settings.assistant_max_output_tokens,
+                ),
+                timeout=timeout,
+            )
+        except TimeoutError:
+            latency_ms = max(0, round((time.perf_counter() - started) * 1000))
+            logger.warning("助手会话摘要生成超时")
+            await self._record_summary_usage(
+                user_id=user_id,
+                resolved=resolved,
+                input_tokens=0,
+                output_tokens=0,
+                cached_input_tokens=0,
+                estimated=True,
+                latency_ms=latency_ms,
+                status="failed",
+                error_code="ASSISTANT_SUMMARY_TIMEOUT",
+                now=now,
+            )
+            return ""
+        except LlmServiceError as error:
+            latency_ms = max(0, round((time.perf_counter() - started) * 1000))
+            logger.warning("助手会话摘要生成失败: %s", error.code)
+            await self._record_summary_usage(
+                user_id=user_id,
+                resolved=resolved,
+                input_tokens=error.input_tokens,
+                output_tokens=error.output_tokens,
+                cached_input_tokens=error.cached_input_tokens,
+                estimated=True,
+                latency_ms=latency_ms,
+                status="failed",
+                error_code=error.code,
+                now=now,
+            )
+            return ""
+        latency_ms = max(0, round((time.perf_counter() - started) * 1000))
+        usage = result.usage
+        await self._record_summary_usage(
+            user_id=user_id,
+            resolved=resolved,
+            input_tokens=(
+                usage.input_tokens
+                if usage is not None
+                else max(1, sum(len(item.content) for item in prompt) // 4)
+            ),
+            output_tokens=(
+                usage.output_tokens
+                if usage is not None
+                else max(1, len(result.text) // 4)
+            ),
+            cached_input_tokens=usage.cached_input_tokens if usage is not None else 0,
+            estimated=usage is None,
+            latency_ms=latency_ms,
+            status="success",
+            error_code=None,
+            now=now,
+        )
+        text = result.text.strip()
+        if text.startswith("```"):
+            text = text.strip("`").strip()
+        return text[:MAX_CONTEXT_SUMMARY_CHARS]
+
+    async def _record_summary_usage(
+        self,
+        *,
+        user_id: UUID,
+        resolved: ResolvedLlm,
+        input_tokens: int,
+        output_tokens: int,
+        cached_input_tokens: int,
+        estimated: bool,
+        latency_ms: int,
+        status: str,
+        error_code: str | None,
+        now: datetime,
+    ) -> None:
+        cost = 0.0
+        if resolved.source is ModelSource.OFFICIAL:
+            cost = (
+                input_tokens
+                / 1_000_000
+                * resolved.input_price_yuan_per_million
+                + output_tokens
+                / 1_000_000
+                * resolved.output_price_yuan_per_million
+            )
+        await self._repo.record_model_usage(
+            user_id=user_id,
+            feature="assistant",
+            model=resolved.model,
+            model_source=resolved.source.value,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cached_input_tokens=cached_input_tokens,
+            estimated=estimated,
+            cost_yuan=cost,
+            latency_ms=latency_ms,
+            status=status,
+            error_code=error_code,
+            now=now,
+        )
 
     async def _save_turn(
         self, request: _TurnRequest, state: _TurnState
