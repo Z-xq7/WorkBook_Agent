@@ -367,17 +367,18 @@ Playwright 和离线演示可显式使用确定性假 LLM 与假 Embedding，禁
 - 限额与保护：默认单会话 5 轮、每日新建会话 10 个、单轮输出 800 token；平台默认模型月度内部成本达到 `ASSISTANT_MONTHLY_PROTECTION_YUAN`（默认 50，0 表示关闭）后，未启用自定义模型的助手请求不再调用平台模型，返回固定提示与“前往模型设置”入口；启用自定义模型的用户不受该阈值限制。
 - 页面：`/assistant`（≥1025px 整屏工作区，页面无整页纵向滚动，消息区内部滚动、输入区贴底）左侧栏为“学习助手”标题、浅色“＋ 新建任务”按钮与历史会话（inline 删除确认），右侧为流式气泡、工具卡片与确认卡片；欢迎卡与轮次上限提示同步使用“新建任务”文案。模型配置统一在 `/settings/model` 完成；智能出题页与助手页不再显示模型来源提示，助手与题目生成使用用户在个人设置中配置的自定义模型或平台默认模型。
 - 消息附件（迁移 `0021_assistant_attachments`，表 `assistant_attachments`）：`POST /api/v1/assistant/attachments` 上传 PDF / DOCX / Markdown / TXT（单个 ≤ 5 MiB、每条消息 ≤ 3 个），服务端解析文本（保留前 20000 字）并返回 `id/filename/media_type/file_size/char_count/preview`；`DELETE /api/v1/assistant/attachments/{id}` 清理尚未发送的附件。发送消息可带 `attachment_ids`，附件绑定到用户消息并随会话详情返回；提示词按单文件 ≤ 4000 字、总量 ≤ 8000 字拼入附件摘录并标注为不可信数据（历史回合同样生效），附件仅本人可用且不可重复绑定。
-- 模型选择：发送消息可选 `model_source`（`official` 强制平台默认 `deepseek-flash`，`custom` 使用已保存的自定义模型配置，缺失时走既有模型不可用兜底）；前端在输入区读取 `/api/v1/me/model-settings` 提供平台默认/自定义模型菜单，默认跟随当前生效来源并本地记忆，未配置自定义模型时提供“配置自定义模型”入口。
-- 迁移 `0013_user_model_settings` 新增 `user_model_settings` 并给 `model_usages` 增加 `model_source`（`official`/`custom`）与 `(feature, model_source, created_at)` 索引，两作用域（`generation`/`assistant`）独立配置用户自定义模型。
+- 模型选择：发送消息可选 `model_source`（`official` 强制平台默认 `deepseek-flash`，`custom` 使用学习助手用途分配的自定义模型，未分配或模型已删除时走既有模型不可用兜底）；前端在输入区读取 `/api/v1/me/models` 的用途分配提供平台默认/自定义模型菜单，默认跟随分配结果并本地记忆，未分配自定义模型时提供“配置自定义模型”入口。
+- 迁移 `0013_user_model_settings` 新增 `user_model_settings` 并给 `model_usages` 增加 `model_source`（`official`/`custom`）与 `(feature, model_source, created_at)` 索引；迁移 `0024_user_model_configs` 将每作用域单条配置改为 `user_models`（每用户最多 10 条模型配置）与 `user_model_assignments`（题目生成 / 学习助手各自指向一条配置或 NULL 表示平台默认），旧配置自动迁移为模型条目并保留原启用作用域的分配。
 
 ## 用户自定义模型设置
 
-页面 `/settings/model` 提供题目生成、AI 助手两个独立卡片；个人设置页左侧导航末尾提供“模型设置 →”（学习偏好底部另有“前往模型设置”），管理员与普通用户均从个人设置进入（管理端侧栏不再提供“模型设置”入口），页面头部提供“← 返回个人设置”，题目生成/助手/题内提示的上下文链接保持不变。接口：`GET /api/v1/me/model-settings`、`PUT /api/v1/me/model-settings/{scope}`、`DELETE /api/v1/me/model-settings/{scope}`、`POST /api/v1/me/model-settings/{scope}/test`。
+页面 `/settings/model` 由「模型用途分配」与「我的模型」两块组成：用户可接入自己的 API Key（每个用户最多保存 10 个模型配置，名称 + HTTPS 接口地址 + 模型名 + API Key），再分别为**题目生成模型**与**学习助手模型**选择使用平台默认模型或任一已保存配置；不选择时使用平台默认模型。个人设置页左侧导航末尾提供“模型设置 →”（学习偏好底部另有“前往模型设置”），管理员与普通用户均从个人设置进入（管理端侧栏不再提供“模型设置”入口），页面头部提供“← 返回个人设置”，题目生成/助手/题内提示的上下文链接保持不变。
 
-- 接口地址必须为 HTTPS 公网域名：拒绝 userinfo、query、fragment、IP 字面量、`localhost`、内网/本地后缀与解析到回环/私网/保留地址的主机；模型名与 API Key 有独立长度与字符校验（中文错误统一 `422 MODEL_SETTINGS_INVALID`）。
-- API Key 使用 Fernet 加密落库，密钥来自 `MODEL_SETTINGS_ENCRYPTION_KEY`（至少 32 字节，留空时由 `JWT_SECRET` 派生）；`GET/PUT` 响应仅返回 `api_key_configured` 布尔值，不回显明文或密文；留空保存保持原密钥，`enabled=false` 保留配置并恢复平台默认模型，`DELETE` 幂等清除。
-- 生成任务 Worker 与 AI 助手每轮按任务所属用户的当前作用域配置选择 Provider：未启用自定义模型时使用平台默认 `deepseek-flash`（助手使用独立 `ASSISTANT_LLM_*`，题目生成使用 `LLM_*`）；启用自定义模型时使用用户配置的 OpenAI 兼容 HTTPS 接口（不发送 DeepSeek 专有 `thinking`，禁用重定向与代理、响应体上限 1 MiB）；自定义模型用量 `model_source='custom'` 且 `cost_yuan=0`，题目来源模型、任务记录与用量记录写入实际模型名。
-- 测试连接只对已保存的完整配置调用最小 `ping` 请求：成功返回 `200 {ok:true, model, latency_ms}` 并更新 `last_tested_at`；上游失败返回 `ok:false` 中文原因（不暴露上游正文或密钥）；使用 `model_usages`（`feature='model_test'`）按最近 60 秒限制每分钟次数（默认 5，超限 `429 MODEL_TEST_RATE_LIMITED`）。测试模式（`deterministic_fake`）不访问外网。
+- 接口：`GET /api/v1/me/models`（返回 `models`、`limit=10`、`defaults` 平台默认模型名与 `assignments.generation/assistant`）、`POST /api/v1/me/models` 添加配置、`PUT /api/v1/me/models/{配置ID}` 修改配置（`name/api_base/model/api_key` 均可选，留空保持原值，密钥留空保持原密钥）、`DELETE /api/v1/me/models/{配置ID}` 删除配置、`POST /api/v1/me/models/{配置ID}/test` 测试连接、`PUT /api/v1/me/model-assignments/{scope}` 保存用途分配（`{"model_id": "..."}` 或 `{"model_id": null}` 恢复平台默认）。
+- 校验：配置名称 1—40 字符、同一用户内不区分大小写唯一；接口地址必须为 HTTPS 公网域名（拒绝 userinfo、query、fragment、IP 字面量、`localhost`、内网/本地后缀与解析到回环/私网/保留地址的主机）；模型名与 API Key 有独立长度与字符校验（中文错误统一 `422 MODEL_SETTINGS_INVALID`）；超过 10 个配置返回 `422 MODEL_SETTINGS_INVALID` 并提示先删除不用的配置；不存在或不属于当前用户的配置返回 `404 MODEL_CONFIG_NOT_FOUND`。
+- API Key 使用 Fernet 加密落库，密钥来自 `MODEL_SETTINGS_ENCRYPTION_KEY`（至少 32 字节，留空时由 `JWT_SECRET` 派生）；模型列表仅返回 `api_key_configured` 布尔值（始终为 true），不回显明文或密文；页面文案与接口响应不出现金额、余额、免费或付费字样。
+- 生成任务 Worker、AI 助手与题内追问每轮按任务所属用户的**用途分配**选择 Provider：对应作用域未分配模型时使用平台默认 `deepseek-flash`（助手/题内追问使用独立 `ASSISTANT_LLM_*`，题目生成使用 `LLM_*`）；分配了自定义模型时使用该配置的 OpenAI 兼容 HTTPS 接口（不发送 DeepSeek 专有 `thinking`，禁用重定向与代理、响应体上限 1 MiB）；自定义模型用量 `model_source='custom'` 且 `cost_yuan=0`，题目来源模型、任务记录与用量记录写入实际模型名。删除正被分配的配置时，相关用途自动恢复平台默认。
+- 测试连接只对已保存的配置调用最小 `ping` 请求：成功返回 `200 {ok:true, model, latency_ms}` 并更新 `last_tested_at`；上游失败返回 `ok:false` 中文原因（不暴露上游正文或密钥）；修改接口地址、模型名或 API Key 会重置最近测试时间；使用 `model_usages`（`feature='model_test'`）按最近 60 秒限制每分钟次数（默认 5，超限 `429 MODEL_TEST_RATE_LIMITED`）。测试模式（`deterministic_fake`）不访问外网。
 - Embedding 始终使用平台固定豆包 `doubao-embedding-vision-251215` 1024 维配置，不受用户自定义模型影响。
 
 ## 题内三级提示与追问
@@ -564,10 +565,12 @@ npm run e2e -- --project=chromium
 - `GET /api/v1/me/today-plan` 查询今日学习计划（主导行动、今日已答、目标、打卡、到期复习、新手引导）
 - `GET /api/v1/mastery/activity` 查询过去一年每日作答热力（365 天补零，每日 `answered` 与 `correct_rate`（无作答为 `null`），作答总量、作答天数、连续打卡；可带 `subject_id`）
 - `GET /api/v1/admin/usage?days=30|90` 管理员查看月度用量与只读运行参数
-- `GET /api/v1/me/model-settings` 查看两作用域模型设置
-- `PUT /api/v1/me/model-settings/{scope}` 保存题目生成或 AI 助手自定义模型配置
-- `DELETE /api/v1/me/model-settings/{scope}` 清除作用域模型配置
-- `POST /api/v1/me/model-settings/{scope}/test` 测试已保存的自定义模型连接
+- `GET /api/v1/me/models` 查看模型配置列表、数量上限、平台默认模型与题目生成 / 学习助手用途分配
+- `POST /api/v1/me/models` 添加模型配置（名称、接口地址、模型名、API Key；每用户最多 10 个）
+- `PUT /api/v1/me/models/{配置ID}` 修改模型配置（字段可选，密钥留空保持）
+- `DELETE /api/v1/me/models/{配置ID}` 删除模型配置（相关用途自动恢复平台默认）
+- `POST /api/v1/me/models/{配置ID}/test` 测试已保存的模型连接
+- `PUT /api/v1/me/model-assignments/{scope}` 为题目生成 / 学习助手分配模型或恢复平台默认
 - `POST /api/v1/questions/{题目ID}/feedback` 提交题目反馈
 - `GET /api/v1/me/feedbacks` 分页查询本人反馈与未读数
 - `POST /api/v1/me/feedbacks/{反馈ID}/read` 将本人已处理反馈标为已读
@@ -719,3 +722,11 @@ npm run e2e -- --project=chromium
 - 学习首页学习热力卡改为固定三段并排：① 近 16 周热力图（固定 16 周按整周列裁剪，格子 14px / 间距 3px，约 300px，取消容器宽度自适应周数与 `ResizeObserver`）；② 近 7 天作答柱 + 正确率折线（新组件 `HomeWeekTrend.vue`，7 个可聚焦命中区，悬停 / 聚焦显示「周X · N 题 · X%」或「周X · 未作答」，约 420px 起并填满剩余宽度）；③ 本周打卡（7 个圆点标记周一至周日作答与今日高亮、连续打卡天数、今日目标环「已答/目标」）。
 - 首页顶部间距：日期标签到首条通知横幅与横幅到今日任务卡统一为 18px（1366 实测 18/18）。
 - 本轮无后端与数据库迁移（最新仍 `0023_assistant_message_model`）；验证见《开发交接文档》§16 / §17 第十八轮基线；独立审查 `docs/reviews/2027-01-02-home-mastery-layout-review.md`。
+
+## 2027-01-02 多模型配置与用途分配、代码编辑器与设置页间距（第十九轮）
+
+- 模型设置：由「每作用域一条配置」改为「我的模型（最多 10 个 API 配置）+ 用途分配」；新增 `POST/PUT/DELETE /api/v1/me/models` 与 `POST .../test`、`PUT /api/v1/me/model-assignments/{scope}`，迁移 `0024_user_model_configs`（`user_models` + `user_model_assignments`，旧配置自动迁移并保留启用作用域的分配）；题目生成、AI 助手与题内追问按用途分配解析模型，删除配置自动回退平台默认；助手输入区模型菜单随学习助手分配更新。
+- 代码题输入：新增 `CodeEditor.vue`（左侧行号、Python 关键字 / 字符串 / 注释 / 数字 / 内置函数高亮、Tab 插入 4 空格与 Shift+Tab 按行反缩进、多行选择逐行缩进、深色主题与细圆角滚动条），作答页代码编写题（高 360px）与代码填空题（高 138px，紧凑 4 空格/行）均接入；保留 `textarea.exercise-code-editor` 与 `textarea.exercise-code-input` 类名与无障碍标签。
+- 个人设置「数据与隐私」：注销确认密码框下方与「申请注销账号」按钮之间留 12px 间距，不再贴边重叠。
+- 本轮无前端视觉大改；E2E 第一段（助手模型设置）改为多模型添加、分配、测试与行内确认删除，参考题 E2E 增加代码编辑器行号 / 高亮 / Tab 断言，个人设置 E2E 增加注销按钮间距断言。
+- 验证：见《开发交接文档》§16 / §17 第十九轮基线；独立审查 `docs/reviews/2027-01-02-model-configs-code-editor-review.md`。
