@@ -26,6 +26,7 @@ const props = defineProps<{
   creating: boolean;
   serverError: string;
   conflictTaskId?: string | null;
+  initialPointId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -332,8 +333,43 @@ watch(
       selectedPointIds.value = [];
       selectedBloomLevels.value = [];
       localError.value = "";
+      applyInitialPoint();
     }
   },
+);
+
+function applyInitialPoint(): void {
+  const pointId = props.initialPointId;
+  if (!pointId) return;
+  const chapter = chapterOptions.value.find((item) =>
+    (item.knowledge_points ?? []).some(
+      (point) => point.id === pointId && point.is_active,
+    ),
+  );
+  if (!chapter) return;
+  if (
+    selectedPointIds.value.length === 1 &&
+    selectedPointIds.value[0] === pointId
+  ) {
+    return;
+  }
+  selectedPointIds.value = [pointId];
+  selectedBloomLevels.value = [];
+  localError.value = "";
+  expandedChapters.value = new Set([...expandedChapters.value, chapter.id]);
+}
+
+watch(
+  () =>
+    [
+      props.initialPointId,
+      props.selectedSubjectId,
+      props.chapters,
+    ] as const,
+  () => {
+    applyInitialPoint();
+  },
+  { immediate: true },
 );
 
 watch(allowedBloomLevels, (allowed) => {

@@ -7,6 +7,8 @@ import * as exercisesApi from "@/api/exercises";
 import * as feedbackApi from "@/api/feedback";
 import { ApiError } from "@/api/http";
 import type { MyFeedbackPage } from "@/api/feedback";
+import * as knowledgeApi from "@/api/knowledge";
+import type { KnowledgePoint } from "@/api/knowledge";
 import * as masteryApi from "@/api/mastery";
 import type { LearningActivity, LearningReport, LearningTrendPoint } from "@/api/mastery";
 import * as recommendationsApi from "@/api/recommendations";
@@ -32,6 +34,9 @@ vi.mock("@/api/mastery", () => ({
 }));
 vi.mock("@/api/recommendations", () => ({
   getRecommendations: vi.fn(),
+}));
+vi.mock("@/api/knowledge", () => ({
+  listTree: vi.fn(),
 }));
 vi.mock("@/api/wrongReview", () => ({
   todayReviews: vi.fn(),
@@ -179,6 +184,10 @@ function resetLearningMocks(): void {
   vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue({
     subjects: [],
   } as never);
+  vi.mocked(knowledgeApi.listTree).mockResolvedValue({
+    subjects: [],
+    relations: [],
+  });
   vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
     items: [],
   } as never);
@@ -1277,6 +1286,151 @@ describe("学生首页北京时间与数据加载", () => {
     expect(wrapper.findAll(".primary-action, .primary-link")).toHaveLength(1);
 
     expect(wrapper.find(".home-secondary-links").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("学习热力之后、双栏之前展示精简版知识地图并带完整地图入口", async () => {
+    setSettings();
+    const point = (id: string, name: string, code: string): KnowledgePoint => ({
+      id,
+      subject_id: "subject-1",
+      chapter_id: "chapter-1",
+      code,
+      name,
+      description: null,
+      reference_difficulty: "basic",
+      bloom_levels: ["understand"],
+      sort_order: 0,
+      is_active: true,
+    });
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue({
+      subjects: [
+        {
+          id: "subject-1",
+          code: "python",
+          name: "Python 程序设计",
+          description: null,
+          sort_order: 0,
+          is_active: true,
+          chapters: [
+            {
+              id: "chapter-1",
+              subject_id: "subject-1",
+              code: "loops",
+              name: "循环结构",
+              description: null,
+              sort_order: 0,
+              is_active: true,
+              knowledge_points: [
+                point("point-1", "break 语句", "loops.break"),
+                point("point-2", "for 循环", "loops.for"),
+              ],
+            },
+          ],
+        },
+      ],
+      relations: [
+        {
+          id: "r1",
+          subject_id: "subject-1",
+          prerequisite_id: "point-2",
+          knowledge_point_id: "point-1",
+          prerequisite_code: "loops.for",
+          knowledge_point_code: "loops.break",
+          strength: "1.00",
+          created_by: "admin",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+    });
+    vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue({
+      subjects: [
+        {
+          id: "subject-1",
+          code: "python",
+          name: "Python 程序设计",
+          knowledge_points: [
+            {
+              id: "point-1",
+              code: "loops.break",
+              name: "break 语句",
+              overall: 0.4,
+              answered_count: 2,
+              is_recommendation_candidate: true,
+              levels: [],
+            },
+            {
+              id: "point-2",
+              code: "loops.for",
+              name: "for 循环",
+              overall: 0.8,
+              answered_count: 3,
+              is_recommendation_candidate: false,
+              levels: [],
+            },
+          ],
+        },
+      ],
+    } as never);
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      generated_at: "2026-12-30T00:00:00Z",
+      items: [
+        {
+          ...recommendationItem("break 语句"),
+          kp_id: "point-1",
+          subject_id: "subject-1",
+          recommended_path: "prerequisite",
+          paths: [
+            {
+              path: "prerequisite",
+              applicable: true,
+              recommended: true,
+              reason: "前置「for 循环」薄弱",
+              scope_kp_id: "point-2",
+              scope_kp_name: "for 循环",
+              bloom_level: "understand",
+              count: 10,
+            },
+          ],
+        },
+      ],
+    } as never);
+    const { wrapper } = await mountHome();
+    await flushPromises();
+
+    const map = wrapper.find(".knowledge-map");
+    expect(map.exists()).toBe(true);
+    expect(map.classes()).toContain("knowledge-map--compact");
+    expect(map.find(".knowledge-map__title").text()).toBe("知识地图");
+    expect(map.find(".knowledge-map__subject").text()).toBe("Python 程序设计");
+    expect(
+      map
+        .findAll("a")
+        .some((link) => link.attributes("data-to") === "/mastery#knowledge-map"),
+    ).toBe(true);
+
+    const week = wrapper.find(".home-week-card").element;
+    const board = wrapper.find(".home-board").element;
+    expect(
+      week.compareDocumentPosition(map.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      map.element.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    expect(
+      map.findAll(".knowledge-map__node").map((node) => node.attributes("data-node-id")),
+    ).toEqual(["point-1", "point-2"]);
+    expect(map.find(".knowledge-map__node--weak").text()).toContain("break 语句");
+    expect(map.find(".knowledge-map__route-step").text()).toContain("for 循环");
+    expect(map.findAll(".knowledge-map__edge")).toHaveLength(1);
+    expect(map.findAll(".knowledge-map__edge.is-route")).toHaveLength(1);
+
+    await map.find('.knowledge-map__node[data-node-id="point-1"]').trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("break 语句");
+    expect(dialog?.textContent).toContain("学习路线建议 · 第 2 步 · 攻当前");
     wrapper.unmount();
   });
 });

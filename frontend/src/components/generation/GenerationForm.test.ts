@@ -435,4 +435,101 @@ describe("generation form preference defaults", () => {
     expect(more.classes()).toContain("generation-more-types--open");
   });
 
+  it("initialPointId 自动选中考点并展开章节，手动取消后不重复覆盖", async () => {
+    const wrapper = mount(GenerationForm, {
+      props: {
+        subjects,
+        chapters,
+        selectedSubjectId: "subject-1",
+        loading: false,
+        creating: false,
+        serverError: "",
+        conflictTaskId: null,
+        initialPointId: "point-2",
+      },
+    });
+    await nextTick();
+
+    const checkedValues = () =>
+      wrapper
+        .findAll('input[name="knowledge-point"]')
+        .filter((input) => (input.element as HTMLInputElement).checked)
+        .map((input) => (input.element as HTMLInputElement).value);
+    expect(checkedValues()).toEqual(["point-2"]);
+    expect(wrapper.find(".generation-selected-points").text()).toContain(
+      "continue 语句",
+    );
+    const blueprintEvents = wrapper.emitted("blueprint") ?? [];
+    expect(
+      (blueprintEvents.at(-1)?.[0] as { ready?: boolean } | undefined)?.ready,
+    ).toBe(true);
+
+    await wrapper.find('input[value="point-2"]').setValue(false);
+    expect(checkedValues()).toEqual([]);
+
+    await wrapper.setProps({ initialPointId: "missing" });
+    expect(checkedValues()).toEqual([]);
+
+    await wrapper.setProps({ initialPointId: "point-1" });
+    await nextTick();
+    expect(checkedValues()).toEqual(["point-1"]);
+
+    // 预填参数清空后不重置用户当前选择。
+    await wrapper.setProps({ initialPointId: null });
+    expect(checkedValues()).toEqual(["point-1"]);
+    wrapper.unmount();
+  });
+
+  it("切换课程的同时传入预填考点时，预填不会被清空覆盖", async () => {
+    const wrapper = mount(GenerationForm, {
+      props: {
+        subjects,
+        chapters,
+        selectedSubjectId: "subject-1",
+        loading: false,
+        creating: false,
+        serverError: "",
+        conflictTaskId: null,
+        initialPointId: null,
+      },
+    });
+    const secondChapters: Chapter[] = [
+      {
+        id: "chapter-2",
+        subject_id: "subject-2",
+        code: "list",
+        name: "线性表",
+        description: null,
+        sort_order: 0,
+        is_active: true,
+        knowledge_points: [
+          {
+            id: "point-3",
+            subject_id: "subject-2",
+            chapter_id: "chapter-2",
+            code: "list.seq",
+            name: "顺序表",
+            description: null,
+            reference_difficulty: "basic",
+            bloom_levels: ["understand"],
+            sort_order: 0,
+            is_active: true,
+          },
+        ],
+      },
+    ];
+    await wrapper.setProps({
+      selectedSubjectId: "subject-2",
+      chapters: secondChapters,
+      initialPointId: "point-3",
+    });
+    await nextTick();
+    const checked = wrapper
+      .findAll('input[name="knowledge-point"]')
+      .filter((input) => (input.element as HTMLInputElement).checked)
+      .map((input) => (input.element as HTMLInputElement).value);
+    expect(checked).toEqual(["point-3"]);
+    expect(wrapper.find(".generation-selected-points").text()).toContain("顺序表");
+    wrapper.unmount();
+  });
 });

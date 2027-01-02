@@ -9,10 +9,12 @@ import ReadyQuestionList from "@/components/generation/ReadyQuestionList.vue";
 import type { PracticeBlueprintSummary } from "@/components/generation/practiceBlueprint";
 import type { GenerationInput } from "@/stores/generation";
 import { useGenerationStore } from "@/stores/generation";
+import { resolvePrefillTarget } from "@/utils/generationPrefill";
 
 const route = useRoute();
 const router = useRouter();
 const store = useGenerationStore();
+const prefillPointId = ref<string | null>(null);
 const blueprint = ref<PracticeBlueprintSummary>({
   subjectName: "",
   selectedPointNames: [],
@@ -38,7 +40,27 @@ watch(
   { immediate: true },
 );
 
-void store.loadKnowledge();
+function applyQueryPrefill(): void {
+  const kp = typeof route.query.kp === "string" ? route.query.kp : "";
+  const target = resolvePrefillTarget(store.tree, kp);
+  if (!target) {
+    prefillPointId.value = null;
+    return;
+  }
+  store.selectSubject(target.subjectId);
+  prefillPointId.value = target.pointId;
+}
+
+void store.loadKnowledge().then(() => {
+  applyQueryPrefill();
+});
+
+watch(
+  () => route.query.kp,
+  () => {
+    applyQueryPrefill();
+  },
+);
 
 async function submit(input: GenerationInput): Promise<void> {
   const created = await store.createTask(input);
@@ -103,6 +125,7 @@ onBeforeUnmount(() => store.stop());
         :loading="store.loading"
         :creating="store.creating"
         :server-error="store.error"
+        :initial-point-id="prefillPointId"
         @select-subject="store.selectSubject"
         @blueprint="blueprint = $event"
         @submit="submit"

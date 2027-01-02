@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import ActivityHeatmap from "@/components/ActivityHeatmap.vue";
+import KnowledgeMap from "@/components/KnowledgeMap.vue";
 import {
   getLearningActivity,
   getLearningReport,
@@ -508,11 +509,29 @@ function syncViewport(): void {
   compactViewport.value = window.innerWidth <= 640;
 }
 
+const hashScrollPending = ref(
+  typeof window !== "undefined" && window.location.hash === "#knowledge-map",
+);
+
+function scrollToKnowledgeMapIfNeeded(): void {
+  if (!hashScrollPending.value) return;
+  if (reportLoading.value || (!activity.value && !activityError.value)) return;
+  hashScrollPending.value = false;
+  void nextTick(() => {
+    document
+      .getElementById("knowledge-map")
+      ?.scrollIntoView?.({ block: "start" });
+  });
+}
+
+watch([reportLoading, activity, activityError], scrollToKnowledgeMapIfNeeded);
+
 onMounted(() => {
   window.addEventListener("resize", syncViewport);
   void load();
   void loadReport();
   void loadActivity();
+  scrollToKnowledgeMapIfNeeded();
 });
 
 onBeforeUnmount(() => {
@@ -887,6 +906,24 @@ onBeforeUnmount(() => {
           </aside>
         </div>
       </div>
+    </section>
+
+    <section
+      id="knowledge-map"
+      class="learning-map-board"
+      aria-labelledby="learning-map-title"
+    >
+      <header class="learning-board__head">
+        <div class="learning-board__summary">
+          <h2 id="learning-map-title">知识点掌握度</h2>
+        </div>
+      </header>
+      <KnowledgeMap
+        variant="full"
+        :subject-id="selectedSubject || null"
+        :mastery="overview"
+        :mastery-loading="loading && !overview"
+      />
     </section>
 
     <p v-if="loading && !overview" class="loading-line">正在加载学情报告…</p>

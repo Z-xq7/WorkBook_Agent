@@ -440,6 +440,34 @@ test("student home shows task card, three sidebar groups, model settings entry a
   await expect(page.locator(".home-secondary-links a")).toHaveCount(0);
   await expectNoHorizontalOverflow(page, "首页 1366px");
 
+  // 首页精简版知识地图：位于学习热力卡之后、薄弱点推荐 / 最近练习双栏之前，整宽一行。
+  const homeMap = page.locator(".knowledge-map--compact");
+  await expect(homeMap).toBeVisible();
+  await expect(homeMap.locator(".knowledge-map__title")).toHaveText("知识地图");
+  await expect(homeMap.locator(".knowledge-map__subject")).toContainText("首页改造课程-");
+  await expect(homeMap.locator(".knowledge-map__legend li")).toHaveText([
+    "已掌握",
+    "待加强",
+    "未学习",
+  ]);
+  await expect(homeMap.locator(".knowledge-map__node").first()).toBeVisible();
+  await expect(homeMap.locator(".knowledge-map__route-step").first()).toBeVisible();
+  await expect(homeMap.locator(".knowledge-map__more")).toHaveAttribute(
+    "href",
+    "/mastery#knowledge-map",
+  );
+  const homeMapBox = await homeMap.boundingBox();
+  const homeWeekBox = await page.locator(".home-week-card").boundingBox();
+  const homeBoardBox = await page.locator(".home-board").boundingBox();
+  expect(homeMapBox).not.toBeNull();
+  expect(homeWeekBox).not.toBeNull();
+  expect(homeBoardBox).not.toBeNull();
+  expect(homeMapBox!.y).toBeGreaterThanOrEqual(homeWeekBox!.y + homeWeekBox!.height);
+  expect(homeMapBox!.y + homeMapBox!.height).toBeLessThanOrEqual(homeBoardBox!.y + 1);
+  // 精简版不占满一屏：卡片高度明显小于双栏任一栏宽度，保持紧凑一行。
+  expect(homeMapBox!.height).toBeLessThan(360);
+  await expectNoHorizontalOverflow(page, "首页知识地图 1366px");
+
   await cta.click();
   await expect(page).toHaveURL(/\/recommendations$/);
   await expect(
@@ -510,6 +538,7 @@ test("student home shows task card, three sidebar groups, model settings entry a
     await expect(page.locator(".home-task-card")).toBeVisible();
     await expect(page.locator(".home-week__block")).toHaveCount(3);
     await expect(page.locator(".home-week__block--heat")).toBeVisible();
+    await expect(page.locator(".knowledge-map--compact")).toBeVisible();
     if (width <= 760) {
       await expect(page.locator(".page-page-pet")).toBeHidden();
       await expect(page.locator(".page-page-pet__restore")).toHaveCount(0);
@@ -519,4 +548,10 @@ test("student home shows task card, three sidebar groups, model settings entry a
     await expectNoHorizontalOverflow(page, `首页 ${width}px`);
   }
   await page.setViewportSize({ width: 1366, height: 900 });
+  // 「查看完整地图」跳到学情页并滚动到知识地图锚点。
+  await page.goto("/");
+  await page.locator(".knowledge-map__more").click();
+  await expect(page).toHaveURL(/\/mastery#knowledge-map$/);
+  await expect(page.getByRole("heading", { name: "知识点掌握度" })).toBeVisible();
+  await expect(page.locator("#knowledge-map")).toBeInViewport();
 });

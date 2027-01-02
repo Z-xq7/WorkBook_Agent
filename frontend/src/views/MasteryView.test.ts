@@ -2,6 +2,7 @@ import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/http";
+import * as knowledgeApi from "@/api/knowledge";
 import * as masteryApi from "@/api/mastery";
 import type {
   LearningActivity,
@@ -11,6 +12,7 @@ import type {
   MasteryHistory,
   MasteryOverview,
 } from "@/api/mastery";
+import * as recommendationsApi from "@/api/recommendations";
 import MasteryView from "./MasteryView.vue";
 
 const pushMock = vi.hoisted(() => vi.fn());
@@ -26,6 +28,8 @@ vi.mock("@/api/mastery", () => ({
   getLearningReport: vi.fn(),
   getLearningActivity: vi.fn(),
 }));
+vi.mock("@/api/knowledge", () => ({ listTree: vi.fn() }));
+vi.mock("@/api/recommendations", () => ({ getRecommendations: vi.fn() }));
 
 function mountView() {
   return mount(MasteryView, {
@@ -359,6 +363,37 @@ describe("学情报告页", () => {
     vi.mocked(masteryApi.getMasteryHistory).mockResolvedValue(historyFixture());
     vi.mocked(masteryApi.getLearningReport).mockResolvedValue(makeReport());
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(activityFixture());
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue({
+      subjects: [],
+      relations: [],
+    });
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      generated_at: "2026-12-30T00:00:00Z",
+      items: [],
+    });
+  });
+
+  it("「知识点掌握度」标题位于正确率趋势之后、平均掌握度之前并嵌入完整版知识地图", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    const title = wrapper.find("#learning-map-title");
+    expect(title.element.tagName).toBe("H2");
+    expect(title.text()).toBe("知识点掌握度");
+    const trend = wrapper.find(".learning-trend").element;
+    const section = wrapper.find("#knowledge-map").element;
+    const dashboard = wrapper.find(".mastery-dashboard").element;
+    expect(
+      trend.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      section.compareDocumentPosition(dashboard) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const map = wrapper.find("#knowledge-map .knowledge-map");
+    expect(map.exists()).toBe(true);
+    expect(map.classes()).toContain("knowledge-map--full");
+    expect(wrapper.find(".learning-map-board .learning-board__head").exists()).toBe(true);
+    wrapper.unmount();
   });
 
   it("平均掌握度仅按已作答考点计算，并展示中文层次与历史", async () => {
@@ -876,6 +911,14 @@ describe("学情看板稀疏趋势与移动端刻度", () => {
     vi.mocked(masteryApi.getMasteryOverview).mockResolvedValue(overviewFixture());
     vi.mocked(masteryApi.getMasteryHistory).mockResolvedValue(historyFixture());
     vi.mocked(masteryApi.getLearningActivity).mockResolvedValue(activityFixture());
+    vi.mocked(knowledgeApi.listTree).mockResolvedValue({
+      subjects: [],
+      relations: [],
+    });
+    vi.mocked(recommendationsApi.getRecommendations).mockResolvedValue({
+      generated_at: "2026-12-30T00:00:00Z",
+      items: [],
+    });
   });
 
   it("仅 1 个有效作答日期也统一绘制折线图而不是文字摘要", async () => {

@@ -11,6 +11,7 @@ import {
 import { ApiError } from "@/api/http";
 import ActivityHeatmap from "@/components/ActivityHeatmap.vue";
 import HomeWeekTrend from "@/components/HomeWeekTrend.vue";
+import KnowledgeMap from "@/components/KnowledgeMap.vue";
 import {
   getLearningActivity,
   getLearningReport,
@@ -822,6 +823,8 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </section>
+
+    <KnowledgeMap variant="compact" />
 
     <div class="home-board">
       <div class="home-board__main">

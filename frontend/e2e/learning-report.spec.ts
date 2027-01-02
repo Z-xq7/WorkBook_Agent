@@ -42,11 +42,12 @@ test("student sees learning report metrics, trend and entries after answering", 
     data: { subject_id: subjectId, code: "loops", name: "循环结构", sort_order: 0 },
   });
   expect(chapter.ok()).toBe(true);
+  const chapterId = (await chapter.json()).id as string;
   const point = await request.post("/api/v1/admin/knowledge/knowledge-points", {
     headers: adminHeaders,
     data: {
       subject_id: subjectId,
-      chapter_id: (await chapter.json()).id,
+      chapter_id: chapterId,
       code: `loops.learning.${suffix}`,
       name: `学情循环-${suffix}`,
       reference_difficulty: "basic",
@@ -55,6 +56,50 @@ test("student sees learning report metrics, trend and entries after answering", 
     },
   });
   expect(point.ok()).toBe(true);
+  const pointId = (await point.json()).id as string;
+  const point2 = await request.post("/api/v1/admin/knowledge/knowledge-points", {
+    headers: adminHeaders,
+    data: {
+      subject_id: subjectId,
+      chapter_id: chapterId,
+      code: `loops.branch.${suffix}`,
+      name: `学情分支-${suffix}`,
+      reference_difficulty: "basic",
+      bloom_levels: ["understand"],
+      sort_order: 1,
+    },
+  });
+  expect(point2.ok()).toBe(true);
+  const point2Id = (await point2.json()).id as string;
+  const point3 = await request.post("/api/v1/admin/knowledge/knowledge-points", {
+    headers: adminHeaders,
+    data: {
+      subject_id: subjectId,
+      chapter_id: chapterId,
+      code: `loops.consolidate.${suffix}`,
+      name: `学情巩固-${suffix}`,
+      reference_difficulty: "basic",
+      bloom_levels: ["understand"],
+      sort_order: 2,
+    },
+  });
+  expect(point3.ok()).toBe(true);
+  const point3Id = (await point3.json()).id as string;
+  for (const [prerequisiteId, knowledgePointId] of [
+    [pointId, point2Id],
+    [point2Id, point3Id],
+  ] as const) {
+    const relation = await request.post("/api/v1/admin/knowledge/relations", {
+      headers: adminHeaders,
+      data: {
+        subject_id: subjectId,
+        prerequisite_id: prerequisiteId,
+        knowledge_point_id: knowledgePointId,
+        strength: 1,
+      },
+    });
+    expect(relation.ok(), await relation.text()).toBe(true);
+  }
 
   const beforeResponse = await request.get("/api/v1/mastery/report?days=30", {
     headers: studentHeaders,
@@ -68,7 +113,7 @@ test("student sees learning report metrics, trend and entries after answering", 
     headers: { ...studentHeaders, "Idempotency-Key": `e2e-learning-${suffix}-task` },
     data: {
       subject_id: subjectId,
-      knowledge_point_ids: [(await point.json()).id],
+      knowledge_point_ids: [pointId],
       question_counts: { single_choice: 5 },
       difficulty: "basic",
       bloom_levels: ["understand"],
@@ -275,4 +320,53 @@ test("student sees learning report metrics, trend and entries after answering", 
   await page.locator(".history-date-filter button").click();
   await expect(page).toHaveURL(/\/history$/);
   await expect(page.locator(".history-date-filter")).toHaveCount(0);
+
+  // 知识地图：学情页「正确率趋势」之后、「平均掌握度」之前，带同级标题「知识点掌握度」。
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/mastery#knowledge-map");
+  await expect(page.getByRole("heading", { name: "知识点掌握度" })).toBeVisible();
+  const mapSection = page.locator("#knowledge-map");
+  await expect(mapSection).toBeInViewport();
+  const trendCard = page.locator(".learning-trend");
+  const dashboard = page.locator(".mastery-dashboard");
+  await expect(trendCard).toBeVisible();
+  const trendLayout = await trendCard.boundingBox();
+  const mapLayout = await mapSection.boundingBox();
+  const dashboardLayout = await dashboard.boundingBox();
+  expect(mapLayout!.y).toBeGreaterThanOrEqual(trendLayout!.y + trendLayout!.height);
+  expect(dashboardLayout!.y).toBeGreaterThanOrEqual(mapLayout!.y + mapLayout!.height - 1);
+
+  const masterySelect = page
+    .locator('.learning-board__head select[aria-label="选择课程"]')
+    .first();
+  await masterySelect.selectOption({ label: courseName });
+  const knowledgeMap = mapSection.locator(".knowledge-map");
+  await expect(knowledgeMap.locator(".knowledge-map__subject")).toHaveText(courseName);
+  await expect(knowledgeMap.locator(".knowledge-map__count")).toHaveText("共 3 个考点");
+  await expect(knowledgeMap.locator(".knowledge-map__legend li")).toHaveText([
+    "已掌握",
+    "待加强",
+    "未学习",
+  ]);
+  await expect(knowledgeMap.locator(".knowledge-map__node")).toHaveCount(3);
+  await expect(knowledgeMap.locator(".knowledge-map__edge")).toHaveCount(2);
+  await expect(knowledgeMap.locator(".knowledge-map__route-step").first()).toBeVisible();
+  await expect(knowledgeMap.locator(".knowledge-map__node.is-route").first()).toBeVisible();
+  // 点击节点打开详情抽屉，再点击「练这个考点」跳到出题页并预填该考点。
+  await knowledgeMap.locator(".knowledge-map__node").nth(1).click();
+  const mapDrawer = page.getByRole("dialog", { name: /考点详情/ });
+  await expect(mapDrawer).toBeVisible();
+  await expect(mapDrawer).toContainText(`学情分支-${suffix}`);
+  await expect(mapDrawer).toContainText("前置考点");
+  await expect(mapDrawer).toContainText(`学情循环-${suffix}`);
+  await expect(mapDrawer).toContainText("后继考点");
+  await expect(mapDrawer).toContainText(`学情巩固-${suffix}`);
+  await mapDrawer.getByRole("button", { name: "练这个考点" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/generate\\?subject=${subjectId}&kp=${point2Id}$`),
+  );
+  await expect(page.locator(".generation-selected-points")).toContainText(
+    `学情分支-${suffix}`,
+  );
+  await expect(page.locator(".generation-form-card")).toBeVisible();
 });
